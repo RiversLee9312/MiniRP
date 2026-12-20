@@ -15,7 +15,58 @@ internal sealed partial class LibraryDb : IDisposable
     private AgentSessionLibrary? session;
     private string? temporaryPath;
 
+    // The only reusable images are these two empty, fixed schemas. Every
+    // session still gets a private SQLite connection and independent memory.
+    private static readonly EmptySessionSchema MemorySchema = new(false);
+    private static readonly EmptySessionSchema HistorySchema = new(true);
+
     internal static LibraryDb Session(AgentSessionLibrary source, bool history)
+    {
+        var library = (history ? HistorySchema : MemorySchema).Open();
+        library.session = source;
+        return library;
+    }
+
+    private sealed class EmptySessionSchema(bool history)
+    {
+        private readonly object gate = new();
+        private byte[]? image;
+        private bool attempted;
+
+        internal LibraryDb Open()
+        {
+            byte[]? template;
+            lock (gate)
+            {
+                if (!attempted)
+                {
+                    var fresh = CreateSessionSchema(history);
+                    // Serialize before attaching the owner or starting a guest
+                    // transaction. A failed optional cache never poisons opens.
+                    try { image = fresh.Image(); }
+                    catch (Exception error) when (ImageUnavailable(error)) { }
+                    catch { fresh.Dispose(); throw; }
+                    attempted = true;
+                    return fresh;
+                }
+                template = image;
+            }
+            if (template is not null)
+            {
+                try { return EditImage(template); }
+                catch (Exception error) when (ImageUnavailable(error))
+                {
+                    lock (gate) image = null;
+                }
+            }
+            return CreateSessionSchema(history);
+        }
+
+        private static bool ImageUnavailable(Exception error) => error is
+            IOException or InvalidOperationException or EntryPointNotFoundException or PlatformNotSupportedException;
+    }
+
+    private static LibraryDb CreateSessionSchema(bool history)
     {
         var library = new LibraryDb(":memory:", true);
         try
@@ -24,7 +75,6 @@ internal sealed partial class LibraryDb : IDisposable
             library.CreateStore(history ? "messages" : "notes", new());
             if (!history) library.CreateStore("jobs", new());
             library.Commit();
-            library.session = source;
             return library;
         }
         catch { library.Dispose(); throw; }
@@ -208,6 +258,26 @@ internal sealed partial class LibraryDb : IDisposable
         return schema;
     }
 
+    // A combined internal open/begin uses exactly the stores and mode the
+    // ordinary client would derive from the newly described scope.
+    internal JsonObject InvocationBeginArguments(JsonObject schema, string url)
+    {
+        if (Invocation is not { } invocation)
+            throw new InvalidOperationException("Open an invocation scope before beginning its transaction.");
+        return new()
+        {
+            ["url"] = url, ["scopeId"] = invocation.Id, ["mode"] = invocation.Mode,
+            ["stores"] = new JsonArray(schema.GetObject("stores").Select(store => JsonValue.Create(store.Key)).ToArray())
+        };
+    }
+
+    internal static JsonObject ClosedInvocationResult(JsonNode? result)
+    {
+        var receipt = result?.AsObject() ?? new JsonObject();
+        receipt["closed"] = true;
+        return receipt;
+    }
+
     internal void RequireInvocation(JsonObject args, string method)
     {
         if ((InvocationScope ?? "") != args.GetString("scopeId"))
@@ -215,7 +285,8 @@ internal sealed partial class LibraryDb : IDisposable
         Invocation?.Require(method);
     }
 
-    internal void Begin(IEnumerable<string> stores, string mode, int version = 0, bool allowEmpty = false)
+    internal void Begin(IEnumerable<string> stores, string mode, int version = 0, bool allowEmpty = false,
+        CancellationToken ct = default)
     {
         if (transaction is not null) throw new InvalidOperationException("A transaction is already active.");
         Transaction pending = mode switch
@@ -233,7 +304,7 @@ internal sealed partial class LibraryDb : IDisposable
             throw new ArgumentException("Unknown object store.");
         db.Execute(pending.CanWrite ? "BEGIN IMMEDIATE" : "BEGIN");
         transaction = pending with { StartChanges = pending.CanWrite ? ChangeCount() : null };
-        try { session?.Begin(pending.CanWrite, pending is Transaction.Schema); }
+        try { session?.Begin(pending.CanWrite, pending is Transaction.Schema, ct); }
         catch { Abort(); throw; }
     }
 

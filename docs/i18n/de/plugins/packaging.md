@@ -12,6 +12,8 @@
 
 Führe die Befehle im Projektstamm aus. Verwende für Entwicklung ein lokales Zertifikat, für Releases dein eigenes PKCS#12-Zertifikat. Für gemeinsame `protected`-Assets setze in den Manifesten dieselbe groupId und signiere mit demselben Zertifikat. Sichere Zertifikat und privaten Schlüssel; Updates benötigen dasselbe Zertifikat.
 
+Unter macOS ARM64 lädt das Paketierungswerkzeug PFX-Dateien im Arbeitsspeicher. Verwende eine PFX-Datei mit nur dem vorgesehenen privaten Signaturschlüssel. Sie darf die vollständige Zertifikatskette enthalten. Mehrere Signaturidentitäten werden abgelehnt, damit bei Updates das richtige Zertifikat verwendet wird.
+
 1. Setze `MINIRP_SIGNING_PASSWORD` im aktuellen Terminal. Das Signaturwerkzeug liest das Passwort aus dieser Umgebungsvariablen. Bewahre den Schlüssel außerhalb des Paketverzeichnisses auf. Die `.gitignore` des Repositorys schließt `.keys/` und `.pfx` aus.
 2. Bereite die Verzeichnisse vor und erzeuge ein Zertifikat mit privatem Schlüssel. Das folgende Beispiel verwendet PowerShell.
 
@@ -52,7 +54,7 @@ Der optionale `handler` eines Debug-Aufrufs ist eine HookURL eines im eigenen Pa
 
 Gewöhnliches Entwurfs-Debugging stellt `preset` und `session` des aktuellen Aufrufs bereit. Isolierte Einstellungen und Datenbanken sowie projektinterne Ressourcen und Actions sind zugänglich. Karten mit `chat`- oder `room`-Zustand lassen sich in einem `api.OpenUI.preview`-Aufruf per `handler` initialisieren und anschließend rendern. Echtes Netzwerk, Dateiauswahl, Modelle, Harness und das Zusammenspiel mit anderen Plugins prüfst du nach der Installation am jeweiligen Einstieg.
 
-Nach erfolgreicher Aufnahme kann `api.OpenUI.preview` die `assetUrl` der PNG-Datei zurückgeben. Öffne die Datei mit `api.Assets.open` und schließe sie nach dem Lesen.
+Nach erfolgreicher Aufnahme kann `api.OpenUI.preview` die `assetUrl` der PNG-Datei zurückgeben. Öffne die Datei mit `api.Assets.openRead` und schließe sie nach dem Lesen.
 
 Ist ein Datenbank-Scope nicht verfügbar, nennt die Rückmeldung den angeforderten Scope und die vom Ereignis bereitgestellten Scopes. Prüfe Actions mit `chat` oder `room` über einen Einstieg, der den benötigten Kontext liefert. Bei Kartentests kann die Vorschau isolierte Chatdaten initialisieren.
 
@@ -76,6 +78,6 @@ Die PluginAgent-Sitzung enthält integrierte Plugin-Skills. Gib PresetAgent das 
 
 ### Manuelle Fehlersuche
 
-Prüfe Manifest- und Signaturfehler zuerst mit dem Paketwerkzeug. Teste danach Installation, Hooks, Ressourcenlesen und Abbruch einzeln. Nutze für große Ressourcen bevorzugt `api.Assets.open`, verarbeite sie blockweise und brich den Reader beim Verlassen ab. Speichere aufruf- oder prozessübergreifenden Zustand mit `api.Library` und wiederherstellbare Caches in Modulvariablen. Prüfe bei zwei ressourcenteilenden Plugins gleiche Zertifikate, unterschiedliche Zertifikate und private Assets.
+Prüfe Manifest- und Signaturfehler zuerst mit dem Paketwerkzeug. Teste danach Installation, Hooks, Ressourcenlesen und Abbruch einzeln. Nutze für große Ressourcen bevorzugt `api.Assets.openRead`, verarbeite sie blockweise und brich den Reader beim Verlassen ab. Speichere aufruf- oder prozessübergreifenden Zustand mit `api.Library` und wiederherstellbare Caches in Modulvariablen. Prüfe bei zwei ressourcenteilenden Plugins gleiche Zertifikate, unterschiedliche Zertifikate und private Assets.
 
 Bei Fehlern meldet der Host `plugin_error` mit Plugin-Kurz-ID und Fehlertext. Behandle abgelehnte Promises der Host-API ausdrücklich im Callback. Hooks und Ressourcenerzeugung desselben Plugins können verschachtelt ablaufen. Beachte beim Aktualisieren gemeinsamer Zustände die Reihenfolge über `await` hinweg. Dokumentiere bei Updates und zur Reproduktion die SDK-API-Version, den Paketnamen, Zertifikatsfingerabdruck und die betreffenden Hook-URLs.

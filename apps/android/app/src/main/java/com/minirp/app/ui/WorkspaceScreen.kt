@@ -225,7 +225,7 @@ internal fun WorkspaceScreen(
                     }
                     PageScaffold(
                         drawBehindNavigation = true,
-                        topBar = { EnsembleMemberToolbar(route.name.ifBlank { stringResource(R.string.chat) }, backFrom(entry),
+                        topBar = { EnsembleMemberToolbar(route.name.ifBlank { stringResource(R.string.new_chat) }, backFrom(entry),
                             details = details) },
                         snackbarHost = { roomSnackbar(entry) },
                     ) {

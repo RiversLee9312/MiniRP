@@ -2,7 +2,7 @@
 
 用 `api.Storage.listLibraries()` 查詢可用資料庫與參數化查詢。將 `kind` 和 `scope` 交給 `getLibrary` 取得 AssetURL。提供者支援觀察時，`Library.watch(url)` 會發出已提交的變更。用 `read` 重新讀取。可恢復的 Flow 可經 `Communications.subscribeFlow({flow})` 投遞到 Inbox。
 
-使用 `await using` 管理 Library 範圍。讀取用 `api.Library.read(url)`，編輯用 `api.Library.transform(url)`，成功時用 `await db.finish()` 提交。離開未提交的編輯範圍會復原變更。URL 可從 `api.Storage.getLibrary(kind, scope)` 或文件參照取得，主機會在使用時重新檢查權限。
+使用 `await using` 管理 Library 範圍。讀取用 `api.Library.read(url)`，編輯用 `api.Library.transform(url)`，離開範圍時 `await using` 自動呼叫 `finish()`，提交成功的編輯。Library 操作失敗時復原交易。URL 可從 `api.Storage.getLibrary(kind, scope)` 或文件參照取得，主機會在使用時重新檢查權限。
 
 手冊的 `index` 倉庫中 `root` 記錄包含每個主題的 `key`、`title`、`sections` 和 `assetUrl: AssetURL`。`topics` 倉庫仍以主題文字鍵索引，記錄包含 `text` 和 `assetUrl: AssetURL`。
 
@@ -30,7 +30,7 @@ async function remember(api: MiniRPApi) {
 - `ContainerURL` 識別儲存容器，`PathURL` 識別檔案或目錄。兩者都屬於原所有者。外掛身分由套件名稱及簽署憑證共同決定。
 - `getDirectory(container, "")` 回傳根目錄 PathURL；`stat(path)` 可檢視檔案或目錄。`rename(path, newName)` 在原目錄內重新命名，遵循 `move` 的鎖定和衝突規則；根目錄及受管理檔案不可重新命名。
 - `api.ContainerFS.open` 預設僅供讀取。持有寫入控制代碼時，其他讀取或寫入控制代碼無法開啟同一檔案。呼叫結束時宿主會釋放剩餘的控制代碼並中止未認可的交易。
-- `api.Assets.open` 提供位元組串流。`api.Assets.write` 接受 Blob、ArrayBuffer、Uint8Array 和位元組串流，完成後以原子方式取代檔案。資料庫開啟期間不可直接改寫檔案。
+- `api.Assets.openRead` 提供可讀位元組流，`api.Assets.openWrite` 返回可寫位元組流，關閉時原子取代。資料庫開啟期間不可直接改寫檔案。
 - 跨外掛分享資源時，使用 `api.Assets.grant(asset, packageName, ["read"])` 回傳的 URL。授權僅在簽發時所在的預設有效。每次存取都會檢查原所有者、中間轉授者和接收者的簽署身分、啟用狀態及預設作用域。轉授須持有 `ownership` 和每項授出的權限。撤銷授權也會撤銷下游授權。通知接收方前，請先關閉寫入控制代碼。
 - `store.iterate(range, direction)` 傳回非同步迭代器。索引支援 `unique` 和 `multiEntry`。字串欄位會自動加入 FTS5，小於三個字元的查詢使用短字串比對。向量索引須明確宣告 `dimensions`，用 `index.nearest(vector, limit)` 進行精確餘弦搜尋。
 - `LibraryKey` 支援字串、數字、標準 `TypedURL<URLType>` 物件與其複合陣列索引鍵，例如 `["entry", assetUrl]`。讀取、寫入、範圍篩選（`only`、`lower`、`upper`）與游標採用相同的索引鍵類型。URL 索引鍵直接傳入物件，游標傳回的 `key` 與 `primaryKey` 可繼續用於查詢。各資料庫可限制索引鍵類型。
@@ -69,6 +69,8 @@ return await db.store("notes").index("similarity").nearest(vector, 5)
 
 ## Linux 工作容器
 
+工作容器使用 Alpine Linux 3.25 ARM64（`aarch64`）。升級會保留舊工作區的檔案、檢查點和分支。舊的 x86-64 ELF、Python 原生擴充套件及 npm 原生相依套件可按需重新為 Linux ARM64 建置。
+
 已簽署的外掛宣告 `workspace.execute` 後，可在有工作容器的 Agent 呼叫 Action 期間存取該容器。權限涵蓋整個 Linux 工作目錄及指令執行，請只授權給信任的外掛。預覽、一般背景通知及沒有工作容器的工作階段均無法執行指令。外掛專屬儲存的 ContainerURL 也不可用於執行指令。
 
 `Workspace.shell(input)` 在本次執行內等待結果。用 `Workspace.startShell(input)` 啟動背景工作並取得 `id`。透過 `watchShell({id})` 讀取狀態，或用 `waitShell({id})` 等待終態。Agent 可用 `Communications.subscribeFlow({flow})` 將工作 Flow 訂閱到工作階段的 Inbox。退出讀取會釋放讀取器。取消工作須用 `cancelShell({id})`。輸出 AssetURL 受資源授權約束。
@@ -81,7 +83,7 @@ const file = await api.ContainerFS.getFile(workspace, "status")
 const asset = await api.ContainerFS.open(file, ["read", "write"])
 try {
     const {text} = await api.Text.read(asset)
-    if (text === "ready") await api.Assets.write(asset, await api.Text.encode("done"))
+    if (text === "ready") await ReadableStream.from([await api.Text.encode("done")]).pipeTo(await api.Assets.openWrite(asset))
 } finally {
     await api.ContainerFS.close(asset)
 }

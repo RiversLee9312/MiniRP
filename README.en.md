@@ -47,6 +47,7 @@ The second signal guides Lan into port. The player imports the phone save into t
 - **Android ARM64:** Download `MiniRP.apk`. On first launch, follow the prompts to add a model provider and choose a default model. Install over an existing version to update it.
 - **Windows x64:** Install the MSI and open MiniRP from Start. The default workspace is `%LOCALAPPDATA%\MiniRP`.
 - **Linux x86-64:** On Debian or Ubuntu run `sudo apt install ./minirp_<版本>_amd64.deb`. On RPM distributions run `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`. The desktop workspace is `$XDG_DATA_HOME/minirp`, which defaults to `~/.local/share/minirp`.
+- **macOS ARM64:** Build `MiniRP.app` from source. The default workspace is `~/Library/Application Support/MiniRP`. See [build and run on macOS](docs/i18n/en/project/macos.md).
 
 On the desktop you can pass an existing workspace path to keep using its conversations, presets and model settings. Older ZIP and TAR.GZ releases can be extracted and run directly. Existing `MINICHAT_*` configuration keys are still recognized. New settings use `MINIRP_*`.
 
@@ -72,7 +73,7 @@ On the desktop you can pass an existing workspace path to keep using its convers
 
 Agents share `AgentSession` streaming events, tool loops, cancellation, context compaction and memory tools. Expanding or collapsing a trace affects only what is displayed. It does not change reasoning settings in the model request.
 
-ChatAgent, PresetAgent and PluginAgent can activate `Workspace` to run x86-64 Alpine commands and transfer data between Assets and guest files. PresetAgent and PluginAgent within a preset share Asset URLs and a container working directory. Android and Windows x64 bundle the runtime and image. The working directory follows branches and saves. Prepare the common [agent container image and platform runtimes](docs/i18n/en/project/agent-container.md) before building.
+ChatAgent, PresetAgent and PluginAgent can activate `Workspace` to run ARM64 Alpine 3.25 commands and transfer data between Assets and guest files. PresetAgent and PluginAgent within a preset share Asset URLs and a container working directory. Android and Windows x64 bundle the runtime and image. The working directory follows branches and saves. Prepare the common [agent container image and platform runtimes](docs/i18n/en/project/agent-container.md) before building.
 
 Agents can separately activate `FFprobe` and `FFmpeg` to read media metadata or transcode and trim media. Both Skills run on the host and exchange session Assets directly. [Host media skills](docs/i18n/en/project/agent-container.md#topic-2)
 
@@ -128,7 +129,7 @@ sh eng/build-desktop.sh
 
 Both Windows and Linux build scripts accept `MINIRP_WEB_PREBUILT` for a prebuilt static assets directory. It must contain the WebUI’s `index.html` and desktop OpenUI’s `openui/index.html`.
 
-Linux ARM64 output is under `linux-arm64`. The build includes prepared Alpine Room images and standalone curl for Linux. Override their locations with `MINIRP_CONTAINER_IMAGE`, `MINIRP_QEMU_RUNTIME` and `MINIRP_CURL_RUNTIME`. Linux can use system `qemu-system-x86_64`. See [agent container](docs/i18n/en/project/agent-container.md) for image and curl preparation.
+Linux ARM64 output is under `linux-arm64`. The build includes prepared Alpine Room images and standalone curl for Linux. Override their locations with `MINIRP_CONTAINER_IMAGE`, `MINIRP_QEMU_RUNTIME` and `MINIRP_CURL_RUNTIME`. Linux can use system `qemu-system-aarch64`. See [agent container](docs/i18n/en/project/agent-container.md) for image and curl preparation.
 
 WebUI windows and BrowserAgent share a verified browser binary. Each window and retrieval task has its own browser profile, cookies and cache. Windows prefers WebView2 Evergreen, then system Chrome or Edge. Linux prefers full Playwright Chromium, then system Chromium, Chrome or Edge, including a working Snap Chromium installation. A standalone headless shell cannot provide an app window. Launch as an ordinary Linux user for browser sandboxing.
 
@@ -152,7 +153,7 @@ For multiple connected devices, list serials with `adb devices` and select the t
 
 Output: `artifacts/MiniRP.apk`. You can also open `apps/android` in Android Studio. Run `eng/build-native.ps1 -Runtime linux-bionic-arm64` first to generate the native library.
 
-Android world and preset conversations open full screen. Conversations support streaming Markdown, collapsible tool traces and attachments, with indented search traces. Long-press a branchable user message to start a conversation from the world and agent state immediately before it was sent. Older messages without snapshots cannot branch. EnvAgent updates ordinary and ensemble room titles through the world Library. Use Chat settings to edit or regenerate a title. Generation uses the selected title model, or the EnvAgent model if none is selected.
+Android world and preset conversations open full screen. Conversations support streaming Markdown, collapsible tool traces and attachments, with indented search traces. Long-press a branchable user message to start a conversation from the world and agent state immediately before it was sent. Older messages without snapshots cannot branch. EnvAgent updates ordinary and ensemble room titles through the world Library. EnvAgent names an unnamed ordinary room after its first completed conversation turn. Ask EnvAgent to update the title in the World conversation, or rename it manually in Chat settings.
 
 Presets can configure a hidden opening system message for ChatAgent. With an opening configured, the home page shows “New conversation” and ChatAgent generates a welcome after creation. See [set an opening for new conversations](docs/i18n/en/presets/workflows.md#topic-2).
 
@@ -160,7 +161,7 @@ ChatAgent can activate `OpenUI` to insert streaming interactive interfaces into 
 
 On first launch, Android guides you through adding a provider, retrieving its model list and choosing a default. Choose “I don’t understand” to copy a help prompt about model services or search and retrieval. Ask an assistant to find services available in your region, verify subscription and API prices and guide setup using official documentation.
 
-In Providers, set the name, protocol, address and API key. In Models, fetch available models, save favorites and assign models to agents and titles. The composer also lets you switch the relevant agent models. Provider configuration uses DataStore and keys are encrypted with Android Keystore AES-GCM. Use the file picker to attach ordinary files of any type. Agents access them through Asset URLs. Whether images, audio, PDFs or video can also be passed directly to the model as media depends on the protocol and model. The conversation drawer uses Paging 3 per preset. Initially it opens the chat list with the preset list collapsed.
+In Providers, set the name, protocol, address and API key. In Models, fetch available models, save favorites and assign models to agents. The composer also lets you switch the relevant agent models. Provider configuration uses DataStore and keys are encrypted with Android Keystore AES-GCM. Use the file picker to attach ordinary files of any type. Agents access them through Asset URLs. Whether images, audio, PDFs or video can also be passed directly to the model as media depends on the protocol and model. The conversation drawer uses Paging 3 per preset. Initially it opens the chat list with the preset list collapsed.
 
 Android uses string resources and AGP generates the language list. Select an app language in system settings. AppCompat handles older systems. RTL is supported, including mirrored directional icons. Interface icons use an official Google Fonts Material Symbols subset. The app icon artwork and assets used for platform exports are in `assets/branding`.
 
@@ -263,7 +264,7 @@ MiniRP’s core uses .NET 10 and C#. Desktop serves the bundled React WebUI thro
 
 [Project layout](docs/i18n/en/project/README.md) lists HarnessCore, desktop, Android, tests, SDK and build entry points.
 
-The NativeAOT core generates P/Invoke with `LibraryImport`, JSON with a source generator and uses .NET’s built-in SSE parser. The C ABI manages sessions and events with `mc_create`, `mc_dispatch`, `mc_poll`, `mc_release` and `mc_destroy` and transfers raw bytes with `mc_binary_take` and `mc_binary_write`.
+The NativeAOT core generates P/Invoke with `LibraryImport`, JSON with a source generator and uses .NET’s built-in SSE parser. The C ABI manages sessions and events with `mc_create`, `mc_dispatch`, `mc_poll`, `mc_release` and `mc_destroy` and transfers raw bytes with `mc_binary_take` and `mc_binary_write`. Hosts that support event wakeups can wait on their reader thread with `mc_wait_for_events` and end that wait with `mc_stop_waiting_for_events` before destroying the core. Hosts that implement the Run-scoped Code Mode VM protocol can register that capability with `mc_enable_code_mode_run_vm`.
 
 ```powershell
 dotnet run --project tests/MiniRP.Core.Tests

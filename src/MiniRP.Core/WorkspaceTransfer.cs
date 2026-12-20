@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRuntime plugins, Action<int>? progress = null, WorkspaceCatalog? catalog = null)
+internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRuntime plugins, Action<int>? progress = null, WorkspaceCatalog? catalog = null, HostPort? port = null)
 {
     private const string Header = "archive.json";
     private const long MaxBytes = VersionBlocks.Limit;
@@ -77,6 +77,15 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             var manifest = deltas ? file : file + VersionBlocks.Extension;
             entries.Remove(path);
             entries.Add(path + VersionBlocks.Extension, manifest);
+        }
+        var storeEntry = $"layerfs/{preset}/store.tar";
+        if (contents.LayerRoots.Count != 0)
+        {
+            if (port is null) throw new IOException("LayerFS archive support is unavailable.");
+            var store = new AgentContainer.LayerStore(port, preset);
+            await store.Archive("verify-backup", stage.Path, preset, contents.LayerRoots, ct);
+
+            entries.Remove(storeEntry);
         }
         var changed = await RestoreArchive(entries, stage.Path, contents, config, kind, presetPath, preset, legacy, ct);
         return (preset, room, changed);
@@ -193,6 +202,7 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         if (!entries.TryGetValue(presetPath, out var presetSource))
             throw new InvalidDataException("The archive is missing its preset.");
         var config = ReadObject(presetSource);
+        AgentTemplate.RemoveRetiredTitle(config);
         if (config.GetString("id") != preset) throw new InvalidDataException("The preset identifier does not match the archive.");
         PrincipalGroup.FromPreset(preset, config);
         if (kind == "preset")
@@ -242,6 +252,8 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             }
             else if (path.EndsWith(".sqlite", StringComparison.Ordinal) && !path.StartsWith("plugins/", StringComparison.Ordinal))
                 ReadSessionReferences(file, contents, ct);
+            else if (Path.GetFileName(path) == RoomFacts.FileName)
+                foreach (var (_, record) in RoomFacts.Records(file, ct)) contents.Collect(record);
             else if (path.StartsWith("versions/", StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal))
                 contents.Snapshot(Path.GetFileName(path), ReadJson(file));
         }
@@ -283,6 +295,9 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
                 throw new InvalidDataException("The archive contains state for another conversation.");
         }
 
+        ValidateMigrationMaps(entries, contents, kind == "save");
+        if (entries.ContainsKey($"layerfs/{preset}/store.tar") != (contents.LayerRoots.Count != 0))
+            throw new InvalidDataException("Unexpected or missing LayerFS workspace archive.");
         contents.Retries?.Validate();
         return (config, contents);
     }
@@ -322,6 +337,9 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             await AgentContainer.ValidateChunk(path, Path.GetFileName(path), token, version ? VersionBlocks.Size : 0);
             shared.Add(path);
         });
+        Action? restoreStore = contents.LayerRoots.Count == 0 ? null : () =>
+            new AgentContainer.LayerStore(port ?? throw new IOException("LayerFS archive support is unavailable."), preset)
+                .Archive("restore", stagePath, preset, contents.LayerRoots, ct).GetAwaiter().GetResult();
         var changed = false;
         plugins.ImportPresetPlugins(preset, config, stagePath, bundled, pluginFiles =>
         {
@@ -330,7 +348,9 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             var files = entries.Where(pair => !pair.Key.EndsWith(".plugin", StringComparison.Ordinal) &&
                 pair.Key != presetPath && !KnowledgeFile(pair.Key.Split('/'), preset) &&
                 !pair.Key.StartsWith(ResearchAssets.Area + "/", StringComparison.Ordinal))
-                .ToDictionary(pair => At(pair.Key.Split('/')), pair => pair.Value, StringComparer.Ordinal);
+                .ToDictionary(pair => pair.Key.StartsWith(AgentContainer.LayerMigrationArea + "/", StringComparison.Ordinal)
+                    ? ImportedMigrationPath(workspace.Root, pair.Key, pair.Value) : At(pair.Key.Split('/')),
+                    pair => pair.Value, StringComparer.Ordinal);
             foreach (var path in shared)
             {
                 ct.ThrowIfCancellationRequested();
@@ -381,12 +401,12 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             foreach (var hash in contents.ResearchBlobs)
                 importedResearch |= research.Import(hash, entries[$"{ResearchAssets.Area}/{preset}/{hash}"], ct);
             changed = RestoreFiles(files, installedPreset, preset, ct,
-                () => new PresetKnowledge(workspace.Root, preset, () => workspace.UpgradePlugins?.WakeLocalFlows(preset)).Import(knowledge, ct), contents.Retries) || importedResearch;
+                () => new PresetKnowledge(workspace.Root, preset, () => workspace.UpgradePlugins?.WakeLocalFlows(preset)).Import(knowledge, ct), contents.Retries, restoreStore) || importedResearch;
         }, ct);
         return changed;
     }
 
-    private bool RestoreFiles(Dictionary<string, string> files, string presetFile, string preset, CancellationToken ct, Func<bool> commitKnowledge, RetryArchive? retries)
+    private bool RestoreFiles(Dictionary<string, string> files, string presetFile, string preset, CancellationToken ct, Func<bool> commitKnowledge, RetryArchive? retries, Action? restoreStore)
     {
         var plan = new List<KeyValuePair<string, string>>();
         foreach (var pair in files.OrderBy(item => item.Key == presetFile))
@@ -396,13 +416,17 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             if (File.Exists(pair.Key))
             {
                 var wal = pair.Key + "-wal";
-                if ((pair.Key.EndsWith(".sqlite", StringComparison.Ordinal) &&
+                if (Path.GetFileName(pair.Key) == RoomFacts.FileName ? !RoomFacts.Matches(pair.Key, pair.Value, ct) :
+                    (pair.Key.EndsWith(".sqlite", StringComparison.Ordinal) &&
                     File.Exists(wal) && new FileInfo(wal).Length > 0) ||
                     !SameFile(pair.Key, pair.Value, ct))
                     throw new InvalidOperationException("The archive conflicts with existing saved data.");
             }
             else plan.Add(pair);
         }
+        // The plugin signatures, preset identity, and all mutable target
+        // conflicts have been validated before merging immutable Store roots.
+        restoreStore?.Invoke();
         if (retries == null) return PublishFiles(plan, ct, commitKnowledge);
         var fresh = plan.Select(pair => Relative(pair.Key).Split('/'))
             .Where(parts => parts is ["conversations", _, _]).Select(parts => Stem(parts[2])).ToHashSet(StringComparer.Ordinal);
@@ -436,6 +460,9 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
 
     private static bool EntryAllowed(string[] parts, string preset, bool save)
     {
+        if (parts is ["layerfs", var owner, "store.tar"]) return save && owner == preset;
+        if (parts is [AgentContainer.LayerMigrationArea, var migrationOwner, var migration])
+            return save && migrationOwner == preset && migration.EndsWith(".json", StringComparison.Ordinal) && WorkspaceIds.IsValid(Stem(migration));
         if (parts.Length == 2 && parts[0] == "presets") return parts[1] == preset + ".json";
         if (parts.Length == 2 && parts[0] == "plugins" && parts[1].EndsWith(".plugin", StringComparison.Ordinal)) return true;
         if (KnowledgeFile(parts, preset)) return true;
@@ -462,13 +489,14 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
 
     private static bool RoomFile(string[] parts) =>
         parts.Length == 3 && parts[2].EndsWith(".json", StringComparison.Ordinal) && WorkspaceIds.IsValid(Stem(parts[2])) ||
+        parts.Length == 4 && WorkspaceIds.IsValid(parts[2]) && parts[3] == RoomFacts.FileName ||
         parts.Length >= 5 && WorkspaceIds.IsValid(parts[2]) &&
         (parts.Length == 5 && parts[3] is "agents" or "fetch" && Sqlite(parts[4]) ||
-         parts.Length == 5 && parts[3] == "migration" && parts[4] == "python-v1.json" ||
+         parts.Length == 5 && parts[3] == "migration" && parts[4] is "python-v1.json" or RoomFacts.LegacyFileName ||
          parts.Length == 6 && parts[3] == "ensemble" && Id(parts[4]) && Sqlite(parts[5]));
 
     private static bool VersionFile(string[] parts) =>
-        parts.Length == 3 && Id(parts[1]) && (parts[2] is "world.json" or "ensemble.json" or "preset.json" or "copilot.json" or "avatar.json" || Sqlite(parts[2]));
+        parts.Length == 3 && Id(parts[1]) && (parts[2] is "world.json" or "ensemble.json" or "preset.json" or "copilot.json" or "avatar.json" or RoomFacts.FileName || Sqlite(parts[2]));
 
     private static bool PluginDatabase(string[] parts) =>
         parts.Length is 5 or 6 && Areas.Contains(parts[1]) && Sqlite(parts[^1]);

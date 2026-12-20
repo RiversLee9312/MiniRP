@@ -280,11 +280,17 @@ public sealed class LibraryCursorTests
                         check(reverseCompound.length === 100 && reverseCompound.every((key, i) => key === 99-i), "compound reverse duplicates");
                         await db.finish();
                     }
-                    {
+                    let failedScope = false;
+                    try {
                         await using db = await Library.transform(url);
                         let invalidKey = false;
                         try { await db.put("records", {id:null, group:0}); } catch { invalidKey = true; }
                         check(invalidKey, "null primary key rejected");
+                    } catch { failedScope = true; }
+                    check(failedScope, "automatic finish reports the failed operation and rolls back");
+                    {
+                        await using db = await Library.read(url);
+                        check(await db.store("records").count() === 301, "failed edit did not change committed records");
                     }
                     await fs.close(url);
                     return true;

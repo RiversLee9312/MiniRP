@@ -14,13 +14,13 @@ internal sealed class PluginIsolates(object packageGate, CancellationToken stopp
     private readonly List<Task> retirements = [];
     private CancellationToken Stopping { get; } = stopping;
 
-    private static readonly Lazy<string> Bootstrap = new(() => PluginRuntime.Resource("MiniRP.WebStreams.js") + "\n" + PluginCompiler.ReadBundle("MiniRP.Binary.br") + "\n" + PluginRuntime.Resource("MiniRP.Binary.js") + "\n" + PluginRuntime.Resource("MiniRP.Library.js") + "\n" + PluginRuntime.Resource("MiniRP.Flows.js") + "\n" + PluginRuntime.Resource("MiniRP.Patch.js") + "\n" + PluginRuntime.Resource("MiniRP.SkillClient.js") + "\n" + PluginRuntime.Resource("MiniRP.PluginBootstrap.js"));
+    private static readonly Lazy<string> Bootstrap = new(() => PluginRuntime.Resource("MiniRP.WebStreams.js") + "\n" + PluginCompiler.ReadBundle("MiniRP.Binary.br") + "\n" + PluginRuntime.Resource("MiniRP.StreamHelpers.js") + "\n" + PluginRuntime.Resource("MiniRP.Binary.js") + "\n" + PluginRuntime.Resource("MiniRP.Library.js") + "\n" + PluginRuntime.Resource("MiniRP.Flows.js") + "\n" + PluginRuntime.Resource("MiniRP.Patch.js") + "\n" + PluginRuntime.Resource("MiniRP.SkillClient.js") + "\n" + PluginRuntime.Resource("MiniRP.PluginBootstrap.js"));
     private static readonly Lazy<string> WebCrypto = new(() => PluginRuntime.Resource("MiniRP.PluginWebCrypto.js"));
     private static readonly Lazy<string> WebCryptoProvider = new(() => PluginRuntime.Resource("MiniRP.PluginWebCryptoProvider.js"));
 
-    internal static JsonObject LoadRequest(string id, string bootstrap) => new()
+    internal static JsonObject LoadRequest(string id, string? bootstrap = null) => new()
     {
-        ["action"] = "load", ["isolate"] = id, ["bootstrap"] = bootstrap,
+        ["action"] = "load", ["isolate"] = id, ["bootstrap"] = bootstrap ?? Bootstrap.Value,
         ["web_crypto"] = WebCrypto.Value, ["web_crypto_provider"] = WebCryptoProvider.Value
     };
 

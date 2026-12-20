@@ -51,8 +51,6 @@
   ::selection { color: HighlightText; background: Highlight; }
   html { scrollbar-color: auto; }
   :is(.room-select[aria-current], .chip[aria-pressed="true"], .filled, .import-fab, .tonal) { border: 1px solid ButtonText; }
-  .progress-track > span { forced-color-adjust: none; background: Highlight; }
-  .progress-track > :last-child { background: GrayText; }
   .subagent-count { background: ButtonFace; color: ButtonText; box-shadow: inset 0 0 0 1px ButtonText; forced-color-adjust: none; }
 }
 

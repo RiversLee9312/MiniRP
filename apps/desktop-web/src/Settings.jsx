@@ -1,3 +1,4 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { parseURL } from "../../../sdk/javascript/index.js";
 import { languageName, locales } from "./i18n.js";
@@ -155,7 +156,7 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving, c
             setModel("");
           }} />
         </div>
-        {value.models.length > 0 && <ul className="settings-list provider-models">
+        {fetching ? <LoadingStatus title={t("running")} compact /> : value.models.length > 0 && <ul className="settings-list provider-models">
           {value.models.map((entry) => <li key={entry}><span dir="auto">{entry}</span>
             <IconButton icon="close" label={t("delete") + " " + entry} disabled={saving}
               onClick={() => change((current) => ({ ...current, models: current.models.filter((item) => item !== entry) }))} />
@@ -316,7 +317,9 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
       theme: { value: preferences.theme, set: (theme) => setPreferences({ ...preferences, theme }) },
       thoughts: { value: preferences.thoughts, set: (thoughts) => setPreferences({ ...preferences, thoughts }) },
       professional_mode: { value: preferences.professionalMode, set: (professionalMode) => setPreferences({ ...preferences, professionalMode }) },
-      reading_speed: { render: () => <ReadingSpeedSetting speed={preferences.readingSpeed} t={t}
+      ensemble_reading_animation: { value: preferences.ensembleReadingAnimation !== false,
+        set: ensembleReadingAnimation => setPreferences({ ...preferences, ensembleReadingAnimation }) },
+      reading_speed: { render: () => preferences.ensembleReadingAnimation !== false && <ReadingSpeedSetting speed={preferences.readingSpeed} t={t}
         change={readingSpeed => setPreferences({ ...preferences, readingSpeed })} /> },
       fetch: { value: backend, set: (fetch_backend) => persist({ ...settings, research: { ...research, fetch_backend } }, false) },
     },
@@ -337,15 +340,16 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
     className="settings-modal" pageKey={key} pageDirection={direction}>
     <section ref={pane} tabIndex={-1} aria-label={title} className="settings-page page-motion" key={key}>
       {problem && <p className="setting-error" role="alert">{problem}</p>}
-      {kind === "declared" && <PluginMarkdown item={item} preset={preset} />}
-      {nodes?.length > 0 && <div className="setting-group" data-license-index={item?.plugin === "base" && key === "notices" || undefined}>
+      {kind === "declared" && item?.loadingPage && !problem && <LoadingStatus title={t("running")} />}
+      {kind === "declared" && !item?.loadingPage && <PluginMarkdown item={item} preset={preset} />}
+      {!item?.loadingPage && nodes?.length > 0 && <div className="setting-group" data-license-index={item?.plugin === "base" && key === "notices" || undefined}>
         {item?.plugin === "base" && key === "notices" ? nodes.map((node) =>
           <button type="button" key={node.key} data-route={node.key} className="settings-row settings-link"
             onClick={() => declaredSettings.openPage(node)} disabled={saving}>
             <span dir="auto">{settingTitle(node, locale, t)}</span>
           </button>) : nodes.map((node) => <PluginSetting key={node.key} item={node} settings={declaredSettings} />)}
       </div>}
-      {kind === "home" && !nodes.length && <p role="status" className="settings-caption">{t("running")}</p>}
+      {kind === "home" && !nodes.length && <LoadingStatus title={t("running")} compact />}
       {kind === "language" && <Language {...{ t, preferences }} change={setPreferences} />}
       {(kind === "models" || kind === "agents") && <Models {...{ settings, t, saving }} page={kind}
         dirtyRef={modelsDirty} cancel={() => leave(back)} addProvider={() => leave(() => beginProvider(null))}

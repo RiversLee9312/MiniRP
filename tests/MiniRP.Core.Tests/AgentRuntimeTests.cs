@@ -8,6 +8,36 @@ namespace MiniRP.Core.Tests;
 [TestClass]
 public sealed class AgentRuntimeTests
 {
+    [TestMethod]
+    public void DurableBatchAndUsagePrefixPreserveExistingSerialization()
+    {
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture");
+        var model = new ModelClient(new HostPort(_ => { }), () => provider);
+        using var session = TestAgentSession.Open("chat", ":memory:", model, _ => { });
+        var history = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "中文 < & \" \n 👋" },
+            new JsonObject { ["role"] = "assistant", ["tool_calls"] = new JsonArray(new JsonObject { ["id"] = "fixture" }) });
+        var instructions = new JsonObject { ["base"] = "测试", ["active"] = new JsonArray("Library") };
+        var run = new AgentRun(session, null);
+        run.BeginBatch(history, "fixture summary", instructions, ["one", "two"]);
+        var stored = session.Db.Get(AgentRun.Batch)!;
+        var frame = JsonValues.ParseObject(stored);
+        Assert.AreEqual(new JsonObject { ["id"] = frame.GetString("id"), ["history"] = history.DeepClone(),
+            ["summary"] = "fixture summary", ["instructions"] = instructions.DeepClone(),
+            ["deliveries"] = new JsonArray("one", "two") }.ToJsonString(), stored);
+        var tools = new JsonArray(Tools.Define("fixture", "检查"));
+        var usage = new ContextUsage(session.Db);
+        usage.Observe(model, history, tools, 100, 130);
+        var (_, record) = usage.Record();
+        var expected = ContextUsage.Fingerprint(JsonValues.Serialize(tools) + "\n" + JsonValues.Serialize(history));
+        Assert.AreEqual(expected, JsonValues.ParseObject(record).GetString("prefix"));
+        history.AddNode(new JsonObject { ["role"] = "tool", ["content"] = "fixture result" });
+        Assert.AreEqual(150, usage.Forecast(model, history, tools, 120));
+        history[0]!["content"] = "changed";
+        Assert.AreEqual(120, usage.Forecast(model, history, tools, 120));
+        Assert.AreEqual(stored, session.Db.Get(AgentRun.Batch));
+        run.End(AgentRun.TerminalStatus.Completed);
+    }
+
     private static void SeedLegacyDeferredReceipt(MemoryDb db, JsonObject call)
     {
         call["deferred"] = true;
@@ -283,7 +313,6 @@ public sealed class AgentRuntimeTests
     [DataRow("plugin")]
     [DataRow("temporary")]
     [DataRow("model-help")]
-    [DataRow("title")]
     [DataRow("media-description")]
     [DataRow("plugin-generation")]
     public async Task EachRoleRefreshesSkillsAndEmitsTheSameDeltaBeforeTheNextRequest(string role)
@@ -518,7 +547,7 @@ public sealed class AgentRuntimeTests
     [DataRow("fetch")]
     [DataRow("plugin")]
     [DataRow("temporary")]
-    [DataRow("title")]
+    [DataRow("model-help")]
     [DataRow("plugin-generation")]
     public async Task CancelledStreamingReplyIsAvailableToTheNextRequest(string role)
     {

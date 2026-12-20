@@ -14,9 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -69,18 +74,41 @@ class BottomBarsDeviceTest {
     private fun input() = compose.onNodeWithTag("composer")
     private fun snapshot(name: String) = compose.onRoot().captureBottomBar(name)
 
+    private fun assertReplyContrast(text: String) {
+        val reply = compose.onNodeWithText(text).assertIsDisplayed()
+        val pixels = reply.captureToImage().toPixelMap()
+        var darkest = 1f
+        var lightest = 0f
+        for (y in 0 until pixels.height) {
+            for (x in 0 until pixels.width) {
+                val luminance = pixels[x, y].luminance()
+                darkest = minOf(darkest, luminance)
+                lightest = maxOf(lightest, luminance)
+            }
+        }
+        assertTrue("The Agent reply must have readable text contrast", (lightest + .05f) / (darkest + .05f) >= 4.5f)
+    }
+
     private fun assertComposerLayout(withModels: Boolean = true, allowInlineActions: Boolean = false) {
-        val card = bounds("composer-card")
-        val field = bounds("composer")
-        val actions = bounds("composer-actions")
-        val send = bounds("send")
+        val tags = setOf("composer-card", "composer", "composer-actions", "send", "agent-models")
+        val nodes = compose.onAllNodes(SemanticsMatcher("Composer layout") {
+            it.config.getOrNull(SemanticsProperties.TestTag) in tags
+        }).fetchSemanticsNodes()
+        // The system IME can move between separate synchronized queries. Measure all controls together.
+        val layout = compose.runOnIdle {
+            nodes.associate { it.config[SemanticsProperties.TestTag] to it.boundsInRoot }
+        }
+        val card = layout.getValue("composer-card")
+        val field = layout.getValue("composer")
+        val actions = layout.getValue("composer-actions")
+        val send = layout.getValue("send")
         assertTrue("The message field and action row must stay separate: $field / $actions",
             field.bottom <= actions.top + 1 || allowInlineActions && !field.overlaps(actions))
         assertTrue("Send button must remain inside the card: $send / $card",
             send.left >= card.left && send.right <= card.right && send.bottom <= card.bottom)
         assertTrue("Message field must have a usable height: $field", field.height >= with(compose.density) { 40.dp.toPx() })
         if (withModels) {
-            val models = bounds("agent-models")
+            val models = layout.getValue("agent-models")
             assertTrue("Model pickers must not overlap the input field", models.top >= field.bottom - 1)
             assertTrue("Model pickers must share the buttons' row without overlapping Send",
                 kotlin.math.abs(models.center.y - send.center.y) <= 1 && !models.overlaps(send))
@@ -93,6 +121,7 @@ class BottomBarsDeviceTest {
         var state by mutableStateOf(chat.copy(chatId = ""))
         var systemOnly by mutableStateOf<Boolean?>(null)
         var compact by mutableStateOf(false)
+        var darkTheme by mutableStateOf(true)
         val snackbar = SnackbarHostState()
         lateinit var scope: CoroutineScope
         compose.runOnIdle { compose.activity.configureMiniRPWindow() }
@@ -103,7 +132,7 @@ class BottomBarsDeviceTest {
                 LocalDensity provides if (compact) Density(density.density, 1.6f) else density,
                 LocalLayoutDirection provides if (compact) LayoutDirection.Rtl else LayoutDirection.Ltr,
             ) {
-                MiniRPTheme(darkTheme = true) {
+                MiniRPTheme(darkTheme = darkTheme) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         val frame = if (compact) Modifier.width(280.dp).fillMaxHeight() else Modifier.fillMaxSize()
                         Box(frame) {
@@ -171,21 +200,29 @@ class BottomBarsDeviceTest {
         assertTrue(bounds("composer-attachments").bottom <= bounds("composer").top + 1)
         snapshot("chat-file")
 
-        val preset = chat.copy(blocks = listOf(TraceBlock("preset-reply", agent = "preset", content =
-            "你好，我会帮你搭建这个预设。先聊一聊你想创造怎样的世界？")))
+        val presetReply = "你好，我会帮你搭建这个预设。先聊一聊你想创造怎样的世界？"
+        val preset = chat.copy(blocks = listOf(TraceBlock("preset-reply", agent = "preset", content = presetReply)))
         compose.runOnIdle { role = AgentRole.Preset; state = preset.copy(presetSetupPending = true) }
         assertComposerLayout()
+        assertReplyContrast(presetReply)
         snapshot("preset-setup")
         compose.runOnIdle { state = preset }
         assertComposerLayout()
+        assertReplyContrast(presetReply)
         snapshot("preset-editor")
 
+        val worldReply = "世界状态已更新。"
         compose.runOnIdle {
             role = AgentRole.World
-            state = chat.copy(blocks = listOf(TraceBlock("world-reply", agent = "env", content = "世界状态已更新。")))
+            state = chat.copy(blocks = listOf(TraceBlock("world-reply", agent = "env", content = worldReply)))
         }
         assertComposerLayout()
+        assertReplyContrast(worldReply)
         snapshot("world-agent")
+        compose.runOnIdle { darkTheme = false }
+        assertReplyContrast(worldReply)
+        snapshot("world-agent-light")
+        compose.runOnIdle { darkTheme = true }
 
         compose.runOnIdle { role = AgentRole.Chat; state = chat; systemOnly = true }
         assertComposerLayout()

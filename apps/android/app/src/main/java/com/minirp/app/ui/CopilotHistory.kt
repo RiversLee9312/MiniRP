@@ -64,7 +64,7 @@ internal fun CopilotHistorySheet(
             { if (details != null) ConversationInfoButton(details.conversation) }, close)
         if (blocks.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (loading) CircularProgressIndicator()
+                if (loading) LoadingStatus(stringResource(R.string.agent_session_loading), Modifier.padding(16.dp))
                 else if (failed) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(R.string.ensemble_trace_load_failed))
                     TextButton(onClick = page::retry) { Text(stringResource(R.string.retry)) }
@@ -73,7 +73,7 @@ internal fun CopilotHistorySheet(
         } else {
             if (failed) TextButton(onClick = page::retry, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text(stringResource(R.string.retry))
-            } else if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (loading) LoadingStatus(stringResource(R.string.agent_session_loading), Modifier.padding(8.dp), compact = true)
             TraceLog(blocks, expandThoughts = false, modifier = Modifier.weight(1f).fillMaxWidth().testTag("copilot-history-list"),
                 list = list, displayAssets = displayAssets, loadThumbnail = loadThumbnail, expandActivity = trace, historyKey = trace,
                 onReplyDetails = details?.reply,

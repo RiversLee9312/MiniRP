@@ -131,7 +131,6 @@
     <string name="reset">Скинути</string>
     <string name="search_agent">Пошук</string>
     <string name="fetch_agent">Субагент браузера</string>
-    <string name="title_model">Генерування заголовків</string>
     <string name="model_help_title">Що це?</string>
     <string name="model_help_intro">Запитайте про будь-яке налаштування моделі. Цей чат тимчасовий.</string>
     <string name="model_help_no_model">Виберіть типову модель чату, щоб ставити запитання.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Попередня гілка</string>
     <string name="next_branch">Наступна гілка</string>
     <string name="branch_position">Гілка %1$d з %2$d</string>
+    <string name="branch_title">Гілка з %1$s</string>
     <string name="branch_chat">Створити гілку звідси</string>
-    <string name="generate_title">Згенерувати назву</string>
     <string name="protocol">Протокол</string>
     <string name="agent_models">Моделі агента</string>
     <string name="available_models">Доступні моделі</string>
@@ -281,6 +280,7 @@
     <string name="copilot_no_scene">Чат не вибрано</string>
     <string name="copilot_no_location">Немає активного розташування</string>
     <string name="copilot_replying">Copilot відповідає…</string>
+    <string name="ensemble_reading_animation">Анімація читання в груповому режимі</string>
     <string name="room_reading_speed">Швидкість читання</string>
     <string name="room_reading_sample">Вогні станції мерехтять, коли тихий потяг під’їжджає до платформи.</string>
     <string name="copilot_selecting_chat">Copilot вибирає чат…</string>

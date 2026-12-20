@@ -15,7 +15,7 @@ def hot_caches():
             elif isinstance(statement, ast.ImportFrom):
                 __import__(statement.module, fromlist=[alias.name for alias in statement.names])
 
-    # Cold compilation is especially expensive under ARM-to-x86 emulation.
+    # Keep the bytecode used by startup and the frequently used guest tools.
     for name in ("asyncio", "sqlite3", "ssl", "zipfile", "pip", "urllib.request"):
         __import__(name)
     return {getattr(module, "__cached__", None) for module in sys.modules.values()}

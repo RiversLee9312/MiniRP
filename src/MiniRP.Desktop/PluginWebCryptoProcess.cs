@@ -30,7 +30,7 @@ internal sealed class PluginWebCryptoProcess : IDisposable
         info.Environment.Remove("NODE_PATH");
         info.ArgumentList.Add("-e");
         info.ArgumentList.Add(run.Replace("CREATE_PROVIDER", provider, StringComparison.Ordinal));
-        process = Process.Start(info) ?? throw new IOException("Could not start the Web Crypto provider.");
+        process = DesktopProcess.Start(info) ?? throw new IOException("Could not start the Web Crypto provider.");
         process.BeginErrorReadLine();
     }
 

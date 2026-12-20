@@ -19,4 +19,4 @@ Queued operations return `request`. Use `api.Sessions.watchCommand({request})` t
 
 如果外掛使用輔助函式，請開啟 `sdk-runtime` 資產，透過已授權的 ContainerFS 和 Assets 介面把位元組複製到 `lib/minirp-sdk.mjs`。使用 `.mjs` 入口時從 `./lib/minirp-sdk.mjs` 匯入。內建模組沒有外部依賴。
 
-需要在本地檢查 TypeScript 型別時，可在 `api.Storage.getContainer('workspace')` 返回的工作區內使用 `api.Assets.write`。把上述檔案依次儲存為 `index.d.ts`、`index.js`、`manifest.schema.json`、`package.json`，放在專案的同一 SDK 目錄下。型別檢查檔案應留在外掛草稿之外。
+需要在本地檢查 TypeScript 型別時，可在 `api.Storage.getContainer('workspace')` 返回的工作區內使用 `api.Assets.openWrite`。把上述檔案依次儲存為 `index.d.ts`、`index.js`、`manifest.schema.json`、`package.json`，放在專案的同一 SDK 目錄下。型別檢查檔案應留在外掛草稿之外。

@@ -27,6 +27,7 @@ internal sealed class RoomPacing
     private Action<bool>? pauseObserver;
     private Timer? readingTimer;
     private bool reportedPause;
+    private bool ensembleReadingAnimation = true;
 
     internal JsonObject? EnvironmentQuestion => world.RoomInfo["_room_question"] as JsonObject;
     internal JsonObject? Question => EnvironmentQuestion ??
@@ -51,7 +52,7 @@ internal sealed class RoomPacing
             Changed();
         }
     }
-    private long RemainingResponseReading => world.CopilotEnabled
+    private long RemainingResponseReading => ReadingAnimationEnabled && world.CopilotEnabled
         ? (world.RoomInfo["_copilot"]?["status_read_until_ms"]?.GetValue<long>() ?? 0) - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         : 0;
     internal bool IsPaused
@@ -59,6 +60,44 @@ internal sealed class RoomPacing
         get { lock (world.RoomGate) return Paused(copilotResponse: false) || network.PausesRoom; }
     }
     internal int ReadingSpeed { get; set; } = DefaultReadingSpeed;
+    internal bool ReadingAnimationEnabled => !IsEnsemble || Volatile.Read(ref ensembleReadingAnimation);
+
+    internal bool ConfigureReading(int speed, bool enabled)
+    {
+        lock (world.RoomGate)
+        {
+            ReadingSpeed = speed;
+            if (ensembleReadingAnimation == enabled) return false;
+            Volatile.Write(ref ensembleReadingAnimation, enabled);
+            if (!IsEnsemble) return false;
+            if (!enabled)
+            {
+                reveals.Clear();
+                revealUntil = 0;
+                ClearQuestionTiming(EnvironmentQuestion);
+                if (world.RoomInfo["_copilot"] is JsonObject status)
+                {
+                    status.Remove("status_reveal_ms");
+                    status.Remove("status_read_until_ms");
+                    ClearQuestionTiming(status["question"] as JsonObject);
+                }
+            }
+            Changed();
+            return true;
+        }
+    }
+
+    private static void ClearQuestionTiming(JsonObject? question)
+    {
+        if (question is null) return;
+        question.Remove("reveal_ms");
+        question.Remove("_reveal_started_ms");
+        foreach (var option in question.GetArray("options").OfType<JsonObject>())
+        {
+            option.Remove("label_reveal_ms");
+            option.Remove("description_reveal_ms");
+        }
+    }
 
     internal void Activate()
     {
@@ -132,7 +171,7 @@ internal sealed class RoomPacing
     {
         lock (world.RoomGate)
         {
-            if (text.Length == 0) return 0;
+            if (text.Length == 0 || !ReadingAnimationEnabled) return 0;
             var milliseconds = RevealDuration(text);
             var now = Environment.TickCount64;
             foreach (var expired in reveals.Where(entry => entry.Value.Started + entry.Value.Duration <= now).Select(entry => entry.Key).ToArray())
@@ -151,7 +190,7 @@ internal sealed class RoomPacing
     {
         lock (world.RoomGate)
         {
-            if (reveals.TryGetValue(block.GetString("id"), out var reveal) &&
+            if (ReadingAnimationEnabled && reveals.TryGetValue(block.GetString("id"), out var reveal) &&
                 Environment.TickCount64 - reveal.Started is var elapsed && elapsed < reveal.Duration)
             {
                 block["reveal_ms"] = reveal.Duration;
@@ -161,7 +200,7 @@ internal sealed class RoomPacing
         }
     }
 
-    internal int RevealDuration(string text) => text.Length == 0 ? 0 :
+    internal int RevealDuration(string text) => text.Length == 0 || !ReadingAnimationEnabled ? 0 :
         Math.Max(180, (int)(1000L * new StringInfo(text).LengthInTextElements / ReadingSpeed));
 
     internal Task WaitForRoom(CancellationToken token, bool copilotResponse = false, bool environment = false,
@@ -199,13 +238,13 @@ internal sealed class RoomPacing
         if (copilotResponse && (effect == Effect.Question || effect is (Effect.Story or Effect.Post) && !ResponsePending) &&
             (remaining = RemainingResponseReading) > 0) return remaining;
         // Each update waits for the preceding text to appear. The reading grace period still paces the room.
-        if (effect == Effect.Status && world.RoomInfo["_copilot"] is JsonObject status && IsDetailed(status))
+        if (ReadingAnimationEnabled && effect == Effect.Status && world.RoomInfo["_copilot"] is JsonObject status && IsDetailed(status))
         {
             var started = status["status_started_ms"]?.GetValue<long>() ?? 0;
             return Math.Max(0, started + status.GetInt32("status_reveal_ms") - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         }
         // Showing a message only paces the next public post. Other work can continue.
-        return effect == Effect.Post ? Math.Max(0, revealUntil - Environment.TickCount64) : 0;
+        return ReadingAnimationEnabled && effect == Effect.Post ? Math.Max(0, revealUntil - Environment.TickCount64) : 0;
     }
 
     private async Task Wait(CancellationToken token, bool copilotResponse, bool environment, Effect effect = Effect.None,
@@ -270,7 +309,7 @@ internal sealed class RoomPacing
             if (label.Length is 0 or > 160 || description.Length > 400 || !labels.Add(label))
                 throw new ArgumentException("Provide distinct short choice labels and optional descriptions.");
             var choice = new JsonObject { ["label"] = label, ["description"] = description };
-            if (IsEnsemble)
+            if (IsEnsemble && ReadingAnimationEnabled)
             {
                 choice["label_reveal_ms"] = RevealDuration(label);
                 choice["description_reveal_ms"] = RevealDuration(description);
@@ -280,7 +319,7 @@ internal sealed class RoomPacing
         text = QuestionPrompt(text, choices);
         var question = new JsonObject { ["id"] = WorkspaceIds.New(), ["question"] = text,
             ["options"] = choices, ["conversation"] = conversation };
-        if (IsEnsemble)
+        if (IsEnsemble && ReadingAnimationEnabled)
         {
             question["reveal_ms"] = RevealDuration(text);
             question["_reveal_started_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

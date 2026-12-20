@@ -43,18 +43,5 @@
   border-radius: 18px;
   background: var(--surface-highest);
 }
-.room-network-spinner {
-  display: inline-block;
-  width: .85em;
-  height: .85em;
-  margin-inline-end: .5em;
-  border: 2px solid currentColor;
-  border-inline-end-color: transparent;
-  border-radius: 50%;
-  animation: room-reconnect-motion .75s linear infinite;
-}
 .copilot-retry-readiness { display: block; margin-inline: auto; }
 .room-thinking-avatar .symbol { font-size: 15px; }
-@keyframes room-reconnect-motion { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .room-network-spinner { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .copilot-response-placeholder { animation: none; } }

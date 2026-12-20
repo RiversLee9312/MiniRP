@@ -7,5 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/MiniRP.Core/MiniRP.Core.csproj" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <InternalsVisibleTo Include="MiniRP.Core.Tests" />
   </ItemGroup>
 </Project>

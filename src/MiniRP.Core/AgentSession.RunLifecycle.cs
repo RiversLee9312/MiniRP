@@ -29,7 +29,7 @@ public sealed partial class AgentSession
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct, foregroundToken);
         ct = lifetime.Token;
         await turns.WaitAsync(ct);
-        var path = Db.Path == ":memory:" ? null : Path.GetFullPath(Db.Path);
+        var path = Db.Path == ":memory:" ? null : HostFilePath.Key(Db.Path);
         if (path is not null && !RunningSessions.TryAdd(path, this))
         {
             turns.Release();
@@ -102,7 +102,11 @@ public sealed partial class AgentSession
                 finally
                 {
                     if (HookBus is not null) HookBus.AgentHookPublished -= WakeOnHook;
-                    try { run.End(status); }
+                    try
+                    {
+                        try { run.End(status); }
+                        finally { run.CloseCodeVm(); }
+                    }
                     finally
                     {
                         ActiveRun = null;

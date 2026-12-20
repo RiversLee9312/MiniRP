@@ -11,7 +11,7 @@ import {
   regeneratedTitle,
   longManualTitle,
   titleRequests,
-  planTitle,
+  automaticTitleRequests,
   verifyTravel,
   configuredChatRequest,
   quotedModelRequest,
@@ -21,6 +21,23 @@ import {
 export async function verifyChatComposer(page, settings, presetSession) {
   const { preferences, behavior, themeChoice, libraryToggle } = settings;
   const { send, message, stop, reloadWithVisibleOwner, composerModels, homeTitle } = presetSession;
+  const more = page.locator(".toolbar-actions").getByRole("button", { name: "More options", exact: true });
+  const actions = page.getByRole("menu", { name: "More options", exact: true });
+  async function nameUsingEnvAgent(prompt, name) {
+    await more.click();
+    await actions.getByRole("menuitem", { name: "World", exact: true }).click();
+    await page.getByRole("heading", { name: "World", exact: true, level: 1 }).waitFor();
+    const envRequest = page.waitForRequest(request => request.url().endsWith("/api/command") &&
+      request.postDataJSON()?.op === "message" && request.postDataJSON()?.agent === "env");
+    await message.fill(prompt);
+    await message.press("Enter");
+    await envRequest;
+    await page.locator(".transcript").getByText("The room title is saved.", { exact: true }).last().waitFor();
+    await stop.waitFor({ state: "hidden" });
+    await page.locator(".toolbar-title").getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("heading", { name, level: 1 }).waitFor();
+    await page.locator(".sidebar").getByRole("button", { name, exact: true }).waitFor();
+  }
   await page.setViewportSize({ width: 400, height: 720 });
   const chatModel = composerModels.getByRole("button", { name: /^Chat · / });
   assert.equal(await chatModel.locator(".composer-model-label > small").count(), 1);
@@ -113,16 +130,22 @@ export async function verifyChatComposer(page, settings, presetSession) {
     assert.ok(await dialog.locator(".dialog-content").evaluate(box => box.scrollWidth <= box.clientWidth + 1));
   } });
   await verifyDetails(page, "chat");
+  assert.equal(await page.getByRole("heading", { name: "Hello from the desktop test.", exact: true, level: 1 }).count(), 0);
+  assert.equal(await page.locator(".sidebar").getByRole("button", { name: "Hello from the desktop test.", exact: true }).count(), 0);
   await page.locator(".toolbar-rename").click();
-  planTitle(generatedTitle);
-  await page.getByRole("dialog", { name: "Chat settings", exact: true }).getByRole("button", { name: "Generate title" }).click();
+  const rename = page.getByRole("dialog", { name: "Chat settings", exact: true });
+  assert.equal(await rename.getByRole("button", { name: "Generate title" }).count(), 0);
+  await rename.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("heading", { name: generatedTitle, level: 1 }).waitFor();
   await page.locator(".sidebar").getByRole("button", { name: generatedTitle, exact: true }).waitFor();
   assert.equal(titleRequests.length, 1);
-  // Without a title override, the restricted EnvAgent title task uses its world model.
+  assert.equal(automaticTitleRequests.length, 1);
+  // A regular World conversation uses the configured EnvAgent model and its normal Skill catalog.
   assert.equal(titleRequests[0].model, "fixture-model");
   assert.deepEqual(titleRequests[0].tools.map(tool => tool.function.name).sort(), ["activateSkill", "exec", "reset"]);
-  assert.ok(Object.keys(catalog(titleRequests[0])).every(name => ["Library", "WorldState", "Communications"].includes(name)));
+  const worldSkills = catalog(titleRequests[0]);
+  assert.ok(Object.hasOwn(worldSkills, "WorldState") && Object.hasOwn(worldSkills, "Library") && Object.hasOwn(worldSkills, "Storage"));
+  assert.ok(titleRequests[0].messages.some(item => item.role === "system" && String(item.content).includes("managing story and established facts")));
   const chatRequest = await configuredChatRequest.promise;
   assert.equal(chatRequest.model, longModel);
   assert.equal(chatRequest.effort, "high");
@@ -215,9 +238,7 @@ export async function verifyChatComposer(page, settings, presetSession) {
     await page.waitForFunction(underlay);
   }
   await page.setViewportSize(originalSize);
-  const more = page.locator(".toolbar-actions").getByRole("button", { name: "More options", exact: true });
   await more.press("ArrowDown");
-  const actions = page.getByRole("menu", { name: "More options", exact: true });
   await actions.getByRole("menuitem", { name: "World", exact: true }).waitFor();
   assert.equal(await actions.getByRole("menuitem", { name: "Return to home", exact: true }).count(), 0);
   assert.equal(await actions.getByRole("menuitem", { name: "World", exact: true }).evaluate((item) => item === document.activeElement), true);
@@ -235,12 +256,9 @@ export async function verifyChatComposer(page, settings, presetSession) {
   });
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1200, height: 800 });
-  await page.locator(".toolbar-rename").click();
-  const rename = page.getByRole("dialog", { name: "Chat settings", exact: true });
-  planTitle(regeneratedTitle);
-  await rename.getByRole("button", { name: "Generate title" }).click();
-  await page.getByRole("heading", { name: regeneratedTitle, level: 1 }).waitFor();
+  await nameUsingEnvAgent("Update the room title to the new Arabic topic.", regeneratedTitle);
   assert.equal(titleRequests.length, 2);
+  assert.equal(automaticTitleRequests.length, 1);
   const titledRoom = page.locator(".sidebar").getByRole("button", { name: regeneratedTitle, exact: true });
   assert.equal(await titledRoom.locator(".chat-avatar, img").count(), 0);
   const roomMenu = page.locator(".sidebar").getByRole("button", { name: "More options · " + regeneratedTitle, exact: true });
@@ -282,6 +300,7 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await message.press("Enter");
   assert.equal(Object.hasOwn((await envRequest).postDataJSON(), "stage"), false);
   await page.locator(".transcript").getByText("The next watch has begun.", { exact: true }).waitFor();
+  await stop.waitFor({ state: "hidden" });
   await verifyDetails(page, "env", { reply: true });
   await verifyDetails(page, "env");
   await more.click();
@@ -326,6 +345,8 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await behavior.getByRole("button", { name: "Close", exact: true }).click();
   await stop.click();
   await stop.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: longManualTitle, exact: true, level: 1 }).waitFor();
+  assert.equal(automaticTitleRequests.length, 1);
   const branchUserMessage = page.locator(".user-message[data-branch-message]").filter({ has: page.getByText(quotedMessage, { exact: true }) });
   await branchUserMessage.waitFor();
   assert.equal(await branchUserMessage.getByRole("button", { name: "Edit in a branch" }).count(), 0);

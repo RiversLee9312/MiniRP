@@ -1,0 +1,75 @@
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -23,6 +23,7 @@
+ #include <sched.h>      /* CLONE_*,  */
+ #include <sys/types.h>  /* pid_t, */
+ #include <sys/ptrace.h> /* ptrace(1), PTRACE_*, */
++#include <sys/prctl.h>
+ #include <sys/types.h>  /* waitpid(2), */
+ #include <sys/wait.h>   /* waitpid(2), */
+ #include <sys/utsname.h> /* uname(2), */
+@@ -59,6 +60,10 @@
+ #define SYS_SECCOMP 1
+ #endif
+ 
++#ifndef PTRACE_O_EXITKILL
++#define PTRACE_O_EXITKILL 0x00100000
++#endif
++
+ static bool seccomp_after_ptrace_enter = false;
+ static bool seccomp_ptrace_event_supported = false;
+ 
+@@ -101,6 +106,7 @@
+ 	/* The child installs the seccomp filter, see below.  */
+ 	remember_filtered_sysnums(tracee);
+ 
++	pid_t tracer_pid = getpid();
+ 	pid = fork();
+ 	switch(pid) {
+ 	case -1:
+@@ -108,6 +114,10 @@
+ 		return -errno;
+ 
+ 	case 0: /* child */
++		/* Cover initial launch before the first ptrace stop. Once resumed,
++		 * the mandatory EXITKILL option also protects descendants. */
++		if (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) < 0 || getppid() != tracer_pid)
++			_exit(EXIT_FAILURE);
+ 		/* SIG_IGN survives fork(2) and execve(2), so an ignored
+ 		 * SIGPIPE anywhere above proot is inherited by every
+ 		 * process of the guest: write(2) then fails with EPIPE
+@@ -540,7 +550,7 @@
+ 				PTRACE_O_TRACEVFORKDONE	|
+ 				PTRACE_O_TRACEEXEC	|
+ 				PTRACE_O_TRACECLONE	|
+-				PTRACE_O_TRACEEXIT);
++				PTRACE_O_TRACEEXIT | PTRACE_O_EXITKILL);
+ 
+ 			/* Distinguish some events from others and
+ 			 * automatically trace each new process with
+@@ -808,6 +818,15 @@
+ 			break;
+ 
+ 		case SIGSTOP:
++			/* Set EXITKILL before the initial tracee can execute any
++			 * instructions after its explicit stop. Descendants inherit
++			 * the full options installed during the first syscall stop. */
++			if (tracee->vpid == 1 && !deliver_sigtrap &&
++			    ptrace(PTRACE_SETOPTIONS, tracee->pid, NULL, PTRACE_O_EXITKILL) < 0) {
++				note(tracee, ERROR, SYSTEM, "ptrace(PTRACE_O_EXITKILL)");
++				kill(tracee->pid, SIGKILL);
++				exit(EXIT_FAILURE);
++			}
+ 			/* Stop this tracee until PRoot has received
+ 			 * the EVENT_*FORK|CLONE notification.  */
+ 			if (tracee->exe == NULL) {
+--- a/src/extension/ashmem_memfd/ashmem_memfd.c
++++ b/src/extension/ashmem_memfd/ashmem_memfd.c
+@@ -1,6 +1,7 @@
+ #if defined(__ANDROID__) || defined(__BIONIC__)
+ 
+ #include <stdlib.h>
++#include <string.h>
+ #include <signal.h>
+ #include <unistd.h>
+ #include <sys/syscall.h>  /* __NR_memfd_create,  */

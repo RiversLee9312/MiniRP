@@ -154,6 +154,7 @@ internal static partial class RoomLibrary
         ValidateHistory(room);
         AgentMessageAttachments.MigrateStoredRoom(room);
         var path = Location(jsonPath);
+        var persistentFacts = File.Exists(RoomFacts.Location(Path.ChangeExtension(jsonPath, null)));
         if (File.Exists(path))
         {
             using var db = new LibraryDb(path, true);
@@ -161,7 +162,7 @@ internal static partial class RoomLibrary
             var old = Head(db);
             if (old.GetInt32("assetUrlFormat") == 0 && HasLegacyAttachmentUrls(db, old))
                 PreserveAssetUrlMigration(path, db);
-            return Save(db, room, old);
+            return Save(db, room, old, persistentFacts);
         }
         var temporary = path + "." + JsonValues.NewId() + ".tmp";
         try
@@ -182,7 +183,7 @@ internal static partial class RoomLibrary
                 // Stored pages are internal records. The searchable agent history is
                 // indexed already, and transcript retrieval only uses ordinal keys.
                 foreach (var store in Stores) db.CreateStore(store, new() { ["skipFullText"] = true });
-                written = Save(db, room, new());
+                written = Save(db, room, new(), persistentFacts);
             }
             if (File.Exists(jsonPath))
             {
@@ -196,7 +197,7 @@ internal static partial class RoomLibrary
         finally { File.Delete(temporary); }
     }
 
-    private static (string Revision, RoomLibraryView[] Changes, string[] ChatChanges) Save(LibraryDb db, JsonObject room, JsonObject old)
+    private static (string Revision, RoomLibraryView[] Changes, string[] ChatChanges) Save(LibraryDb db, JsonObject room, JsonObject old, bool persistentFacts)
     {
         var info = new JsonObject();
         foreach (var pair in room)
@@ -257,7 +258,7 @@ internal static partial class RoomLibrary
             }
         }
         var revision = WorkspaceIds.New();
-        var changes = CommitChanges(db, old.GetObject("room"), info, revision);
+        var changes = CommitChanges(db, old.GetObject("room"), info, revision, persistentFacts);
         var chatChanges = CommitChatChanges(db, room, revision);
         db.Put("head", "current", head);
         db.Put("head", "revision", revision);

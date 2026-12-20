@@ -1,8 +1,11 @@
 package com.minirp.app
 
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager.LayoutParams
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -16,6 +19,7 @@ import kotlinx.coroutines.launch
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.OpenUiWarmPool
 import com.minirp.app.ui.MiniRP
+import com.minirp.app.ui.configureEdgeToEdgeBars
 
 class MainActivity : AppCompatActivity() {
     private val openUiPages by lazy { OpenUiWarmPool(this) }
@@ -52,7 +56,13 @@ class MainActivity : AppCompatActivity() {
 
 @Suppress("DEPRECATION") // adjustResize supplies the IME insets to edge-to-edge windows on older Android versions.
 internal fun ComponentActivity.configureMiniRPWindow() {
-    enableEdgeToEdge()
+    val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    // The Compose surfaces already draw underneath the system bars. Use transparent
+    // navigation styles so Android does not add a nearly opaque three-button scrim.
+    val navigationStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+        else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+    enableEdgeToEdge(navigationBarStyle = navigationStyle)
+    window.configureEdgeToEdgeBars()
     val mode = window.attributes.softInputMode
     if (mode and LayoutParams.SOFT_INPUT_MASK_ADJUST != LayoutParams.SOFT_INPUT_ADJUST_RESIZE) {
         window.setSoftInputMode((mode and LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or LayoutParams.SOFT_INPUT_ADJUST_RESIZE)

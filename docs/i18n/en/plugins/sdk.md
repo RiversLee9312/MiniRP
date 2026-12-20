@@ -15,7 +15,7 @@ Use these files from the running app when you need types, a manifest template or
 
 If your plugin uses helpers, open the sdk-runtime Asset and copy its bytes to lib/minirp-sdk.mjs using the authorized ContainerFS and Assets APIs.
 With an .mjs entry, import the helpers from ./lib/minirp-sdk.mjs. The bundled module has no external dependencies.
-For an optional local TypeScript check, use api.Assets.write in api.Storage.getContainer('workspace') to save the files as index.d.ts, index.js,
+For an optional local TypeScript check, use api.Assets.openWrite in api.Storage.getContainer('workspace') to save the files as index.d.ts, index.js,
 manifest.schema.json and package.json in the same SDK directory inside your project. Keep the type-checking files outside the plugin draft.
 
 <!-- doc-languages -->

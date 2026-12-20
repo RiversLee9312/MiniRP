@@ -28,50 +28,60 @@ function paintContrast(context, pane, media, heading) {
   const xScale = width / viewport.width;
   const yScale = height / viewport.height;
   const range = document.createRange();
-  let blackFailure = 0;
-  let whiteFailure = 0;
-  let advantage = 0;
-  let sampled = false;
-  for (const headingText of heading.querySelectorAll(".preset-home-caption, .home-preset-name")) {
-    range.selectNodeContents(headingText);
-    for (const rect of range.getClientRects()) {
-      if (!rect.width || !rect.height || rect.bottom <= viewport.top || rect.top >= viewport.bottom ||
-          rect.right <= viewport.left || rect.left >= viewport.right) continue;
-      sampled = true;
-      const left = clamp(Math.floor((rect.left - viewport.left) * xScale), 0, width - 1);
-      const right = clamp(Math.ceil((rect.right - viewport.left) * xScale), left + 1, width);
-      const top = clamp(Math.floor((rect.top - viewport.top) * yScale), 0, height - 1);
-      const bottom = clamp(Math.ceil((rect.bottom - viewport.top) * yScale), top + 1, height);
-      let blackMisses = 0;
-      let whiteMisses = 0;
-      for (let y = top; y < bottom; y++) {
-        for (let x = left; x < right; x++) {
-          const pixel = (y * width + x) * 4;
-          const level = .05 + .2126 * linearRgb[pixels[pixel]] +
-            .7152 * linearRgb[pixels[pixel + 1]] + .0722 * linearRgb[pixels[pixel + 2]];
-          const black = level / .05;
-          const white = 1.05 / level;
-          if (black < 3) blackMisses++;
-          if (white < 3) whiteMisses++;
-          advantage += black - white;
+  function textContrast(selector, minimum) {
+    let blackFailure = 0;
+    let whiteFailure = 0;
+    let advantage = 0;
+    let sampled = false;
+    for (const text of heading.querySelectorAll(selector)) {
+      range.selectNodeContents(text);
+      for (const rect of range.getClientRects()) {
+        if (!rect.width || !rect.height || rect.bottom <= viewport.top || rect.top >= viewport.bottom ||
+            rect.right <= viewport.left || rect.left >= viewport.right) continue;
+        sampled = true;
+        const left = clamp(Math.floor((rect.left - viewport.left) * xScale), 0, width - 1);
+        const right = clamp(Math.ceil((rect.right - viewport.left) * xScale), left + 1, width);
+        const top = clamp(Math.floor((rect.top - viewport.top) * yScale), 0, height - 1);
+        const bottom = clamp(Math.ceil((rect.bottom - viewport.top) * yScale), top + 1, height);
+        let blackMisses = 0;
+        let whiteMisses = 0;
+        for (let y = top; y < bottom; y++) {
+          for (let x = left; x < right; x++) {
+            const pixel = (y * width + x) * 4;
+            const level = .05 + .2126 * linearRgb[pixels[pixel]] +
+              .7152 * linearRgb[pixels[pixel + 1]] + .0722 * linearRgb[pixels[pixel + 2]];
+            const black = level / .05;
+            const white = 1.05 / level;
+            if (black < minimum) blackMisses++;
+            if (white < minimum) whiteMisses++;
+            advantage += black - white;
+          }
         }
+        const area = (right - left) * (bottom - top);
+        blackFailure = Math.max(blackFailure, blackMisses / area);
+        whiteFailure = Math.max(whiteFailure, whiteMisses / area);
       }
-      const area = (right - left) * (bottom - top);
-      blackFailure = Math.max(blackFailure, blackMisses / area);
-      whiteFailure = Math.max(whiteFailure, whiteMisses / area);
     }
+    if (!sampled) return null;
+    // Protect the least readable line first, then use average contrast to break a tie.
+    const black = blackFailure < whiteFailure || blackFailure === whiteFailure && advantage >= 0;
+    return { ink: black ? "black" : "white", failure: Math.min(blackFailure, whiteFailure),
+      halo: `rgb(${black ? "255 255 255" : "0 0 0"} / 80%)` };
   }
-  if (!sampled) return;
-  // Protect the least readable line first, then use average contrast to break a tie.
-  const black = blackFailure < whiteFailure || blackFailure === whiteFailure && advantage >= 0;
-  const ink = black ? "black" : "white";
-  const halo = Math.min(blackFailure, whiteFailure) > .10
-    ? `0 0 24px rgb(${black ? "255 255 255" : "0 0 0"} / 80%)` : "none";
-  heading.style.setProperty("--home-title-ink", ink);
-  heading.style.setProperty("--home-title-halo", halo);
+  const title = textContrast(".preset-home-caption, .home-preset-name", 4.5);
+  if (title) {
+    heading.style.setProperty("--home-title-ink", title.ink);
+    heading.style.setProperty("--home-title-halo", title.failure > .10 ? `0 0 24px ${title.halo}` : "none");
+  }
+  // The smaller guidance can sit on a different part of the wallpaper from the heading.
+  const detail = textContrast(".preset-home-detail", 4.5);
+  if (detail) {
+    heading.style.setProperty("--home-detail-ink", detail.ink);
+    heading.style.setProperty("--home-detail-backdrop", detail.failure > 0 ? detail.halo : "transparent");
+  }
 }
 
-export function useWallpaperContrast(heading, wallpaper, theme, caption, title) {
+export function useWallpaperContrast(heading, wallpaper, theme, caption, title, detail) {
   useLayoutEffect(() => {
     if (!heading.current || !wallpaper) return;
     const node = heading.current;
@@ -117,7 +127,7 @@ export function useWallpaperContrast(heading, wallpaper, theme, caption, title) 
       scroll.removeEventListener("scroll", schedule);
       scroll.removeEventListener("animationend", schedule);
     };
-  }, [heading, wallpaper, theme, caption, title]);
+  }, [heading, wallpaper, theme, caption, title, detail]);
 }
 
 function AnimatedWallpaper({ animation, onReady, onFailure, hidden }) {

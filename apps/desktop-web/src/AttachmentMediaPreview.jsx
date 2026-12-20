@@ -1,3 +1,4 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useEffect, useRef, useState } from "react";
 import { Icon, IconButton, Select, Slider } from "./ui.jsx";
 
@@ -16,12 +17,21 @@ export default function AttachmentMediaPreview({ src, name, video, t, onError })
   const [volume, setVolume] = useState(1);
   const [speed, setSpeed] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [buffering, setBuffering] = useState(false);
   const { position, duration, playing } = playback;
   function update(element) {
     setPlayback({ position: element.currentTime, duration: Number.isFinite(element.duration) ? element.duration : 0,
       playing: !element.paused && !element.ended });
   }
-  const changed = (event) => update(event.currentTarget);
+  const changed = (event) => {
+    if (event.currentTarget.readyState >= 1) setReady(true);
+    update(event.currentTarget);
+  };
+  const resumed = (event) => {
+    setBuffering(false);
+    changed(event);
+  };
   const seekable = duration > 0;
   const Media = video ? "video" : "audio";
   useEffect(() => {
@@ -32,11 +42,14 @@ export default function AttachmentMediaPreview({ src, name, video, t, onError })
     return () => document.removeEventListener("fullscreenchange", change);
   }, [video]);
 
-  return <div ref={frame} className={video ? "media-preview-video" : "media-preview-audio"}>
+  return <div ref={frame} className={video ? "media-preview-video" : "media-preview-audio"} data-loading={!ready || undefined}>
     <Media ref={media} src={src} preload="metadata" aria-label={name} playsInline={video || undefined}
       onLoadedMetadata={changed} onDurationChange={changed} onTimeUpdate={changed} onPlay={changed}
-      onPause={changed} onEnded={changed} onError={onError} />
-    <div className="audio-preview">
+      onWaiting={event => setBuffering(!event.currentTarget.paused)} onPlaying={resumed}
+      onPause={resumed} onEnded={resumed} onError={onError} />
+    {!ready && <LoadingStatus title={t("attachment_loading")} />}
+    {ready && buffering && <LoadingStatus title={t("attachment_loading")} compact className="media-buffering-status" />}
+    {ready && <div className="audio-preview">
       <button type="button" className="filled audio-preview-play" aria-label={t(playing ? "audio_pause" : "audio_play")}
         onClick={() => { const element = media.current; if (element.paused) void element.play().catch(onError); else element.pause(); }}>
         {playing ? <span className="audio-preview-pause" aria-hidden="true" /> : <Icon name="play_arrow" />}
@@ -71,6 +84,6 @@ export default function AttachmentMediaPreview({ src, name, video, t, onError })
           </span>
         </IconButton>}
       </div>}
-    </div>
+    </div>}
   </div>;
 }

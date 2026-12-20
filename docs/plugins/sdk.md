@@ -19,4 +19,4 @@
 
 如果插件使用辅助函数，请打开 `sdk-runtime` 资产，通过已授权的 ContainerFS 和 Assets 接口把字节复制到 `lib/minirp-sdk.mjs`。使用 `.mjs` 入口时从 `./lib/minirp-sdk.mjs` 导入。内置模块没有外部依赖。
 
-需要在本地检查 TypeScript 类型时，可在 `api.Storage.getContainer('workspace')` 返回的工作区内使用 `api.Assets.write`。把上述文件依次保存为 `index.d.ts`、`index.js`、`manifest.schema.json`、`package.json`，放在项目的同一 SDK 目录下。类型检查文件应留在插件草稿之外。
+需要在本地检查 TypeScript 类型时，可在 `api.Storage.getContainer('workspace')` 返回的工作区内使用 `api.Assets.openWrite`。把上述文件依次保存为 `index.d.ts`、`index.js`、`manifest.schema.json`、`package.json`，放在项目的同一 SDK 目录下。类型检查文件应留在插件草稿之外。

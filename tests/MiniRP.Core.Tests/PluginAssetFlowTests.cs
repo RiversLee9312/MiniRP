@@ -462,7 +462,7 @@ public sealed class PluginAssetFlowTests
                     const results = [];
                     for (const url of Object.values(event.arguments.assets)) {
                       try {
-                        const source = await api.Assets.open(url);
+                        await using source = await api.Assets.openRead(url);
                         const reader = source.body.getReader({mode:"byob"});
                         let length = 0, sum = 0;
                         for (;;) {
@@ -471,12 +471,27 @@ public sealed class PluginAssetFlowTests
                           length += value.byteLength;
                           for (const byte of value) sum += byte;
                         }
+                        reader.releaseLock();
                         results.push(length + ":" + sum);
                       } catch (error) {
                         results.push(error.message === "This asset is restricted to its owner or trusted group."
                           ? "denied" : "error:" + error.message);
                       }
                     }
+                    const fs = api.ContainerFS;
+                    const root = await api.Storage.getContainer("plugin");
+                    const file = await fs.getFile(root, "fixture-stream.txt", {create:true,mime:"text/plain"});
+                    const target = await fs.open(file, ["read","write"]);
+                    try {
+                      await ReadableStream.from(["字", "节"]).pipeThrough(new TextEncoderStream()).pipeTo(await api.Assets.openWrite(target));
+                      const pending = await api.Assets.openWrite(target);
+                      const writer = pending.getWriter();
+                      await writer.write(new Uint8Array([1,2,3]));
+                      await writer.abort();
+                      writer.releaseLock();
+                      await using source = await api.Assets.openRead(target);
+                      if (await toText(source.body) !== "字节") throw new Error("Aborted plugin upload replaced the committed text.");
+                    } finally { await fs.close(target); }
                     await fixtureRecord(api, {scope:"chat",key:"result",content:results.join("|")});
                   }
                 };

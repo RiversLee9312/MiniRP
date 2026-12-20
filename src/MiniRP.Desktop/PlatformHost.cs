@@ -57,10 +57,21 @@ internal sealed class PlatformHost(Action<JsonObject> send, Func<string, byte[]?
                 });
                 return true;
             case "plugin_script":
+                var action = message.GetString("action");
+                var enqueued = action is "load" or "prepare" or "start" or "resume" &&
+                    message["lab_enqueued_us"] is JsonValue trace ? trace.GetValue<long>() : 0;
+                if (enqueued != 0) LabTrace.Record("desktop." + action + "_platform_queue", enqueued);
                 var step = scripts.Prepare(message, takeBinary, writeBinary);
+                var scheduled = enqueued == 0 ? 0 : LabTrace.Begin();
                 Start(message, async token =>
                 {
-                    Reply(message.GetString("id"), new() { ["result"] = await step(token) });
+                    if (scheduled != 0) LabTrace.Record("desktop." + action + "_worker_queue", scheduled);
+                    var started = enqueued == 0 ? 0 : LabTrace.Begin();
+                    var result = await step(token);
+                    if (started != 0) LabTrace.Record("desktop." + action + "_script", started);
+                    var replyStarted = enqueued == 0 ? 0 : LabTrace.Begin();
+                    Reply(message.GetString("id"), new() { ["result"] = result });
+                    if (replyStarted != 0) LabTrace.Record("desktop." + action + "_reply_dispatch", replyStarted);
                 });
                 return true;
             case "plugin_http":
@@ -70,6 +81,11 @@ internal sealed class PlatformHost(Action<JsonObject> send, Func<string, byte[]?
                 return true;
             case "container_runtime":
             case "container_run":
+            case "container_opened":
+            case "container_checkpoint":
+            case "container_published":
+            case "container_stop":
+            case "layerfs_store":
                 Start(message, async token => Reply(message.GetString("id"), new() { ["result"] = await container.Handle(message, token) }));
                 return true;
             case "curl_download":

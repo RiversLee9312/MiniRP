@@ -107,10 +107,11 @@ data class Choice(
     val name: String,
     val contextWindow: Int = 0,
     val maxOutput: Int = 0,
-    val ensemble: Boolean = false,
+    val ensemble: Boolean? = null,
     val inputModalities: List<String>? = null,
     val effortLevels: List<String>? = null,
     val avatar: String = "",
+    val untitledBranch: Boolean = false,
 )
 
 data class ProviderConfig(
@@ -306,6 +307,8 @@ data class ChatState(
     val presetChatHintSeen: Boolean = false,
     val copilotMinimizeHintSeen: Boolean = false,
     val chatName: String = "",
+    val untitledBranch: Boolean = false,
+    val roomEnsemble: Boolean? = null,
     val chatAvatar: String = "",
     val chatId: String = "",
     val conversationViewKey: String = "home",
@@ -329,6 +332,7 @@ data class ChatState(
     val roomNetwork: RoomNetwork = RoomNetwork.Connected,
     val readinessStalled: Boolean = false,
     val readingSpeed: Int = 16,
+    val ensembleReadingAnimation: Boolean = true,
     val providers: List<ProviderConfig> = emptyList(),
     val savedModels: List<SavedModel> = emptyList(),
     val assignments: Map<AgentRole, SavedModel> = emptyMap(),
@@ -418,3 +422,8 @@ data class ChatState(
         ?: configuredAssignment(AgentRole.Preset).takeIf { role == AgentRole.Plugin }
         ?: configuredAssignment(AgentRole.Chat).takeIf { !role.independentModel }
 }
+
+internal fun ChatState.withConversationTitle(preset: String, room: String, name: String): ChatState =
+    if (chatId.isNotEmpty() && this.preset == preset && chatId == room)
+        copy(chatName = name, untitledBranch = untitledBranch && name.isBlank())
+    else this

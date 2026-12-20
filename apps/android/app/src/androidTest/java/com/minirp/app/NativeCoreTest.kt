@@ -104,6 +104,26 @@ class NativeCoreTest {
                             })
                             check("api.Library.transform" in active.getJSONObject(0).getString("description"))
                             code("""
+                                {
+                                    const ripgrep = await api.Skills.open("Ripgrep");
+                                    const assets = await api.Skills.open("Assets");
+                                    if (ripgrep !== api.Ripgrep || assets !== api.Assets) throw new Error("Different Skill clients");
+                                    const descriptor = await api.Skills.inspect("Assets");
+                                    if (api.Actions.stub(descriptor.service) !== assets) throw new Error("Different service client");
+                                    const fs = api.ContainerFS;
+                                    const root = await api.Storage.getContainer("session");
+                                    const file = await fs.getFile(root, "stream-fixture.txt", {create:true, mime:"text/plain"});
+                                    const text = await fs.open(file, ["read", "write"]);
+                                    try {
+                                        await ReadableStream.from(["原", "生 UTF-8"])
+                                            .pipeThrough(new TextEncoderStream()).pipeTo(await assets.openWrite(text));
+                                        const hits = await ripgrep.search({asset:text, pattern:"原生", limit:2});
+                                        if (hits.total !== 1) throw new Error("Missing native Ripgrep match");
+                                        await using source = await assets.openRead(text);
+                                        const value = await toText(source.body);
+                                        if (value !== "原生 UTF-8") throw new Error("Native byte stream changed text");
+                                    } finally { await fs.close(text); }
+                                }
                                 const url = await api.Storage.getLibrary("knowledge");
                                 const entry = (await api.Storage.listLibraries()).libraries.find(item => item.kind === "knowledge");
                                 if (!entry?.modes.includes("watch")) throw new Error("Knowledge observation was not listed.");
@@ -216,7 +236,9 @@ class NativeCoreTest {
                     withTimeout(10_000) { core.events.first { it.optString("kind") == "loaded" } }
                 }
                 core.send(JSONObject().put("op", "select_chat").put("preset", preset))
-                val room = loaded.await().getJSONObject("chat").getString("id")
+                val loadedChat = loaded.await().getJSONObject("chat")
+                val room = loadedChat.getString("id")
+                assertEquals("", loadedChat.getString("name"))
                 val observed = async(start = CoroutineStart.UNDISPATCHED) {
                     var title: String? = null
                     var answer: String? = null
@@ -227,7 +249,10 @@ class NativeCoreTest {
                             kinds.add(kind)
                             when (kind) {
                                 "error" -> error(item.optString("message"))
-                                "title" -> if (item.optString("id") == room) title = item.getString("name")
+                                "title" -> if (item.optString("id") == room) {
+                                    assertEquals(preset, item.getString("preset"))
+                                    title = item.getString("name")
+                                }
                                 "completed" -> if (item.optString("agent") == "env") {
                                     answer = item.getString("text")
                                     assertEquals("The title was saved.", answer)
@@ -891,7 +916,7 @@ class NativeCoreTest {
             val revisions = 32
             val agentDirectory = root.resolve("conversations/$preset/$historyRoom/agents").apply { mkdirs() }
             val sessions = ZipFile(roomFile).use { zip ->
-                listOf("chat", "env", "search", "fetch", "title").mapNotNull { role ->
+                listOf("chat", "env", "search", "fetch").mapNotNull { role ->
                     val entry = zip.getEntry("conversations/$preset/$room/agents/$role.sqlite") ?: return@mapNotNull null
                     agentDirectory.resolve("$role.sqlite").also { file ->
                         zip.getInputStream(entry).use { input -> file.outputStream().use { output -> input.copyTo(output) } }
@@ -1128,7 +1153,7 @@ class NativeCoreTest {
                 core.send(JSONObject().put("op", "configure")
                     .put("provider", JSONObject().put("protocol", "openai")
                         .put("url", providerEndpoint(server.url("/v1").toString())).put("model", "fixture").put("key", "fixture"))
-                    .put("agents", JSONObject().put("title", JSONObject())))
+                    .put("agents", JSONObject().put("env", JSONObject())))
                 core.send(JSONObject().put("op", "select_chat").put("preset", preset))
                 core.send(JSONObject().put("op", "message").put("text", "Verify the station.").put("locale", "zh-Hans"))
                 var arguments: JSONObject? = null
@@ -1390,6 +1415,68 @@ class NativeCoreTest {
     }
 
     @Test
+    fun packagedCoreRepairsAnOldPreviewInAStoredRetryBranch() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val directory = temporary.newFolder()
+        val workspace = directory.resolve("workspace")
+        val preset = UUID.randomUUID().toString()
+        workspace.resolve("presets").apply { mkdirs() }.resolve("$preset.json")
+            .writeText("""{"name":"Legacy title fixture","chat_mode":"ensemble"}""")
+        val rooms = workspace.resolve("conversations/$preset").apply { mkdirs() }
+        val message = "Synthetic conversation material that must never become a branch title."
+        val pollutedName = "Branch of $message"
+        fun createRoom(name: String, source: String? = null, parent: String? = null,
+            withMessage: Boolean = false, ensemble: Boolean? = false): String {
+            val id = UUID.randomUUID().toString()
+            val room = JSONObject().put("id", id).put("name", name).put("blocks", JSONArray())
+                .put("messages", if (withMessage) JSONArray().put(JSONObject().put("role", "user").put("content", message)) else JSONArray())
+            if (ensemble != null) room.put("mode", if (ensemble) "ensemble" else "character")
+            if (source != null) room.put("title_source", source)
+            if (parent != null) room.put("parent_chat", parent)
+            rooms.resolve("$id.json").writeText(room.toString())
+            return id
+        }
+        val original = createRoom("", withMessage = true)
+        val branch = createRoom(pollutedName, "branch", original)
+        val retry = createRoom(pollutedName, "branch", branch)
+        val manual = createRoom(message, "manual")
+        val ensemble = createRoom("", ensemble = true)
+        val legacyEnsemble = createRoom("", ensemble = null)
+        SQLiteDatabase.openOrCreateDatabase(workspace.resolve("catalog-uuid.sqlite"), null).use { db ->
+            db.execSQL("CREATE TABLE retry_lineage(scope TEXT NOT NULL,parent TEXT NOT NULL,child TEXT NOT NULL,PRIMARY KEY(scope,child))")
+            db.execSQL("INSERT INTO retry_lineage(scope,parent,child) VALUES(?,?,?)", arrayOf(preset, branch, retry))
+        }
+        val context = object : ContextWrapper(app) { override fun getFilesDir(): File = directory }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val core = CoreClient(context, scope)
+        try {
+            val entries = core.query(JSONObject().put("op", "library_page").put("preset", preset).put("limit", 100))
+                .getJSONArray("items")
+            val rows = (0 until entries.length()).map(entries::getJSONObject)
+            assertEquals(message, rows.single { it.getString("id") == manual }.getString("name"))
+            assertTrue(rows.single { it.getString("id") == ensemble }.getBoolean("ensemble"))
+            assertTrue(rows.single { it.getString("id") == legacyEnsemble }.getBoolean("ensemble"))
+            assertFalse(rows.single { it.getString("id") == original }.getBoolean("ensemble"))
+            val branchRow = rows.single { it.getString("id") in setOf(branch, retry) }
+            assertEquals("", branchRow.getString("name"))
+            assertTrue(branchRow.getBoolean("untitled_branch"))
+            assertFalse(branchRow.getBoolean("ensemble"))
+            val loaded = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeout(10_000) { core.events.first { it.optString("kind") == "loaded" } }
+            }
+            core.send(JSONObject().put("op", "select_chat").put("preset", preset).put("id", retry))
+            val selected = loaded.await().getJSONObject("chat")
+            assertEquals(retry, selected.getString("id"))
+            assertEquals("", selected.getString("name"))
+            assertTrue(selected.getBoolean("untitled_branch"))
+            assertFalse(selected.getBoolean("ensemble"))
+        } finally {
+            core.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun nativeCoreStreamsToolsAndPersistsUnicodeMemory() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val directory = temporary.newFolder()
@@ -1444,13 +1531,15 @@ class NativeCoreTest {
                             .put("model", "fixture")
                             .put("key", "test"),
                     )
+                    .put("agents", JSONObject().put("env", JSONObject()))
             )
             val loaded = async(start = CoroutineStart.UNDISPATCHED) {
                 withTimeout(10_000) { core.events.first { it.optString("kind") == "loaded" } }
             }
             core.send(JSONObject().put("op", "select_chat").put("preset", preset))
-            val original = loaded.await().getJSONObject("chat").getString("id")
-            core.send(JSONObject().put("op", "rename").put("name", "Branch fixture"))
+            val originalChat = loaded.await().getJSONObject("chat")
+            val original = originalChat.getString("id")
+            assertEquals("", originalChat.getString("name"))
             val attachment =
                 directory.resolve("workspace/attachments/notes").apply {
                     parentFile!!.mkdirs()
@@ -1522,6 +1611,8 @@ class NativeCoreTest {
                 draft.getJSONArray("attachments").getJSONObject(0).getString("name"),
             )
             assertEquals(0, edited.getJSONObject("chat").getJSONArray("blocks").length())
+            assertEquals("", edited.getJSONObject("chat").getString("name"))
+            assertTrue(edited.getJSONObject("chat").getBoolean("untitled_branch"))
 
             core.send(
                 JSONObject().put("op", "select_chat").put("preset", preset).put("id", original)
@@ -1537,6 +1628,9 @@ class NativeCoreTest {
             val continued =
                 withTimeout(10_000) { core.events.first { it.optString("kind") == "loaded" } }
             assertTrue(continued.isNull("draft"))
+            assertEquals("", continued.getJSONObject("chat").getString("name"))
+            assertTrue(continued.getJSONObject("chat").getBoolean("untitled_branch"))
+            val branchId = continued.getJSONObject("chat").getString("id")
             val blocks = continued.getJSONObject("chat").getJSONArray("blocks")
             assertEquals(
                 footer.getString("id"),
@@ -1545,6 +1639,18 @@ class NativeCoreTest {
             withTimeout(10_000) {
                 core.events.first { it.optString("kind") == "busy" && !it.optBoolean("value") }
             }
+            val branchEntry = withTimeout(10_000) {
+                var entry: JSONObject? = null
+                while (entry == null) {
+                    val entries = core.query(JSONObject().put("op", "library_page").put("preset", preset)
+                        .put("limit", 100)).getJSONArray("items")
+                    entry = (0 until entries.length()).map(entries::getJSONObject).singleOrNull { it.getString("id") == branchId }
+                    if (entry == null) delay(50)
+                }
+                entry
+            }
+            assertEquals("", branchEntry.getString("name"))
+            assertTrue(branchEntry.getBoolean("untitled_branch"))
             assertEquals(3, server.requestCount)
         } finally {
             core.close()

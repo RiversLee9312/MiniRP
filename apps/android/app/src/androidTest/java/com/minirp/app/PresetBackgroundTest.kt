@@ -42,6 +42,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -325,7 +326,8 @@ class PresetBackgroundTest {
             assertTrue(halo.blurRadius >= 23f * compose.activity.resources.displayMetrics.density)
             assertEquals((if (lightStyle.color == Color.Black) Color.White else Color.Black).copy(alpha = .80f), halo.color)
             assertEquals(androidx.compose.ui.text.font.FontWeight.Black, lightStyle.fontWeight)
-            assertEquals(androidx.compose.ui.text.font.FontWeight.Black, textLayout(caption).style.fontWeight)
+            assertEquals(androidx.compose.ui.text.font.FontWeight.Normal, textLayout(caption).style.fontWeight)
+            assertEquals(16.sp, textLayout(caption).style.fontSize)
             assertTrue(textLayout(title).text.spanStyles.isEmpty())
             assertTrue(backgroundPixel().red < 0.04f)
             assertScrimContrast(false)

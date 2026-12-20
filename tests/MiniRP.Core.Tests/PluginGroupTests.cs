@@ -301,7 +301,7 @@ public sealed class PluginGroupTests
             ("library.begin", AgentLibrary.Name, "read"), ("library.nearest", AgentLibrary.Name, "read"),
             ("library.commit", AgentLibrary.Name, "read"), ("library.put", AgentLibrary.Name, "transform"),
             ("containerFS.directory", "containerFS", "getDirectory"),
-            ("assets.writeAbort", "assets", "write"), ("storage.sessions", "storage", "getLibrary")
+            ("assets.openRead", "assets", "openRead"), ("assets.writeAbort", "assets", "openWrite"), ("storage.sessions", "storage", "getLibrary")
         })
         {
             Assert.AreEqual((skill, action), PluginRuntime.ResolveHostOperation(operation));

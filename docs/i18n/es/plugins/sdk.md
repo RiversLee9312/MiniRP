@@ -15,7 +15,7 @@ Obtén estos archivos desde la aplicación cuando necesites tipos, una plantilla
 
 Si el plugin usa las utilidades, abre el Asset `sdk-runtime` y copia sus bytes a `lib/minirp-sdk.mjs` con las API autorizadas de ContainerFS y Assets. Desde una entrada `.mjs`, importa las utilidades de `./lib/minirp-sdk.mjs`. El módulo incluido funciona sin dependencias externas.
 
-Si quieres comprobar los tipos en local, usa `api.Assets.write` en el contenedor obtenido con `api.Storage.getContainer('workspace')`. Guarda `index.d.ts`, `index.js`, `manifest.schema.json` y `package.json` en un mismo directorio del SDK dentro del proyecto, fuera del borrador del plugin.
+Si quieres comprobar los tipos en local, usa `api.Assets.openWrite` en el contenedor obtenido con `api.Storage.getContainer('workspace')`. Guarda `index.d.ts`, `index.js`, `manifest.schema.json` y `package.json` en un mismo directorio del SDK dentro del proyecto, fuera del borrador del plugin.
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/sdk.md) · [繁體中文](../../zh-TW/plugins/sdk.md) · [English](../../en/plugins/sdk.md) · [日本語](../../ja/plugins/sdk.md) · [한국어](../../ko/plugins/sdk.md) · **Español** · [Français](../../fr/plugins/sdk.md) · [Deutsch](../../de/plugins/sdk.md)

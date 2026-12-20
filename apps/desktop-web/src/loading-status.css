@@ -1,0 +1,50 @@
+.loading-status {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 16px;
+  inline-size: 100%;
+  max-inline-size: 440px;
+  margin-inline: auto;
+  min-inline-size: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+  --loading-size: 96px;
+}
+.loading-status[data-compact] { gap: 8px; --loading-size: 64px; }
+.loading-status-copy { display: grid; justify-items: center; gap: 8px; inline-size: 100%; min-inline-size: 0; }
+.loading-status[data-compact] .loading-status-copy { gap: 4px; }
+.loading-status-title { margin: 0; color: var(--on-surface); font-size: 1.375rem; line-height: 1.3; font-weight: 400; }
+.loading-status[data-compact] .loading-status-title { margin: 0; color: var(--on-surface); font-size: .875rem; line-height: 1.45; font-weight: 400; }
+.loading-status-subtitle { display: grid; justify-items: center; font-size: .875rem; color: var(--variant); line-height: 1.45; inline-size: 100%; min-inline-size: 0; }
+.loading-status-subtitle > p { margin: 0; }
+.loading-indicator {
+  display: block;
+  inline-size: var(--loading-size, 24px);
+  block-size: var(--loading-size, 24px);
+  flex: none;
+  fill: currentColor;
+  color: var(--primary);
+}
+.loading-progress, .loading-progress > svg {
+  display: block;
+  inline-size: var(--loading-size, 96px);
+  block-size: var(--loading-size, 96px);
+  flex: none;
+}
+.loading-arc, .loading-track { fill: none; stroke-linecap: round; }
+.loading-arc { stroke: var(--primary); }
+.loading-track { stroke: var(--secondary-container); }
+@media (forced-colors: active) {
+  .loading-indicator { color: Highlight; }
+  .loading-arc { stroke: Highlight; }
+  .loading-track { stroke: GrayText; }
+}
+
+.ensemble-trace-loading { padding: 20px; }
+
+.modal.loading-dialog { background: var(--surface-high); inline-size: min(calc(100vw - 32px), 400px); }
+.loading-dialog > .dialog-content { margin: 0; padding: 24px 24px 0; scrollbar-gutter: stable both-edges; }
+.loading-dialog > .dialog-footer { border-block-start: 0; padding: 24px; }
+.loading-dialog > .dialog-footer > .actions { justify-content: center; }
+.loading-dialog .dialog-footer .filled { min-block-size: 48px; min-inline-size: min(112px, 100%); padding-inline: 24px; border-radius: var(--radius-full); text-align: center; }

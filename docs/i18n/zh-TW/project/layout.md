@@ -21,6 +21,8 @@
 | `eng` | NativeAOT、桌面和 Android 建置入口。 |
 | `assets/branding` | 品牌圖片及圖示來源記錄。 |
 
+維護者修改內置 Skill 契約後，在儲存庫根目錄執行 `npm run generate --prefix sdk/javascript`。它從 TypeScript 產生共用宿主及 Agent 用戶端契約，並從 C# 註冊目錄更新 SDK 中的原生與內置服務宣告。`npm run check --prefix sdk/javascript` 和 Core 迴歸測試分別校驗生成物與註冊契約。
+
 智能體在 HarnessCore 中共用一套會話與工具執行機制。UI 透過 C ABI 收發 JSON 命令和事件，大資源透過獨立的原始位元組傳輸入口交付。外掛宣告由同一個核心解析，Android 與桌面僅提供 V8 和平台 I/O。
 
 Android 由 ViewModel 持有介面狀態，Compose 隨生命週期收集。對話列表用訊息和 Markdown 塊的穩定 key 定位，抽屜使用 Paging 3 從 SQLite 目錄分批讀取。頁面導航使用 Navigation Compose 型別路由，返回手勢由 AndroidX 和 Material3 元件處理。

@@ -1,5 +1,6 @@
 package com.minirp.app.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
@@ -10,6 +11,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
     BindTurnForegroundService(model)
     val state by model.state.collectAsStateWithLifecycle()
+    var readingCutoff by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(state.ensembleReadingAnimation) {
+        if (!state.ensembleReadingAnimation) readingCutoff = SystemClock.elapsedRealtime()
+    }
     val appLocale = LocalConfiguration.current.locales[0].toLanguageTag()
     LaunchedEffect(model, appLocale) { model.plugins.refreshLocale(appLocale) }
     val protection = model.turnProtection?.state?.collectAsStateWithLifecycle()?.value
@@ -33,7 +38,11 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
             return@WorkspaceEntry
         }
         BranchMotionHost(loading = state.busy || state.preparing) {
-            WorkspaceScreen(state, model, appLocale, background, protection, requestingNotifications, authorizeBackgroundTurns)
+            val readingSince = if (state.ensembleChats == null) 0L
+                else readingCutoff.takeIf { state.ensembleReadingAnimation }
+            CompositionLocalProvider(LocalReadingAnimationSince provides readingSince) {
+                WorkspaceScreen(state, model, appLocale, background, protection, requestingNotifications, authorizeBackgroundTurns)
+            }
         }
     }
 }

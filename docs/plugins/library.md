@@ -33,7 +33,7 @@ await using manual = await api.Library.read(await api.Storage.getLibrary("manual
 
 每个 Library 对应一个 SQLite 文件。签名包中的文档和模板使用 `application/vnd.sqlite3`。把有读取权限的 AssetURL 传给 `api.Library.read(url)` 即可读取记录。包内模板保存在 `template` 仓库的 `root` 记录中。读取后推荐用 `await using` 自动释放作用域。
 
-通过 `api.Library.transform(asset)` 获取编辑作用域。用 `upgrade(version)` 在权限允许时升级仓库和索引，使用 `finish()` 提交。释放尚未提交的作用域会回滚改动。已提交的修改在 Agent 停止、重置或回复失败后仍保留。已知文件路径可以先用 ContainerFS 获得 AssetURL，宿主在 Library 作用域内管理数据库连接。以下示例在插件私有目录中保存一条记录。
+通过 `api.Library.transform(asset)` 获取编辑作用域。用 `upgrade(version)` 在权限允许时升级仓库和索引，离开 `await using` 作用域时自动调用 `finish()`，提交成功的编辑。Library 操作失败时回滚事务。已提交的修改在 Agent 停止、重置或回复失败后仍保留。已知文件路径可以先用 ContainerFS 获得 AssetURL，宿主在 Library 作用域内管理数据库连接。以下示例在插件私有目录中保存一条记录。
 
 ```ts
 async function remember(api: MiniRPApi) {
@@ -57,7 +57,7 @@ async function remember(api: MiniRPApi) {
 - `ContainerURL` 标识存储区，`PathURL` 标识文件或目录。二者都属于原所有者。插件身份由包名和签名共同确定。
 - `getDirectory(container, "")` 返回根目录 PathURL；`stat(path)` 可查看文件或目录。`rename(path, newName)` 在原目录内改名，遵循 `move` 的锁和冲突规则；根目录及托管文件不可改名。
 - `api.ContainerFS.open` 默认只读。持有写句柄期间其他读写句柄无法打开同一文件。调用结束时宿主释放剩余句柄并中止未提交事务。
-- `api.Assets.open` 提供字节流，`api.Assets.write` 接受 Blob、ArrayBuffer、Uint8Array 和字节流，写入完成后原子替换。打开数据库期间不可直接改写文件。
+- `api.Assets.openRead` 提供可读字节流，`api.Assets.openWrite` 返回可写字节流，关闭时原子替换。数据库打开期间禁止直接改写文件。
 - 跨插件传递资源使用 `api.Assets.grant(asset, packageName, ["read"])` 返回的 URL。授权只在签发时所在的预设中生效。每次使用都校验原所有者、中间转授方和接收方的签名身份、启用状态及预设范围。转授要求拥有 `ownership` 和每一项所授权限，撤销会同时撤销下级授权。打开写句柄的所有者应先关闭句柄再通知接收方。
 - `store.iterate(range, direction)` 返回异步迭代器。索引可选 `unique`、`multiEntry`。字符串字段自动进入 FTS5，长度不足三个字符的查询使用短词匹配。向量索引需显式声明 `dimensions`，通过 `index.nearest(vector, limit)` 做精确余弦检索。
 - `LibraryKey` 支持字符串、数字、标准 `TypedURL<URLType>` 对象及其复合数组键，例如 `["entry", assetUrl]`。读取、写入、范围过滤（`only`、`lower`、`upper`）和游标使用同一套键类型。URL 键直接传入对象，游标返回的 `key` 和 `primaryKey` 可继续用于查询。具体库可限制键类型。
@@ -98,6 +98,8 @@ return await read.store("notes").index("similarity").nearest(vector, 5)
 
 ## Linux 工作容器
 
+工作容器使用 Alpine Linux 3.25 ARM64（`aarch64`）。升级会保留旧工作区的文件、检查点和分支。旧的 x86-64 ELF、Python 原生扩展及 npm 原生依赖需要时可重新为 Linux ARM64 构建。
+
 签名插件声明 `workspace.execute` 后，可在具有工作容器的 Agent 调用 Action 期间访问该容器。授权涵盖整个 Linux 工作目录和命令执行。只给信任的插件启用该权限。预览、普通后台通知和没有工作容器的会话无法执行。插件私有存储的 ContainerURL 也不能用于执行命令。
 
 `Workspace.shell(input)` 在本次执行等待结果。用 `Workspace.startShell(input)` 启动后台任务并取得 `id`。通过 `watchShell({id})` 观察状态，或用 `waitShell({id})` 在本次执行中等待终态。Agent 可用 `Communications.subscribeFlow({flow})` 将作业 Flow 加入会话 Inbox。退出读取只释放读者，取消作业须用 `cancelShell({id})`。输出的 AssetURL 仍受资源授权限制。
@@ -110,7 +112,7 @@ const file = await api.ContainerFS.getFile(workspace, "status")
 const asset = await api.ContainerFS.open(file, ["read", "write"])
 try {
     const {text} = await api.Text.read(asset)
-    if (text === "ready") await api.Assets.write(asset, await api.Text.encode("done"))
+    if (text === "ready") await ReadableStream.from([await api.Text.encode("done")]).pipeTo(await api.Assets.openWrite(asset))
 } finally {
     await api.ContainerFS.close(asset)
 }

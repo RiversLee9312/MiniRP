@@ -74,7 +74,6 @@ public sealed partial class Engine
                 };
             if (!session.HasHistory && previous?["history"] is JsonArray legacy)
                 session.Restore(legacy, previous.GetString("summary"));
-            session.ConfigureWorldMode(role == "chat" ? workspace.AgenticSearch : null);
             return session;
         }
         catch

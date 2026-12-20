@@ -163,7 +163,7 @@ await using doc = await api.Library.read(skill.documentation)
 return await doc.get("methods", "report")
 ```
 
-Verwalte den Library-Scope mit `await using`. Verwende `api.Library.read(url)` zum Lesen und `api.Library.transform(url)` zum Bearbeiten. Rufe zum Speichern `await db.finish()` auf. Ohne diesen Aufruf werden Änderungen beim Verlassen des Scopes zurückgesetzt. Die URL stammt aus `api.Storage.getLibrary(kind, scope)` oder einem Dokumentationsverweis. Der Host prüft den Zugriff bei jeder Verwendung.
+Verwalte den Library-Scope mit `await using`. Verwende `api.Library.read(url)` zum Lesen und `api.Library.transform(url)` zum Bearbeiten. Beim Verlassen des Scopes ruft `await using` automatisch `finish()` auf und bestätigt erfolgreiche Änderungen. Fehlgeschlagene Library-Operationen setzen die Transaktion zurück. Die URL stammt aus `api.Storage.getLibrary(kind, scope)` oder einem Dokumentationsverweis. Der Host prüft den Zugriff bei jeder Verwendung.
 
 Siehe auch das [Verzeichnis eingebauter Skills](host-skills.md), [Dateien und Libraries](library.md) und [Paketierung und Signaturprüfung](packaging.md).
 

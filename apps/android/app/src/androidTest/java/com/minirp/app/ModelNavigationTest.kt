@@ -446,8 +446,18 @@ class ModelNavigationTest : NavigationFixture() {
                 studioRow.performScrollToKey("model:studio:studio")
                 compose.onNodeWithContentDescription(compose.activity.getString(R.string.model_settings)).performClick()
             }
+            fun verifyOffSetting(name: String) {
+                val imageSetting = compose.onNode(
+                    hasText(compose.activity.getString(R.string.describe_images_for_model)) and
+                        SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and hasAnyAncestor(isDialog()),
+                )
+                imageSetting.performScrollTo().assertIsOn().performClick().assertIsOff()
+                compose.onNode(isDialog()).captureBottomBar(name)
+                imageSetting.performClick().assertIsOn()
+            }
             openEditor()
             compose.onNode(isDialog()).captureBottomBar("model-settings-editor-light")
+            verifyOffSetting("model-settings-editor-off-light")
             compose.onNodeWithTag("model-thinking-effort").performClick()
             compose.onNode(isPopup()).captureBottomBar("model-settings-effort-options")
             compose.onNodeWithText("low").performClick()
@@ -467,6 +477,7 @@ class ModelNavigationTest : NavigationFixture() {
             openEditor()
             save.assertIsEnabled().assertIsDisplayed()
             compose.onNode(isDialog()).captureBottomBar("model-settings-editor-dark-large-rtl")
+            verifyOffSetting("model-settings-editor-off-dark-large-rtl")
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             compose.onNode(isDialog()).assertDoesNotExist()
             studioRow.performScrollToKey("catalog-controls")
@@ -665,6 +676,10 @@ class ModelNavigationTest : NavigationFixture() {
             refreshButton.performClick()
             try {
                 compose.onNodeWithTag("model-catalog-loading").assertIsDisplayed()
+                compose.onNodeWithText("old").assertDoesNotExist()
+                val title = compose.onNodeWithText(label(R.string.running)).fetchSemanticsNode().boundsInRoot
+                val listBounds = list.fetchSemanticsNode().boundsInRoot
+                assertEquals(listBounds.center.x, title.center.x, 2f)
                 refreshButton.assertIsNotEnabled()
                 compose.onRoot().captureBottomBar("model-settings-refreshing")
             } finally {

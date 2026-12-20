@@ -1,4 +1,4 @@
-"""Combine the three verified FFmpeg build archives for one MiniRP release."""
+"""Combine verified FFmpeg build archives for one MiniRP release."""
 
 import hashlib
 import os
@@ -15,12 +15,16 @@ NAME = "ffmpeg-source.zip"
 README = """MiniRP FFmpeg corresponding source
 
 Copy the contents of common/ to an empty build directory. Copy the contents
-of your target directory over that tree (android/, linux/ or windows/).
+of your target directory over that tree (android/, linux/, macos/ or windows/).
 An absent target directory means all files are already in common/.
 On Unix, use unzip to preserve executable permissions. The resulting tree
 contains the upstream FFmpeg and x264 sources, asset I/O changes, build
 scripts and filter dependency ports and archives. See the matching MiniRP
 release's docs/project/agent-container.md for build commands and toolchains.
+For macOS, filters/triplet.cmake records the dependency triplet and filters/ports
+contains the actual port recipes, including the compiler path maps. When present,
+filters/build-tools/vcpkg-tool-meson records the local compatibility build's
+Meson tool overlay and the revision and checksum of the original helper.
 SHA256SUMS covers the shared files and each target's additional files.
 """
 
@@ -48,11 +52,12 @@ def unpack(archive, directory):
     return entries
 
 
-def package(root):
+def package(root, include_macos=False):
+    targets = (*TARGETS, "macos") if include_macos else TARGETS
     with tempfile.TemporaryDirectory() as scratch:
         staging = Path(scratch)
         inputs = {target: unpack(root / target / "ffmpeg-source.tar.xz", staging / target)
-                  for target in TARGETS}
+                  for target in targets}
         paths = sorted(set().union(*inputs.values()))
         archive = staging / NAME
         checksums = {}
@@ -81,7 +86,7 @@ def package(root):
                 with check.open(name) as source:
                     if hashlib.file_digest(source, "sha256").hexdigest() != digest:
                         raise ValueError(f"Source mismatch in {name}")
-        for target in TARGETS:
+        for target in targets:
             dest = root / target / NAME
             with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as temp:
                 with archive.open("rb") as data:
@@ -91,4 +96,10 @@ def package(root):
 
 
 if __name__ == "__main__":
-    package(Path(sys.argv[1]))
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--macos", action="store_true", help="Include the macOS runtime's source archive.")
+    args = parser.parse_args()
+    package(args.root, args.macos)

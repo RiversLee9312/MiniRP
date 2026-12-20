@@ -37,7 +37,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
 
     public PluginRuntime(string workspace, HostPort port, Action<JsonObject> emit,
         Func<PluginPackage, JsonObject, string, JsonObject, CancellationToken, Task<JsonNode?>> harness, bool preview = false,
-        Action<JsonObject>? stateChanged = null, TimeProvider? clock = null, string? mediaFiles = null)
+        Action<JsonObject>? stateChanged = null, string? mediaFiles = null)
     {
         root = Path.Combine(workspace, "plugins");
         files = Path.Combine(workspace, "attachments");
@@ -50,7 +50,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         storage = new ContainerFS(Path.Combine(root, "storage"));
         catalog = new(this);
         agentHooks = new(PackageGate, () => catalog.Current, SettingsPath, RequireScope, Available);
-        assets = new(root, files, port, clock ?? TimeProvider.System, PackageGate, () => catalog.Current,
+        assets = new(root, files, port, PackageGate, () => catalog.Current,
             Available, RequireScope, WhileCurrent, RouteAssetChange, GenerateAsset);
         isolates = new(PackageGate, stop.Token, port, emit, IsCurrent, CanDispatchQueuedEvent, Invoke, Fault);
     }

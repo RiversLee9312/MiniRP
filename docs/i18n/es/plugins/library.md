@@ -2,7 +2,7 @@
 
 `api.Storage.listLibraries()` enumera bibliotecas disponibles y consultas parametrizadas. Pasa el `kind` y el `scope` correspondientes a `getLibrary` para obtener su AssetURL. Si el proveedor permite observar cambios, `Library.watch(url)` los emite después de confirmar. Vuelve a leer con `read`. Un Flow restaurable puede llegar a la bandeja con `Communications.subscribeFlow({flow})`.
 
-Usa `await using` para cerrar un ámbito de Library. Llama a `api.Library.read(url)` para leer o a `api.Library.transform(url)` para editar. Confirma los cambios con `await db.finish()`. Salir sin confirmar revierte la edición. Obtén la URL con `api.Storage.getLibrary(kind, scope)` o desde una referencia de documentación. El host vuelve a comprobar el acceso al usarla.
+Usa `await using` para cerrar un ámbito de Library. Llama a `api.Library.read(url)` para leer o a `api.Library.transform(url)` para editar. Al salir del ámbito, `await using` llama automáticamente a `finish()` y confirma las modificaciones correctas. Una operación fallida de Library revierte la transacción. Obtén la URL con `api.Storage.getLibrary(kind, scope)` o desde una referencia de documentación. El host vuelve a comprobar el acceso al usarla.
 
 En el manual, el registro `root` del almacén `index` enumera `key`, `title`, `sections` y `assetUrl: AssetURL` de cada tema. El almacén `topics` usa claves de texto para los temas y contiene `text` y `assetUrl: AssetURL`.
 
@@ -30,7 +30,7 @@ async function remember(api: MiniRPApi) {
 - Un `ContainerURL` identifica un contenedor de almacenamiento. Un `PathURL` identifica un archivo o directorio. Ambos pertenecen al propietario original. El nombre del paquete y el certificado de firma identifican al plugin.
 - `getDirectory(container, "")` devuelve el PathURL raíz; `stat(path)` consulta archivos o directorios. `rename(path, newName)` cambia el nombre en el mismo directorio y sigue las reglas de bloqueo y conflicto de `move`. No se puede renombrar la raíz ni los archivos administrados.
 - `api.ContainerFS.open` abre en modo de lectura de forma predeterminada. Mientras haya un acceso de escritura abierto, el mismo archivo no puede abrirse mediante otro acceso de lectura o escritura. Al terminar la llamada, el anfitrión libera los accesos restantes y aborta las transacciones pendientes.
-- `api.Assets.open` proporciona un flujo de bytes. `api.Assets.write` acepta Blob, ArrayBuffer, Uint8Array o un flujo de bytes y reemplaza el archivo de forma atómica al terminar. Evita escribir directamente en el archivo mientras esté abierta la base de datos.
+- `api.Assets.openRead` proporciona un flujo de bytes legible y `api.Assets.openWrite` un flujo de escritura. El cierre confirma la sustitución atómica. Evita escribir directamente en el archivo mientras la base de datos esté abierta.
 - Para compartir un recurso con otro plugin, usa la URL que devuelve `api.Assets.grant(asset, packageName, ["read"])`. La concesión solo es válida en el preajuste en que se emitió. En cada acceso se verifica la identidad de firma, el estado de activación y el ámbito de preajuste del propietario original, los intermediarios y el destinatario. Para volver a delegar el acceso, necesitas `ownership` y cada permiso que concedas. Revocar una concesión también revoca las derivadas. Cierra el acceso de escritura antes de avisar al destinatario.
 - `store.iterate(range, direction)` devuelve un iterador asíncrono. Los índices admiten `unique` y `multiEntry`. FTS5 indexa automáticamente los campos de cadena. Las consultas de menos de tres caracteres usan coincidencia de texto corto. Declara `dimensions` explícitamente para un índice vectorial y usa `index.nearest(vector, limit)` para la búsqueda exacta por coseno.
 - `LibraryKey` admite cadenas, números, objetos estándar `TypedURL<URLType>` y claves compuestas en arrays, como `["entry", assetUrl]`. La lectura, escritura, los límites del rango (`only`, `lower`, `upper`) y los cursores usan los mismos tipos de clave. Pasa las claves URL como objetos y reutiliza `key` y `primaryKey` del cursor en consultas posteriores. Cada Library puede restringir los tipos de clave.
@@ -69,6 +69,8 @@ Crea el índice en una transacción de actualización con `schema.createIndex("n
 
 ## Contenedor de trabajo Linux
 
+El contenedor utiliza Alpine Linux 3.25 ARM64 (`aarch64`). La actualización conserva los archivos, puntos de restauración y ramas existentes. Recompile los binarios ELF x86-64, las extensiones nativas de Python y las dependencias nativas de npm para Linux ARM64 según sea necesario.
+
 Un plugin firmado que declare `workspace.execute` puede acceder al contenedor de trabajo mientras se ejecuta una Action llamada por un agente con dicho contenedor. El permiso abarca todo el directorio de trabajo Linux y la ejecución de comandos. Concédelo solo a plugins de confianza. Las vistas previas, las notificaciones ordinarias en segundo plano y las sesiones sin contenedor de trabajo no pueden ejecutar comandos. Tampoco se pueden ejecutar mediante el ContainerURL del almacenamiento privado del plugin.
 
 `Workspace.shell(input)` espera dentro de la ejecución actual. `Workspace.startShell(input)` inicia una tarea en segundo plano y devuelve su `id`. Observa su estado con `watchShell({id})` o espera el resultado final con `waitShell({id})`. Un agente puede suscribir el Flow a la bandeja de la sesión con `Communications.subscribeFlow({flow})`. Terminar la lectura libera el lector. Para cancelar la tarea, usa `cancelShell({id})`. Las AssetURL de salida requieren autorización.
@@ -81,7 +83,7 @@ const file = await api.ContainerFS.getFile(workspace, "status")
 const asset = await api.ContainerFS.open(file, ["read", "write"])
 try {
     const {text} = await api.Text.read(asset)
-    if (text === "ready") await api.Assets.write(asset, await api.Text.encode("done"))
+    if (text === "ready") await ReadableStream.from([await api.Text.encode("done")]).pipeTo(await api.Assets.openWrite(asset))
 } finally {
     await api.ContainerFS.close(asset)
 }

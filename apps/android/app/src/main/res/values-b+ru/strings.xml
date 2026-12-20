@@ -131,7 +131,6 @@
     <string name="reset">Сбросить</string>
     <string name="search_agent">Поиск</string>
     <string name="fetch_agent">Субагент браузера</string>
-    <string name="title_model">Создание заголовков</string>
     <string name="model_help_title">Что это?</string>
     <string name="model_help_intro">Спросите о любой настройке модели. Этот чат временный.</string>
     <string name="model_help_no_model">Выберите модель чата по умолчанию, чтобы задавать вопросы.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Предыдущая ветка</string>
     <string name="next_branch">Следующая ветка</string>
     <string name="branch_position">Ветка %1$d из %2$d</string>
+    <string name="branch_title">Ветка из %1$s</string>
     <string name="branch_chat">Создать ветку отсюда</string>
-    <string name="generate_title">Создать заголовок</string>
     <string name="protocol">Протокол</string>
     <string name="agent_models">Модели агента</string>
     <string name="available_models">Доступные модели</string>
@@ -281,6 +280,7 @@
     <string name="copilot_no_scene">Чат не выбран</string>
     <string name="copilot_no_location">Нет текущего местоположения</string>
     <string name="copilot_replying">Copilot отвечает…</string>
+    <string name="ensemble_reading_animation">Анимация чтения в групповом режиме</string>
     <string name="room_reading_speed">Скорость чтения</string>
     <string name="room_reading_sample">Огни станции мерцают, пока тихий поезд прибывает к платформе.</string>
     <string name="copilot_selecting_chat">Copilot выбирает чат…</string>

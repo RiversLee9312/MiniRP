@@ -1,0 +1,2682 @@
+--- a/fsdev/file-op-9p.h
++++ b/fsdev/file-op-9p.h
+@@ -27,6 +27,21 @@
+ #  undef MACHINE /* work around some unfortunate namespace pollution */
+ # endif
+ # include <sys/mount.h>
++#endif
++
++/* The MinGW CRT narrows inode identifiers and exposes times only in
++ * seconds. VirtFS needs the full identity and the actual 100ns NTFS times. */
++#ifdef CONFIG_WIN32
++typedef struct V9fsHostStat {
++    uint64_t st_ino;
++    uint32_t st_dev, st_mode, st_uid, st_gid, st_nlink;
++    uint64_t st_rdev;
++    int64_t st_size, st_blocks, st_blksize;
++    int64_t st_atime, st_mtime, st_ctime;
++    uint32_t atime_nsec, mtime_nsec, ctime_nsec;
++} V9fsHostStat;
++#else
++typedef struct stat V9fsHostStat;
+ #endif
+ 
+ #ifdef CONFIG_WIN32
+@@ -169,7 +184,7 @@
+     int (*parse_opts)(QemuOpts *, FsDriverEntry *, Error **errp);
+     int (*init)(FsContext *, Error **errp);
+     void (*cleanup)(FsContext *);
+-    int (*lstat)(FsContext *, V9fsPath *, struct stat *);
++    int (*lstat)(FsContext *, V9fsPath *, V9fsHostStat *);
+     ssize_t (*readlink)(FsContext *, V9fsPath *, char *, size_t);
+     int (*chmod)(FsContext *, V9fsPath *, FsCred *);
+     int (*chown)(FsContext *, V9fsPath *, FsCred *);
+@@ -197,7 +212,7 @@
+     ssize_t (*pwritev)(FsContext *, V9fsFidOpenState *,
+                        const struct iovec *, int, off_t);
+     int (*mkdir)(FsContext *, V9fsPath *, const char *, FsCred *);
+-    int (*fstat)(FsContext *, int, V9fsFidOpenState *, struct stat *);
++    int (*fstat)(FsContext *, int, V9fsFidOpenState *, V9fsHostStat *);
+     int (*rename)(FsContext *, const char *, const char *);
+     int (*truncate)(FsContext *, V9fsPath *, off_t);
+     int (*ftruncate)(FsContext *ctx, int fid_type, V9fsFidOpenState *fs,
+--- a/hw/9pfs/9p-local.c
++++ b/hw/9pfs/9p-local.c
+@@ -149,7 +149,7 @@
+ 
+ #define ATTR_MAX 100
+ static void local_mapped_file_attr(int dirfd, const char *name,
+-                                   struct stat *stbuf)
++                                   V9fsHostStat *stbuf)
+ {
+     FILE *fp;
+     char buf[ATTR_MAX];
+@@ -185,7 +185,7 @@
+     fclose(fp);
+ }
+ 
+-static int local_lstat(FsContext *fs_ctx, V9fsPath *fs_path, struct stat *stbuf)
++static int local_lstat(FsContext *fs_ctx, V9fsPath *fs_path, V9fsHostStat *stbuf)
+ {
+     int err = -1;
+     char *dirpath = g_path_get_dirname(fs_path->data);
+@@ -203,25 +203,25 @@
+     }
+     if (fs_ctx->export_flags & V9FS_SM_MAPPED) {
+         /* Actual credentials are part of extended attrs */
+-        uid_t tmp_uid;
+-        gid_t tmp_gid;
+-        mode_t tmp_mode;
+-        dev_t tmp_dev;
++        uint32_t tmp_uid;
++        uint32_t tmp_gid;
++        uint32_t tmp_mode;
++        uint64_t tmp_dev;
+ 
+         if (fgetxattrat_nofollow(dirfd, name, "user.virtfs.uid", &tmp_uid,
+-                                 sizeof(uid_t)) > 0) {
++                                 sizeof(tmp_uid)) == sizeof(tmp_uid)) {
+             stbuf->st_uid = le32_to_cpu(tmp_uid);
+         }
+         if (fgetxattrat_nofollow(dirfd, name, "user.virtfs.gid", &tmp_gid,
+-                                 sizeof(gid_t)) > 0) {
++                                 sizeof(tmp_gid)) == sizeof(tmp_gid)) {
+             stbuf->st_gid = le32_to_cpu(tmp_gid);
+         }
+         if (fgetxattrat_nofollow(dirfd, name, "user.virtfs.mode", &tmp_mode,
+-                                 sizeof(mode_t)) > 0) {
++                                 sizeof(tmp_mode)) == sizeof(tmp_mode)) {
+             stbuf->st_mode = le32_to_cpu(tmp_mode);
+         }
+         if (fgetxattrat_nofollow(dirfd, name, "user.virtfs.rdev", &tmp_dev,
+-                                 sizeof(dev_t)) > 0) {
++                                 sizeof(tmp_dev)) == sizeof(tmp_dev)) {
+             stbuf->st_rdev = le64_to_cpu(tmp_dev);
+         }
+     } else if (fs_ctx->export_flags & V9FS_SM_MAPPED_FILE) {
+@@ -347,7 +347,7 @@
+ #ifndef CONFIG_WIN32
+ static int fchmodat_nofollow(int dirfd, const char *name, mode_t mode)
+ {
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     int fd, ret;
+ 
+     /* FIXME: this should be handled with fchmodat(AT_SYMLINK_NOFOLLOW).
+@@ -415,7 +415,7 @@
+     if (credp->fc_uid != -1) {
+         uint32_t tmp_uid = cpu_to_le32(credp->fc_uid);
+         err = fsetxattrat_nofollow(dirfd, path, "user.virtfs.uid", &tmp_uid,
+-                                   sizeof(uid_t), 0);
++                                   sizeof(tmp_uid), 0);
+         if (err) {
+             return err;
+         }
+@@ -423,7 +423,7 @@
+     if (credp->fc_gid != -1) {
+         uint32_t tmp_gid = cpu_to_le32(credp->fc_gid);
+         err = fsetxattrat_nofollow(dirfd, path, "user.virtfs.gid", &tmp_gid,
+-                                   sizeof(gid_t), 0);
++                                   sizeof(tmp_gid), 0);
+         if (err) {
+             return err;
+         }
+@@ -431,7 +431,7 @@
+     if (credp->fc_mode != (mode_t)-1) {
+         uint32_t tmp_mode = cpu_to_le32(credp->fc_mode);
+         err = fsetxattrat_nofollow(dirfd, path, "user.virtfs.mode", &tmp_mode,
+-                                   sizeof(mode_t), 0);
++                                   sizeof(tmp_mode), 0);
+         if (err) {
+             return err;
+         }
+@@ -439,7 +439,7 @@
+     if (credp->fc_rdev != -1) {
+         uint64_t tmp_rdev = cpu_to_le64(credp->fc_rdev);
+         err = fsetxattrat_nofollow(dirfd, path, "user.virtfs.rdev", &tmp_rdev,
+-                                   sizeof(dev_t), 0);
++                                   sizeof(tmp_rdev), 0);
+         if (err) {
+             return err;
+         }
+@@ -832,7 +832,7 @@
+ {
+     if (fid_type == P9_FID_DIR) {
+ #ifdef CONFIG_WIN32
+-        return -1;
++        return dirfd_win32(fs->dir.stream);
+ #else
+         return dirfd(fs->dir.stream);
+ #endif
+@@ -845,41 +845,35 @@
+ }
+ 
+ static int local_fstat(FsContext *fs_ctx, int fid_type,
+-                       V9fsFidOpenState *fs, struct stat *stbuf)
+-{
+-#ifdef CONFIG_WIN32
+-    if (fid_type == P9_FID_DIR) {
+-        errno = ENOTSUP;
+-        return -1;  /* Windows do not allow opening a directory by open() */
+-    }
+-#endif
++                       V9fsFidOpenState *fs, V9fsHostStat *stbuf)
++{
+     int err, fd = local_fid_fd(fid_type, fs);
+ 
+-    err = fstat(fd, stbuf);
++    err = qemu_fstat(fd, stbuf);
+     if (err) {
+         return err;
+     }
+     if (fs_ctx->export_flags & V9FS_SM_MAPPED) {
+         /* Actual credentials are part of extended attrs */
+-        uid_t tmp_uid;
+-        gid_t tmp_gid;
+-        mode_t tmp_mode;
+-        dev_t tmp_dev;
++        uint32_t tmp_uid;
++        uint32_t tmp_gid;
++        uint32_t tmp_mode;
++        uint64_t tmp_dev;
+ 
+         if (qemu_fgetxattr(fd, "user.virtfs.uid",
+-                           &tmp_uid, sizeof(uid_t)) > 0) {
++                           &tmp_uid, sizeof(tmp_uid)) == sizeof(tmp_uid)) {
+             stbuf->st_uid = le32_to_cpu(tmp_uid);
+         }
+         if (qemu_fgetxattr(fd, "user.virtfs.gid",
+-                           &tmp_gid, sizeof(gid_t)) > 0) {
++                           &tmp_gid, sizeof(tmp_gid)) == sizeof(tmp_gid)) {
+             stbuf->st_gid = le32_to_cpu(tmp_gid);
+         }
+         if (qemu_fgetxattr(fd, "user.virtfs.mode",
+-                           &tmp_mode, sizeof(mode_t)) > 0) {
++                           &tmp_mode, sizeof(tmp_mode)) == sizeof(tmp_mode)) {
+             stbuf->st_mode = le32_to_cpu(tmp_mode);
+         }
+         if (qemu_fgetxattr(fd, "user.virtfs.rdev",
+-                           &tmp_dev, sizeof(dev_t)) > 0) {
++                           &tmp_dev, sizeof(tmp_dev)) == sizeof(tmp_dev)) {
+             stbuf->st_rdev = le64_to_cpu(tmp_dev);
+         }
+     } else if (fs_ctx->export_flags & V9FS_SM_MAPPED_FILE) {
+@@ -1052,9 +1046,21 @@
+                       V9fsPath *dirpath, const char *name)
+ {
+ #ifdef CONFIG_WIN32
+-    errno = ENOTSUP;
+-    error_report_once("link is not available on Windows host");
+-    return -1;
++    g_autofree char *parent = g_path_get_dirname(oldpath->data);
++    g_autofree char *oldname = g_path_get_basename(oldpath->data);
++    int odirfd = local_opendir_nofollow(ctx, parent);
++    if (odirfd < 0) {
++        return -1;
++    }
++    int ndirfd = local_opendir_nofollow(ctx, dirpath->data);
++    if (ndirfd < 0) {
++        close_preserve_errno(odirfd);
++        return -1;
++    }
++    int ret = linkat_win32(odirfd, oldname, ndirfd, name);
++    close_preserve_errno(ndirfd);
++    close_preserve_errno(odirfd);
++    return ret;
+ #else
+     char *odirpath = g_path_get_dirname(oldpath->data);
+     char *oname = g_path_get_basename(oldpath->data);
+@@ -1260,7 +1266,7 @@
+ 
+ static int local_remove(FsContext *ctx, const char *path)
+ {
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     char *dirpath = g_path_get_dirname(path);
+     char *name = g_path_get_basename(path);
+     int flags = 0;
+@@ -1336,49 +1342,33 @@
+ static ssize_t local_lgetxattr(FsContext *ctx, V9fsPath *fs_path,
+                                const char *name, void *value, size_t size)
+ {
+-#ifdef CONFIG_WIN32
+-    return -1;
+-#else
+     char *path = fs_path->data;
+ 
+     return v9fs_get_xattr(ctx, path, name, value, size);
+-#endif
+ }
+ 
+ static ssize_t local_llistxattr(FsContext *ctx, V9fsPath *fs_path,
+                                 void *value, size_t size)
+ {
+-#ifdef CONFIG_WIN32
+-    return -1;
+-#else
+     char *path = fs_path->data;
+ 
+     return v9fs_list_xattr(ctx, path, value, size);
+-#endif
+ }
+ 
+ static int local_lsetxattr(FsContext *ctx, V9fsPath *fs_path, const char *name,
+                            void *value, size_t size, int flags)
+ {
+-#ifdef CONFIG_WIN32
+-    return -1;
+-#else
+     char *path = fs_path->data;
+ 
+     return v9fs_set_xattr(ctx, path, name, value, size, flags);
+-#endif
+ }
+ 
+ static int local_lremovexattr(FsContext *ctx, V9fsPath *fs_path,
+                               const char *name)
+ {
+-#ifdef CONFIG_WIN32
+-    return -1;
+-#else
+     char *path = fs_path->data;
+ 
+     return v9fs_remove_xattr(ctx, path, name);
+-#endif
+ }
+ 
+ static int local_name_to_path(FsContext *ctx, V9fsPath *dir_path,
+@@ -1614,12 +1604,21 @@
+     DWORD TotalNumberOfClusters;
+     char disk_root[4] = { 0 };
+ 
+-    hRoot = CreateFile(ctx->fs_root, GENERIC_READ,
+-                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+-                       NULL,
+-                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
++    g_autofree char *absolute_root = g_canonicalize_filename(ctx->fs_root, NULL);
++    hRoot = open_utf8_win32(absolute_root, GENERIC_READ,
++        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+     if (hRoot == INVALID_HANDLE_VALUE) {
+         error_setg_errno(errp, EINVAL, "cannot open %s", ctx->fs_root);
++        return -1;
++    }
++
++    BY_HANDLE_FILE_INFORMATION root_info;
++    if (!GetFileInformationByHandle(hRoot, &root_info) ||
++        root_info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ||
++        !(root_info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
++        CloseHandle(hRoot);
++        error_setg(errp, "VirtFS root must be a real local directory");
+         return -1;
+     }
+ 
+--- a/hw/9pfs/9p-synth.c
++++ b/hw/9pfs/9p-synth.c
+@@ -138,7 +138,7 @@
+     return 0;
+ }
+ 
+-static void synth_fill_statbuf(V9fsSynthNode *node, struct stat *stbuf)
++static void synth_fill_statbuf(V9fsSynthNode *node, V9fsHostStat *stbuf)
+ {
+     stbuf->st_dev = 0;
+     stbuf->st_ino = node->attr->inode;
+@@ -158,7 +158,7 @@
+ }
+ 
+ static int synth_lstat(FsContext *fs_ctx,
+-                            V9fsPath *fs_path, struct stat *stbuf)
++                            V9fsPath *fs_path, V9fsHostStat *stbuf)
+ {
+     V9fsSynthNode *node = *(V9fsSynthNode **)fs_path->data;
+ 
+@@ -167,7 +167,7 @@
+ }
+ 
+ static int synth_fstat(FsContext *fs_ctx, int fid_type,
+-                            V9fsFidOpenState *fs, struct stat *stbuf)
++                            V9fsFidOpenState *fs, V9fsHostStat *stbuf)
+ {
+     V9fsSynthOpenState *synth_open = fs->private;
+     synth_fill_statbuf(synth_open->node, stbuf);
+--- a/hw/9pfs/9p-util-win32.c
++++ b/hw/9pfs/9p-util-win32.c
+@@ -57,6 +57,7 @@
+ #include "9p-local.h"
+ 
+ #include <windows.h>
++#include <winioctl.h>
+ #include <dirent.h>
+ 
+ #define V9FS_MAGIC  0x53465039  /* string "9PFS" */
+@@ -73,11 +74,8 @@
+     uint32_t offset;
+     uint32_t total_entries;
+     HANDLE hDir;
+-    uint32_t dir_name_len;
+-    uint64_t dot_id;
+-    uint64_t dot_dot_id;
+-    uint64_t *file_id_list;
+-    char dd_name[1];
++    int fd;
++    GPtrArray *names;
+ };
+ 
+ /*
+@@ -98,6 +96,13 @@
+     case ERROR_INVALID_HANDLE:      return EBADF;
+     case ERROR_NOT_ENOUGH_MEMORY:   return ENOMEM;
+     case ERROR_FILE_EXISTS:         return EEXIST;
++    case ERROR_ALREADY_EXISTS:      return EEXIST;
++    case ERROR_SHARING_VIOLATION:   return EBUSY;
++    case ERROR_INVALID_NAME:        return EINVAL;
++    case ERROR_DIR_NOT_EMPTY:       return ENOTEMPTY;
++    case ERROR_DIRECTORY:          return ENOTDIR;
++    case ERROR_FILENAME_EXCED_RANGE:return ENAMETOOLONG;
++    case ERROR_WRITE_PROTECT:       return EROFS;
+     case ERROR_DISK_FULL:           return ENOSPC;
+     }
+     return EIO;
+@@ -109,71 +114,99 @@
+  * This function constructs Windows NTFS ADS (Alternate Data Streams) name
+  * to <namebuf>.
+  */
+-static int build_ads_name(char *namebuf, size_t namebuf_len,
+-                          const char *filename, const char *ads_name)
+-{
+-    size_t total_size;
+-
+-    total_size = strlen(filename) + strlen(ads_name) + 2;
+-    if (total_size  > namebuf_len) {
+-        return -1;
+-    }
+-
+-    /*
+-     * NTFS ADS (Alternate Data Streams) name format: filename:ads_name
+-     * e.g.: D:\1.txt:my_ads_name
+-     */
+-
+-    strcpy(namebuf, filename);
+-    strcat(namebuf, ":");
+-    strcat(namebuf, ads_name);
+-
+-    return 0;
+-}
+-
+-/*
+- * copy_ads_name - copy ADS name from buffer returned by FindNextStreamW()
+- *
+- * This function removes string "$DATA" in ADS name string returned by
+- * FindNextStreamW(), and copies the real ADS name to <namebuf>.
+- */
+-static ssize_t copy_ads_name(char *namebuf, size_t namebuf_len,
+-                             char *full_ads_name)
+-{
+-    char *p1, *p2;
+-
+-    /*
+-     * NTFS ADS (Alternate Data Streams) name from enumerate data format:
+-     * :ads_name:$DATA, e.g.: :my_ads_name:$DATA
+-     *
+-     * ADS name from FindNextStreamW() always has ":$DATA" string at the end.
+-     *
+-     * This function copies ADS name to namebuf.
+-     */
+-
+-    p1 = strchr(full_ads_name, ':');
+-    if (p1 == NULL) {
+-        return -1;
+-    }
+-
+-    p2 = strchr(p1 + 1, ':');
+-    if (p2 == NULL) {
+-        return -1;
+-    }
+-
+-    /* skip empty ads name */
+-    if (p2 - p1 == 1) {
+-        return 0;
+-    }
+-
+-    if (p2 - p1 + 1 > namebuf_len) {
+-        return -1;
+-    }
+-
+-    memcpy(namebuf, p1 + 1, p2 - p1 - 1);
+-    namebuf[p2 - p1 - 1] = '\0';
+-
+-    return p2 - p1;
++static char *build_ads_name(const char *filename, const char *ads_name)
++{
++    if (!*ads_name || strpbrk(ads_name, ":/\\") != NULL ||
++        !g_utf8_validate(ads_name, -1, NULL) || strlen(ads_name) > 255) {
++        errno = EINVAL;
++        return NULL;
++    }
++    return g_strdup_printf("%s:%s", filename, ads_name);
++}
++
++/* All paths here refer to the local NTFS export selected by the host. */
++static gunichar2 *wide_path(const char *path)
++{
++    if (!path || !g_ascii_isalpha(path[0]) || path[1] != ':' ||
++        (path[2] != '\\' && path[2] != '/')) {
++        SetLastError(ERROR_INVALID_NAME);
++        return NULL;
++    }
++    const char prefix[] = {92, 92, 63, 92, 0};
++    g_autofree char *extended = g_strconcat(prefix, path, NULL);
++    for (char *p = extended; *p; p++) {
++        if (*p == '/') {
++            *p = '\\';
++        }
++    }
++    gunichar2 *wide = g_utf8_to_utf16(extended, -1, NULL, NULL, NULL);
++    if (!wide) {
++        SetLastError(ERROR_INVALID_NAME);
++    }
++    return wide;
++}
++
++HANDLE open_utf8_win32(const char *path, DWORD access, DWORD share,
++                      DWORD disposition, DWORD flags)
++{
++    g_autofree gunichar2 *wide = wide_path(path);
++    if (!wide) {
++        return INVALID_HANDLE_VALUE;
++    }
++    return CreateFileW((WCHAR *)wide, access, share, NULL, disposition, flags, NULL);
++}
++
++static DWORD attributes_utf8(const char *path)
++{
++    g_autofree gunichar2 *wide = wide_path(path);
++    return wide ? GetFileAttributesW((WCHAR *)wide) : INVALID_FILE_ATTRIBUTES;
++}
++
++static BOOL remove_utf8(const char *path, bool directory)
++{
++    g_autofree gunichar2 *wide = wide_path(path);
++    return wide && (directory ? RemoveDirectoryW((WCHAR *)wide) : DeleteFileW((WCHAR *)wide));
++}
++
++bool win32_component_valid(const char *name)
++{
++    size_t len = strlen(name);
++    const char *p;
++    char stem[9];
++    size_t stem_len;
++    if (!len || len > 255 || !g_utf8_validate(name, -1, NULL)) {
++        return false;
++    }
++    if (!strcmp(name, ".") || !strcmp(name, "..")) {
++        return true;
++    }
++    if (name[len - 1] == '.' || name[len - 1] == ' ') {
++        return false;
++    }
++    for (p = name; *p; p++) {
++        if ((unsigned char)*p < 32 || strchr("\\/:*?\"<>|", *p)) {
++            return false;
++        }
++    }
++    stem_len = strcspn(name, ".");
++    while (stem_len && name[stem_len - 1] == ' ') {
++        stem_len--;
++    }
++    if (stem_len <= sizeof(stem) - 1) {
++        memcpy(stem, name, stem_len);
++        stem[stem_len] = 0;
++        for (p = stem; *p; p++) {
++            stem[p - stem] = g_ascii_toupper(*p);
++        }
++        if (!strcmp(stem, "CON") || !strcmp(stem, "PRN") ||
++            !strcmp(stem, "AUX") || !strcmp(stem, "NUL") ||
++            !strcmp(stem, "CONIN$") || !strcmp(stem, "CONOUT$") ||
++            ((!strncmp(stem, "COM", 3) || !strncmp(stem, "LPT", 3)) &&
++             stem_len == 4 && stem[3] >= '0' && stem[3] <= '9')) {
++            return false;
++        }
++    }
++    return true;
+ }
+ 
+ /*
+@@ -186,39 +219,47 @@
+  */
+ char *get_full_path_win32(HANDLE hDir, const char *name)
+ {
+-    g_autofree char *full_file_name = NULL;
+-    DWORD total_size;
+-    DWORD name_size;
+-
+     if (hDir == INVALID_HANDLE_VALUE) {
++        errno = EBADF;
+         return NULL;
+     }
+-
+-    full_file_name = g_malloc0(NAME_MAX);
+-
+-    /* get parent directory full file name */
+-    name_size = GetFinalPathNameByHandle(hDir, full_file_name,
+-                                         NAME_MAX - 1, FILE_NAME_NORMALIZED);
+-    if (name_size == 0 || name_size > NAME_MAX - 1) {
++    DWORD length = GetFinalPathNameByHandleW(hDir, NULL, 0, FILE_NAME_NORMALIZED);
++    if (!length) {
++        errno = win32_error_to_posix(GetLastError());
+         return NULL;
+     }
+-
+-    /* full path returned is the "\\?\" syntax, remove the lead string */
+-    memmove(full_file_name, full_file_name + 4, NAME_MAX - 4);
+-
+-    if (name != NULL) {
+-        total_size = strlen(full_file_name) + strlen(name) + 2;
+-
+-        if (total_size > NAME_MAX) {
+-            return NULL;
+-        }
+-
+-        /* build sub-directory file name */
+-        strcat(full_file_name, "\\");
+-        strcat(full_file_name, name);
+-    }
+-
+-    return g_steal_pointer(&full_file_name);
++    g_autofree WCHAR *buffer = g_new0(WCHAR, length + 1);
++    DWORD actual = GetFinalPathNameByHandleW(hDir, buffer, length + 1,
++                                              FILE_NAME_NORMALIZED);
++    if (!actual || actual > length ||
++        wcsncmp(buffer, L"\\\\?\\", 4) ||
++        !g_ascii_isalpha(buffer[4]) || buffer[5] != L':') {
++        errno = EACCES;
++        return NULL;
++    }
++    g_autofree char *base = g_utf16_to_utf8((gunichar2 *)buffer + 4,
++                                             -1, NULL, NULL, NULL);
++    if (!base) {
++        errno = EINVAL;
++        return NULL;
++    }
++    GString *result = g_string_new(base);
++    if (name && *name) {
++        g_auto(GStrv) components = g_strsplit(name, "/", -1);
++        for (char **part = components; *part; part++) {
++            if (!strcmp(*part, ".")) {
++                continue;
++            }
++            if (!win32_component_valid(*part) || !strcmp(*part, "..")) {
++                g_string_free(result, TRUE);
++                errno = EINVAL;
++                return NULL;
++            }
++            g_string_append_c(result, '\\');
++            g_string_append(result, *part);
++        }
++    }
++    return g_string_free(result, FALSE);
+ }
+ 
+ /*
+@@ -229,10 +270,21 @@
+  *
+  * This function emulates extended attribute by NTFS ADS.
+  */
++static bool real_stream_owner(const char *path)
++{
++    DWORD attributes = attributes_utf8(path);
++    if (attributes == INVALID_FILE_ATTRIBUTES ||
++        (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
++        errno = EACCES;
++        return false;
++    }
++    return true;
++}
++
+ ssize_t fgetxattr_win32(int fd, const char *name, void *value, size_t size)
+ {
+     g_autofree char *full_file_name = NULL;
+-    char ads_file_name[NAME_MAX + 1] = {0};
++    g_autofree char *ads_file_name = NULL;
+     DWORD dwBytesRead;
+     HANDLE hStream;
+     HANDLE hFile;
+@@ -245,25 +297,39 @@
+         return -1;
+     }
+ 
+-    if (build_ads_name(ads_file_name, NAME_MAX, full_file_name, name) < 0) {
+-        errno = EIO;
+-        return -1;
+-    }
+-
+-    hStream = CreateFile(ads_file_name, GENERIC_READ, FILE_SHARE_READ, NULL,
+-                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+-    if (hStream == INVALID_HANDLE_VALUE &&
+-        GetLastError() == ERROR_FILE_NOT_FOUND) {
+-        errno = ENODATA;
+-        return -1;
+-    }
+-
+-    if (ReadFile(hStream, value, size, &dwBytesRead, NULL) == FALSE) {
+-        errno = EIO;
++    if (!real_stream_owner(full_file_name) ||
++        !(ads_file_name = build_ads_name(full_file_name, name))) {
++        errno = EIO;
++        return -1;
++    }
++
++    hStream = open_utf8_win32(ads_file_name, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL);
++    if (hStream == INVALID_HANDLE_VALUE) {
++        DWORD error = GetLastError();
++        errno = error == ERROR_FILE_NOT_FOUND ? ENODATA : win32_error_to_posix(error);
++        return -1;
++    }
++    LARGE_INTEGER length;
++    if (!GetFileSizeEx(hStream, &length) || length.QuadPart > 65536) {
+         CloseHandle(hStream);
+-        return -1;
+-    }
+-
++        errno = EIO;
++        return -1;
++    }
++    if (!value || !size) {
++        CloseHandle(hStream);
++        return length.QuadPart;
++    }
++    if (size < length.QuadPart) {
++        CloseHandle(hStream);
++        errno = ERANGE;
++        return -1;
++    }
++    if (!ReadFile(hStream, value, length.QuadPart, &dwBytesRead, NULL) ||
++        dwBytesRead != length.QuadPart) {
++        CloseHandle(hStream);
++        errno = EIO;
++        return -1;
++    }
+     CloseHandle(hStream);
+ 
+     return dwBytesRead;
+@@ -290,7 +356,6 @@
+ int openat_win32(int dirfd, const char *pathname, int flags, mode_t mode)
+ {
+     g_autofree char *full_file_name1 = NULL;
+-    g_autofree char *full_file_name2 = NULL;
+     HANDLE hFile;
+     HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
+     int fd;
+@@ -300,22 +365,47 @@
+         return -1;
+     }
+ 
+-    fd = open(full_file_name1, flags, mode);
+-    if (fd > 0) {
+-        DWORD attribute;
+-        hFile = (HANDLE)_get_osfhandle(fd);
+-
+-        full_file_name2 = get_full_path_win32(hFile, NULL);
+-        attribute = GetFileAttributes(full_file_name2);
+-
+-        /* check if it is a symbolic link */
+-        if ((attribute == INVALID_FILE_ATTRIBUTES)
+-            || (attribute & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+-            errno = EACCES;
+-            close(fd);
+-        }
+-    }
+-
++    DWORD access = (flags & O_ACCMODE) == O_RDONLY ? GENERIC_READ :
++                   (flags & O_ACCMODE) == O_WRONLY ? GENERIC_WRITE :
++                   GENERIC_READ | GENERIC_WRITE;
++    DWORD disposition = !(flags & O_CREAT) ? OPEN_EXISTING :
++                        (flags & O_EXCL) ? CREATE_NEW : OPEN_ALWAYS;
++    hFile = open_utf8_win32(full_file_name1, access,
++        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++        disposition, FILE_FLAG_OPEN_REPARSE_POINT);
++    if (hFile == INVALID_HANDLE_VALUE) {
++        errno = win32_error_to_posix(GetLastError());
++        return -1;
++    }
++    BY_HANDLE_FILE_INFORMATION info;
++    if (!GetFileInformationByHandle(hFile, &info) ||
++        info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT |
++                                 FILE_ATTRIBUTE_DIRECTORY)) {
++        CloseHandle(hFile);
++        errno = EACCES;
++        return -1;
++    }
++    if ((flags & O_ACCMODE) != O_RDONLY &&
++        !(info.dwFileAttributes & FILE_ATTRIBUTE_SPARSE_FILE)) {
++        DWORD count;
++        if (!DeviceIoControl(hFile, FSCTL_SET_SPARSE, NULL, 0,
++                             NULL, 0, &count, NULL)) {
++            int err = win32_error_to_posix(GetLastError());
++            CloseHandle(hFile);
++            errno = err;
++            return -1;
++        }
++    }
++    fd = _open_osfhandle((intptr_t)hFile, (flags & (O_ACCMODE | O_APPEND)) |
++                         O_BINARY | O_NOINHERIT);
++    if (fd < 0) {
++        CloseHandle(hFile);
++        return -1;
++    }
++    if ((flags & O_TRUNC) && ftruncate(fd, 0) < 0) {
++        close_preserve_errno(fd);
++        return -1;
++    }
+     return fd;
+ }
+ 
+@@ -326,130 +416,121 @@
+  *
+  * Access to a symbolic link will be denied to prevent security issues.
+  */
++static void filetime_to_timespec(int64_t ticks, int64_t *seconds,
++                                  uint32_t *nanoseconds)
++{
++    ticks -= 116444736000000000LL;
++    *seconds = ticks / 10000000;
++    int64_t remainder = ticks % 10000000;
++    if (remainder < 0) {
++        --*seconds;
++        remainder += 10000000;
++    }
++    *nanoseconds = remainder * 100;
++}
++
++static int stat_handle_win32(HANDLE file, V9fsHostStat *statbuf)
++{
++    BY_HANDLE_FILE_INFORMATION identity;
++    FILE_BASIC_INFO basic;
++    FILE_STANDARD_INFO standard;
++    if (!GetFileInformationByHandle(file, &identity) ||
++        !GetFileInformationByHandleEx(file, FileBasicInfo, &basic, sizeof(basic)) ||
++        !GetFileInformationByHandleEx(file, FileStandardInfo, &standard, sizeof(standard))) {
++        errno = win32_error_to_posix(GetLastError());
++        return -1;
++    }
++    if (identity.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
++        errno = EACCES;
++        return -1;
++    }
++    memset(statbuf, 0, sizeof(*statbuf));
++    statbuf->st_ino = ((uint64_t)identity.nFileIndexHigh << 32) | identity.nFileIndexLow;
++    statbuf->st_dev = identity.dwVolumeSerialNumber;
++    statbuf->st_nlink = identity.nNumberOfLinks;
++    statbuf->st_size = standard.EndOfFile.QuadPart;
++    statbuf->st_blocks = (standard.AllocationSize.QuadPart + 511) / 512;
++    statbuf->st_blksize = 4096;
++    statbuf->st_mode = (identity.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
++        ? S_IFDIR | 0777 : S_IFREG | 0666;
++    if (identity.dwFileAttributes & FILE_ATTRIBUTE_READONLY) {
++        statbuf->st_mode &= ~0222;
++    }
++    filetime_to_timespec(basic.LastAccessTime.QuadPart,
++                            &statbuf->st_atime, &statbuf->atime_nsec);
++    filetime_to_timespec(basic.LastWriteTime.QuadPart,
++                            &statbuf->st_mtime, &statbuf->mtime_nsec);
++    filetime_to_timespec(basic.ChangeTime.QuadPart,
++                            &statbuf->st_ctime, &statbuf->ctime_nsec);
++    return 0;
++}
++
++int fstat_win32(int fd, V9fsHostStat *statbuf)
++{
++    HANDLE file = (HANDLE)_get_osfhandle(fd);
++    if (file == INVALID_HANDLE_VALUE) {
++        errno = EBADF;
++        return -1;
++    }
++    return stat_handle_win32(file, statbuf);
++}
++
+ int fstatat_win32(int dirfd, const char *pathname,
+-                  struct stat *statbuf, int flags)
++                  V9fsHostStat *statbuf, int flags)
++{
++    g_autofree char *path = get_full_path_win32(
++        (HANDLE)_get_osfhandle(dirfd), pathname);
++    if (!path) {
++        return -1;
++    }
++    HANDLE file = open_utf8_win32(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
++    if (file == INVALID_HANDLE_VALUE) {
++        errno = win32_error_to_posix(GetLastError());
++        return -1;
++    }
++    int result = stat_handle_win32(file, statbuf);
++    int saved_errno = errno;
++    CloseHandle(file);
++    errno = saved_errno;
++    return result;
++}
++
++/*
++ * mkdirat_win32 - emulate mkdirat()
++ *
++ * This function emulates mkdirat().
++ *
++ * this function needs a handle to get the full file name, it has to
++ * convert fd to handle by get_osfhandle().
++ */
++int mkdirat_win32(int dirfd, const char *pathname, mode_t mode)
+ {
+     g_autofree char *full_file_name = NULL;
+-    HANDLE hFile = INVALID_HANDLE_VALUE;
++    int ret = -1;
+     HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
+-    BY_HANDLE_FILE_INFORMATION file_info;
+-    DWORD attribute;
+-    int err = 0;
+-    int ret = -1;
+-    ino_t st_ino;
+-    int is_symlink = 0;
+ 
+     full_file_name = get_full_path_win32(hDir, pathname);
+     if (full_file_name == NULL) {
+         return ret;
+     }
+ 
+-    /* open file to lock it */
+-    hFile = CreateFile(full_file_name, GENERIC_READ,
+-                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+-                       NULL,
+-                       OPEN_EXISTING,
+-                       FILE_FLAG_BACKUP_SEMANTICS
+-                       | FILE_FLAG_OPEN_REPARSE_POINT,
+-                       NULL);
+-
+-    if (hFile == INVALID_HANDLE_VALUE) {
+-        err = win32_error_to_posix(GetLastError());
+-        goto out;
+-    }
+-
+-    attribute = GetFileAttributes(full_file_name);
+-
+-    if (attribute == INVALID_FILE_ATTRIBUTES) {
+-        err = EACCES;
+-        goto out;
+-    }
+-
+-    /* check if it is a symbolic link */
+-    if ((attribute & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+-        is_symlink = 1;
+-    }
+-
+-    ret = stat(full_file_name, statbuf);
+-
+-    if (GetFileInformationByHandle(hFile, &file_info) == 0) {
+-        err = win32_error_to_posix(GetLastError());
+-        goto out;
+-    }
+-
+-    /*
+-     * Windows (NTFS) file ID is a 64-bit ID:
+-     *   16-bit sequence ID + 48 bit segment number
+-     *
+-     * But currently, ino_t defined in Windows header file is only 16-bit,
+-     * and it is not patched by MinGW. So we build a pseudo inode number
+-     * by the low 32-bit segment number when ino_t is only 16-bit.
+-     */
+-    if (sizeof(st_ino) == sizeof(uint64_t)) {
+-        st_ino = (ino_t)((uint64_t)file_info.nFileIndexLow
+-                         | (((uint64_t)file_info.nFileIndexHigh) << 32));
+-    } else if (sizeof(st_ino) == sizeof(uint16_t)) {
+-        st_ino = (ino_t)(((uint16_t)file_info.nFileIndexLow)
+-                         ^ ((uint16_t)(file_info.nFileIndexLow >> 16)));
+-    } else {
+-        st_ino = (ino_t)file_info.nFileIndexLow;
+-    }
+-
+-    statbuf->st_ino = st_ino;
+-
+-    if (is_symlink == 1) {
+-        /* force to set mode to 0, to prevent symlink access */
+-        statbuf->st_mode = 0;
+-
+-        /* hide information */
+-        statbuf->st_atime = 0;
+-        statbuf->st_mtime = 0;
+-        statbuf->st_ctime = 0;
+-        statbuf->st_size = 0;
+-    }
+-
+-out:
+-    if (hFile != INVALID_HANDLE_VALUE) {
+-        CloseHandle(hFile);
+-    }
+-
+-    if (err != 0) {
+-        errno = err;
+-    }
++    g_autofree gunichar2 *wide = wide_path(full_file_name);
++    if (!wide || !CreateDirectoryW((WCHAR *)wide, NULL)) {
++        errno = win32_error_to_posix(GetLastError());
++        return -1;
++    }
++    ret = 0;
++
+     return ret;
+ }
+ 
+ /*
+- * mkdirat_win32 - emulate mkdirat()
+- *
+- * This function emulates mkdirat().
++ * renameat_win32 - emulate renameat()
++ *
++ * This function emulates renameat().
+  *
+  * this function needs a handle to get the full file name, it has to
+  * convert fd to handle by get_osfhandle().
+- */
+-int mkdirat_win32(int dirfd, const char *pathname, mode_t mode)
+-{
+-    g_autofree char *full_file_name = NULL;
+-    int ret = -1;
+-    HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
+-
+-    full_file_name = get_full_path_win32(hDir, pathname);
+-    if (full_file_name == NULL) {
+-        return ret;
+-    }
+-
+-    ret = mkdir(full_file_name);
+-
+-    return ret;
+-}
+-
+-/*
+- * renameat_win32 - emulate renameat()
+- *
+- * This function emulates renameat().
+- *
+- * this function needs a handle to get the full file name, it has to
+- * convert fd to handle by get_osfhandle().
+  *
+  * Access to a symbolic link will be denied to prevent security issues.
+  */
+@@ -458,12 +539,14 @@
+ {
+     g_autofree char *full_old_name = NULL;
+     g_autofree char *full_new_name = NULL;
+-    HANDLE hFile;
++    HANDLE hFile = INVALID_HANDLE_VALUE;
+     HANDLE hOldDir = (HANDLE)_get_osfhandle(olddirfd);
+     HANDLE hNewDir = (HANDLE)_get_osfhandle(newdirfd);
+     DWORD attribute;
+     int err = 0;
+     int ret = -1;
++    g_autofree gunichar2 *old = NULL;
++    g_autofree gunichar2 *new = NULL;
+ 
+     full_old_name = get_full_path_win32(hOldDir, oldpath);
+     full_new_name = get_full_path_win32(hNewDir, newpath);
+@@ -472,17 +555,14 @@
+     }
+ 
+     /* open file to lock it */
+-    hFile = CreateFile(full_old_name, GENERIC_READ,
+-                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+-                       NULL,
+-                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
++    hFile = open_utf8_win32(full_old_name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+ 
+     if (hFile == INVALID_HANDLE_VALUE) {
+         err = win32_error_to_posix(GetLastError());
+         goto out;
+     }
+ 
+-    attribute = GetFileAttributes(full_old_name);
++    attribute = attributes_utf8(full_old_name);
+ 
+     /* check if it is a symbolic link */
+     if ((attribute == INVALID_FILE_ATTRIBUTES)
+@@ -491,16 +571,67 @@
+         goto out;
+     }
+ 
+-    CloseHandle(hFile);
+-
+-    ret = rename(full_old_name, full_new_name);
++
++    old = wide_path(full_old_name);
++    new = wide_path(full_new_name);
++    DWORD destination_attributes = attributes_utf8(full_new_name);
++    if (destination_attributes != INVALID_FILE_ATTRIBUTES &&
++        destination_attributes & FILE_ATTRIBUTE_REPARSE_POINT) {
++        err = EACCES;
++        goto out;
++    }
++    if (!old || !new || !MoveFileExW((WCHAR *)old, (WCHAR *)new,
++                                  MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
++        err = win32_error_to_posix(GetLastError());
++        goto out;
++    }
++    ret = 0;
+ out:
++    if (hFile != INVALID_HANDLE_VALUE) {
++        CloseHandle(hFile);
++    }
+     if (err != 0) {
+         errno = err;
+     }
+     return ret;
+ }
+ 
++int linkat_win32(int olddirfd, const char *oldname,
++                 int newdirfd, const char *newname)
++{
++    g_autofree char *source = get_full_path_win32(
++        (HANDLE)_get_osfhandle(olddirfd), oldname);
++    g_autofree char *target = get_full_path_win32(
++        (HANDLE)_get_osfhandle(newdirfd), newname);
++    if (!source || !target) {
++        errno = EINVAL;
++        return -1;
++    }
++    HANDLE file = open_utf8_win32(source, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT);
++    if (file == INVALID_HANDLE_VALUE) {
++        errno = win32_error_to_posix(GetLastError());
++        return -1;
++    }
++    BY_HANDLE_FILE_INFORMATION info;
++    if (!GetFileInformationByHandle(file, &info) ||
++        info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY |
++                                 FILE_ATTRIBUTE_REPARSE_POINT)) {
++        CloseHandle(file);
++        errno = EACCES;
++        return -1;
++    }
++    g_autofree gunichar2 *old = wide_path(source);
++    g_autofree gunichar2 *new = wide_path(target);
++    BOOL ok = old && new && CreateHardLinkW((WCHAR *)new, (WCHAR *)old, NULL);
++    DWORD error = GetLastError();
++    CloseHandle(file);
++    if (!ok) {
++        errno = win32_error_to_posix(error);
++        return -1;
++    }
++    return 0;
++}
++
+ /*
+  * utimensat_win32 - emulate utimensat()
+  *
+@@ -511,78 +642,99 @@
+  *
+  * Access to a symbolic link will be denied to prevent security issues.
+  */
++/* Convert POSIX times to NTFS FILETIME (100 ns). Omit is represented by
++ * a NULL argument, NOW by a single clock read, and all explicit values
++ * are range-checked before touching the file. */
++static int filetime_from_timespec(const struct timespec *time, FILETIME *dest,
++                                  const FILETIME *now, const FILETIME **value)
++{
++    uint64_t ticks;
++    if (time->tv_nsec == ((1L << 30) - 2L)) {
++        *value = NULL;
++        return 0;
++    }
++    if (time->tv_nsec == ((1L << 30) - 1L)) {
++        *dest = *now;
++    } else {
++        if (time->tv_nsec < 0 || time->tv_nsec >= 1000000000L ||
++            time->tv_sec < -11644473600LL ||
++            time->tv_sec > (int64_t)(INT64_MAX / 10000000ULL) - 11644473600LL) {
++            errno = EINVAL;
++            return -1;
++        }
++        ticks = (uint64_t)(time->tv_sec + 11644473600LL) * 10000000ULL +
++                time->tv_nsec / 100;
++        dest->dwLowDateTime = (DWORD)ticks;
++        dest->dwHighDateTime = (DWORD)(ticks >> 32);
++    }
++    *value = dest;
++    return 0;
++}
++
+ int utimensat_win32(int dirfd, const char *pathname,
+                     const struct timespec times[2], int flags)
++{
++    g_autofree char *full_file_name = NULL;
++    HANDLE hFile = INVALID_HANDLE_VALUE;
++    HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
++    BY_HANDLE_FILE_INFORMATION info;
++    FILETIME now, atime, mtime;
++    const FILETIME *ap, *mp;
++    int err = 0;
++    int ret = -1;
++    GetSystemTimeAsFileTime(&now);
++    if (filetime_from_timespec(&times[0], &atime, &now, &ap) < 0 ||
++        filetime_from_timespec(&times[1], &mtime, &now, &mp) < 0) {
++        return -1;
++    }
++    full_file_name = get_full_path_win32(hDir, pathname);
++    if (full_file_name == NULL) {
++        errno = EIO;
++        return -1;
++    }
++    hFile = open_utf8_win32(full_file_name, FILE_WRITE_ATTRIBUTES | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
++    if (hFile == INVALID_HANDLE_VALUE) {
++        err = win32_error_to_posix(GetLastError());
++        goto out;
++    }
++    if (!GetFileInformationByHandle(hFile, &info)) {
++        err = win32_error_to_posix(GetLastError());
++        goto out;
++    }
++    if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
++        err = EACCES;
++        goto out;
++    }
++    if (!SetFileTime(hFile, NULL, ap, mp)) {
++        err = win32_error_to_posix(GetLastError());
++        goto out;
++    }
++    ret = 0;
++out:
++    if (hFile != INVALID_HANDLE_VALUE) {
++        CloseHandle(hFile);
++    }
++    if (err != 0) { errno = err; }
++    return ret;
++}
++
++/*
++ * unlinkat_win32 - emulate unlinkat()
++ *
++ * This function emulates unlinkat().
++ *
++ * this function needs a handle to get the full file name, it has to
++ * convert fd to handle by get_osfhandle().
++ *
++ * Access to a symbolic link will be denied to prevent security issues.
++ */
++
++int unlinkat_win32(int dirfd, const char *pathname, int flags)
+ {
+     g_autofree char *full_file_name = NULL;
+     HANDLE hFile = INVALID_HANDLE_VALUE;
+     HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
+     DWORD attribute;
+-    struct utimbuf tm;
+-    int err = 0;
+-    int ret = -1;
+-
+-    full_file_name = get_full_path_win32(hDir, pathname);
+-    if (full_file_name == NULL) {
+-        return ret;
+-    }
+-
+-    /* open file to lock it */
+-    hFile = CreateFile(full_file_name, GENERIC_READ,
+-                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+-                       NULL,
+-                       OPEN_EXISTING,
+-                       FILE_FLAG_BACKUP_SEMANTICS
+-                       | FILE_FLAG_OPEN_REPARSE_POINT,
+-                       NULL);
+-
+-    if (hFile == INVALID_HANDLE_VALUE) {
+-        err = win32_error_to_posix(GetLastError());
+-        goto out;
+-    }
+-
+-    attribute = GetFileAttributes(full_file_name);
+-
+-    /* check if it is a symbolic link */
+-    if ((attribute == INVALID_FILE_ATTRIBUTES)
+-        || (attribute & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+-        errno = EACCES;
+-        goto out;
+-    }
+-
+-    tm.actime = times[0].tv_sec;
+-    tm.modtime = times[1].tv_sec;
+-
+-    ret = utime(full_file_name, &tm);
+-
+-out:
+-    if (hFile != INVALID_HANDLE_VALUE) {
+-        CloseHandle(hFile);
+-    }
+-
+-    if (err != 0) {
+-        errno = err;
+-    }
+-    return ret;
+-}
+-
+-/*
+- * unlinkat_win32 - emulate unlinkat()
+- *
+- * This function emulates unlinkat().
+- *
+- * this function needs a handle to get the full file name, it has to
+- * convert fd to handle by get_osfhandle().
+- *
+- * Access to a symbolic link will be denied to prevent security issues.
+- */
+-
+-int unlinkat_win32(int dirfd, const char *pathname, int flags)
+-{
+-    g_autofree char *full_file_name = NULL;
+-    HANDLE hFile;
+-    HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
+-    DWORD attribute;
+     int err = 0;
+     int ret = -1;
+ 
+@@ -595,17 +747,14 @@
+      * open file to prevent other one modify it. FILE_SHARE_DELETE flag
+      * allows remove a file even it is still in opening.
+      */
+-    hFile = CreateFile(full_file_name, GENERIC_READ,
+-                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+-                       NULL,
+-                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
++    hFile = open_utf8_win32(full_file_name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+ 
+     if (hFile == INVALID_HANDLE_VALUE) {
+         err = win32_error_to_posix(GetLastError());
+         goto out;
+     }
+ 
+-    attribute = GetFileAttributes(full_file_name);
++    attribute = attributes_utf8(full_file_name);
+ 
+     /* check if it is a symbolic link */
+     if ((attribute == INVALID_FILE_ATTRIBUTES)
+@@ -619,19 +768,24 @@
+             err = ENOTDIR;
+             goto out;
+         }
+-        ret = rmdir(full_file_name);
++        ret = remove_utf8(full_file_name, true) ? 0 : -1;
+     } else { /* remove regular file */
+         if ((attribute & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+             err = EISDIR;
+             goto out;
+         }
+-        ret = remove(full_file_name);
+-    }
+-
++        ret = remove_utf8(full_file_name, false) ? 0 : -1;
++    }
++
++    if (ret != 0) {
++        err = win32_error_to_posix(GetLastError());
++    }
+     /* after last handle closed, file will be removed */
+-    CloseHandle(hFile);
+ 
+ out:
++    if (hFile != INVALID_HANDLE_VALUE) {
++        CloseHandle(hFile);
++    }
+     if (err != 0) {
+         errno = err;
+     }
+@@ -694,42 +848,38 @@
+  */
+ int openat_dir(int dirfd, const char *name)
+ {
+-    g_autofree char *full_file_name = NULL;
+-    HANDLE hSubDir;
+-    HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
+-    DWORD attribute;
+-
+-    full_file_name = get_full_path_win32(hDir, name);
+-    if (full_file_name == NULL) {
+-        return -1;
+-    }
+-
+-    attribute = GetFileAttributes(full_file_name);
+-    if (attribute == INVALID_FILE_ATTRIBUTES) {
+-        return -1;
+-    }
+-
+-    /* check if it is a directory */
+-    if ((attribute & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+-        return -1;
+-    }
+-
+-    /* do not allow opening a symbolic link */
+-    if ((attribute & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+-        return -1;
+-    }
+-
+-    /* open it */
+-    hSubDir = CreateFile(full_file_name, GENERIC_READ,
+-                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+-                         NULL,
+-                         OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+-    return _open_osfhandle((intptr_t)hSubDir, _O_RDONLY);
+-}
+-
++    g_autofree char *path = get_full_path_win32(
++        (HANDLE)_get_osfhandle(dirfd), name);
++    if (!path) {
++        return -1;
++    }
++    HANDLE file = open_utf8_win32(path, GENERIC_READ,
++        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
++    if (file == INVALID_HANDLE_VALUE) {
++        errno = win32_error_to_posix(GetLastError());
++        return -1;
++    }
++    BY_HANDLE_FILE_INFORMATION info;
++    if (!GetFileInformationByHandle(file, &info) ||
++        !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
++        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
++        CloseHandle(file);
++        errno = EACCES;
++        return -1;
++    }
++    int fd = _open_osfhandle((intptr_t)file, _O_RDONLY | _O_NOINHERIT);
++    if (fd < 0) {
++        CloseHandle(file);
++    }
++    return fd;
++}
+ 
+ int openat_file(int dirfd, const char *name, int flags, mode_t mode)
+ {
++    if (flags & O_DIRECTORY) {
++        return openat_dir(dirfd, name);
++    }
+     return openat_win32(dirfd, name, flags | _O_BINARY, mode);
+ }
+ 
+@@ -746,7 +896,7 @@
+                              const char *name, void *value, size_t size)
+ {
+     g_autofree char *full_file_name = NULL;
+-    char ads_file_name[NAME_MAX + 1] = { 0 };
++    g_autofree char *ads_file_name = NULL;
+     DWORD dwBytesRead;
+     HANDLE hStream;
+     HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
+@@ -757,25 +907,39 @@
+         return -1;
+     }
+ 
+-    if (build_ads_name(ads_file_name, NAME_MAX, full_file_name, name) < 0) {
+-        errno = EIO;
+-        return -1;
+-    }
+-
+-    hStream = CreateFile(ads_file_name, GENERIC_READ, FILE_SHARE_READ, NULL,
+-                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+-    if (hStream == INVALID_HANDLE_VALUE &&
+-        GetLastError() == ERROR_FILE_NOT_FOUND) {
+-        errno = ENODATA;
+-        return -1;
+-    }
+-
+-    if (ReadFile(hStream, value, size, &dwBytesRead, NULL) == FALSE) {
+-        errno = EIO;
++    if (!real_stream_owner(full_file_name) ||
++        !(ads_file_name = build_ads_name(full_file_name, name))) {
++        errno = EIO;
++        return -1;
++    }
++
++    hStream = open_utf8_win32(ads_file_name, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL);
++    if (hStream == INVALID_HANDLE_VALUE) {
++        DWORD error = GetLastError();
++        errno = error == ERROR_FILE_NOT_FOUND ? ENODATA : win32_error_to_posix(error);
++        return -1;
++    }
++    LARGE_INTEGER length;
++    if (!GetFileSizeEx(hStream, &length) || length.QuadPart > 65536) {
+         CloseHandle(hStream);
+-        return -1;
+-    }
+-
++        errno = EIO;
++        return -1;
++    }
++    if (!value || !size) {
++        CloseHandle(hStream);
++        return length.QuadPart;
++    }
++    if (size < length.QuadPart) {
++        CloseHandle(hStream);
++        errno = ERANGE;
++        return -1;
++    }
++    if (!ReadFile(hStream, value, length.QuadPart, &dwBytesRead, NULL) ||
++        dwBytesRead != length.QuadPart) {
++        CloseHandle(hStream);
++        errno = EIO;
++        return -1;
++    }
+     CloseHandle(hStream);
+ 
+     return dwBytesRead;
+@@ -794,7 +958,7 @@
+                          void *value, size_t size, int flags)
+ {
+     g_autofree char *full_file_name = NULL;
+-    char ads_file_name[NAME_MAX + 1] = { 0 };
++    g_autofree char *ads_file_name = NULL;
+     DWORD dwBytesWrite;
+     HANDLE hStream;
+     HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
+@@ -805,21 +969,30 @@
+         return -1;
+     }
+ 
+-    if (build_ads_name(ads_file_name, NAME_MAX, full_file_name, name) < 0) {
+-        errno = EIO;
+-        return -1;
+-    }
+-
+-    hStream = CreateFile(ads_file_name, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+-                         CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
++    if (!real_stream_owner(full_file_name) ||
++        !(ads_file_name = build_ads_name(full_file_name, name))) {
++        errno = EIO;
++        return -1;
++    }
++
++    if (flags & ~(XATTR_CREATE | XATTR_REPLACE) ||
++        flags == (XATTR_CREATE | XATTR_REPLACE) || size > 65536) {
++        errno = EINVAL;
++        return -1;
++    }
++    DWORD disposition = flags == XATTR_CREATE ? CREATE_NEW :
++                        flags == XATTR_REPLACE ? TRUNCATE_EXISTING :
++                        CREATE_ALWAYS;
++    hStream = open_utf8_win32(ads_file_name, GENERIC_WRITE, FILE_SHARE_READ, disposition, FILE_ATTRIBUTE_NORMAL);
+     if (hStream == INVALID_HANDLE_VALUE) {
+-        errno = EIO;
+-        return -1;
+-    }
+-
+-    if (WriteFile(hStream, value, size, &dwBytesWrite, NULL) == FALSE) {
+-        errno = EIO;
++        DWORD error = GetLastError();
++        errno = error == ERROR_FILE_NOT_FOUND ? ENODATA : win32_error_to_posix(error);
++        return -1;
++    }
++    if (!WriteFile(hStream, value, size, &dwBytesWrite, NULL) ||
++        dwBytesWrite != size) {
+         CloseHandle(hStream);
++        errno = EIO;
+         return -1;
+     }
+ 
+@@ -839,16 +1012,76 @@
+ ssize_t flistxattrat_nofollow(int dirfd, const char *filename,
+                               char *list, size_t size)
+ {
++    g_autofree char *path = get_full_path_win32(
++        (HANDLE)_get_osfhandle(dirfd), filename);
++    if (!path || !real_stream_owner(path)) {
++        errno = EIO;
++        return -1;
++    }
++    g_autofree gunichar2 *wide = wide_path(path);
++    if (!wide) {
++        errno = EINVAL;
++        return -1;
++    }
++    WIN32_FIND_STREAM_DATA data;
++    HANDLE handle = FindFirstStreamW((WCHAR *)wide, FindStreamInfoStandard,
++                                     &data, 0);
++    if (handle == INVALID_HANDLE_VALUE) {
++        DWORD error = GetLastError();
++        if (error == ERROR_HANDLE_EOF) {
++            return 0;
++        }
++        errno = win32_error_to_posix(error);
++        return -1;
++    }
++    size_t total = 0;
++    do {
++        g_autofree char *raw = g_utf16_to_utf8((gunichar2 *)data.cStreamName,
++                                               -1, NULL, NULL, NULL);
++        if (!raw || !g_str_has_prefix(raw, ":") || !g_str_has_suffix(raw, ":$DATA")) {
++            FindClose(handle);
++            errno = EIO;
++            return -1;
++        }
++        if (!strcmp(raw, "::$DATA")) {
++            continue;
++        }
++        char *name = raw + 1;
++        raw[strlen(raw) - strlen(":$DATA")] = 0;
++        size_t length = strlen(name) + 1;
++        if (list && size && length > size - total) {
++            FindClose(handle);
++            errno = ERANGE;
++            return -1;
++        }
++        if (list && size) {
++            memcpy(list + total, name, length);
++        }
++        total += length;
++    } while (FindNextStreamW(handle, &data));
++    DWORD error = GetLastError();
++    FindClose(handle);
++    if (error != ERROR_HANDLE_EOF) {
++        errno = win32_error_to_posix(error);
++        return -1;
++    }
++    return total;
++}
++
++/*
++ * fremovexattrat_nofollow - remove extended attribute
++ *
++ * This function removes an extended attribute from file <filename> in the
++ * directory specified by <dirfd>.
++ *
++ * This function emulates extended attribute by NTFS ADS.
++ */
++ssize_t fremovexattrat_nofollow(int dirfd, const char *filename,
++                                const char *name)
++{
+     g_autofree char *full_file_name = NULL;
+-    WCHAR WideCharStr[NAME_MAX + 1] = { 0 };
+-    char full_ads_name[NAME_MAX + 1];
+-    WIN32_FIND_STREAM_DATA fsd;
+-    BOOL bFindNext;
+-    char *list_ptr = list;
+-    size_t list_left_size = size;
+-    HANDLE hFind;
++    g_autofree char *ads_file_name = NULL;
+     HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
+-    int ret;
+ 
+     full_file_name = get_full_path_win32(hDir, filename);
+     if (full_file_name == NULL) {
+@@ -856,91 +1089,16 @@
+         return -1;
+     }
+ 
+-    /*
+-     * ADS enumerate function only has WCHAR version, so we need to
+-     * covert filename to utf-8 string.
+-     */
+-    ret = MultiByteToWideChar(CP_UTF8, 0, full_file_name,
+-                              strlen(full_file_name), WideCharStr, NAME_MAX);
+-    if (ret == 0) {
+-        errno = EIO;
+-        return -1;
+-    }
+-
+-    hFind = FindFirstStreamW(WideCharStr, FindStreamInfoStandard, &fsd, 0);
+-    if (hFind == INVALID_HANDLE_VALUE) {
+-        errno = ENODATA;
+-        return -1;
+-    }
+-
+-    do {
+-        memset(full_ads_name, 0, sizeof(full_ads_name));
+-
+-        /*
+-         * ADS enumerate function only has WCHAR version, so we need to
+-         * covert cStreamName to utf-8 string.
+-         */
+-        ret = WideCharToMultiByte(CP_UTF8, 0,
+-                                  fsd.cStreamName, wcslen(fsd.cStreamName) + 1,
+-                                  full_ads_name, sizeof(full_ads_name) - 1,
+-                                  NULL, NULL);
+-        if (ret == 0) {
+-            if (GetLastError() == ERROR_INSUFFICIENT_BUFFER) {
+-                errno = ERANGE;
+-            }
+-            CloseHandle(hFind);
+-            return -1;
+-        }
+-
+-        ret = copy_ads_name(list_ptr, list_left_size, full_ads_name);
+-        if (ret < 0) {
+-            errno = ERANGE;
+-            CloseHandle(hFind);
+-            return -1;
+-        }
+-
+-        list_ptr = list_ptr + ret;
+-        list_left_size = list_left_size - ret;
+-
+-        bFindNext = FindNextStreamW(hFind, &fsd);
+-    } while (bFindNext);
+-
+-    CloseHandle(hFind);
+-
+-    return size - list_left_size;
+-}
+-
+-/*
+- * fremovexattrat_nofollow - remove extended attribute
+- *
+- * This function removes an extended attribute from file <filename> in the
+- * directory specified by <dirfd>.
+- *
+- * This function emulates extended attribute by NTFS ADS.
+- */
+-ssize_t fremovexattrat_nofollow(int dirfd, const char *filename,
+-                                const char *name)
+-{
+-    g_autofree char *full_file_name = NULL;
+-    char ads_file_name[NAME_MAX + 1] = { 0 };
+-    HANDLE hDir = (HANDLE)_get_osfhandle(dirfd);
+-
+-    full_file_name = get_full_path_win32(hDir, filename);
+-    if (full_file_name == NULL) {
+-        errno = EIO;
+-        return -1;
+-    }
+-
+-    if (build_ads_name(ads_file_name, NAME_MAX, filename, name) < 0) {
+-        errno = EIO;
+-        return -1;
+-    }
+-
+-    if (DeleteFile(ads_file_name) != 0) {
+-        if (GetLastError() == ERROR_FILE_NOT_FOUND) {
+-            errno = ENODATA;
+-            return -1;
+-        }
++    if (!real_stream_owner(full_file_name) ||
++        !(ads_file_name = build_ads_name(full_file_name, name))) {
++        errno = EIO;
++        return -1;
++    }
++
++    if (!remove_utf8(ads_file_name, false)) {
++        DWORD error = GetLastError();
++        errno = error == ERROR_FILE_NOT_FOUND ? ENODATA : win32_error_to_posix(error);
++        return -1;
+     }
+ 
+     return 0;
+@@ -967,7 +1125,7 @@
+     HANDLE hDir;
+     int dirfd;
+ 
+-    dirfd = openat_dir(data->mountfd, dirpath);
++    dirfd = local_open_nofollow(fs_ctx, dirpath, O_DIRECTORY | O_RDONLY, 0);
+     if (dirfd == -1) {
+         return -1;
+     }
+@@ -986,8 +1144,10 @@
+      * full_file_name. If not, that means guest OS tries to open a file not
+      * in the scope of mount point. This operation should be denied.
+      */
+-    if (memcmp(full_file_name, data->root_path,
+-               strlen(data->root_path)) != 0) {
++    size_t root_len = strlen(data->root_path);
++    if (strlen(full_file_name) < root_len ||
++        g_ascii_strncasecmp(full_file_name, data->root_path, root_len) ||
++        (full_file_name[root_len] && full_file_name[root_len] != '\\')) {
+         close(dirfd);
+         return -1;
+     }
+@@ -1017,281 +1177,98 @@
+     return -1;
+ }
+ 
+-static int file_id_compare(const void *id_ptr1, const void *id_ptr2)
+-{
+-    uint64_t id[2];
+-
+-    id[0] = *(uint64_t *)id_ptr1;
+-    id[1] = *(uint64_t *)id_ptr2;
+-
+-    if (id[0] > id[1]) {
+-        return 1;
+-    } else if (id[0] < id[1]) {
+-        return -1;
+-    } else {
+-        return 0;
+-    }
+-}
+-
+ static int get_next_entry(struct dir_win32 *stream)
+ {
+-    HANDLE hDirEntry = INVALID_HANDLE_VALUE;
+-    char *entry_name;
+-    char *entry_start;
+-    FILE_ID_DESCRIPTOR fid;
+-    DWORD attribute;
+-
+-    if (stream->file_id_list[stream->offset] == stream->dot_id) {
+-        strcpy(stream->dd_dir.d_name, ".");
+-        return 0;
+-    }
+-
+-    if (stream->file_id_list[stream->offset] == stream->dot_dot_id) {
+-        strcpy(stream->dd_dir.d_name, "..");
+-        return 0;
+-    }
+-
+-    fid.dwSize = sizeof(fid);
+-    fid.Type = FileIdType;
+-
+-    fid.FileId.QuadPart = stream->file_id_list[stream->offset];
+-
+-    hDirEntry = OpenFileById(stream->hDir, &fid, GENERIC_READ,
+-                             FILE_SHARE_READ | FILE_SHARE_WRITE
+-                             | FILE_SHARE_DELETE,
+-                             NULL,
+-                             FILE_FLAG_BACKUP_SEMANTICS
+-                             | FILE_FLAG_OPEN_REPARSE_POINT);
+-
+-    if (hDirEntry == INVALID_HANDLE_VALUE) {
+-        /*
+-         * Not open it successfully, it may be deleted.
+-         * Try next id.
+-         */
+-        return -1;
+-    }
+-
+-    entry_name = get_full_path_win32(hDirEntry, NULL);
+-
+-    CloseHandle(hDirEntry);
+-
+-    if (entry_name == NULL) {
+-        return -1;
+-    }
+-
+-    attribute = GetFileAttributes(entry_name);
+-
+-    /* symlink is not allowed */
+-    if (attribute == INVALID_FILE_ATTRIBUTES
+-        || (attribute & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+-        return -1;
+-    }
+-
+-    if (memcmp(entry_name, stream->dd_name, stream->dir_name_len) != 0) {
+-        /*
+-         * The full entry file name should be a part of parent directory name,
+-         * except dot and dot_dot (is already handled).
+-         * If not, this entry should not be returned.
+-         */
+-        return -1;
+-    }
+-
+-    entry_start = entry_name + stream->dir_name_len;
+-
+-    /* skip slash */
+-    while (*entry_start == '\\') {
+-        entry_start++;
+-    }
+-
+-    if (strchr(entry_start, '\\') != NULL) {
+-        return -1;
+-    }
+-
+-    if (strlen(entry_start) == 0
+-        || strlen(entry_start) + 1 > sizeof(stream->dd_dir.d_name)) {
+-        return -1;
+-    }
+-    strcpy(stream->dd_dir.d_name, entry_start);
+-
++    const char *name = g_ptr_array_index(stream->names, stream->offset);
++    if (strcmp(name, ".") && strcmp(name, "..")) {
++        g_autofree char *path = get_full_path_win32(stream->hDir, name);
++        if (path == NULL) {
++            return -1;
++        }
++        DWORD attributes = attributes_utf8(path);
++        if (attributes == INVALID_FILE_ATTRIBUTES ||
++            (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
++            return -1;
++        }
++    }
++    if (strlen(name) + 1 > sizeof(stream->dd_dir.d_name)) {
++        return -1;
++    }
++    strcpy(stream->dd_dir.d_name, name);
+     return 0;
+ }
+ 
+ /*
+- * opendir_win32 - open a directory
+- *
+- * This function opens a directory and caches all directory entries.
++ * Capture entry names so that two hard links to the same NTFS file identity
++ * retain distinct directory entries. Revalidate each entry on read.
+  */
+ DIR *opendir_win32(const char *full_file_name)
+ {
+-    HANDLE hDir = INVALID_HANDLE_VALUE;
+-    HANDLE hDirEntry = INVALID_HANDLE_VALUE;
+-    char *full_dir_entry = NULL;
+-    DWORD attribute;
+-    intptr_t dd_handle = -1;
+-    struct _finddata_t dd_data;
+-    uint64_t file_id;
+-    uint64_t *file_id_list = NULL;
+-    BY_HANDLE_FILE_INFORMATION FileInfo;
+-    struct dir_win32 *stream = NULL;
+-    int err = 0;
+-    int find_status;
+-    int sort_first_two_entry = 0;
+-    uint32_t list_count = 16;
+-    uint32_t index = 0;
+-
+-    /* open directory to prevent it being removed */
+-
+-    hDir = CreateFile(full_file_name, GENERIC_READ,
+-                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+-                      NULL,
+-                      OPEN_EXISTING,
+-                      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+-                      NULL);
+-
+-    if (hDir == INVALID_HANDLE_VALUE) {
+-        err = win32_error_to_posix(GetLastError());
+-        goto out;
+-    }
+-
+-    attribute = GetFileAttributes(full_file_name);
+-
+-    /* symlink is not allow */
+-    if (attribute == INVALID_FILE_ATTRIBUTES
+-        || (attribute & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+-        err = EACCES;
+-        goto out;
+-    }
+-
+-    /* check if it is a directory */
+-    if ((attribute & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+-        err = ENOTDIR;
+-        goto out;
+-    }
+-
+-    file_id_list = g_malloc0(sizeof(uint64_t) * list_count);
+-
+-    /*
+-     * findfirst() needs suffix format name like "\dir1\dir2\*",
+-     * allocate more buffer to store suffix.
+-     */
+-    stream = g_malloc0(sizeof(struct dir_win32) + strlen(full_file_name) + 3);
+-
+-    strcpy(stream->dd_name, full_file_name);
+-    strcat(stream->dd_name, "\\*");
+-
+-    stream->hDir = hDir;
+-    stream->dir_name_len = strlen(full_file_name);
+-
+-    dd_handle = _findfirst(stream->dd_name, &dd_data);
+-
+-    if (dd_handle == -1) {
+-        err = errno;
+-        goto out;
+-    }
+-
+-    /* read all entries to link list */
+-    do {
+-        full_dir_entry = get_full_path_win32(hDir, dd_data.name);
+-
+-        if (full_dir_entry == NULL) {
+-            err = ENOMEM;
+-            break;
+-        }
+-
+-        /*
+-         * Open every entry and get the file informations.
+-         *
+-         * Skip symbolic links during reading directory.
+-         */
+-        hDirEntry = CreateFile(full_dir_entry,
+-                               GENERIC_READ,
+-                               FILE_SHARE_READ | FILE_SHARE_WRITE
+-                               | FILE_SHARE_DELETE,
+-                               NULL,
+-                               OPEN_EXISTING,
+-                               FILE_FLAG_BACKUP_SEMANTICS
+-                               | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+-
+-        if (hDirEntry != INVALID_HANDLE_VALUE) {
+-            if (GetFileInformationByHandle(hDirEntry,
+-                                           &FileInfo) == TRUE) {
+-                attribute = FileInfo.dwFileAttributes;
+-
+-                /* only save validate entries */
+-                if ((attribute & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
+-                    if (index >= list_count) {
+-                        list_count = list_count + 16;
+-                        file_id_list = g_realloc(file_id_list,
+-                                                 sizeof(uint64_t)
+-                                                 * list_count);
+-                    }
+-                    file_id = (uint64_t)FileInfo.nFileIndexLow
+-                              + (((uint64_t)FileInfo.nFileIndexHigh) << 32);
+-
+-
+-                    file_id_list[index] = file_id;
+-
+-                    if (strcmp(dd_data.name, ".") == 0) {
+-                        stream->dot_id = file_id_list[index];
+-                        if (index != 0) {
+-                            sort_first_two_entry = 1;
+-                        }
+-                    } else if (strcmp(dd_data.name, "..") == 0) {
+-                        stream->dot_dot_id = file_id_list[index];
+-                        if (index != 1) {
+-                            sort_first_two_entry = 1;
+-                        }
+-                    }
+-                    index++;
+-                }
++    HANDLE directory = open_utf8_win32(full_file_name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
++    if (directory == INVALID_HANDLE_VALUE) {
++        errno = win32_error_to_posix(GetLastError());
++        return NULL;
++    }
++    BY_HANDLE_FILE_INFORMATION info;
++    if (!GetFileInformationByHandle(directory, &info) ||
++        !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
++        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
++        CloseHandle(directory);
++        errno = EACCES;
++        return NULL;
++    }
++    struct dir_win32 *stream = g_new0(struct dir_win32, 1);
++    stream->hDir = directory;
++    stream->names = g_ptr_array_new_with_free_func(g_free);
++    g_ptr_array_add(stream->names, g_strdup("."));
++    g_ptr_array_add(stream->names, g_strdup(".."));
++    g_autofree char *pattern = g_strconcat(full_file_name, "\\*", NULL);
++    g_autofree gunichar2 *wide = wide_path(pattern);
++    WIN32_FIND_DATAW found;
++    HANDLE cursor = wide ? FindFirstFileW((WCHAR *)wide, &found) : INVALID_HANDLE_VALUE;
++    if (cursor != INVALID_HANDLE_VALUE) {
++        do {
++            g_autofree char *name = g_utf16_to_utf8((gunichar2 *)found.cFileName,
++                -1, NULL, NULL, NULL);
++            if (!name || !strcmp(name, ".") || !strcmp(name, "..") ||
++                !win32_component_valid(name) ||
++                (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
++                continue;
+             }
+-            CloseHandle(hDirEntry);
+-        }
+-        g_free(full_dir_entry);
+-        find_status = _findnext(dd_handle, &dd_data);
+-    } while (find_status == 0);
+-
+-    if (errno == ENOENT) {
+-        /* No more matching files could be found, clean errno */
+-        errno = 0;
+-    } else {
+-        err = errno;
+-        goto out;
+-    }
+-
+-    stream->total_entries = index;
+-    stream->file_id_list = file_id_list;
+-
+-    if (sort_first_two_entry == 0) {
+-        /*
+-         * If the first two entry is "." and "..", then do not sort them.
+-         *
+-         * If the guest OS always considers first two entries are "." and "..",
+-         * sort the two entries may cause confused display in guest OS.
+-         */
+-        qsort(&file_id_list[2], index - 2, sizeof(file_id), file_id_compare);
+-    } else {
+-        qsort(&file_id_list[0], index, sizeof(file_id), file_id_compare);
+-    }
+-
+-out:
+-    if (err != 0) {
+-        errno = err;
+-        if (stream != NULL) {
+-            if (file_id_list != NULL) {
+-                g_free(file_id_list);
+-            }
+-            CloseHandle(hDir);
++            g_ptr_array_add(stream->names, g_strdup(name));
++        } while (FindNextFileW(cursor, &found));
++        DWORD error = GetLastError();
++        FindClose(cursor);
++        if (error != ERROR_NO_MORE_FILES) {
++            g_ptr_array_free(stream->names, TRUE);
++            CloseHandle(directory);
+             g_free(stream);
+-            stream = NULL;
+-        }
+-    }
+-
+-    if (dd_handle != -1) {
+-        _findclose(dd_handle);
+-    }
+-
++            errno = win32_error_to_posix(error);
++            return NULL;
++        }
++    } else if (GetLastError() != ERROR_FILE_NOT_FOUND) {
++        DWORD error = GetLastError();
++        g_ptr_array_free(stream->names, TRUE);
++        CloseHandle(directory);
++        g_free(stream);
++        errno = win32_error_to_posix(error);
++        return NULL;
++    }
++    stream->fd = _open_osfhandle((intptr_t)directory, _O_RDONLY | _O_NOINHERIT);
++    if (stream->fd < 0) {
++        g_ptr_array_free(stream->names, TRUE);
++        CloseHandle(directory);
++        g_free(stream);
++        return NULL;
++    }
++    stream->total_entries = stream->names->len;
++    errno = 0;
+     return (DIR *)stream;
++}
++
++int dirfd_win32(DIR *directory)
++{
++    return directory ? ((struct dir_win32 *)directory)->fd : -1;
+ }
+ 
+ /*
+@@ -1309,9 +1286,9 @@
+     }
+ 
+     /* free all resources */
+-    CloseHandle(stream->hDir);
+-
+-    g_free(stream->file_id_list);
++    close(stream->fd);
++
++    g_ptr_array_free(stream->names, TRUE);
+ 
+     g_free(stream);
+ 
+--- a/hw/9pfs/9p-util.h
++++ b/hw/9pfs/9p-util.h
+@@ -14,6 +14,7 @@
+ #define QEMU_9P_UTIL_H
+ 
+ #include "qemu/error-report.h"
++#include "fsdev/file-op-9p.h"
+ 
+ #ifdef O_PATH
+ #define O_PATH_9P_UTIL O_PATH
+@@ -26,9 +27,9 @@
+ struct V9fsState;
+ struct FsContext;
+ 
+-#ifdef CONFIG_FREEBSD
+-/*
+- * FreeBSD does not have these flags, so we can only emulate their intended
++#if defined(CONFIG_FREEBSD) || defined(CONFIG_WIN32)
++/*
++ * FreeBSD and Windows do not have these flags, so we can only emulate their intended
+  * behaviour (racily).
+  */
+ #define XATTR_CREATE    0x1
+@@ -100,6 +101,10 @@
+     case EOPNOTSUPP:    return L_EOPNOTSUPP;
+ #endif
+ #ifdef CONFIG_WIN32
++    case ENODATA:       return L_ENODATA;
++    case ENOTSUP:       return L_EOPNOTSUPP;
++    case EOPNOTSUPP:    return L_EOPNOTSUPP;
++    case EOVERFLOW:     return L_EOVERFLOW;
+     case EDEADLK:       return L_EDEADLK;
+     case ENOLCK:        return L_ENOLCK;
+     case ENOSYS:        return L_ENOSYS;
+@@ -122,6 +127,7 @@
+ 
+ #ifdef CONFIG_WIN32
+ #define qemu_openat     openat_win32
++#define qemu_fstat      fstat_win32
+ #define qemu_fstatat    fstatat_win32
+ #define qemu_mkdirat    mkdirat_win32
+ #define qemu_renameat   renameat_win32
+@@ -154,11 +160,17 @@
+ #endif
+ 
+ #ifdef CONFIG_WIN32
++bool win32_component_valid(const char *name);
++HANDLE open_utf8_win32(const char *path, DWORD access, DWORD share,
++                      DWORD disposition, DWORD flags);
++int dirfd_win32(DIR *directory);
++int linkat_win32(int olddirfd, const char *oldname, int newdirfd, const char *newname);
+ char *get_full_path_win32(HANDLE hDir, const char *name);
+ ssize_t fgetxattr_win32(int fd, const char *name, void *value, size_t size);
+ int openat_win32(int dirfd, const char *pathname, int flags, mode_t mode);
++int fstat_win32(int fd, V9fsHostStat *statbuf);
+ int fstatat_win32(int dirfd, const char *pathname,
+-                  struct stat *statbuf, int flags);
++                  V9fsHostStat *statbuf, int flags);
+ int mkdirat_win32(int dirfd, const char *pathname, mode_t mode);
+ int renameat_win32(int olddirfd, const char *oldpath,
+                    int newdirfd, const char *newpath);
+@@ -201,7 +213,7 @@
+  */
+ static inline int close_if_special_file(int fd)
+ {
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+ 
+     if (qemu_fstat(fd, &stbuf) < 0) {
+         close_preserve_errno(fd);
+@@ -341,7 +353,7 @@
+     return g_memdup(dent, sz);
+ }
+ 
+-static inline uint64_t qemu_stat_rdev(const struct stat *stbuf,
++static inline uint64_t qemu_stat_rdev(const V9fsHostStat *stbuf,
+                                       struct FsContext *fs_ctx)
+ {
+ #if defined(CONFIG_LINUX) || defined(CONFIG_DARWIN)
+@@ -353,7 +365,7 @@
+ #endif
+ }
+ 
+-static inline uint64_t qemu_stat_blksize(const struct stat *stbuf,
++static inline uint64_t qemu_stat_blksize(const V9fsHostStat *stbuf,
+                                          struct FsContext *fs_ctx)
+ {
+ #if defined(CONFIG_LINUX) || defined(CONFIG_DARWIN)
+--- a/hw/9pfs/9p-xattr-user.c
++++ b/hw/9pfs/9p-xattr-user.c
+@@ -22,10 +22,20 @@
+ #include "9p-xattr.h"
+ 
+ 
++static bool mapped_internal_xattr(const char *name)
++{
++#ifdef CONFIG_WIN32
++    /* Alternate stream names are case-insensitive on NTFS. */
++    return g_ascii_strncasecmp(name, "user.virtfs.", 12) == 0;
++#else
++    return strncmp(name, "user.virtfs.", 12) == 0;
++#endif
++}
++
+ static ssize_t mp_user_getxattr(FsContext *ctx, const char *path,
+                                 const char *name, void *value, size_t size)
+ {
+-    if (strncmp(name, "user.virtfs.", 12) == 0) {
++    if (mapped_internal_xattr(name)) {
+         /*
+          * Don't allow fetch of user.virtfs namespace
+          * in case of mapped security
+@@ -40,7 +50,7 @@
+                                  char *name, void *value, size_t size)
+ {
+     int name_size = strlen(name) + 1;
+-    if (strncmp(name, "user.virtfs.", 12) == 0) {
++    if (mapped_internal_xattr(name)) {
+ 
+         /*  check if it is a mapped posix acl */
+         if (strncmp(name, "user.virtfs.system.posix_acl_", 29) == 0) {
+@@ -72,7 +82,7 @@
+ static int mp_user_setxattr(FsContext *ctx, const char *path, const char *name,
+                             void *value, size_t size, int flags)
+ {
+-    if (strncmp(name, "user.virtfs.", 12) == 0) {
++    if (mapped_internal_xattr(name)) {
+         /*
+          * Don't allow fetch of user.virtfs namespace
+          * in case of mapped security
+@@ -86,7 +96,7 @@
+ static int mp_user_removexattr(FsContext *ctx,
+                                const char *path, const char *name)
+ {
+-    if (strncmp(name, "user.virtfs.", 12) == 0) {
++    if (mapped_internal_xattr(name)) {
+         /*
+          * Don't allow fetch of user.virtfs namespace
+          * in case of mapped security
+--- a/hw/9pfs/9p.c
++++ b/hw/9pfs/9p.c
+@@ -931,7 +931,7 @@
+  * See qid_path_suffixmap() for details
+  *
+  */
+-static int qid_path_fullmap(V9fsPDU *pdu, const struct stat *stbuf,
++static int qid_path_fullmap(V9fsPDU *pdu, const V9fsHostStat *stbuf,
+                             uint64_t *path)
+ {
+     QpfEntry lookup = {
+@@ -1008,7 +1008,7 @@
+  * remapping algorithm, and finally has the nice side effect that the inode
+  * numbers on guest will be much smaller & human friendly. ;-)
+  */
+-static int qid_path_suffixmap(V9fsPDU *pdu, const struct stat *stbuf,
++static int qid_path_suffixmap(V9fsPDU *pdu, const V9fsHostStat *stbuf,
+                               uint64_t *path)
+ {
+     const int ino_hash_bits = qid_inode_prefix_hash_bits(pdu, stbuf->st_dev);
+@@ -1042,7 +1042,7 @@
+     return 0;
+ }
+ 
+-static int stat_to_qid(V9fsPDU *pdu, const struct stat *stbuf, V9fsQID *qidp)
++static int stat_to_qid(V9fsPDU *pdu, const V9fsHostStat *stbuf, V9fsQID *qidp)
+ {
+     int err;
+     size_t size;
+@@ -1276,7 +1276,7 @@
+     v9fs_string_free(&stat->extension);
+ }
+ 
+-static uint32_t stat_to_v9mode(const struct stat *stbuf)
++static uint32_t stat_to_v9mode(const V9fsHostStat *stbuf)
+ {
+     uint32_t mode;
+ 
+@@ -1320,7 +1320,7 @@
+ 
+ static int coroutine_fn stat_to_v9stat(V9fsPDU *pdu, V9fsPath *path,
+                                        const char *basename,
+-                                       const struct stat *stbuf,
++                                       const V9fsHostStat *stbuf,
+                                        V9fsStat *v9stat)
+ {
+     int err;
+@@ -1421,12 +1421,12 @@
+     return iounit;
+ }
+ 
+-static int32_t stat_to_iounit(const V9fsPDU *pdu, const struct stat *stbuf)
++static int32_t stat_to_iounit(const V9fsPDU *pdu, const V9fsHostStat *stbuf)
+ {
+     return blksize_to_iounit(pdu, qemu_stat_blksize(stbuf, &pdu->s->ctx));
+ }
+ 
+-static int stat_to_v9stat_dotl(V9fsPDU *pdu, const struct stat *stbuf,
++static int stat_to_v9stat_dotl(V9fsPDU *pdu, const V9fsHostStat *stbuf,
+                                 V9fsStatDotl *v9lstat)
+ {
+     dev_t rdev = qemu_stat_rdev(stbuf, &pdu->s->ctx);
+@@ -1440,15 +1440,8 @@
+     v9lstat->st_rdev = host_dev_to_dotl_dev(rdev);
+     v9lstat->st_size = stbuf->st_size;
+     v9lstat->st_blksize = stat_to_iounit(pdu, stbuf);
+-#if defined(CONFIG_LINUX) || defined(CONFIG_DARWIN)
++#if defined(CONFIG_LINUX) || defined(CONFIG_DARWIN) || defined(CONFIG_WIN32)
+     v9lstat->st_blocks = stbuf->st_blocks;
+-#elif defined(CONFIG_WIN32)
+-    if (v9lstat->st_blksize == 0) {
+-        v9lstat->st_blocks = 0;
+-    } else {
+-        v9lstat->st_blocks = ROUND_UP(v9lstat->st_size / v9lstat->st_blksize,
+-                                      v9lstat->st_blksize);
+-    }
+ #endif
+     v9lstat->st_atime_sec = stbuf->st_atime;
+     v9lstat->st_mtime_sec = stbuf->st_mtime;
+@@ -1463,6 +1456,11 @@
+     v9lstat->st_mtime_nsec = stbuf->st_mtim.tv_nsec;
+     v9lstat->st_ctime_nsec = stbuf->st_ctim.tv_nsec;
+ #endif
++#ifdef CONFIG_WIN32
++    v9lstat->st_atime_nsec = stbuf->atime_nsec;
++    v9lstat->st_mtime_nsec = stbuf->mtime_nsec;
++    v9lstat->st_ctime_nsec = stbuf->ctime_nsec;
++#endif
+     /* Currently we only support BASIC fields in stat */
+     v9lstat->st_result_mask = P9_STATS_BASIC;
+ 
+@@ -1577,7 +1575,7 @@
+     size_t offset = 7;
+     V9fsQID qid;
+     ssize_t err;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+ 
+     v9fs_string_init(&uname);
+     v9fs_string_init(&aname);
+@@ -1653,7 +1651,7 @@
+     V9fsStat v9stat;
+     ssize_t err = 0;
+     size_t offset = 7;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     V9fsFidState *fidp;
+     V9fsPDU *pdu = opaque;
+     char *basename;
+@@ -1704,7 +1702,7 @@
+     int32_t fid;
+     size_t offset = 7;
+     ssize_t retval = 0;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     V9fsFidState *fidp;
+     uint64_t request_mask;
+     V9fsStatDotl v9stat_dotl;
+@@ -1903,7 +1901,11 @@
+ 
+ static bool name_is_illegal(const char *name)
+ {
++#ifdef CONFIG_WIN32
++    return !win32_component_valid(name);
++#else
+     return !*name || strchr(name, '/') != NULL;
++#endif
+ }
+ 
+ static int check_name(const char *name, V9fsPDU *pdu)
+@@ -1925,7 +1927,7 @@
+     return 0;
+ }
+ 
+-static bool same_stat_id(const struct stat *a, const struct stat *b)
++static bool same_stat_id(const V9fsHostStat *a, const V9fsHostStat *b)
+ {
+     return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+ }
+@@ -1953,8 +1955,8 @@
+     V9fsPath dpath, path;
+     P9ARRAY_REF(V9fsPath) pathes = NULL;
+     uint16_t nwnames;
+-    struct stat stbuf, fidst;
+-    g_autofree struct stat *stbufs = NULL;
++    V9fsHostStat stbuf, fidst;
++    g_autofree V9fsHostStat *stbufs = NULL;
+     size_t offset = 7;
+     int32_t fid, newfid;
+     P9ARRAY_REF(V9fsString) wnames = NULL;
+@@ -1979,7 +1981,7 @@
+     if (nwnames) {
+         P9ARRAY_NEW(V9fsString, wnames, nwnames);
+         qids   = g_new0(V9fsQID, nwnames);
+-        stbufs = g_new0(struct stat, nwnames);
++        stbufs = g_new0(V9fsHostStat, nwnames);
+         P9ARRAY_NEW(V9fsPath, pathes, nwnames);
+         for (i = 0; i < nwnames; i++) {
+             err = pdu_unmarshal(pdu, offset, "s", &wnames[i]);
+@@ -2160,7 +2162,7 @@
+     int iounit = 0;
+     ssize_t err = 0;
+     size_t offset = 7;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     V9fsFidState *fidp;
+     V9fsPDU *pdu = opaque;
+     V9fsState *s = pdu->s;
+@@ -2262,7 +2264,7 @@
+     ssize_t offset = 7;
+     V9fsString name;
+     V9fsFidState *fidp;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     V9fsQID qid;
+     int32_t iounit;
+     V9fsPDU *pdu = opaque;
+@@ -2469,7 +2471,7 @@
+     V9fsStat v9stat;
+     int len, err = 0;
+     int32_t count = 0;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     off_t saved_dir_pos;
+     off_t current_dir_pos;
+     struct dirent *dent;
+@@ -2667,7 +2669,7 @@
+     int32_t count = 0;
+     off_t off;
+     struct dirent *dent;
+-    struct stat *st;
++    V9fsHostStat *st;
+     struct V9fsDirEnt *entries = NULL;
+     unsigned char d_type = 0;
+ 
+@@ -2978,7 +2980,7 @@
+     int32_t perm;
+     int8_t mode;
+     V9fsPath path;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     V9fsString name;
+     V9fsString extension;
+     int iounit;
+@@ -3174,7 +3176,7 @@
+     V9fsString symname;
+     V9fsFidState *dfidp;
+     V9fsQID qid;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     int32_t dfid;
+     int err = 0;
+     gid_t gid;
+@@ -3680,7 +3682,7 @@
+     int16_t unused;
+     V9fsStat v9stat;
+     size_t offset = 7;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     V9fsFidState *fidp;
+     V9fsPDU *pdu = opaque;
+     V9fsState *s = pdu->s;
+@@ -3881,7 +3883,7 @@
+     int major, minor;
+     size_t offset = 7;
+     V9fsString name;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     V9fsFidState *fidp;
+     V9fsPDU *pdu = opaque;
+ 
+@@ -3938,7 +3940,7 @@
+ {
+     V9fsFlock flock;
+     size_t offset = 7;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     V9fsFidState *fidp;
+     int32_t fid, err = 0;
+     V9fsPDU *pdu = opaque;
+@@ -3992,7 +3994,7 @@
+ static void coroutine_fn v9fs_getlock(void *opaque)
+ {
+     size_t offset = 7;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     V9fsFidState *fidp;
+     V9fsGetlock glock;
+     int32_t fid, err = 0;
+@@ -4043,7 +4045,7 @@
+     V9fsPDU *pdu = opaque;
+     size_t offset = 7;
+     int32_t fid;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+     V9fsQID qid;
+     V9fsString name;
+     V9fsFidState *fidp;
+@@ -4245,7 +4247,6 @@
+ static void coroutine_fn v9fs_xattrcreate(void *opaque)
+ {
+     V9fsPDU *pdu = opaque;
+-#ifndef CONFIG_WIN32
+     int flags, rflags = 0;
+     int32_t fid;
+     uint64_t size;
+@@ -4312,9 +4313,6 @@
+ out_nofid:
+     pdu_complete(pdu, err);
+     v9fs_string_free(&name);
+-#else
+-    pdu_complete(pdu, -1);
+-#endif
+ }
+ 
+ static void coroutine_fn v9fs_readlink(void *opaque)
+@@ -4462,7 +4460,7 @@
+ {
+     ERRP_GUARD();
+     int i, len;
+-    struct stat stat;
++    V9fsHostStat stat;
+     FsDriverEntry *fse;
+     V9fsPath path;
+     int rc = 1;
+--- a/hw/9pfs/9p.h
++++ b/hw/9pfs/9p.h
+@@ -285,7 +285,7 @@
+      * optional (may be NULL): A full stat of each directory entry is just
+      * done if explicitly told to fs driver.
+      */
+-    struct stat *st;
++    V9fsHostStat *st;
+     /*
+      * instead of an array, directory entries are always returned as
+      * chained list, that's because the amount of entries retrieved by fs
+@@ -374,7 +374,11 @@
+ /* QID path full entry, as above */
+ typedef struct {
+     dev_t dev;
++#ifdef CONFIG_WIN32
++    uint64_t ino;
++#else
+     ino_t ino;
++#endif
+     uint64_t path;
+ } QpfEntry;
+ 
+@@ -397,7 +401,7 @@
+     int32_t root_fid;
+     Error *migration_blocker;
+     V9fsConf fsconf;
+-    struct stat root_st;
++    V9fsHostStat root_st;
+     dev_t dev_id;
+     struct qht qpd_table;
+     struct qht qpp_table;
+--- a/hw/9pfs/codir.c
++++ b/hw/9pfs/codir.c
+@@ -81,7 +81,7 @@
+     struct dirent *dent;
+     struct V9fsDirEnt *e = NULL;
+     V9fsPath path;
+-    struct stat stbuf;
++    V9fsHostStat stbuf;
+ 
+     *entries = NULL;
+     v9fs_path_init(&path);
+@@ -163,8 +163,8 @@
+                 break;
+             }
+ 
+-            e->st = g_new0(struct stat, 1);
+-            memcpy(e->st, &stbuf, sizeof(struct stat));
++            e->st = g_new0(V9fsHostStat, 1);
++            memcpy(e->st, &stbuf, sizeof(V9fsHostStat));
+         }
+ 
+         size += len;
+@@ -278,7 +278,7 @@
+ 
+ int coroutine_fn v9fs_co_mkdir(V9fsPDU *pdu, V9fsFidState *fidp,
+                                V9fsString *name, mode_t mode, uid_t uid,
+-                               gid_t gid, struct stat *stbuf)
++                               gid_t gid, V9fsHostStat *stbuf)
+ {
+     int err;
+     FsCred cred;
+--- a/hw/9pfs/cofile.c
++++ b/hw/9pfs/cofile.c
+@@ -47,7 +47,7 @@
+     return err;
+ }
+ 
+-int coroutine_fn v9fs_co_lstat(V9fsPDU *pdu, V9fsPath *path, struct stat *stbuf)
++int coroutine_fn v9fs_co_lstat(V9fsPDU *pdu, V9fsPath *path, V9fsHostStat *stbuf)
+ {
+     int err;
+     V9fsState *s = pdu->s;
+@@ -68,7 +68,7 @@
+ }
+ 
+ int coroutine_fn v9fs_co_fstat(V9fsPDU *pdu, V9fsFidState *fidp,
+-                               struct stat *stbuf)
++                               V9fsHostStat *stbuf)
+ {
+     int err;
+     V9fsState *s = pdu->s;
+@@ -130,7 +130,7 @@
+ 
+ int coroutine_fn v9fs_co_open2(V9fsPDU *pdu, V9fsFidState *fidp,
+                                V9fsString *name, gid_t gid, int flags, int mode,
+-                               struct stat *stbuf)
++                               V9fsHostStat *stbuf)
+ {
+     int err;
+     FsCred cred;
+--- a/hw/9pfs/cofs.c
++++ b/hw/9pfs/cofs.c
+@@ -223,7 +223,7 @@
+ 
+ int coroutine_fn v9fs_co_mknod(V9fsPDU *pdu, V9fsFidState *fidp,
+                                V9fsString *name, uid_t uid, gid_t gid,
+-                               dev_t dev, mode_t mode, struct stat *stbuf)
++                               dev_t dev, mode_t mode, V9fsHostStat *stbuf)
+ {
+     int err;
+     V9fsPath path;
+@@ -345,7 +345,7 @@
+ 
+ int coroutine_fn v9fs_co_symlink(V9fsPDU *pdu, V9fsFidState *dfidp,
+                                  V9fsString *name, const char *oldpath,
+-                                 gid_t gid, struct stat *stbuf)
++                                 gid_t gid, V9fsHostStat *stbuf)
+ {
+     int err;
+     FsCred cred;
+--- a/hw/9pfs/coth.h
++++ b/hw/9pfs/coth.h
+@@ -68,7 +68,7 @@
+ void coroutine_fn v9fs_co_seekdir(V9fsPDU *, V9fsFidState *, off_t);
+ void coroutine_fn v9fs_co_rewinddir(V9fsPDU *, V9fsFidState *);
+ int coroutine_fn v9fs_co_statfs(V9fsPDU *, V9fsPath *, struct statfs *);
+-int coroutine_fn v9fs_co_lstat(V9fsPDU *, V9fsPath *, struct stat *);
++int coroutine_fn v9fs_co_lstat(V9fsPDU *, V9fsPath *, V9fsHostStat *);
+ int coroutine_fn v9fs_co_chmod(V9fsPDU *, V9fsPath *, mode_t);
+ int coroutine_fn v9fs_co_utimensat(V9fsPDU *, V9fsPath *, struct timespec [2]);
+ int coroutine_fn v9fs_co_futimens(V9fsPDU *pdu, V9fsFidState *fidp,
+@@ -81,20 +81,20 @@
+ int coroutine_fn v9fs_co_lgetxattr(V9fsPDU *, V9fsPath *,
+                                    V9fsString *, void *, size_t);
+ int coroutine_fn v9fs_co_mknod(V9fsPDU *, V9fsFidState *, V9fsString *, uid_t,
+-                               gid_t, dev_t, mode_t, struct stat *);
++                               gid_t, dev_t, mode_t, V9fsHostStat *);
+ int coroutine_fn v9fs_co_mkdir(V9fsPDU *, V9fsFidState *, V9fsString *,
+-                               mode_t, uid_t, gid_t, struct stat *);
++                               mode_t, uid_t, gid_t, V9fsHostStat *);
+ int coroutine_fn v9fs_co_remove(V9fsPDU *, V9fsPath *);
+ int coroutine_fn v9fs_co_rename(V9fsPDU *, V9fsPath *, V9fsPath *);
+ int coroutine_fn v9fs_co_unlinkat(V9fsPDU *, V9fsPath *, V9fsString *,
+                                   int flags);
+ int coroutine_fn v9fs_co_renameat(V9fsPDU *, V9fsPath *, V9fsString *,
+                                   V9fsPath *, V9fsString *);
+-int coroutine_fn v9fs_co_fstat(V9fsPDU *, V9fsFidState *, struct stat *);
++int coroutine_fn v9fs_co_fstat(V9fsPDU *, V9fsFidState *, V9fsHostStat *);
+ int coroutine_fn v9fs_co_opendir(V9fsPDU *, V9fsFidState *);
+ int coroutine_fn v9fs_co_open(V9fsPDU *, V9fsFidState *, int);
+ int coroutine_fn v9fs_co_open2(V9fsPDU *, V9fsFidState *, V9fsString *,
+-                               gid_t, int, int, struct stat *);
++                               gid_t, int, int, V9fsHostStat *);
+ int coroutine_fn v9fs_co_lsetxattr(V9fsPDU *, V9fsPath *, V9fsString *,
+                                    void *, size_t, int);
+ int coroutine_fn v9fs_co_lremovexattr(V9fsPDU *, V9fsPath *, V9fsString *);
+@@ -102,7 +102,7 @@
+ int coroutine_fn v9fs_co_close(V9fsPDU *, V9fsFidOpenState *);
+ int coroutine_fn v9fs_co_fsync(V9fsPDU *, V9fsFidState *, int);
+ int coroutine_fn v9fs_co_symlink(V9fsPDU *, V9fsFidState *, V9fsString *,
+-                                 const char *, gid_t, struct stat *);
++                                 const char *, gid_t, V9fsHostStat *);
+ int coroutine_fn v9fs_co_link(V9fsPDU *, V9fsFidState *,
+                               V9fsFidState *, V9fsString *);
+ int coroutine_fn v9fs_co_pwritev(V9fsPDU *, V9fsFidState *,

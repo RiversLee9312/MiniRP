@@ -23,7 +23,7 @@ internal static partial class WebDesktop
         "home", "list_presets", "list_chats", "library_page", "select_chat", "start_chat", "search_chats", "create_preset", "open_preset",
         "resume_preset_interview", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused", "room_reading_speed", "select_ensemble_chat", "set_ensemble_presence", "open_ensemble_dm", "ensemble_member_trace", "rename_ensemble_chat", "set_chat_avatar", "message", "system_message", "steer",
         "retry_storage_migration", "retry_room_network", "retry_copilot_readiness", "resume_run", "agent_foreground",
-        "cancel", "branch", "rename", "generate_title", "delete_chat", "delete_preset",
+        "cancel", "branch", "rename", "delete_chat", "delete_preset",
         "model_help_send", "model_help_stop", "model_help_close",
         "memory", "models", "model_effort_levels", "plugins_list", "plugin_locale", "plugin_settings", "plugin_page",
         "plugin_setting", "plugin_secret_configure", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command"
@@ -34,7 +34,8 @@ internal static partial class WebDesktop
     public static string ContentType(string name) =>
         Types.TryGetContentType(name, out var type) ? type : "application/octet-stream";
 
-    public static async Task Run(WebSession session, DesktopLaunchMode mode, BrowserHost browser, CancellationToken token)
+    public static async Task Run(WebSession session, DesktopLaunchMode mode, BrowserHost browser, CancellationToken token,
+        Func<string, CancellationToken, Task>? nativeWindow = null)
     {
         if (!File.Exists(Path.Combine(WebSession.StaticRoot, "index.html")))
             throw new FileNotFoundException("Build the bundled Web UI with the desktop build script.");
@@ -65,11 +66,17 @@ internal static partial class WebDesktop
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         access.Bind(new Uri(address));
         var url = address + "/connect/" + secret;
-        Console.WriteLine("MiniRP WebUI: " + url);
+        // The native macOS window receives its one-time link within this process.
+        if (nativeWindow is null && (mode != DesktopLaunchMode.Window || !OperatingSystem.IsMacOS()))
+            Console.WriteLine("MiniRP WebUI: " + url);
         if (mode == DesktopLaunchMode.Window)
         {
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(token, app.Lifetime.ApplicationStopping);
-            try { await browser.RunWindow(url, BrowserSetupUi.Desktop, stopping.Token); }
+            try
+            {
+                if (nativeWindow is not null) await nativeWindow(url, stopping.Token);
+                else await browser.RunWindow(url, BrowserSetupUi.Desktop, stopping.Token);
+            }
             finally
             {
                 app.Lifetime.StopApplication();

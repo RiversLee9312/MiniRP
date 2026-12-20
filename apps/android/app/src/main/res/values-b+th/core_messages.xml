@@ -19,6 +19,4 @@
     <string name="core_error_operation">MiniRP ทำการดำเนินการนี้ไม่สำเร็จ</string>
     <string name="provider_authorization_failed">ผู้ให้บริการปฏิเสธคำขอ ตรวจสอบคีย์ API และสิทธิ์เข้าถึงโมเดล</string>
     <string name="compaction_failed">ย่อบริบทไม่สำเร็จ ประวัติเดิมยังคงอยู่</string>
-    <string name="core_error_title_model">ตั้งค่าโมเดลเพื่อสร้างชื่อเรื่อง</string>
-    <string name="core_error_world_title_model">ตั้งค่าโมเดลโลกเพื่อสร้างชื่อห้อง</string>
 </resources>

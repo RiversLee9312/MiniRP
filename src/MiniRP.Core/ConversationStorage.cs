@@ -59,7 +59,7 @@ internal static class ConversationStorage
         // EnumerationOptions excludes linked children, but follows a linked starting directory.
         // Stop before any cleanup if the root of a reference scan or deletion is redirected.
         foreach (var area in new[] { "versions", VersionBlocks.Area, "trash", "conversations", "preset_sessions",
-            "attachments", AgentContainer.Storage, "container-runs", "curl-runs", "ffmpeg-runs", "checkpoint-runs" })
+            "attachments", AgentContainer.Storage, AgentContainer.LayerMigrationArea, "container-runs", "curl-runs", "ffmpeg-runs", "checkpoint-runs" })
         {
             var directory = Path.Combine(root, area);
             if (Directory.Exists(directory) && File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint)) return;
@@ -138,6 +138,23 @@ internal static class ConversationStorage
                 if (!chunks.TryGetValue(hash, out var files)) chunks.Add(hash, files = []);
                 files.Add(file);
             }
+        }
+        // Migration maps are explicit offline rollback records. Their raw
+        // checkpoint blocks remain reachable even after history is compacted.
+        if (chunks.Count != 0)
+        {
+            var migration = Path.Combine(root, AgentContainer.LayerMigrationArea);
+            if (Directory.Exists(migration))
+                foreach (var folder in Directory.EnumerateDirectories(migration, "*", Safe))
+                foreach (var file in Directory.EnumerateFiles(folder, "*.json", Recursive))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (file.EndsWith(".pending.json", StringComparison.Ordinal)) continue;
+                    var map = JsonValues.ParseObject(File.ReadAllText(file));
+                    foreach (var (_, disk) in map.GetObject("legacy"))
+                        if (disk is JsonObject original)
+                            foreach (var hash in AgentContainer.References(original)) chunks.Remove(hash);
+                }
         }
         if (candidates.Count == 0 && chunks.Count == 0) return;
 

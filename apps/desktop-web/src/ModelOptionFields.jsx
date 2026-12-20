@@ -1,3 +1,4 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useEffect, useId, useState } from "react";
 import { send } from "./api.js";
 import { IconButton, Modal, SaveBar, Select, SettingToggle } from "./ui.jsx";
@@ -41,14 +42,14 @@ export function ModelOptionFields({ options, change: patch, t, efforts, effortFa
   const backgroundHelp = useId();
   return <>
     {windowControl}
-    <label>{t("thinking_effort")}
+    {!efforts && !effortFailed ? <LoadingStatus title={t("thinking_effort_loading")} compact /> : <label>{t("thinking_effort")}
       {efforts?.length ? <Select value={chosen ? options.reasoning_effort : highestEffort(efforts)}
         onChange={(event) => patch("reasoning_effort", event.target.value)}>
         {efforts.map((level) => <option key={level} value={level}>{level}</option>)}
       </Select> : <small className="muted" role="status">{t(effortFailed ? "thinking_effort_load_failed"
         : efforts ? "thinking_effort_unavailable" : "thinking_effort_loading")}</small>}
       {efforts?.length > 0 && !chosen && <small className="muted">{t("thinking_effort_default")}</small>}
-    </label>
+    </label>}
     <div className="setting-group">
       <SettingToggle label={t("describe_images_for_model")} checked={options.describe_images ?? needsDescription("image")}
         onChange={(value) => patch("describe_images", value)} />

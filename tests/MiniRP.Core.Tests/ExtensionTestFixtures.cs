@@ -147,7 +147,7 @@ internal static class ExtensionTestFixtures
 
     internal static JsonObject CodeCatalog(JsonObject body)
     {
-        var wire = body.GetArray("tools").Select(item => item.GetObject("function"))
+        var wire = body.GetArray("tools").Select(item => item?["function"] as JsonObject ?? item)
             .FirstOrDefault(item => item.GetString("name") == CodeMode.Name);
         var description = wire.GetString("description");
         var index = description.LastIndexOf(CodeMode.CatalogLabel, StringComparison.Ordinal);
@@ -176,7 +176,11 @@ internal static class ExtensionTestFixtures
 
     internal static void Reply(Engine engine, JsonObject request, string text)
     {
-        var fixture = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject { ["content"] = text } }) };
+        var fixture = JsonValues.ParseObject(request.GetString("body")).ContainsKey("input")
+            ? new JsonObject { ["type"] = "response.completed", ["response"] = new JsonObject { ["status"] = "completed",
+                ["output"] = new JsonArray(new JsonObject { ["type"] = "message", ["role"] = "assistant",
+                    ["content"] = new JsonArray(new JsonObject { ["type"] = "output_text", ["text"] = text }) }) } }
+            : new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject { ["content"] = text } }) };
         engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["done"] = true, ["data"] = "data: " + JsonValues.Serialize(fixture) + "\n\n" });
     }
 
@@ -368,17 +372,29 @@ internal static class ExtensionTestFixtures
     internal static bool IsBackgroundEnvRequest(JsonObject request)
     {
         if (!HasSkill(request, "WorldState")) return false;
-        var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
-        return messages.Reverse().Where(message => message.GetString("role") is "user" or "system")
+        var body = JsonValues.ParseObject(request.GetString("body"));
+        var messages = body["messages"] as JsonArray ?? body.GetArray("input");
+        return messages.Reverse().Where(message => message.GetString("role") is "user" or "system" or "developer")
             .Select(message => message.GetString("content")).FirstOrDefault(text => text.Length > 0 &&
                 !text.StartsWith("Apply the preceding system instruction", StringComparison.Ordinal) &&
+                !text.StartsWith("Conversation reference:\n", StringComparison.Ordinal) &&
                 !text.StartsWith("A ChatAgent posted in the room.", StringComparison.Ordinal) &&
                 !text.StartsWith("Direct message from a room agent.", StringComparison.Ordinal) &&
                 !text.StartsWith("Room playback paused.", StringComparison.Ordinal) &&
                 !text.StartsWith("Room playback resumed.", StringComparison.Ordinal) &&
                 !text.StartsWith("Room participation changed.", StringComparison.Ordinal) &&
+                !text.StartsWith("The first conversation turn in this room has completed.", StringComparison.Ordinal) &&
                 !text.StartsWith("Session configuration update.", StringComparison.Ordinal))
             ?.StartsWith("Process your inbox. Choose whether to respond.", StringComparison.Ordinal) == true;
+    }
+
+    internal static bool IsFirstConversationUpdate(JsonObject request)
+    {
+        if (!IsBackgroundEnvRequest(request)) return false;
+        var body = JsonValues.ParseObject(request.GetString("body"));
+        var messages = body["messages"] as JsonArray ?? body.GetArray("input");
+        return messages.Reverse().TakeWhile(message => !message.GetString("content").StartsWith("Process your inbox. Choose whether to respond.", StringComparison.Ordinal))
+            .Any(message => message.GetString("role") is "system" or "developer" && message.GetString("content").StartsWith("The first conversation turn in this room has completed.", StringComparison.Ordinal));
     }
 
     internal static void Process(Engine engine, JsonObject item, PluginScripts? scripts, CancellationToken token)

@@ -46,6 +46,17 @@
 
 .workspace-tools .workspace-plugin-identity small { text-align: start; }
 
+@container settings (inline-size < 21rem) {
+  .workspace-tools .workspace-plugin-identity > .workspace-tool-icon { display: none; }
+  .workspace-tools .workspace-plugin-identity .settings-toggle {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .workspace-tools .workspace-plugin-identity .settings-toggle > .setting-label { display: contents; }
+  .workspace-tools .workspace-plugin-identity .settings-toggle small { grid-column: 1 / -1; grid-row: 2; }
+  .workspace-tools .workspace-plugin-identity .settings-toggle > .setting-switch { grid-column: 2; grid-row: 1; }
+}
+
 .workspace-tools .workspace-plugin-group,
 .workspace-tools .workspace-radio-group {
   border: 0;
@@ -63,8 +74,13 @@
 
 .workspace-tools .workspace-radio-group label.settings-row {
   display: flex;
+  align-items: flex-start;
   gap: 12px;
   cursor: pointer;
+}
+
+.workspace-tools .workspace-radio-group input.selection-control {
+  margin-block-start: max(0px, calc((1lh - 20px) / 2));
 }
 
 .workspace-tools .workspace-plugin-markdown,

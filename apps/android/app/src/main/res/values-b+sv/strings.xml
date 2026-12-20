@@ -131,7 +131,6 @@
     <string name="reset">Återställ</string>
     <string name="search_agent">Sök</string>
     <string name="fetch_agent">Webbläsarunderagent</string>
-    <string name="title_model">Generering av titlar</string>
     <string name="model_help_title">Vad är det här?</string>
     <string name="model_help_intro">Fråga om modellinställningarna. Den här chatten är tillfällig.</string>
     <string name="model_help_no_model">Välj en standardmodell för chatt för att ställa frågor.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Föregående gren</string>
     <string name="next_branch">Nästa gren</string>
     <string name="branch_position">Gren %1$d av %2$d</string>
+    <string name="branch_title">Gren av %1$s</string>
     <string name="branch_chat">Skapa en förgrening härifrån</string>
-    <string name="generate_title">Skapa titel</string>
     <string name="protocol">Protokoll</string>
     <string name="agent_models">Agentmodeller</string>
     <string name="available_models">Tillgängliga modeller</string>
@@ -277,6 +276,7 @@
     <string name="copilot_no_scene">Ingen chatt vald</string>
     <string name="copilot_no_location">Ingen aktiv plats</string>
     <string name="copilot_replying">Copilot svarar…</string>
+    <string name="ensemble_reading_animation">Läsanimation i gruppläge</string>
     <string name="room_reading_speed">Läshastighet</string>
     <string name="room_reading_sample">Lamporna på stationen flimrar när ett tyst tåg rullar in.</string>
     <string name="copilot_selecting_chat">Copilot väljer en chatt…</string>

@@ -390,7 +390,7 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
 }
 .preset-home-content { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 8px; inline-size: min(100%, 580px); }
 .preset-home-heading { display: grid; gap: 8px; justify-items: center; min-inline-size: 0; max-inline-size: 100%; }
-.preset-home-caption { color: var(--variant); font-size: var(--title); line-height: 1.4; font-weight: 500; }
+.preset-home-caption { color: var(--variant); font-size: var(--body); line-height: 1.5; font-weight: 400; }
 .preset-home-content h1 { max-inline-size: 100%; }
 .home-preset-name.text-button {
   display: inline-block;
@@ -410,10 +410,15 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
 .preset-home-heading[data-wallpaper="true"] { overflow-wrap: anywhere; }
 .preset-home-heading[data-wallpaper="true"] :is(.preset-home-caption, .home-preset-name.text-button) {
   color: var(--home-title-ink, var(--on-surface));
-  font-weight: 900;
   text-shadow: var(--home-title-halo, none);
 }
-.preset-home-heading[data-wallpaper="true"] .home-preset-name.text-button { background: transparent; }
+.preset-home-heading[data-wallpaper="true"] .preset-home-detail {
+  color: var(--home-detail-ink, var(--home-title-ink, var(--on-surface)));
+  background-color: var(--home-detail-backdrop, transparent);
+  border-radius: .25em;
+  box-shadow: 0 0 0 .2em var(--home-detail-backdrop, transparent);
+}
+.preset-home-heading[data-wallpaper="true"] .home-preset-name.text-button { background: transparent; font-weight: 900; }
 .preset-home .filled { margin-block-start: 8px; }
 .preset-worker-list { list-style: none; display: grid; gap: 5px; }
 .preset-worker { inline-size: 100%; min-block-size: 56px; }

@@ -40,11 +40,11 @@ public sealed class PluginSearchFlowTests
         ReplyTool(engine, result, "exec", new() { ["code"] = "const u=await api.Storage.getLibrary('facts'); await using d=await api.Library.transform(u); await d.put('facts',{title:'Harbor signals',category:'World facts',body:'Blue lanterns mark safe passage.'},'7d63ff44-cd10-466e-903b-4f6ac6e58b44'); await d.finish(); return 'saved';" });
         var staged = await NextModel(engine, scripts);
         StringAssert.Contains(staged.GetString("body"), "saved");
-        Assert.AreEqual("Blue lanterns mark safe passage.", new RoomFacts(engine.Workspace.State).Entries().Single().Body);
+        Assert.AreEqual("Blue lanterns mark safe passage.", new RoomFacts(engine.Workspace).Entries().Single().Body);
         Reply(engine, staged, "Recorded the harbor signal.");
         await Until(engine, "completed", scripts);
         var state = engine.Workspace.State;
-        Assert.AreEqual("Blue lanterns mark safe passage.", new RoomFacts(state).Entries().Single().Body);
+        Assert.AreEqual("Blue lanterns mark safe passage.", new RoomFacts(engine.Workspace).Entries().Single().Body);
         var asset = AssetUrlValue.Read(state.GetObject("search_cache").GetArray("harbor signals").Single());
         Assert.IsTrue(ResearchAssets.IsUrl(asset));
         Assert.IsTrue(state.GetObject(ResearchAssets.Index).ContainsKey(asset));
@@ -212,8 +212,8 @@ public sealed class PluginSearchFlowTests
         revised["body"] = "The eastern bridge reopened.";
         await edit.Call("put", new() { ["store"] = "facts", ["key"] = first, ["value"] = revised });
         await edit.Finish();
-        Assert.AreEqual("The eastern bridge reopened.", new RoomFacts(world.State).Entries().First(e => e.Url.EndsWith(first)).Body);
-        Assert.AreEqual("The eastern bridge is closed.", new RoomFacts(world.State).Entries().First(e => e.Url.EndsWith(second)).Body);
+        Assert.AreEqual("The eastern bridge reopened.", new RoomFacts(world).Entries().First(e => e.Url.EndsWith(first)).Body);
+        Assert.AreEqual("The eastern bridge is closed.", new RoomFacts(world).Entries().First(e => e.Url.EndsWith(second)).Body);
 
         var resource = await searchAssets.LibraryResource(searchAssets.ResearchLibrary(), default);
         Assert.IsEmpty(resource.Image);

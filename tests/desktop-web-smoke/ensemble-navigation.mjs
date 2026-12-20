@@ -126,6 +126,15 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   assert.equal(await bridge.isVisible(), false);
   labOpening.resolve();
   await loading.waitFor({ state: "hidden" });
+  const ensembleRoomsPage = await send("library_page", { preset: ensemblePreset, offset: 0, limit: 20 });
+  assert.ok(ensembleRoomsPage.ok());
+  const ensembleRows = (await ensembleRoomsPage.json()).items;
+  assert.equal(ensembleRows.length, 1);
+  assert.equal(ensembleRows[0].ensemble, true);
+  assert.equal(ensembleRows[0].name, "");
+  assert.equal(ensembleRows[0].untitled_branch, false);
+  await sidebar.locator(".room-row[data-current=true] .room-select").getByText("New room", { exact: true }).waitFor();
+  await page.getByRole("heading", { name: "New room", exact: true, level: 1 }).waitFor();
   assert.deepEqual(readinessCalls.slice(0, 2).sort(), ["Ada progress", "Bryn progress"]);
   assert.deepEqual(readinessCalls.slice(2).sort(), ["Ada ready", "Bryn ready"]);
   assert.deepEqual(openings.slice().sort(), ["Ada", "Bryn"]);

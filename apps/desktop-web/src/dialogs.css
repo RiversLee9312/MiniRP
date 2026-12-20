@@ -110,22 +110,6 @@
 }
 .dialog-content :where(input, select, textarea) { font-weight: 400; }
 .dialog-content .model-picker { justify-content: space-between; }
-.linear-progress {
-  inline-size: 100%;
-  block-size: 8px;
-  border-radius: var(--radius-full);
-  background: var(--secondary-container);
-  overflow: hidden;
-  align-self: center;
-}
-.linear-progress > span { display: block; block-size: 100%; border-radius: inherit; background: var(--primary); }
-.linear-progress[data-indeterminate] > span { inline-size: 40%; animation: linear-progress-slide 1.5s ease-in-out infinite; }
-@keyframes linear-progress-slide {
-  from { transform: translateX(-105%); }
-  to { transform: translateX(255%); }
-}
-.linear-progress:dir(rtl) > span { animation-direction: reverse; }
-@media (prefers-reduced-motion: reduce) { .linear-progress[data-indeterminate] > span { animation: none; } }
 input.expressive-slider {
   --slider-direction: to right;
   appearance: none;
@@ -189,6 +173,4 @@ input.selection-control {
 @media (forced-colors: active) {
   input:is(.expressive-slider, .selection-control) { appearance: auto; }
   .selection-control:checked::before { content: none; }
-  .linear-progress { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; }
-  .linear-progress > span { background: Highlight; }
 }

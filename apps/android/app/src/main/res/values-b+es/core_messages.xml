@@ -19,6 +19,4 @@
     <string name="core_error_operation">MiniRP no pudo completar esta acción.</string>
     <string name="provider_authorization_failed">El proveedor rechazó la solicitud. Comprueba la clave de API y el acceso al modelo.</string>
     <string name="compaction_failed">No se pudo completar la compresión del contexto. Se conservó el historial original.</string>
-    <string name="core_error_title_model">Configura un modelo para generar un título.</string>
-    <string name="core_error_world_title_model">Configura el modelo de Mundo para generar un título de la sala.</string>
 </resources>

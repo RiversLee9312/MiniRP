@@ -156,7 +156,6 @@
     <string name="reset">రీసెట్ చేయండి</string>
     <string name="search_agent">వెతకండి</string>
     <string name="fetch_agent">బ్రౌజర్ ఉప ఏజెంట్</string>
-    <string name="title_model">శీర్షిక సృష్టి</string>
     <string name="model_help_title">ఇది ఏమిటి?</string>
     <string name="model_help_intro">మోడల్ సెట్టింగ్‌ల గురించి అడగండి. ఈ చాట్ తాత్కాలికం.</string>
     <string name="model_help_no_model">ప్రశ్నలు అడగడానికి డిఫాల్ట్ చాట్ మోడల్‌ను ఎంచుకోండి.</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">మునుపటి శాఖ</string>
     <string name="next_branch">తదుపరి శాఖ</string>
     <string name="branch_position">%2$dలో %1$dవ శాఖ</string>
+    <string name="branch_title">%1$s నుండి శాఖ</string>
     <string name="branch_chat">ఇక్కడి నుంచి శాఖను సృష్టించండి</string>
-    <string name="generate_title">శీర్షికను రూపొందించండి</string>
     <string name="protocol">ప్రోటోకాల్</string>
     <string name="agent_models">ఏజెంట్ మోడళ్లు</string>
     <string name="available_models">అందుబాటులో ఉన్న మోడళ్లు</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">ఏ చాట్ ఎంచుకోలేదు</string>
     <string name="copilot_no_location">క్రియాశీల స్థానం లేదు</string>
     <string name="copilot_replying">Copilot స్పందిస్తోంది…</string>
+    <string name="ensemble_reading_animation">సమూహ మోడ్‌లో పఠన యానిమేషన్</string>
     <string name="room_reading_speed">చదివే వేగం</string>
     <string name="room_reading_sample">నిశ్శబ్దంగా రైలు చేరుకుంటుండగా స్టేషన్ దీపాలు మిణుకుమంటాయి.</string>
     <string name="copilot_selecting_chat">Copilot ఒక చాట్‌ను ఎంచుకుంటోంది…</string>

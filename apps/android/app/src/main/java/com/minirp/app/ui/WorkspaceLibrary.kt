@@ -71,7 +71,9 @@ internal class WorkspaceLibrary(private val scope: CoroutineScope, private val c
                                     .put("offset", offset)
                                     .put("limit", limit)
                             )
-                    result.getJSONArray("items").objects().map(::decodeChoice)
+                    result.getJSONArray("items").objects().map { item ->
+                        if (listPresets) decodeChoice(item) else decodeConversationChoice(item)
+                    }
                 }
             }
         }

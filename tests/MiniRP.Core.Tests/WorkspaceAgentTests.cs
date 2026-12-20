@@ -84,7 +84,7 @@ public sealed class WorkspaceAgentTests
         using var session = TestAgentSession.Open("env", Path.Combine(world.ChatRoot, "env-test.sqlite"), model, _ => { });
         await new EnvAgent(world, session).Run("Update facts", false, CancellationToken.None);
         Assert.AreEqual("Updated phase", world.State.GetString("phase"));
-        Assert.AreEqual("Established fact", world.State.GetArray("canon")[0].GetString("body"));
+        Assert.AreEqual("Established fact", new RoomFacts(world).Entries().Single().Body);
     }
 
     [TestMethod]
@@ -528,7 +528,7 @@ public sealed class WorkspaceAgentTests
                 message.GetString("name") != AgentSkill.Turn.Activate).ToArray();
             StringAssert.Contains(outputs[0].GetString("content"), "confirmed project state");
             Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[^1], "dbWrite"));
-            StringAssert.Contains(outputs[1].GetString("content"), "access_denied");
+            StringAssert.Contains(outputs[1].GetString("content"), "api.Library.transform is not a function");
             StringAssert.Contains(outputs[2].GetString("content"), "access_denied");
             return new() { ["content"] = "Use note/current for the confirmed project state." };
         }, requests.Add, provider);
@@ -624,6 +624,59 @@ public sealed class WorkspaceAgentTests
             ? Assistant(SearchLibrary( new() { ["source"] = "history", ["query"] = "lantern green" })) : new JsonObject { ["content"] = "No match." }, recallRequests.Add), events.Add);
         await other.Run("Test", "Find a lantern", CancellationToken.None);
         Assert.AreEqual(0, JsonValues.ParseObject(LastTool()).GetArray("matches").Count);
+    }
+
+    [TestMethod]
+    public async Task OwnHistoryAndRetainedResultsSurviveChangingTheSearchMode()
+    {
+        var world = NewWorld();
+        const string original = "Search mode fixture: amber lantern.";
+        var requests = new List<JsonObject>();
+        var probe = Call("exec", new() { ["code"] = """
+            const url = await api.Storage.getLibrary("history");
+            const history = await api.Ripgrep.search({asset:url,pattern:"amber lantern",limit:5});
+            let factsReadable = false;
+            try {
+                const factsUrl = await api.Storage.getLibrary("facts");
+                await using facts = await api.Library.read(factsUrl);
+                await facts.count("facts");
+                factsReadable = true;
+            } catch {}
+            return {total:history.total, factsReadable};
+            """ });
+        var model = Fixture(round => round switch
+        {
+            0 => new JsonObject { ["content"] = "Stored." },
+            1 or 3 => Assistant(probe.DeepClone().AsObject()),
+            _ => new JsonObject { ["content"] = "Recalled." }
+        }, requests.Add);
+        await using var plugins = new PluginRuntime(world.Root, model.Port, _ => { }, (_, _, _, _, _) => throw new NotSupportedException());
+        plugins.Load();
+        var factory = new AgentSession.Factory(model.Port, plugins, Path.Combine(world.Root, "attachments"), () => "", () => world);
+        using var session = factory.Open(AgentTemplate.BuiltIn("chat"), Path.Combine(world.ChatRoot, "search-mode-history.sqlite"),
+            () => model.SelectedProvider, () => new() { ["agent"] = "chat", ["preset"] = world.PresetId,
+                ["chat"] = world.ChatId, ["room"] = world.ChatId }, _ => { });
+        var search = new SearchAgent(world, session, new PageSource(model.Port, null, () => new()));
+        var chat = new ChatAgent(world, session, search);
+        world.Config["agentic_search"] = true;
+        await chat.Run(original, default);
+        var legacyId = WorkspaceIds.New();
+        session.Db.WriteInternal(("_archive/public/tool/" + legacyId, "legacy retained result"));
+        var archive = session.ArchiveResult("new retained result");
+        world.Config["agentic_search"] = false;
+        await chat.Run("Recall in direct mode.", default);
+        world.Config["agentic_search"] = true;
+        await chat.Run("Recall in delegated mode.", default);
+        for (var index = 0; index < 2; index++)
+        {
+            var request = requests[2 + index * 2];
+            var result = JsonValues.ParseObject(request.GetArray("messages").Last(message => message.GetString("role") == "tool").GetString("content"));
+            Assert.IsGreaterThan(0, result.GetInt32("total"));
+            Assert.AreEqual(index == 0, result.GetBoolean("factsReadable"), result.ToJsonString());
+        }
+        Assert.AreEqual("legacy retained result", session.RetainedResult(legacyId));
+        Assert.AreEqual("new retained result", session.RetainedResult(archive["minirp://assets/minirp.session/result-".Length..]));
+        Assert.IsTrue(session.History.Any(message => message.GetString("content") == original));
     }
 
     [TestMethod]

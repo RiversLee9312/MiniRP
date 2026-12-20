@@ -121,7 +121,7 @@ internal sealed partial class PluginRuntime
         }
         if (method == "hooks.source")
             return WhileCurrent(package, ctx.GetString("preset"), () => PublishSkillHook(package, args, ctx));
-        if (method == "assets.open") return readers.Open(ResolveAsset(args.GetString("url"), args.GetObject("options")));
+        if (method is "assets.openRead" or "assets.open") return readers.Open(ResolveAsset(args.GetString("url"), args.GetObject("options")));
         if (method == "assets.describe") return Describe(args.GetString("url"), ResolveAsset(args.GetString("url"), new()));
         if (method == "assets.notifyChanged")
             return WhileCurrent(package, ctx.GetString("preset"), () => NotifyAssetChanged(package, args.GetString("url"), ctx));

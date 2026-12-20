@@ -163,7 +163,7 @@ await using doc = await api.Library.read(skill.documentation)
 return await doc.get("methods", "report")
 ```
 
-Library 범위는 `await using`으로 관리합니다. 읽기는 `api.Library.read(url)`, 편집은 `api.Library.transform(url)`을 사용합니다. 편집 내용을 저장하려면 `await db.finish()`를 호출합니다. 확정하지 않고 범위를 벗어나면 편집 내용이 취소됩니다. URL은 `api.Storage.getLibrary(kind, scope)` 또는 문서 참조에서 얻습니다. 호스트는 사용할 때마다 권한을 다시 확인합니다.
+Library 범위는 `await using`으로 관리합니다. 읽기는 `api.Library.read(url)`, 편집은 `api.Library.transform(url)`을 사용합니다. 범위를 벗어나면 `await using`이 자동으로 `finish()`를 호출하여 성공한 편집을 확정합니다. Library 작업 실패 시 트랜잭션을 롤백합니다. URL은 `api.Storage.getLibrary(kind, scope)` 또는 문서 참조에서 얻습니다. 호스트는 사용할 때마다 권한을 다시 확인합니다.
 
 [기본 제공 Skill 목록](host-skills.md), [파일과 Library](library.md), [패키징과 서명 확인](packaging.md)을 참고하세요.
 

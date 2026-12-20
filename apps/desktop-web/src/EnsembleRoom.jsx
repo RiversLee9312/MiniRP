@@ -1,3 +1,4 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useEffect, useId, useMemo, useState } from "react";
 import { archivedChatPage, assetUrl, send } from "./api.js";
 import { MessageBlock, TraceGroup, Transcript } from "./Conversation.jsx";
@@ -58,11 +59,12 @@ export function RoomNetworkRecovery({ state, retry, leave, roomPaused = Boolean(
   const fullScreen = Boolean(leave);
   const reconnecting = state === "retrying";
   const panel = <section className="room-network-content" aria-live="polite">
-    {fullScreen && <span className="room-network-icon"><Icon name="language" /></span>}
-    <h2>{t("room_network_title")}</h2>
-    <p>{t(roomPaused ? "room_network_paused" : "chat_network_waiting")}</p>
+    {reconnecting ? <LoadingStatus title={t("room_network_title")} compact={!fullScreen}
+      subtitle={<p>{t(roomPaused ? "room_network_paused" : "chat_network_waiting")}</p>} />
+      : <>{fullScreen && <span className="room-network-icon"><Icon name="language" /></span>}
+      <h2>{t("room_network_title")}</h2>
+      <p>{t(roomPaused ? "room_network_paused" : "chat_network_waiting")}</p></>}
     <button className="filled" type="button" onClick={retry} disabled={reconnecting}>
-      {reconnecting && <span className="room-network-spinner" aria-hidden="true" />}
       {t(reconnecting ? "room_network_reconnecting" : "room_network_retry")}
     </button>
     {fullScreen && <button className="text-button" type="button" onClick={leave}>{t("room_network_leave")}</button>}
@@ -176,8 +178,9 @@ function useArchivePage(scope, locale) {
 }
 
 function ArchiveStatus({ page, retry, empty, t }) {
+  if (!page) return <LoadingStatus title={t("running")} className="ensemble-trace-loading" />;
   return <div className="ensemble-trace-empty" role="status">
-    <p>{t(!page ? "running" : page.failed ? "connection_failed" : empty)}</p>
+    <p>{t(page.failed ? "connection_failed" : empty)}</p>
     {page?.failed && <button type="button" className="text-button" onClick={retry}>{t("retry")}</button>}
   </div>;
 }
@@ -264,7 +267,7 @@ export function EnsembleTraceDialog({ participant, active, scope, locale, dark, 
         <p>{t("ensemble_trace_load_failed")}</p>
         <button className="text-button" type="button" onClick={() => setRetry(retry + 1)}>{t("retry")}</button>
       </div>
-      : !blocks ? <p className="ensemble-trace-empty" role="status">{t("running")}</p>
+      : !blocks ? <LoadingStatus title={t("running")} className="ensemble-trace-loading" />
         : blocks.length === 0 ? <p className="ensemble-trace-empty" role="status">{t("ensemble_no_trace")}</p> : null}
     {parentRows?.length > 0 && <div className="ensemble-trace-list">
       {groupTraceRows(parentRows).map(({ id, trace, row, suppressTrace }) => <section key={id}>

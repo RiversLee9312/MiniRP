@@ -18,6 +18,18 @@ import androidx.compose.ui.unit.dp
 import com.minirp.app.R
 
 @Composable
+internal fun displayConversationTitle(name: String, untitledBranch: Boolean, fallback: Int): String {
+    if (name.isNotBlank()) return name
+    val placeholder = stringResource(fallback)
+    return if (untitledBranch) stringResource(R.string.branch_title, placeholder) else placeholder
+}
+
+internal fun conversationFallback(ensemble: Boolean): Int = if (ensemble) R.string.new_room else R.string.new_chat
+
+internal val ChatState.roomTitleFallback: Int
+    get() = conversationFallback(roomEnsemble ?: (ensembleChats != null))
+
+@Composable
 internal fun WorkspaceDrawer(
     homePreset: HomePresetMotion,
     drawerState: DrawerState,
@@ -56,17 +68,16 @@ internal fun ChatToolbar(
 ) {
     val hasChat = state.chatId.isNotEmpty()
     TopAppBar(
+        windowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         colors = chatToolbarColors(onBackground),
         title = {
             if (hasChat) {
                 Text(
-                    conversationTitle
-                        ?: state.chatName.ifBlank {
-                            stringResource(
-                                if (state.ensembleChats == null) R.string.new_chat
-                                else R.string.new_room
-                            )
-                        },
+                    displayConversationTitle(
+                        conversationTitle ?: state.chatName,
+                        conversationTitle == null && state.untitledBranch,
+                        if (conversationTitle != null) R.string.new_chat else state.roomTitleFallback,
+                    ),
                     modifier =
                         Modifier.clickable(
                             enabled = chatSettings?.enabled == true,

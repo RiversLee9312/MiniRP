@@ -3,10 +3,10 @@ using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
 internal sealed partial class WorldStateSkill(Workspace world,
-    Func<string, bool, CancellationToken, Task<JsonNode?>>? updateTitle, bool titleOnly = false)
+    Func<string, bool, CancellationToken, Task<JsonNode?>>? updateTitle)
 {
     public AgentSkill Create() =>
-        new("WorldState", titleOnly ? "Read and update the current room title." : "Inspect and edit the current world state.", new(),
+        new("WorldState", "Inspect and edit the current world state.", new(),
             (_, _, _) => throw new InvalidOperationException(), Required: true) { DataLibrary = DataLibrary };
 
     private JsonObject Inspect(JsonObject state) => new()

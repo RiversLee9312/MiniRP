@@ -70,7 +70,7 @@ internal class BubbleNotifications(private val context: Context, recoverPrevious
 
     private fun preview(chat: EnsembleChat, strings: Context): Preview {
         val message = chat.recentMessages.lastOrNull()
-        return Preview(message?.id.orEmpty(), chat.name.ifBlank { strings.getString(R.string.chat_bubbles) },
+        return Preview(message?.id.orEmpty(), chat.name.ifBlank { strings.getString(R.string.new_chat) },
             message?.content ?: strings.getString(R.string.bubble_no_messages), chat.avatar)
     }
 

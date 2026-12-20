@@ -12,7 +12,7 @@ internal static class GuestResourceUrls
         {
             "containerFS.file" or "containerFS.directory" or "containerFS.list" => "container",
             "containerFS.stat" or "containerFS.move" or "containerFS.rename" or "containerFS.remove" or "containerFS.open" => "path",
-            "containerFS.close" or "assets.open" or "assets.describe" or "assets.notifyChanged" or "assets.grant" or "assets.revoke" or
+            "containerFS.close" or "assets.openRead" or "assets.open" or "assets.describe" or "assets.notifyChanged" or "assets.grant" or "assets.revoke" or
             "assets.writeStart" or "assets.writeChunk" or "assets.writeCommit" or "assets.writeAbort" or "text.read" => "asset",
             _ when operation.StartsWith("library.", StringComparison.Ordinal) && operation != "library.embed" ||
                 operation.StartsWith("codecs.", StringComparison.Ordinal) => "asset",

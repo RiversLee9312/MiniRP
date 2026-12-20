@@ -139,7 +139,6 @@
     <string name="reset">重置</string>
     <string name="search_agent">搜索</string>
     <string name="fetch_agent">浏览器子智能体</string>
-    <string name="title_model">标题生成</string>
     <string name="model_help_title">这是什么</string>
     <string name="model_help_intro">可以问我任何模型设置。这段对话是临时的。</string>
     <string name="model_help_no_model">先设置默认聊天模型，再来提问。</string>
@@ -155,8 +154,8 @@
     <string name="previous_branch">上一个分支</string>
     <string name="next_branch">下一个分支</string>
     <string name="branch_position">第 %1$d 个分支，共 %2$d 个</string>
+    <string name="branch_title">分支·%1$s</string>
     <string name="branch_chat">从此处分支</string>
-    <string name="generate_title">生成标题</string>
     <string name="protocol">协议</string>
     <string name="agent_models">智能体模型</string>
     <string name="available_models">可用模型</string>
@@ -275,6 +274,7 @@
     <string name="copilot_no_scene">未展示聊天</string>
     <string name="copilot_no_location">当前不在任何场景</string>
     <string name="copilot_replying">Copilot 正在回应…</string>
+    <string name="ensemble_reading_animation">群像模式阅读动画</string>
     <string name="room_reading_speed">阅读速度</string>
     <string name="room_reading_sample">列车缓缓进站，月台上的灯闪了两下。</string>
     <string name="copilot_selecting_chat">Copilot 正在选择场景…</string>

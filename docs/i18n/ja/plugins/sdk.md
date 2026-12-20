@@ -15,7 +15,7 @@ Queued operations return `request`. Use `api.Sessions.watchCommand({request})` t
 
 ヘルパーを使う場合は、`sdk-runtime` Asset を開き、許可された `ContainerFS` と `Assets` の API でバイトを `lib/minirp-sdk.mjs` にコピーします。`.mjs` のエントリーポイントでは `./lib/minirp-sdk.mjs` からインポートします。同梱モジュールに外部依存関係はありません。
 
-必要に応じてローカルで TypeScript の型を検査できます。`api.Storage.getContainer('workspace')` 内で `api.Assets.write` を使って、プロジェクト内の同じ SDK ディレクトリに `index.d.ts`、`index.js`、`manifest.schema.json`、`package.json` を保存します。型検査用ファイルはプラグインの草稿の外に置きます。
+必要に応じてローカルで TypeScript の型を検査できます。`api.Storage.getContainer('workspace')` 内で `api.Assets.openWrite` を使って、プロジェクト内の同じ SDK ディレクトリに `index.d.ts`、`index.js`、`manifest.schema.json`、`package.json` を保存します。型検査用ファイルはプラグインの草稿の外に置きます。
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/sdk.md) · [繁體中文](../../zh-TW/plugins/sdk.md) · [English](../../en/plugins/sdk.md) · **日本語** · [한국어](../../ko/plugins/sdk.md) · [Español](../../es/plugins/sdk.md) · [Français](../../fr/plugins/sdk.md) · [Deutsch](../../de/plugins/sdk.md)

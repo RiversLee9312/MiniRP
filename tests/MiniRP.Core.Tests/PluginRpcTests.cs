@@ -752,6 +752,17 @@ public sealed class PluginRpcTests
                         try {
                             const dynamic = visible ? await api.Skills.open(visible.url) : api.Actions.stub(url);
                             const generated = api.Actions.stub(url);
+                            if (visible && (dynamic !== generated || dynamic !== api[visible.name] || dynamic !== await api.Skills.open(visible.name)))
+                                throw new Error("Dynamic Skill paths returned different clients");
+                            for (const skill of await api.Skills.listActive()) {
+                                if (!skill.url.href.startsWith("minirp://skills/minirp.api/")) continue;
+                                const contract = await api.Skills.inspect(skill.url);
+                                const native = await api.Skills.open(skill.url);
+                                if (native !== api[skill.name] || native !== api.Actions.stub(contract.service))
+                                    throw new Error("Different host client: " + skill.name);
+                                const members = [...Object.keys(contract.actions), ...Object.keys(contract.hooks), ...Object.keys(contract.properties ?? {})].sort();
+                                if (members.join() !== Object.keys(native).sort().join()) throw new Error("Different host members: " + skill.name);
+                            }
                             const data = await generated.report({blob:new Blob(["é"], {type:"text/plain"})});
                             if (data.kind !== "data" || data.value.type !== "text/plain" || await data.value.text() !== "é")
                                 throw new Error("Binary variant did not round-trip");

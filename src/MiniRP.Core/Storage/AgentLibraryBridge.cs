@@ -314,6 +314,15 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
                 {
                     var schema = connection.Database.DescribeInvocation(mode);
                     if (resource.Diagnostic?.Invoke() is { Length: > 0 } issue) schema["diagnostic"] = issue;
+                    if (args.GetBoolean("begin"))
+                    {
+                        var begin = connection.Database.InvocationBeginArguments(schema, url);
+                        connection.Database.RequireInvocation(begin, "begin");
+                        connection.Resource.Authorize?.Invoke(writing);
+                        connection.Resource.Validate?.Invoke("begin", begin);
+                        await Begin(connection, begin, ct);
+                        schema["begun"] = true;
+                    }
                     connections.Add((url, connection.Database.InvocationScope!), connection);
                     return schema;
                 }
@@ -334,6 +343,7 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
             current.Database.RequireInvocation(args, method);
             var db = current.Current;
             var committed = false;
+            var closeAfter = method is ("commit" or "abort") && args.GetBoolean("close");
             try
             {
                 if (method != "close") current.Resource.Authorize?.Invoke(db.IsWriting ||
@@ -345,24 +355,16 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
                         if (current.Active) throw new InvalidOperationException("The library has an active transaction.");
                         connections.Remove(key); current.Dispose(); return null;
                     case "begin":
-                        var mode = args.GetString("mode");
-                        if (current.Database.InvocationMode is { } expected && expected != mode)
-                            throw new UnauthorizedAccessException("The requested transaction does not match the Library scope.");
-                        if (mode != "readonly" && !current.Resource.DirectWrite) throw new UnauthorizedAccessException("This library is read-only.");
-                        if (mode != "readonly" && current.Resource.File is { } revision)
-                        {
-                            await current.BeginWrite(revision, ct);
-                            db = current.Current;
-                        }
-                        db.Begin(args.GetArray("stores").Select(node => JsonValues.GetText(node)), mode, allowEmpty: true);
-                        db.Invocation?.Start();
+                        await Begin(current, args, ct);
                         return null;
                     case "upgrade":
                         current.Resource.Validate?.Invoke("begin", new() { ["mode"] = "versionchange" });
                         db.Upgrade(args.GetInt32("version"));
                         current.Changed = true;
                         return current.Schema();
-                    case "abort": current.Abort(); return null;
+                    case "abort":
+                        current.Abort();
+                        return closeAfter ? Finish(null) : null;
                     case "commit":
                         var writing = db.IsWriting;
                         ct.ThrowIfCancellationRequested();
@@ -373,22 +375,55 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
                         else if (writing && current.Resource.PublishProjection is { } publish)
                             await publish(db, false, ct);
                         if (writing && current.Changed && !current.Resource.PublishesChanges) LibraryChanges.Publish(current.Resource.WatchPath);
-                        return current.Schema();
+                        var schema = current.Schema();
+                        return closeAfter ? Finish(schema) : schema;
                     default:
                         var result = LibraryDb.Operation(db, method, args, ct);
                         if (method is "createStore" or "deleteStore" or "createIndex" or "deleteIndex" or "put" or "add" or "delete" or "clear")
                             current.Changed = true;
                         return result;
                 }
+
+                JsonObject Finish(JsonNode? result)
+                {
+                    current.Resource.Validate?.Invoke("close", new() { ["url"] = url, ["scopeId"] = key.Item2 });
+                    return LibraryDb.ClosedInvocationResult(result);
+                }
             }
             catch
             {
-                if (committed) { connections.Remove(key); current.Dispose(); }
+                if (closeAfter)
+                {
+                    connections.Remove(key);
+                    // Preserve the operation error while still releasing its
+                    // transaction, file lease and any unpublished revision.
+                    try { current.Dispose(); } catch { }
+                }
+                else if (committed) { connections.Remove(key); current.Dispose(); }
                 else current.Abort();
                 throw;
             }
+            finally
+            {
+                if (closeAfter && connections.Remove(key)) current.Dispose();
+            }
         }
         finally { gate.Release(); }
+    }
+
+    private static async Task Begin(Connection connection, JsonObject args, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var mode = args.GetString("mode");
+        if (connection.Database.InvocationMode is { } expected && expected != mode)
+            throw new UnauthorizedAccessException("The requested transaction does not match the Library scope.");
+        if (mode != "readonly" && !connection.Resource.DirectWrite)
+            throw new UnauthorizedAccessException("This library is read-only.");
+        if (mode != "readonly" && connection.Resource.File is { } revision)
+            await connection.BeginWrite(revision, ct);
+        var database = connection.Current;
+        database.Begin(args.GetArray("stores").Select(node => JsonValues.GetText(node)), mode, allowEmpty: true, ct: ct);
+        database.Invocation?.Start();
     }
 
     public void Dispose()

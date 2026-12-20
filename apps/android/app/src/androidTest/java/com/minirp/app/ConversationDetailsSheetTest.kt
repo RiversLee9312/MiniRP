@@ -4,9 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -17,6 +19,7 @@ import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
 import com.minirp.app.ui.*
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -143,6 +146,68 @@ class ConversationDetailsSheetTest {
             compose.runOnIdle { assertEquals(2, attempts) }
         } finally {
             compose.runOnIdle { dispatcher.removeInput(input) }
+        }
+    }
+
+    @Test
+    fun loadingAndScrollingKeepBothDetailsSheetsAtTheSameAnchor() {
+        var selected by mutableStateOf<Boolean?>(null)
+        var loading = CompletableDeferred<ConversationDetails>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                MiniRPTheme(darkTheme = true) {
+                    selected?.let { reply ->
+                        ConversationDetailsSheet(reply, { loading.await() }, { selected = null },
+                            sentAtMs = if (reply) 1_700_000_000_000L else 0L)
+                    }
+                }
+            }
+        }
+        for (reply in listOf(false, true)) {
+            compose.runOnIdle {
+                loading = CompletableDeferred()
+                selected = reply
+            }
+            val sheet = compose.onNodeWithTag("details-sheet")
+            val body = compose.onNodeWithTag("details-scroll")
+            val close = compose.onNodeWithContentDescription(label(R.string.close))
+            val anchor = sheet.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val header = close.fetchSemanticsNode().boundsInRoot
+            fun assertAnchor() {
+                val current = sheet.fetchSemanticsNode().boundsInRoot
+                assertEquals(anchor.top, current.top, 1f)
+                assertEquals(anchor.bottom, current.bottom, 1f)
+                assertEquals(header.top, close.fetchSemanticsNode().boundsInRoot.top, 1f)
+            }
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.runOnIdle { loading.complete(sample.copy(model = "Long model name ".repeat(40))) }
+                repeat(16) {
+                    compose.mainClock.advanceTimeBy(32)
+                    assertAnchor()
+                }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            fun scroll() = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue(scroll().maxValue() > 0f)
+            body.performTouchInput { swipeUp(durationMillis = 450) }
+            assertTrue("The details body must scroll", scroll().value() > 0f)
+            assertAnchor()
+            val last = compose.onNodeWithText(label(R.string.details_first_text))
+            last.performScrollTo().assertIsDisplayed()
+            val scrolled = scroll().value()
+            body.performTouchInput {
+                val start = Offset(center.x, height * .2f)
+                swipe(start, start + Offset(0f, minOf(scrolled / 2, height * .5f)), durationMillis = 450)
+            }
+            val reversed = scroll().value()
+            assertTrue("Reverse scrolling must consume the gesture: $scrolled -> $reversed", reversed < scrolled)
+            assertAnchor()
+            last.performScrollTo().assertIsDisplayed()
+            sheet.captureBottomBar(if (reply) "details-reply-scroll" else "details-session-scroll")
+            close.performClick()
+            sheet.assertDoesNotExist()
         }
     }
 

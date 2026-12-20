@@ -87,6 +87,8 @@ internal class PresetWorkspaceEditor(
                 conversationViewKey =
                     if (keepDraft) it.conversationViewKey else "home:${UUID.randomUUID()}",
                 chatName = "",
+                untitledBranch = false,
+                roomEnsemble = null,
                 blocks = blocks,
                 ensembleChats = null,
                 participants = emptyList(),

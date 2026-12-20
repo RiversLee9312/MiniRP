@@ -70,6 +70,29 @@ internal sealed partial class WorkspaceCatalog
                 .Select(row => new RetryLineage(row["parent"], row["child"])).ToList();
     }
 
+    // The authoritative catalog records same-name replay inheritance. Some
+    // historical archives include the message family without its lineage row.
+    internal static bool IsRetryFork(string root, string preset, string parent, string child, string block)
+    {
+        if (!WorkspaceIds.IsValid(parent) || !WorkspaceIds.IsValid(child)) return false;
+        var path = Path.Combine(root, "catalog-uuid.sqlite");
+        if (!File.Exists(path)) return false;
+        try
+        {
+            using var db = MemoryDb.ReadOnly(path);
+            var tables = db.Query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('retry_lineage','retry_variants')")
+                .Select(row => row["name"]).ToHashSet(StringComparer.Ordinal);
+            if (tables.Contains("retry_lineage") && db.Query("SELECT 1 FROM retry_lineage WHERE scope=? AND parent=? AND child=?",
+                    preset, parent, child).Count != 0) return true;
+            return block.Length > 0 && tables.Contains("retry_variants") && db.Query("""
+                SELECT 1 FROM retry_variants a JOIN retry_variants b ON a.scope=b.scope AND a.family=b.family
+                    AND a.agent=b.agent AND a.scene=b.scene
+                WHERE a.scope=? AND a.owner=? AND a.block=? AND b.owner=? LIMIT 1
+                """, preset, parent, block, child).Count != 0;
+        }
+        catch (Exception error) when (PresetLibrary.IsUnreadable(error)) { return false; }
+    }
+
     internal bool ImportRetries(List<RetryPoint[]> groups, HashSet<string> newRooms, Func<bool> commit, CancellationToken ct,
         string? preset = null, IReadOnlyList<RetryLineage>? lineage = null)
     {

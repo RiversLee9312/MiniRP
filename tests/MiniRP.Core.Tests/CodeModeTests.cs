@@ -7,6 +7,38 @@ namespace MiniRP.Core.Tests;
 public sealed class CodeModeTests
 {
     [TestMethod]
+    public async Task ActiveSkillDirectoryAndAllAccessPathsShareTheRegisteredClient()
+    {
+        using var scripts = new PluginScripts();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        HostPort? port = null;
+        port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
+        var service = new AgentSkill("Fixture", "Test service", new(Tools.Define("step", "Run a step")),
+            (_, _, _) => Task.FromResult<JsonNode?>(JsonValue.Create("fixture")), Required: true)
+            { ActionUrl = "minirp://actions/test.fixture/service" };
+        var library = new AgentSkill("Library", "Read session data", new(),
+            (_, _, _) => throw new AssertFailedException(), Required: true) { IsLibrary = true };
+        var turn = new AgentSkill.Turn([service, library]);
+        var value = await CodeMode.Run(port, """
+            const found = [];
+            for (const skill of await api.Skills.listActive()) {
+                const info = await api.Skills.inspect(skill.url);
+                const opened = await api.Skills.open(skill.url);
+                if (opened !== api[skill.name] || opened !== await api.Skills.open(skill.name)) throw new Error("Different client: " + skill.name);
+                if (info.service && opened !== api.Actions.stub(info.service)) throw new Error("Different service: " + skill.name);
+                const contract = [...Object.keys(info.actions), ...Object.keys(info.hooks), ...Object.keys(info.properties ?? {})].sort();
+                if (contract.join() !== Object.keys(opened).sort().join()) throw new Error("Different members: " + skill.name);
+                found.push(skill.name);
+            }
+            const match = await api.Ripgrep.search({string:"hello",pattern:"ell"});
+            return [found, match.total, await api.Fixture.step({})];
+            """, turn.CodeSkills(), (skill, name, input, _, ct) => turn.Invoke(name, input, ct, skill), timeout.Token, active: turn);
+        Assert.AreEqual(1, value!.AsArray()[1]!.GetValue<int>());
+        Assert.AreEqual("fixture", JsonValues.GetText(value.AsArray()[2]));
+        CollectionAssert.Contains(value.AsArray()[0]!.AsArray().Select(item => JsonValues.GetText(item)).ToArray(), "Ripgrep");
+    }
+
+    [TestMethod]
     public async Task IndependentPromiseCanResumeAndReleaseAnotherWaitInOneExec()
     {
         using var scripts = new PluginScripts();
@@ -399,7 +431,7 @@ public sealed class CodeModeTests
                      "search the notes store", "Update existing notes", "api.Ripgrep.search", "api.Ripgrep.replace", "exactly one", "SQLite", "polling" })
             StringAssert.Contains(code, term);
         var storage = turn.CodeSkills().GetObject(AgentLibrary.Name).GetString("description");
-        foreach (var term in new[] { "AssetURL", "await using", "api.Library.read", "api.Library.transform", "finish()", "rolls back unfinished edits" })
+        foreach (var term in new[] { "AssetURL", "await using", "api.Library.read", "api.Library.transform", "finish()", "rolls back the transaction" })
             StringAssert.Contains(storage, term);
         Assert.IsFalse(turn.CodeSkills().ContainsKey("library"));
         var contract = turn.InspectSkill(librarySkill.SkillUrl);
@@ -411,7 +443,7 @@ public sealed class CodeModeTests
         port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
         var actions = await CodeMode.Run(port, """
             const library = await api.Skills.open({type:'skill',href:'minirp://skills/minirp.base/Library'});
-            if (library.read !== api.Library.read || library.transform !== api.Library.transform || library.watch !== api.Library.watch)
+            if (library !== api.Library || library.read !== api.Library.read || library.transform !== api.Library.transform || library.watch !== api.Library.watch)
                 throw new Error("The Library stub did not bind the standard actions.");
             return Object.keys(library);
             """, turn.CodeSkills(), (_, _, _, _, _) => throw new AssertFailedException(), timeout.Token, active: turn);
@@ -423,8 +455,9 @@ public sealed class CodeModeTests
         var reference = turn.CodeSkills().GetObject(AgentLibrary.Name).GetObject("documentation").GetString("href");
         using var library = LibraryDb.ReadImage(await LibraryDb.ReadBytes(turn.LibraryReference(reference)!, MessageAttachments.MaxAssetBytes, default));
         library.BeginSkillReference();
-        foreach (var method in new[] { "read", "transform", "watch", "embed" })
+        foreach (var method in new[] { "read", "transform", "watch" })
             Assert.IsFalse(string.IsNullOrWhiteSpace(library.Get("methods", method).GetString("usage")));
+        Assert.IsNull(library.Get("methods", "embed"), "Documentation must match the current authorized Stub.");
         library.Commit();
         foreach (var id in new[] { "CodeMode", "Skills" })
         {
@@ -447,8 +480,8 @@ public sealed class CodeModeTests
             db.Commit();
         }
         var restricted = new AgentSkill.Turn([], allowActivation: false);
-        Assert.IsFalse(restricted.CodeSkills().ContainsKey("Skills"));
-        Assert.IsFalse(restricted.Prompt.Contains("\n- Skills:", StringComparison.Ordinal));
+        Assert.IsTrue(restricted.CodeSkills().ContainsKey("Skills"));
+        Assert.IsTrue(restricted.Prompt.Contains("\n- Skills:", StringComparison.Ordinal));
     }
 
     [TestMethod]
@@ -639,14 +672,17 @@ public sealed class CodeModeTests
     }
 
     [TestMethod]
-    public async Task ExecRunsBeforeActivationAndNativeActivationDeliversInstructions()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ExecRunsBeforeActivationAndNativeActivationDeliversInstructions(bool runVm)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using var scripts = new PluginScripts();
         var calls = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var events = new List<JsonObject>();
         var workloads = 0;
-        var closed = 0;
+        var lifecycle = new List<(string Action, string Isolate, string Run, string Context, long Epoch, bool Marked, bool Reuse)>();
+        var eligibility = new List<bool>();
         HostPort? port = null;
         port = new(item =>
         {
@@ -654,12 +690,18 @@ public sealed class CodeModeTests
             if (kind == "plugin_isolate_close")
             {
                 scripts.Close(item.GetString("isolate"));
-                closed++;
+                lifecycle.Add(("close", item.GetString("isolate"), "", "", 0, false, false));
                 return;
             }
             if (kind == "plugin_script")
             {
-                port!.Reply(new() { ["id"] = item.GetString("id"), ["result"] = scripts.Step(item, timeout.Token) });
+                var action = item.GetString("action");
+                lifecycle.Add((action, item.GetString("isolate"), item.GetString("run"),
+                    item.GetString("run_vm_context"), item["run_vm_epoch"]?.GetValue<long>() ?? 0,
+                    item.GetBoolean("run_vm"), action == "start" && JsonValues.ParseObject(item.GetString("payload")).GetBoolean("reuse")));
+                var result = scripts.Step(item, timeout.Token);
+                if (result.GetBoolean("done")) eligibility.Add(result.GetBoolean("hot_eligible"));
+                port!.Reply(new() { ["id"] = item.GetString("id"), ["result"] = result });
                 return;
             }
             if (kind != "http_request") return;
@@ -733,7 +775,7 @@ public sealed class CodeModeTests
                 ["done"] = true,
                 ["data"] = "data: " + JsonValues.Serialize(response) + "\n\n"
             });
-        });
+        }) { SupportsRunVm = runVm };
         AgentSkill Skill(string name) => new(name, "Fixture tool.",
             new(Tools.Define("same", "Return your qualified value.", new()
             {
@@ -750,7 +792,44 @@ public sealed class CodeModeTests
         var reply = await session.Run("Exercise tools.", "Call both fixtures.", timeout.Token);
         Assert.AreEqual("Complete.", reply.GetString("content"));
         Assert.AreEqual(5, workloads);
-        Assert.AreEqual(2, closed);
+        var loads = lifecycle.Where(item => item.Action == "load").ToArray();
+        var starts = lifecycle.Where(item => item.Action == "start").ToArray();
+        var actions = lifecycle.Where(item => item.Action != "resume").Select(item => item.Action).ToArray();
+        Assert.HasCount(2, loads);
+        Assert.HasCount(2, starts);
+        Assert.HasCount(2, eligibility);
+        Assert.AreNotEqual(starts[0].Run, starts[1].Run);
+        CollectionAssert.AreEqual(loads.Select(item => item.Run).ToArray(), starts.Select(item => item.Run).ToArray());
+        if (runVm)
+        {
+            // The first snapshot is eligible, but activating new Skills changes the
+            // authorized catalog. Its Context must be retired before the next exec.
+            Assert.IsTrue(eligibility[0]);
+            Assert.IsTrue(lifecycle.Where(item => item.Action != "close").All(item => item.Marked));
+            Assert.AreEqual(1, lifecycle.Select(item => item.Isolate).Distinct().Count());
+            Assert.AreNotEqual(loads[0].Context, loads[1].Context);
+            Assert.IsTrue(WorkspaceIds.IsValid(loads[0].Context) && WorkspaceIds.IsValid(loads[1].Context));
+            CollectionAssert.AreEqual(new long[] { 1, 2 }, loads.Select(item => item.Epoch).ToArray());
+            CollectionAssert.AreEqual(loads.Select(item => item.Context).ToArray(), starts.Select(item => item.Context).ToArray());
+            Assert.IsTrue(starts.All(item => !item.Reuse));
+            CollectionAssert.AreEqual(new[]
+            {
+                "load", "start", "commit", "reset_context", "load", "start",
+                eligibility[1] ? "commit" : "reset_context", "close"
+            }, actions);
+            var reset = lifecycle.First(item => item.Action == "reset_context");
+            Assert.AreEqual(loads[0].Context, reset.Context);
+            Assert.AreEqual(loads[0].Epoch, reset.Epoch);
+        }
+        else
+        {
+            Assert.IsFalse(lifecycle.Any(item => item.Marked || item.Reuse));
+            Assert.AreNotEqual(loads[0].Isolate, loads[1].Isolate);
+            CollectionAssert.AreEqual(loads.Select(item => item.Isolate).ToArray(), starts.Select(item => item.Isolate).ToArray());
+            CollectionAssert.AreEqual(loads.Select(item => item.Isolate).ToArray(),
+                lifecycle.Where(item => item.Action == "close").Select(item => item.Isolate).ToArray());
+            CollectionAssert.AreEqual(new[] { "load", "start", "close", "load", "start", "close" }, actions);
+        }
         CollectionAssert.AreEquivalent(new[] { "Alpha", "Beta" }, calls.ToArray());
         var traces = events.Where(item => item.GetString("kind") == "tool_end" && item.GetString("name") == "same");
         CollectionAssert.AreEquivalent(new[] { "Alpha", "Beta" }, traces.Select(x => x.GetObject(ToolTrace.Source).GetString("skill")).ToArray());

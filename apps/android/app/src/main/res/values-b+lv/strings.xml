@@ -156,7 +156,6 @@
     <string name="reset">Atiestatīt</string>
     <string name="search_agent">Meklēšana</string>
     <string name="fetch_agent">Pārlūka apakšaģents</string>
-    <string name="title_model">Virsrakstu ģenerēšana</string>
     <string name="model_help_title">Kas tas ir?</string>
     <string name="model_help_intro">Jautājiet par modeļu iestatījumiem. Šī saruna ir īslaicīga.</string>
     <string name="model_help_no_model">Lai uzdotu jautājumus, izvēlieties noklusējuma sarunu modeli.</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">Iepriekšējais zars</string>
     <string name="next_branch">Nākamais zars</string>
     <string name="branch_position">Zars %1$d no %2$d</string>
+    <string name="branch_title">%1$s atzars</string>
     <string name="branch_chat">Sākt atzaru no šīs vietas</string>
-    <string name="generate_title">Ģenerēt virsrakstu</string>
     <string name="protocol">Protokols</string>
     <string name="agent_models">Aģentu modeļi</string>
     <string name="available_models">Pieejamie modeļi</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">Nav atlasīta saruna</string>
     <string name="copilot_no_location">Nav aktīvas atrašanās vietas</string>
     <string name="copilot_replying">Copilot atbild…</string>
+    <string name="ensemble_reading_animation">Lasīšanas animācija grupas režīmā</string>
     <string name="room_reading_speed">Lasīšanas ātrums</string>
     <string name="room_reading_sample">Stacijas gaismas mirgo, kad klusi pienāk vilciens.</string>
     <string name="copilot_selecting_chat">Copilot izvēlas sarunu…</string>

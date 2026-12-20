@@ -6,6 +6,17 @@ try
 {
     switch (args)
     {
+        case ["skills", "generate", var destination]:
+        {
+            var source = File.ReadAllText(destination).Replace("\r\n", "\n", StringComparison.Ordinal);
+            const string startMarker = "// <generated-skill-contracts>";
+            const string endMarker = "// </generated-skill-contracts>";
+            var start = source.IndexOf(startMarker, StringComparison.Ordinal);
+            var end = source.IndexOf(endMarker, StringComparison.Ordinal);
+            if (start < 0 || end < start) throw new InvalidDataException("Missing SDK contract generation markers.");
+            File.WriteAllText(destination, source[..start] + PluginRuntime.GenerateSkillSdk().TrimEnd('\n') + source[(end + endMarker.Length)..]);
+            break;
+        }
         case ["library", "import", var store, var source, var destination]:
         {
             var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(source))!.AsObject();
@@ -22,6 +33,11 @@ try
         case ["certificate", var path]:
         {
             var password = Password();
+            if (MacPluginCertificates.IsSupported)
+            {
+                MacPluginCertificates.Create(path, password);
+                break;
+            }
             using var key = RSA.Create(3072);
             var request = new CertificateRequest("CN=MiniRP Plugin", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
@@ -32,9 +48,15 @@ try
         }
         case ["pack", var directory, var certificatePath, var output]:
         {
-            using var certificate = X509CertificateLoader.LoadPkcs12FromFile(certificatePath, Password(),
-                X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
-            PluginArchive.Pack(ExampleBuildDirectory(directory), output, certificate);
+            var password = Password();
+            if (MacPluginCertificates.IsSupported)
+                MacPluginCertificates.Pack(ExampleBuildDirectory(directory), certificatePath, password, output);
+            else
+            {
+                using var certificate = X509CertificateLoader.LoadPkcs12FromFile(certificatePath, password,
+                    X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
+                PluginArchive.Pack(ExampleBuildDirectory(directory), output, certificate);
+            }
             PrintIdentity(output);
             break;
         }
@@ -42,7 +64,7 @@ try
             PrintIdentity(path);
             break;
         default:
-            Console.Error.WriteLine("Usage: library import <store> <input.json> <output.library> | library export <store> <input.library> | certificate <output.pfx> | pack <source-dir> <certificate.pfx> <output.plugin> | verify <file.plugin>");
+            Console.Error.WriteLine("Usage: skills generate <output.d.ts> | library import <store> <input.json> <output.library> | library export <store> <input.library> | certificate <output.pfx> | pack <source-dir> <certificate.pfx> <output.plugin> | verify <file.plugin>");
             return 2;
     }
     return 0;

@@ -1,0 +1,170 @@
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -34,7 +34,7 @@
+ option('trace_file', type: 'string', value: 'trace',
+        description: 'Trace file prefix for simple backend')
+ option('coroutine_backend', type: 'combo',
+-       choices: ['ucontext', 'sigaltstack', 'windows', 'wasm', 'auto'],
++       choices: ['ucontext', 'sigaltstack', 'darwin-arm64-stack', 'windows', 'wasm', 'auto'],
+        value: 'auto', description: 'coroutine backend to use')
+ option('gdb', type: 'string', value: '',
+        description: 'Path to GDB')
+--- a/meson.build
++++ b/meson.build
+@@ -507,6 +507,9 @@
+     supported_backends += ['ucontext']
+   endif
+   supported_backends += ['sigaltstack']
++  if host_os == 'darwin' and host_arch == 'aarch64'
++    supported_backends += ['darwin-arm64-stack']
++  endif
+ endif
+ 
+ if coroutine_backend == 'auto'
+@@ -2269,6 +2272,7 @@
+ #################
+ 
+ config_host_data = configuration_data()
++config_host_data.set('CONFIG_DARWIN_ARM64_STACK', coroutine_backend == 'darwin-arm64-stack')
+ 
+ config_host_data.set('CONFIG_HAVE_RUST', have_rust)
+ audio_drivers_selected = []
+--- a/scripts/meson-buildoptions.sh
++++ b/scripts/meson-buildoptions.sh
+@@ -80,7 +80,7 @@
+   printf "%s\n" '  --tls-priority=VALUE     Default TLS protocol/cipher priority string'
+   printf "%s\n" '                           [NORMAL]'
+   printf "%s\n" '  --with-coroutine=CHOICE  coroutine backend to use (choices:'
+-  printf "%s\n" '                           auto/sigaltstack/ucontext/wasm/windows)'
++  printf "%s\n" '                           auto/darwin-arm64-stack/sigaltstack/ucontext/wasm/windows)'
+   printf "%s\n" '  --with-pkgversion=VALUE  use specified string as sub-version of the'
+   printf "%s\n" '                           package'
+   printf "%s\n" '  --with-suffix=VALUE      Suffix for QEMU data/modules/config directories'
+--- a/util/meson.build
++++ b/util/meson.build
+@@ -81,7 +81,11 @@
+   util_ss.add(files('base64.c'))
+   util_ss.add(files('main-loop.c'))
+   util_ss.add(files('qemu-coroutine.c', 'qemu-coroutine-lock.c', 'qemu-coroutine-io.c'))
+-  util_ss.add(files(f'coroutine-@coroutine_backend@.c'))
++  if coroutine_backend == 'darwin-arm64-stack'
++    util_ss.add(files('coroutine-sigaltstack.c', 'coroutine-darwin-arm64-stack.S'))
++  else
++    util_ss.add(files(f'coroutine-@coroutine_backend@.c'))
++  endif
+   util_ss.add(files('thread-pool.c', 'qemu-timer.c'))
+   util_ss.add(files('qemu-sockets.c'))
+ endif
+--- a/util/coroutine-sigaltstack.c
++++ b/util/coroutine-sigaltstack.c
+@@ -50,10 +50,12 @@
+     /** The default coroutine */
+     CoroutineSigAltStack leader;
+ 
++#ifndef CONFIG_DARWIN_ARM64_STACK
+     /** Information for the signal handler (trampoline) */
+     sigjmp_buf tr_reenter;
+     volatile sig_atomic_t tr_called;
+     void *tr_handler;
++#endif
+ } CoroutineThreadState;
+ 
+ static pthread_key_t thread_state_key;
+@@ -106,6 +108,21 @@
+     }
+ }
+ 
++#ifdef CONFIG_DARWIN_ARM64_STACK
++/* Enter a freshly allocated stack once, then reuse the normal sigjmp
++ * environment for every subsequent coroutine switch.
++ */
++static void coroutine_direct_start(CoroutineSigAltStack *self)
++{
++    coroutine_bootstrap(self, &self->base);
++    abort();
++}
++
++G_NORETURN
++void qemu_coroutine_stack_enter(void *top,
++                                void (*entry)(CoroutineSigAltStack *),
++                                CoroutineSigAltStack *co);
++#else
+ /*
+  * This is used as the signal handler. This is called with the brand new stack
+  * (thanks to sigaltstack). We have to return, given that this is a signal
+@@ -144,10 +161,13 @@
+      */
+     coroutine_bootstrap(self, co);
+ }
++#endif
+ 
+ Coroutine *qemu_coroutine_new(void)
+ {
+     CoroutineSigAltStack *co;
++    sigjmp_buf old_env;
++#ifndef CONFIG_DARWIN_ARM64_STACK
+     CoroutineThreadState *coTS;
+     struct sigaction sa;
+     struct sigaction osa;
+@@ -155,7 +175,6 @@
+     stack_t oss;
+     sigset_t sigs;
+     sigset_t osigs;
+-    sigjmp_buf old_env;
+     static pthread_mutex_t sigusr2_mutex = PTHREAD_MUTEX_INITIALIZER;
+ 
+     /* The way to manipulate stack is with the sigaltstack function. We
+@@ -166,12 +185,21 @@
+      * of the coroutines and see pth_mctx.c (from the pth project) for the
+      * sigaltstack way of manipulating stacks.
+      */
++#endif
+ 
+     co = g_malloc0(sizeof(*co));
+     co->stack_size = COROUTINE_STACK_SIZE;
+     co->stack = qemu_alloc_stack(&co->stack_size);
+     co->base.entry_arg = &old_env; /* stash away our jmp_buf */
+ 
++#ifdef CONFIG_DARWIN_ARM64_STACK
++    coroutine_get_thread_state();
++    if (!sigsetjmp(old_env, 0)) {
++        void *top = (char *)co->stack + co->stack_size;
++        g_assert(((uintptr_t)top & 15) == 0);
++        qemu_coroutine_stack_enter(top, coroutine_direct_start, co);
++    }
++#else
+     coTS = coroutine_get_thread_state();
+     coTS->tr_handler = co;
+ 
+@@ -254,6 +282,7 @@
+     if (!sigsetjmp(old_env, 0)) {
+         siglongjmp(coTS->tr_reenter, 1);
+     }
++#endif
+ 
+     /*
+      * Ok, we returned again, so now we're finished
+--- /dev/null
++++ b/util/coroutine-darwin-arm64-stack.S
+@@ -0,0 +1,21 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * One-time stack entry for the Darwin ARM64 compatibility backend.
++ * The stack top is 16-byte aligned by the caller. The C trampoline
++ * saves the new sigjmp environment and returns via siglongjmp.
++ * Terminate the synthetic frame chain, and leave x18 untouched
++ * because Darwin reserves it.
++ */
++#if !defined(__APPLE__) || !defined(__aarch64__)
++#error This stack entry requires the Darwin ARM64 ABI
++#endif
++.text
++.p2align 2
++.globl _qemu_coroutine_stack_enter
++.private_extern _qemu_coroutine_stack_enter
++_qemu_coroutine_stack_enter:
++    mov sp, x0
++    mov x0, x2
++    mov x29, xzr
++    mov x30, xzr
++    br x1

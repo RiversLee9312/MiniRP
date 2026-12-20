@@ -1,4 +1,5 @@
 import { parse } from "@babel/parser"
+import eventTypes from "../../sdk/javascript/skill-event-types.json"
 
 const invalid = message => { throw new TypeError(message) }
 const reserved = new Set(["__proto__", "prototype", "constructor", "then", "$minirpBinary"])
@@ -7,6 +8,12 @@ const urlTypes = new Map([["AssetURL", "asset"], ["PathURL", "path"], ["Containe
 const typedUrlKinds = new Set(["asset", "path", "container", "skill", "action", "hook", "web"])
 
 function variants(branches) {
+    if (branches.length >= 2 && branches.length <= 32 && branches.every(branch =>
+        branch.type === branches[0].type && Object.hasOwn(branch, "const"))) {
+        const values = branches.map(branch => branch.const)
+        if (new Set(values).size !== values.length) invalid("Duplicate RPC literal")
+        return { type: branches[0].type, enum: values }
+    }
     if (branches.length < 2 || branches.length > 32 ||
         branches.some(b => b.type !== "object" || b.oneOf || b.format)) invalid("Expected 2 to 32 object variants")
     const tagged = branches[0].required.some(field =>
@@ -72,6 +79,7 @@ export function contract(source, id) {
                 if (type.typeName.name === "Array" && type.typeParameters?.params.length === 1)
                     return { type: "array", items: nested(type.typeParameters.params[0]) }
                 if (type.typeParameters) invalid("Unsupported generic RPC type")
+                if (Object.hasOwn(eventTypes, type.typeName.name)) return JSON.parse(JSON.stringify(eventTypes[type.typeName.name]))
                 if (["Blob", "ArrayBuffer", "Uint8Array"].includes(type.typeName.name))
                     return { type: "object", format: { Blob: "blob", ArrayBuffer: "buffer", Uint8Array: "bytes" }[type.typeName.name] }
                 if (aliases.has(type.typeName.name)) {
@@ -117,8 +125,7 @@ export function contract(source, id) {
                 result.typeParameters?.params.length !== 1) invalid("Expected readonly field: HookField<T>")
             if (key.replace(/[A-Z]/g, "-x").length > 48) invalid("Hook URL exceeds the endpoint length limit")
             const type = result.typeParameters.params[0]
-            const data = type.type === "TSTypeReference" && type.typeName.name === "AssetChangedEvent" && !type.typeParameters
-                ? undefined : schema(type)
+            const data = schema(type)
             hooks[key] = { data, signature: source.slice(method.start, method.end), description: description(method) }
             continue
         }

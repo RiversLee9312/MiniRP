@@ -197,7 +197,9 @@ public sealed class VersionBlockTests
             var database = Path.Combine(root.FullName, "session.sqlite");
             using (var db = new MemoryDb(database)) db.Write("note", "synthetic");
             var requests = System.Threading.Channels.Channel.CreateUnbounded<JsonObject>();
-            var port = new HostPort(request => requests.Writer.TryWrite(request));
+            var fixture = new LayerFsProtocolFixture(root.FullName);
+            HostPort? port = null;
+            port = new HostPort(request => { if (!fixture.Handle(port!, request)) requests.Writer.TryWrite(request); });
             var vm = new AgentContainer.RoomVm(port, root.FullName,
                 new AgentContainer.Rooms.Selection(WorkspaceIds.New(), WorkspaceIds.New(), database));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -208,7 +210,7 @@ public sealed class VersionBlockTests
                 Assert.AreEqual("container_runtime", runtime.GetString("kind"));
                 port.Reply(new() { ["id"] = runtime.GetString("id"), ["result"] = new JsonObject
                 {
-                    ["room_vm"] = true, ["image"] = new string('1', 64)
+                    ["room_vm"] = true, ["image"] = new string('1', 64), ["guest_arch"] = "aarch64", ["workspace_storage"] = "layerfs"
                 } });
                 var boot = await requests.Reader.ReadAsync(timeout.Token);
                 Assert.AreEqual("container_run", boot.GetString("kind"));
@@ -218,7 +220,8 @@ public sealed class VersionBlockTests
                 Directory.SetLastWriteTimeUtc(vm.DirectoryPath, old);
                 await StorageMaintenance.Run(root.FullName, timeout.Token);
                 Assert.IsFalse(Directory.Exists(stale.FullName));
-                Assert.IsTrue(File.Exists(Path.Combine(vm.DirectoryPath, "workspace.raw")));
+                Assert.IsTrue(File.Exists(Path.Combine(vm.DirectoryPath, "mailbox.raw")));
+                Assert.IsFalse(File.Exists(Path.Combine(vm.DirectoryPath, "workspace.raw")));
             }
             finally
             {

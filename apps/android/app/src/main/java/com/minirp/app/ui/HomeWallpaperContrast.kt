@@ -2,6 +2,7 @@ package com.minirp.app.ui
 
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,8 +93,8 @@ internal class WallpaperSamples(bitmap: Bitmap) {
                 val level = luminance[y * width + x] + .05f
                 val black = level / .05f
                 val white = 1.05f / level
-                if (black < 3f) blackMisses++
-                if (white < 3f) whiteMisses++
+                if (black < 4.5f) blackMisses++
+                if (white < 4.5f) whiteMisses++
                 advantage += black - white
             }
             val area = ((right - left) * (bottom - top)).toFloat()
@@ -167,8 +168,11 @@ internal fun HomeWallpaperText(
     name: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
+    reportStyle: ((TextStyle) -> Unit)? = null,
 ) {
     if (contrast == null) {
+        val ink = if (style.color == Color.Unspecified) LocalContentColor.current else style.color
+        SideEffect { reportStyle?.invoke(style.copy(color = ink)) }
         Text(text, modifier, style = style, maxLines = maxLines, overflow = overflow)
         return
     }
@@ -186,10 +190,13 @@ internal fun HomeWallpaperText(
         offset = Offset.Zero,
         blurRadius = with(LocalDensity.current) { 24.dp.toPx() },
     ) else null
+    val resolvedStyle = style.copy(color = ink.color,
+        fontWeight = if (name) FontWeight.Black else style.fontWeight, shadow = halo)
+    SideEffect { reportStyle?.invoke(resolvedStyle) }
     Text(
         text,
         modifier.onGloballyPositioned { origin = it.positionInRoot() },
-        style = style.copy(color = ink.color, fontWeight = FontWeight.Black, shadow = halo),
+        style = resolvedStyle,
         maxLines = maxLines,
         overflow = overflow,
         onTextLayout = { layout ->

@@ -77,7 +77,7 @@ internal interface IEnsembleManagement
     [Action("Request that the stopped participant become enabled. Optional guidance is delivered after confirmation.")]
     Task<LifecycleRequestReceipt> EnableChatAgent(StartCharacter input, CancellationToken token);
 
-    [Action("Observe one lifecycle request by ID through its final state.")]
+    [Action("Observe one lifecycle request by ID through its final state.", StateFlow = true)]
     IAsyncEnumerable<LifecycleRequestReceipt> WatchLifecycle(LifecycleRequest input, CancellationToken token);
 
     [Action("Wait for a lifecycle request to finish or be deferred. Cancelling the wait leaves the request intact.")]

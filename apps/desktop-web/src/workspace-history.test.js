@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyEvents, clearSubmittedDraft, initial, pluginPermissions, prependHistory } from "./workspace.js";
+import { roomDisplayTitle } from "./workspaceRoom.js";
 
 test("plugin permission confirmation compares typed origins by value", () => {
   const installed = { permissions: ["http"], network: [{type: "web", href: "https://fixture.invalid"}] };
@@ -15,6 +16,48 @@ test("plugin permission confirmation compares typed origins by value", () => {
 const block = (id, agent = "ChatAgent") => ({ id, agent, content: id });
 const loaded = (id, blocks) => ({ kind: "loaded", preset: "fixture-preset", config: {}, chat: { id, blocks },
   history: { chat: "before-chat", env: "before-env", preset: null } });
+
+test("room titles come from the saved name and title events rather than drafts or message previews", () => {
+  const first = loaded("room", [{ id: "first", kind: "user", content: "Private message preview" }]);
+  first.chat.name = "";
+  first.chat.display_name = "Private message preview";
+  first.chat.untitled_branch = true;
+  first.draft = { text: "Private branch draft" };
+  const opened = applyEvents(initial, [first]);
+  const t = (key, name) => ({ new_chat: "New chat", new_room: "New room", branch_title: `Branch of ${name}` })[key];
+  assert.equal(opened.title, "");
+  assert.equal(Object.hasOwn(opened, "chatPreview"), false);
+  assert.equal(roomDisplayTitle(opened.title, false, opened.untitledBranch, t), "Branch of New chat");
+  assert.equal(roomDisplayTitle("", true, true, t), "Branch of New room");
+  assert.equal(roomDisplayTitle("", false, false, t), "New chat");
+  const named = applyEvents(opened, [{ kind: "title", id: "room", name: "Generated topic" }]);
+  assert.equal(named.title, "Generated topic");
+  assert.equal(named.untitledBranch, false);
+  const branch = loaded("branch", first.chat.blocks);
+  branch.chat.name = "Branch of Generated topic";
+  branch.draft = first.draft;
+  const branched = applyEvents(named, [branch]);
+  assert.equal(branched.title, "Branch of Generated topic");
+  assert.equal(roomDisplayTitle(branched.title, false, branched.untitledBranch, t), "Branch of Generated topic");
+  const reopened = applyEvents(branched, [first]);
+  assert.equal(reopened.title, "");
+});
+
+test("mixed room rows use each room's mode for localized unnamed branch titles", () => {
+  const t = (key, name) => ({ new_chat: "New chat", new_room: "New room", branch_title: `Branch of ${name}` })[key];
+  const ensemble = { id: "room", name: "", ensemble: true, untitled_branch: true };
+  const ordinary = { id: "chat", name: "", ensemble: false, untitled_branch: false };
+  const opened = loaded(ensemble.id, []);
+  opened.chat.name = ensemble.name;
+  opened.chat.untitled_branch = ensemble.untitled_branch;
+  opened.ensemble_chats = [];
+  const state = applyEvents(initial, [opened, { kind: "chats", preset: opened.preset, items: [ensemble, ordinary] }]);
+  const display = item => roomDisplayTitle(item.name, item.ensemble, item.untitled_branch, t);
+  assert.deepEqual(state.chats.map(display), ["Branch of New room", "New chat"]);
+  assert.equal(roomDisplayTitle(state.title, state.ensemble !== null, state.untitledBranch, t), display(state.chats[0]));
+  const named = applyEvents(state, [{ kind: "title", id: ordinary.id, name: "Saved chat" }]);
+  assert.deepEqual(named.chats.map(display), ["Branch of New room", "Saved chat"]);
+});
 
 test("a send receipt clears only the submitted draft contents", () => {
   const file = { id: "first" };

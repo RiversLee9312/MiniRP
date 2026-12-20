@@ -9,4 +9,5 @@
 - [Repository-Aufbau](layout.md) zeigt HarnessCore, Desktop, Android, Tests und SDK.
 - [Laufzeitablauf](runtime.md) verfolgt Nachrichten, Modellaufrufe und Plugins durch die Anwendungsschichten.
 - [Arbeitsbereichskennungen und Migration](workspace-identifiers.md) behandelt UUIDs, Migrationsreihenfolge und Plugin-Daten.
-- [Agentencontainer](agent-container.md) beschreibt das gemeinsame Alpine-Abbild, Archive und Builds für Android und Windows.
+- [Agentencontainer](agent-container.md) beschreibt das gemeinsame Alpine-Abbild, Archive und Builds für Android, Windows, Linux und macOS.
+- [macOS Apple Silicon](macos.md) beschreibt Desktop-Builds, Browser, Plattformwerkzeuge und Überprüfung.

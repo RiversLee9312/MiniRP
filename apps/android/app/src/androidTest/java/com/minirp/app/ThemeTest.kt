@@ -98,21 +98,33 @@ class ThemeTest {
             }
         }
         compose.mainClock.autoAdvance = false
-        fun sample(readOffset: () -> Float): List<Float> = List(38) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.runOnIdle { readOffset() }
-        }.filter { it.isFinite() }
+        fun sample(readOffset: () -> Float, reachedAnchor: () -> Boolean): List<Float> = buildList {
+            // A sheet mounts a separate window before its first measured anchor. Wait for
+            // the settled value while retaining every available offset for the motion check.
+            repeat(120) {
+                compose.mainClock.advanceTimeByFrame()
+                val (offset, settled) = compose.runOnIdle { readOffset() to reachedAnchor() }
+                if (offset.isFinite()) add(offset)
+                if (settled) return@buildList
+            }
+        }
 
         compose.onNodeWithText("Open drawer").performClick()
-        val drawerOffsets = sample { drawer.currentOffset }
+        val drawerOffsets = sample({ drawer.currentOffset }, { drawer.isOpen })
         assertTrue(drawerOffsets.toString(), drawerOffsets.first() < drawerOffsets.last())
         assertTrue(drawerOffsets.toString(), drawerOffsets.zipWithNext().all { (from, to) -> to >= from - 0.1f })
         assertTrue(compose.runOnIdle { drawer.isOpen })
 
         compose.runOnIdle { showSheet.value = true }
-        val sheetOffsets = sample { runCatching { sheet.requireOffset() }.getOrDefault(Float.NaN) }
+        val sheetOffsets = sample(
+            { runCatching { sheet.requireOffset() }.getOrDefault(Float.NaN) },
+            { sheet.currentValue == SheetValue.Expanded },
+        )
         assertTrue(sheetOffsets.toString(), sheetOffsets.first() > sheetOffsets.last())
         assertTrue(sheetOffsets.toString(), sheetOffsets.zipWithNext().all { (from, to) -> to <= from + 0.1f })
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { compose.runOnIdle { sheet.currentValue == SheetValue.Expanded } }
+        assertTrue(compose.runOnIdle { sheet.requireOffset() <= sheetOffsets.last() + 0.1f })
         assertEquals(SheetValue.Expanded, compose.runOnIdle { sheet.currentValue })
     }
 

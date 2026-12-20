@@ -1,8 +1,9 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { send } from "./api.js";
 import { Composer, Transcript } from "./Conversation.jsx";
 import { DetailsButton } from "./ConversationDetails.jsx";
-import { Icon, LinearProgress, Modal } from "./ui.jsx";
+import { Icon, Modal } from "./ui.jsx";
 
 const helpScope = Object.freeze({});
 
@@ -71,7 +72,7 @@ export function ModelHelp({ session, available, configure, subscribe, close, loc
       <Transcript blocks={blocks} contextKey={session} scope={helpScope} {...{ locale, t }}
         introduction={<p className="settings-caption">{t("model_help_intro")}</p>}
         latestAccessory={failed ? <p className="setting-error" role="alert">{t("model_help_failed")}</p>
-          : turn && !partial && <LinearProgress label={t("running")} />} />
+          : turn && !partial && <LoadingStatus title={t("running")} compact />} />
       <Composer t={t} draft={draft} change={setDraft} attachments={[]} delivery="user" generating={Boolean(turn)}
         disabled={Boolean(turn)} submit={submit} stop={stop} />
     </> : <div className="model-help-empty">

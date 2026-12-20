@@ -9,4 +9,5 @@
 - [Repository layout](layout.md) locates HarnessCore, desktop, Android, tests and SDK.
 - [Runtime](runtime.md) follows messages, model calls and plugins through the application.
 - [Workspace identifiers and migration](workspace-identifiers.md) covers UUIDs, migration order and plugin data.
-- [Agent container](agent-container.md) covers the shared Alpine image, archives and builds on Android and Windows.
+- [Agent container](agent-container.md) covers the shared Alpine image, archives and builds on Android, Windows, Linux and macOS.
+- [macOS Apple Silicon](macos.md) covers desktop application builds, browser and platform tools, and verification.

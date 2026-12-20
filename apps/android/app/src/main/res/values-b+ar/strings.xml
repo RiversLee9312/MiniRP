@@ -131,7 +131,6 @@
     <string name="reset">إعادة ضبط</string>
     <string name="search_agent">بحث</string>
     <string name="fetch_agent">وكيل المتصفح الفرعي</string>
-    <string name="title_model">إنشاء العناوين</string>
     <string name="model_help_title">ما هذا؟</string>
     <string name="model_help_intro">اسأل عن أي إعداد للنماذج. هذه المحادثة مؤقتة.</string>
     <string name="model_help_no_model">اختر نموذج المحادثة الافتراضي لطرح الأسئلة.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">الفرع السابق</string>
     <string name="next_branch">الفرع التالي</string>
     <string name="branch_position">الفرع %1$d من %2$d</string>
+    <string name="branch_title">فرع من %1$s</string>
     <string name="branch_chat">إنشاء فرع من هنا</string>
-    <string name="generate_title">إنشاء عنوان</string>
     <string name="protocol">البروتوكول</string>
     <string name="agent_models">نماذج الوكيل</string>
     <string name="available_models">النماذج المتاحة</string>
@@ -285,6 +284,7 @@
     <string name="copilot_no_scene">لم تُحدَّد دردشة</string>
     <string name="copilot_no_location">لا يوجد موقع حالي</string>
     <string name="copilot_replying">يردّ Copilot…</string>
+    <string name="ensemble_reading_animation">حركة عرض النص في الوضع الجماعي</string>
     <string name="room_reading_speed">سرعة القراءة</string>
     <string name="room_reading_sample">تومض أضواء المحطة بينما يصل قطار هادئ.</string>
     <string name="copilot_selecting_chat">يختار Copilot محادثة…</string>

@@ -5,6 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
@@ -54,11 +55,20 @@ internal fun BindPresetEditorRoute(
     model: ChatViewModel,
     homePreset: HomePresetMotion,
 ) {
-    LaunchedEffect(state.presetEditor, state.ready, destination) {
+    LaunchedEffect(state.presetEditor, state.ready, destination, homePreset) {
         if (!state.ready || destination == null) return@LaunchedEffect
         if (state.presetEditorOpen && isConversation && !homePreset.presented) {
             destination.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-            if (model.state.value.presetEditorOpen) navigation.pushPage(AppRoute.AgentChat("preset"), destination)
+            val live = model.state.value
+            if (!live.presetEditorOpen || navigation.currentBackStackEntry != destination) return@LaunchedEffect
+            if (destination.destination.hasRoute<AppRoute.Chat>() && live.chatId.isBlank() &&
+                live.preset.isNotBlank() && !live.presetUpgradeRequired) {
+                // Creation and restored editors already have a session. Keep the
+                // home underneath them so the return uses the same container motion.
+                val anchor = snapshotFlow { homePreset.anchor }.first { it != null } ?: return@LaunchedEffect
+                if (model.state.value.presetEditorOpen && navigation.currentBackStackEntry == destination && !homePreset.presented)
+                    homePreset.showOpenedEditor(anchor)
+            } else navigation.pushPage(AppRoute.AgentChat("preset"), destination)
         } else if (state.presetEditor == PresetEditorPhase.Closed &&
             (destination.destination.hasRoute<AppRoute.HomePreset>() ||
                 destination.takeIf { it.destination.hasRoute<AppRoute.AgentChat>() }?.toRoute<AppRoute.AgentChat>()?.role == "preset")) {

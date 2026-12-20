@@ -1,6 +1,12 @@
 import { publicMessages, snapshotHistory, splitPanes, startReveal } from "./workspaceTranscript.js";
 import { bubbleSnapshot } from "./chatBubbles.js";
 
+export function roomDisplayTitle(name, ensemble, untitledBranch, t) {
+  if (name) return name;
+  const placeholder = t(ensemble ? "new_room" : "new_chat");
+  return untitledBranch ? t("branch_title", placeholder) : placeholder;
+}
+
 function updateEnsembleActivity(activity, event) {
   const { conversation, participant, speaker, running } = event;
   if (typeof conversation !== "string" || !participant) return activity;
@@ -26,11 +32,11 @@ export function applyRoomEvent(state, event) {
   switch (event.kind) {
     case "home":
       return { ...state, generating: {}, chats: state.preset === event.preset ? state.chats : [], preset: event.preset,
-        config: event.config, chat: "", title: "", chatPreview: "", untitledBranch: false, conversation: "", ensemble: null, participants: [], copilot: {}, ensembleCamera: false,
+        config: event.config, chat: "", title: "", untitledBranch: false, conversation: "", ensemble: null, participants: [], copilot: {}, ensembleCamera: false,
         privateParticipant: "", ensembleActivity: {}, roomNetwork: "", recoverableRuns: {},
         panes: splitPanes(), history: {}, draft: null, presetDraft: null };
     case "loaded":
-      return { ...state, generating: {}, chats: state.preset === event.preset ? state.chats : [], preset: event.preset, config: event.config, chat: event.chat.id, avatar: event.avatar ?? event.chat.avatar ?? null, title: event.chat.name, chatPreview: event.chat.display_name || "", untitledBranch: event.chat.untitled_branch,
+      return { ...state, generating: {}, chats: state.preset === event.preset ? state.chats : [], preset: event.preset, config: event.config, chat: event.chat.id, avatar: event.avatar ?? event.chat.avatar ?? null, title: event.chat.name, untitledBranch: event.chat.untitled_branch === true,
         conversation: "", copilot: { enabled: event.copilot_enabled === true }, ensembleCamera: false, ensemble: bubbleSnapshot(event.ensemble_chats ?? null), ensembleGroups: event.ensemble_groups || [], participants: event.participants || [],
         privateParticipant: "", roomNetwork: "", recoverableRuns: {},
         ensembleActivity: (event.activity || []).reduce(updateEnsembleActivity, {}),
@@ -38,7 +44,7 @@ export function applyRoomEvent(state, event) {
         draft: event.draft || null, presetDraft: null };
     case "preset_opened": {
       const selected = event.selected || event.created;
-      const current = selected ? { ...state, chat: "", conversation: "", ensemble: null, participants: [], title: "", chatPreview: "", untitledBranch: false, draft: null, copilot: {}, ensembleCamera: false,
+      const current = selected ? { ...state, chat: "", conversation: "", ensemble: null, participants: [], title: "", untitledBranch: false, draft: null, copilot: {}, ensembleCamera: false,
         privateParticipant: "", ensembleActivity: {}, roomNetwork: "", recoverableRuns: {},
         panes: splitPanes(), chats: state.preset === event.preset ? state.chats : [] } : state;
       return { ...current, preset: event.preset, config: event.config || state.config, opened: state.opened + 1,

@@ -74,7 +74,7 @@ internal fun ChatAvatar(
             catch (_: Exception) { null }
         }.value
     }
-    NameAvatar(name, image, size, "chat-picture:${scene.ifEmpty { room }}")
+    NameAvatar(name.ifBlank { stringResource(R.string.new_chat) }, image, size, "chat-picture:${scene.ifEmpty { room }}")
 }
 
 @Composable
@@ -127,10 +127,11 @@ private fun ChatSettingsSheet(
     val changedName = name.trim().takeIf { editable && it != original }
     val invalid = changedName != null && (changedName.isEmpty() || changedName.any(Char::isISOControl))
     val dirty = changedName != null || reset || uri != null
-    val room = scene == null && state.ensembleChats != null
+    val room = scene == null && (state.roomEnsemble ?: (state.ensembleChats != null))
     val limit = if (scene == null) 180 else 120
     val locale = LocalConfiguration.current.locales[0]
-    val displayName = name.trim().ifBlank { stringResource(if (room) R.string.new_room else R.string.new_chat) }
+    val fallback = if (scene == null) state.roomTitleFallback else R.string.new_chat
+    val displayName = displayConversationTitle(name.trim(), scene == null && state.untitledBranch, fallback)
     val density = androidx.compose.ui.platform.LocalDensity.current
     AppModalSheet(onDismiss = dismiss) { close ->
         CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides density) {
@@ -147,11 +148,14 @@ private fun ChatSettingsSheet(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Crossfade(picture?.second to (reset || uri != null), label = "Chat avatar") { (image, draft) ->
-                                if (draft) NameAvatar(displayName, image, 96.dp, "chat-avatar-preview")
-                                else ChatAvatar(model, target.preset, target.room, target.scene, url, displayName, 96.dp)
+                            if (uri != null && prepared == null) {
+                                LoadingStatus(stringResource(R.string.attachment_loading), compact = true)
+                            } else {
+                                Crossfade(picture?.second to (reset || uri != null), label = "Chat avatar") { (image, draft) ->
+                                    if (draft) NameAvatar(displayName, image, 96.dp, "chat-avatar-preview")
+                                    else ChatAvatar(model, target.preset, target.room, target.scene, url, displayName, 96.dp)
+                                }
                             }
-                            if (uri != null && prepared == null) LinearProgressIndicator()
                             if (prepared?.isFailure == true) Text(stringResource(R.string.attachment_read_failed),
                                 color = MaterialTheme.colorScheme.error)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
@@ -180,13 +184,6 @@ private fun ChatSettingsSheet(
                         }),
                         shape = MaterialTheme.shapes.large,
                     )
-                    if (scene == null && state.assigned(AgentRole.World) != null &&
-                        (room || state.blocks.any { it.user && it.role == AgentRole.Chat })) {
-                        TextButton(enabled = enabled && !dirty, onClick = {
-                            model.generateTitle(target)
-                            close()
-                        }) { Text(stringResource(R.string.generate_title)) }
-                    }
                 }
                 EditorActions(Modifier.testTag("chat-settings-actions")) {
                     TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }

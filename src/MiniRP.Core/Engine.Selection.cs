@@ -38,7 +38,6 @@ public sealed partial class Engine
         if (string.IsNullOrEmpty(id) && nextWorkspace.Mode != "ensemble" && nextWorkspace.ChatGreeting.Length > 0)
             nextWorkspace.RoomInfo[GreetingPending] = true;
         nextWorkspace.RoomInfo["mode"] ??= nextWorkspace.Mode;
-        ConversationTitle.ClearLegacyTitle(nextWorkspace.RoomInfo);
         var nextPreset = LoadPresetConversation(nextWorkspace);
         var nextSessions = new Dictionary<string, AgentSession>(StringComparer.Ordinal);
         var nextEnsemble = nextWorkspace.Mode == "ensemble" ? new EnsembleConversation(nextWorkspace,
@@ -97,7 +96,7 @@ public sealed partial class Engine
         index.MarkRetryOpened("", nextWorkspace.PresetId);
         ensemble = nextEnsemble;
         activeEnsembleChat = "";
-        nextWorkspace.Pacing.ReadingSpeed = Volatile.Read(ref readingSpeed);
+        lock (roomReadingGate) nextWorkspace.Pacing.ConfigureReading(readingSpeed, ensembleReadingAnimation);
         nextWorkspace.Pacing.Activate();
         presetConversation = nextPreset;
         foreach (var session in nextSessions)
@@ -109,7 +108,7 @@ public sealed partial class Engine
         search = new(Workspace, sessions["search"], nextWeb);
         chat = new(Workspace, sessions["chat"], search);
         environment = new(Workspace, sessions["env"], CreatePageSource(Workspace, Workspace.ChatRoot, owner: "EnvAgent"),
-            (title, replaceManual, ct) => UpdateRoomTitle(nextWorkspace, title, "generated", replaceManual, ct));
+            (title, replaceManual, ct) => UpdateRoomTitle(nextWorkspace, title, "generated", replaceManual && roomMailTurn.Value is null, ct));
         presets = CreatePresetAgent(sessions["preset"]);
         if (created || nextEnsemble?.Migrated == true) Workspace.Save();
         var mail = new RoomAgentMail(this, Workspace, nextEnsemble is null ? ["chat", "env"] : ["env"]);
@@ -159,9 +158,9 @@ public sealed partial class Engine
                 ["chat"] = new JsonObject
                 {
                     ["id"] = Workspace.ChatId,
-                    ["name"] = Workspace.RoomInfo.GetString("name"),
-                    ["display_name"] = ConversationTitle.Display(Workspace.RoomInfo),
-                    ["untitled_branch"] = Workspace.RoomInfo.GetString("name").Length == 0 && Workspace.RoomInfo.GetString("parent_chat").Length > 0,
+                    ["name"] = ConversationTitle.Name(Workspace.RoomInfo),
+                    ["untitled_branch"] = ConversationTitle.IsUntitledBranch(Workspace.RoomInfo),
+                    ["ensemble"] = Workspace.Mode == "ensemble",
                     ["blocks"] = transcriptProjection.ProjectRoom(Workspace, conversation, history, android: !web, switchPane: switchPane)
                 },
                 ["preset"] = Workspace.PresetId,
@@ -266,7 +265,7 @@ public sealed partial class Engine
         {
             var originalName = Workspace.Config.GetString("name", Workspace.PresetId);
             var name = mode == "replay" ? originalName : ConversationTitle.Branch(originalName, operationLocale.Value ?? pluginCommands.Locale);
-            var fork = await presetConversation!.Fork(Workspace, command.GetString("block"), mode == "reply", presetTraceGate, token, name, registerRetry);
+            var fork = await presetConversation!.Fork(Workspace, command.GetString("block"), mode == "reply", presetTraceGate, token, name, registerRetry, Port);
             (await catalog).Preset(fork.Id, fork.Name);
             Emit(new() { ["kind"] = "library_changed", ["presets_changed"] = true });
             await ShowHome(fork.Id, notify: false);
@@ -288,9 +287,9 @@ public sealed partial class Engine
                 sceneBlocks = room.TraceBlocks(sceneId, "");
                 if (mode == "replay") sceneRole = sceneBlocks.FirstOrDefault(b => b.GetString("id") == markerId).GetString("role");
             }
-            var name = mode == "replay" ? Workspace.RoomInfo.GetString("name") :
-                ConversationTitle.Branch(ConversationTitle.Display(Workspace.RoomInfo), operationLocale.Value ?? pluginCommands.Locale,
-                    Workspace.Mode == "ensemble");
+            var currentName = ConversationTitle.Name(Workspace.RoomInfo);
+            var name = mode == "replay" || currentName.Length == 0 ? currentName :
+                ConversationTitle.Branch(currentName, operationLocale.Value ?? pluginCommands.Locale, Workspace.Mode == "ensemble");
             branch = ConversationVersions.Fork(Workspace, markerId, roles,
                 afterReply: mode == "reply", seedDraft: mode == "edit", agent: branchAgent, sceneBlocks: sceneBlocks, scene: sceneId, ct: token,
                 name: name, retry: mode == "replay", registerRetry: registerRetry);

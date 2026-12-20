@@ -2,7 +2,7 @@
 
 `api.Storage.listLibraries()` listet verfügbare Libraries und parametrisierte Abfragen. Übergib `kind` und `scope` an `getLibrary`, um die AssetURL zu erhalten. Unterstützt der Anbieter Beobachtung, liefert `Library.watch(url)` bestätigte Änderungen. Lies mit `read` erneut. Wiederherstellbare Quellen können über `Communications.subscribeFlow({flow})` an die Inbox liefern.
 
-Verwalte den Library-Scope mit `await using`. Verwende `api.Library.read(url)` zum Lesen und `api.Library.transform(url)` zum Bearbeiten. Rufe zum Speichern `await db.finish()` auf. Ohne diesen Aufruf werden Änderungen beim Verlassen des Scopes zurückgesetzt. Die URL stammt aus `api.Storage.getLibrary(kind, scope)` oder einem Dokumentationsverweis. Der Host prüft den Zugriff bei jeder Verwendung.
+Verwalte den Library-Scope mit `await using`. Verwende `api.Library.read(url)` zum Lesen und `api.Library.transform(url)` zum Bearbeiten. Beim Verlassen des Scopes ruft `await using` automatisch `finish()` auf und bestätigt erfolgreiche Änderungen. Fehlgeschlagene Library-Operationen setzen die Transaktion zurück. Die URL stammt aus `api.Storage.getLibrary(kind, scope)` oder einem Dokumentationsverweis. Der Host prüft den Zugriff bei jeder Verwendung.
 
 Im Handbuch enthält der Datensatz `root` im Store `index` für jedes Thema `key`, `title`, `sections` und `assetUrl: AssetURL`. Der Store `topics` verwendet Textschlüssel für Themen und enthält `text` und `assetUrl: AssetURL`.
 
@@ -30,7 +30,7 @@ async function remember(api: MiniRPApi) {
 - Ein `ContainerURL` identifiziert einen Speichercontainer, ein `PathURL` eine Datei oder ein Verzeichnis. Beide gehören dem ursprünglichen Eigentümer. Paketname und Signaturzertifikat identifizieren gemeinsam ein Plugin.
 - `getDirectory(container, "")` gibt die PathURL des Wurzelverzeichnisses zurück; `stat(path)` prüft Dateien und Verzeichnisse. `rename(path, newName)` benennt im selben Verzeichnis um und folgt den Sperr- und Konfliktregeln von `move`. Wurzelverzeichnisse und verwaltete Dateien sind nicht umbenennbar.
 - `api.ContainerFS.open` öffnet standardmäßig nur zum Lesen. Solange ein Schreibhandle offen ist, kann kein weiteres Lese- oder Schreibhandle diese Datei öffnen. Am Ende des Aufrufs gibt der Host verbleibende Handles frei und bricht unbestätigte Transaktionen ab.
-- `api.Assets.open` liefert einen Byte-Stream. `api.Assets.write` akzeptiert Blob, ArrayBuffer, Uint8Array oder einen Byte-Stream und ersetzt die Datei nach Abschluss atomar. Schreibe nicht direkt in die Datei, solange die Datenbank geöffnet ist.
+- `api.Assets.openRead` liefert einen lesbaren und `api.Assets.openWrite` einen beschreibbaren Bytestream. Beim Schließen wird die Datei atomar ersetzt. Solange eine Datenbank geöffnet ist, darf die Datei nicht direkt geschrieben werden.
 - Teile eine Ressource mit einem anderen Plugin über den von `api.Assets.grant(asset, packageName, ["read"])` zurückgegebenen URL. Die Freigabe gilt ausschließlich in der Vorlage, in der sie ausgestellt wurde. Bei jedem Zugriff prüft der Host Signaturidentität, Aktivierungsstatus und Vorlagenbereich des ursprünglichen Eigentümers, der vermittelnden Berechtigten und des Empfängers. Zum Weiterdelegieren brauchst du `ownership` und jedes einzelne weitergegebene Recht. Ein Widerruf entzieht auch nachgelagerte Freigaben. Schließe Schreibhandles, bevor du den Empfänger benachrichtigst.
 - `store.iterate(range, direction)` gibt einen asynchronen Iterator zurück. Indizes unterstützen `unique` und `multiEntry`. FTS5 indiziert Zeichenkettenfelder automatisch. Abfragen unter drei Zeichen verwenden die Kurztextsuche. Gib bei Vektorindizes `dimensions` ausdrücklich an und nutze `index.nearest(vector, limit)` für eine exakte Suche nach Kosinusähnlichkeit.
 - `LibraryKey` unterstützt Zeichenfolgen, Zahlen, Standardobjekte vom Typ `TypedURL<URLType>` und zusammengesetzte Array-Schlüssel wie `["entry", assetUrl]`. Lesen, Schreiben, Bereichsgrenzen (`only`, `lower`, `upper`) und Cursor verwenden dieselben Schlüsseltypen. Übergib URL-Schlüssel als Objekte. Die vom Cursor gelieferten `key` und `primaryKey` kannst du bei weiteren Abfragen verwenden. Einzelne Libraries können die Schlüsseltypen einschränken.
@@ -69,6 +69,8 @@ Lege den Index in einer Upgrade-Transaktion mit `schema.createIndex("notes", "si
 
 ## Linux-Arbeitscontainer
 
+Der Arbeitscontainer verwendet Alpine Linux 3.25 ARM64 (`aarch64`). Beim Upgrade bleiben vorhandene Dateien, Prüfpunkte und Verzweigungen erhalten. Kompilieren Sie ältere x86-64-ELF-Dateien, native Python-Erweiterungen und native npm-Abhängigkeiten bei Bedarf für Linux ARM64 neu.
+
 Ein signiertes Plugin mit `workspace.execute` kann während eines Action-Aufrufs eines Agents mit Arbeitscontainer auf diesen Container zugreifen. Die Berechtigung umfasst das gesamte Linux-Arbeitsverzeichnis und die Ausführung von Befehlen. Gewähre sie nur vertrauenswürdigen Plugins. Vorschauen, gewöhnliche Hintergrundbenachrichtigungen und Sitzungen ohne Arbeitscontainer können keine Befehle ausführen. Auch der ContainerURL eines privaten Plugin-Speichers eignet sich nicht dafür.
 
 `Workspace.shell(input)` wartet innerhalb der aktuellen Ausführung. Starte Hintergrundaufträge mit `Workspace.startShell(input)` und verwende die zurückgegebene `id` in `watchShell({id})` oder `waitShell({id})`. Ein Agent kann den Flow mit `Communications.subscribeFlow({flow})` für die Inbox der Sitzung abonnieren. Das Ende des Lesens gibt den Leser frei. Verwende `cancelShell({id})`, um den Auftrag abzubrechen. Die Ausgabe als AssetURL unterliegt der Zugriffsprüfung.
@@ -81,7 +83,7 @@ const file = await api.ContainerFS.getFile(workspace, "status")
 const asset = await api.ContainerFS.open(file, ["read", "write"])
 try {
     const {text} = await api.Text.read(asset)
-    if (text === "ready") await api.Assets.write(asset, await api.Text.encode("done"))
+    if (text === "ready") await ReadableStream.from([await api.Text.encode("done")]).pipeTo(await api.Assets.openWrite(asset))
 } finally {
     await api.ContainerFS.close(asset)
 }

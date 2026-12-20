@@ -127,7 +127,7 @@ PresetAgent는 `api.Storage.getContainer("preset")`로 프리셋 컨테이너를
 
 후속 지시는 `api.Communications.sendMessage`의 `to`에 하위 에이전트 ID를 넣어 전달합니다. 채팅 메시지는 현재 허용된 `chatSend`로 보냅니다. `chatSend` 및 `sendMessage`의 선택적 `attachments` 매개변수에는 승인된 `AssetURL[]`를 전달합니다. 예를 들어 `[assetUrl]` 배열의 각 항목은 `{type:"asset",href:...}` 객체이며 수신자에게 읽기 권한을 부여합니다. 본문 `text`는 텍스트로 유지하며 Markdown 링크에는 `assetUrl.href`를 사용합니다.
 
-파일을 추가하려면 `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])`으로 원본 Asset을 만든 뒤 `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → api.Assets.write(url,(await api.Assets.open(source)).body)`로 PathURL을 만듭니다. `api.ContainerFS.open(file,["read","write"])`로 AssetURL을 얻고 사용 후 `api.ContainerFS.close(url)`를 호출합니다. `api.ContainerFS.remove(file)`는 초안 파일만 지우고 원본 Asset을 유지합니다.
+파일을 추가하려면 `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])`으로 원본 Asset을 만든 뒤 `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → (await api.Assets.openRead(source)).body.pipeTo(await api.Assets.openWrite(url))`로 PathURL을 만듭니다. `api.ContainerFS.open(file,["read","write"])`로 AssetURL을 얻고 사용 후 `api.ContainerFS.close(url)`를 호출합니다. `api.ContainerFS.remove(file)`는 초안 파일만 지우고 원본 Asset을 유지합니다.
 
 같은 프리셋의 PresetAgent와 PluginAgent는 Asset URL을 전달하고 `/workspace`를 공유합니다. PresetAgent는 받은 초안 Asset을 읽고 조정을 요청할 수 있습니다. 원래 PluginAgent가 같은 프로젝트에서 수정하고 다시 테스트합니다. `Curl`로 다운로드를 저장하거나 `SearchFull` Skill의 `realSearch`, `openUrl`로 설정된 검색, 페이지 가져오기와 로컬 브라우저 대체 경로를 사용할 수 있습니다.
 

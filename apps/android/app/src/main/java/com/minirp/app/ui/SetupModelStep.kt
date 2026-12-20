@@ -36,7 +36,7 @@ internal fun LazyListScope.setupModelItems(
     }
     if (catalog == null || catalog.loading) {
         item {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+            LoadingStatus(stringResource(R.string.running), Modifier.padding(vertical = 12.dp), compact = true)
         }
     } else if (catalog.choices.isEmpty()) {
         item {

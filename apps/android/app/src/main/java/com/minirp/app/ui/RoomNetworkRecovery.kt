@@ -89,24 +89,29 @@ private fun NetworkRecoveryContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (isRoom) {
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { Symbol("cloud", size = 28) }
+        val title = stringResource(R.string.room_network_title)
+        val explanation = stringResource(if (roomPaused) R.string.room_network_paused else R.string.chat_network_waiting)
+        if (reconnecting) {
+            LoadingStatus(title, compact = !isRoom, subtitle = {
+                Text(explanation, textAlign = TextAlign.Center)
+            })
+        } else {
+            if (isRoom) {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { Symbol("cloud", size = 28) }
+                }
             }
+            Text(title, textAlign = TextAlign.Center,
+                style = if (isRoom) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall)
+            Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center)
         }
-        Text(stringResource(R.string.room_network_title), textAlign = TextAlign.Center,
-            style = if (isRoom) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleSmall)
-        Text(stringResource(if (roomPaused) R.string.room_network_paused else R.string.chat_network_waiting),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center)
         Button(onClick = retry, enabled = !reconnecting, modifier = Modifier.testTag("retry-room-network")) {
             AnimatedContent(reconnecting,
                 transitionSpec = { fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
                 label = "Connection retry",
             ) { loading ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (loading) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp,
-                        color = LocalContentColor.current)
                     Text(stringResource(if (loading) R.string.room_network_reconnecting else R.string.room_network_retry))
                 }
             }

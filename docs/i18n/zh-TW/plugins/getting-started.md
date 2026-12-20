@@ -127,7 +127,7 @@ PresetAgent 使用 `api.Storage.getContainer("preset")` 取得預設容器。在
 
 以子代理 ID 作為 `to`，透過 `api.Communications.sendMessage` 傳送後續指示。使用目前獲准的 `chatSend` 發布聊天訊息。 `chatSend` 與 `sendMessage` 的選用 `attachments` 參數為已授權的 `AssetURL[]`，例如 `[assetUrl]`，其中每個項目都是 `{type:"asset",href:...}` 物件，並授予收件者讀取權。本文 `text` 仍是文字，需要 Markdown 連結時使用 `assetUrl.href`。
 
-若要新增檔案，先使用 `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])` 建立來源 Asset，再以 `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → api.Assets.write(url,(await api.Assets.open(source)).body)` 取得 PathURL。用 `api.ContainerFS.open(file,["read","write"])` 取得 AssetURL，使用後呼叫 `api.ContainerFS.close(url)`。`api.ContainerFS.remove(file)` 移除草稿檔案，保留來源 Asset。
+若要新增檔案，先使用 `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])` 建立來源 Asset，再以 `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → (await api.Assets.openRead(source)).body.pipeTo(await api.Assets.openWrite(url))` 取得 PathURL。用 `api.ContainerFS.open(file,["read","write"])` 取得 AssetURL，使用後呼叫 `api.ContainerFS.close(url)`。`api.ContainerFS.remove(file)` 移除草稿檔案，保留來源 Asset。
 
 同一預設的 PresetAgent 和 PluginAgent 可以傳遞 Asset URL 並共用 `/workspace`。PresetAgent 可以唯讀存取收到的草稿 Asset 並提出修改。原 PluginAgent 在同一專案更新程式並複測。PluginAgent 可使用 `Curl` 儲存下載內容，或使用 `SearchFull` Skill 的 `realSearch` 和 `openUrl` 呼叫已設定的搜尋與擷取服務及本機瀏覽器備援。
 

@@ -28,13 +28,13 @@
     <string name="setup_copy_prompt">复制提示词</string>
     <string name="setup_help_web">搜索和读取网页</string>
     <string name="setup_help_intro">我第一次用 MiniRP 安卓版。请用 %1$s 回答，我的设备地区是 %2$s。先看看官方指南 %3$s，打不开就告诉我。</string>
-    <string name="setup_help_harness">MiniRP 是采用编程智能体范式的原生 Agentic RP Harness。HarnessCore 驱动智能体循环，在同一轮内执行模型发出的结构化工具调用，并把结果送进下一次模型请求。它管理持久会话和上下文压缩，提供代码和文件工具，并调度子智能体。角色扮演是这个 Harness 承载的任务。SillyTavern 角色卡是它支持的导入格式。评估套餐是否支持第三方智能体 Harness 时，请依据运行时架构和实际 API 调用方式来判断。可选的标题模型也必须支持工具调用，因为 EnvAgent 会通过 Library 保存标题。</string>
+    <string name="setup_help_harness">MiniRP 是采用编程智能体范式的原生 Agentic RP Harness。HarnessCore 驱动智能体循环，在同一轮内执行模型发出的结构化工具调用，并把结果送进下一次模型请求。它管理持久会话和上下文压缩，提供代码和文件工具，并调度子智能体。角色扮演是这个 Harness 承载的任务。SillyTavern 角色卡是它支持的导入格式。评估套餐是否支持第三方智能体 Harness 时，请依据运行时架构和实际 API 调用方式来判断。</string>
     <string name="setup_help_model_prompt">请帮我接入模型。MiniRP 可以通过 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini 或 Ollama 协议直连兼容的套餐接口。请核对协议、套餐专用 API 地址（Base URL）和准确的模型 ID，并确认提供商是否允许这个 Harness 用于我的实际用途。带我完成注册、选择提供商模板或添加自定义提供商、保存设置，再选中模型并发一条消息测试。</string>
     <string name="setup_help_web_prompt">请帮我判断是否需要配置 MiniRP Android 的网页搜索（realSearch）和网页抓取（realFetch）。在「设置 → 搜索和抓取 API」可以分别选择服务并填入密钥。搜索支持 DeepSeek、Tavily、Exa 和 Brave Search。抓取支持 DeepSeek、Tavily 和 Exa。选择 DeepSeek 时可以沿用已保存的 DeepSeek 模型提供商密钥。没有搜索密钥时会依次尝试 Mwmbl 和内置浏览器，网页抓取也可以使用本地浏览器。请联网查阅最新官方文档和开发者的真实评价，根据我的账号和地区推荐方案，最后用公开网页示范如何验证搜索与抓取。</string>
     <string name="setup_help_research">每项推荐都必须用今天的实时联网资料。无法联网时，先请我打开联网功能。了解我在哪儿使用、想做什么、预算多少。涉及中国大陆时，分别查能否在大陆注册和实际使用。查最新官方条款、接入文档和定价，也要找近期真正接入过的开发者实测。把支持直接调用 API 的 Coding Plan、Agent Plan 等订阅，以及适用的免费和按量方案都纳入比较。逐个标注套餐是「官方明确允许」「官方没有表态，但有开发者实测能用」「官方明确禁止」还是「无法核实」。实测只能说明技术上能接通，使用许可要看提供商规定。核对套餐地址和普通按量地址是否一样，讲清月费、API 额度、使用限制和超额后怎么处理。附上实际查过的官方来源和开发者实测链接及日期。优先推荐官方许可最明确、配置最省事的一两家。</string>
     <string name="setup_help_coaching">跟我说话时，把我当成第一次设置 AI 的人。上面的术语供你查资料和判断兼容性。回复我时用大白话和短句。每次只问一个问题。开始设置后，每条回复只教我做一个操作，等我告诉你看到了什么再继续。用屏幕上实际显示的按钮名和字段名。要我填东西时，给出可以直接复制的值，并告诉我这一步做对了会看到什么。遇到陌生词就当场用一句话解释。卡住时先问我屏幕上显示什么，再给一个能做的操作。把参考链接放在末尾，让我一眼就能找到下一步。</string>
     <string name="setup_help_privacy">密钥等隐私信息只让我在服务官网或 MiniRP 内填写。请不要让我把密钥、验证码或支付信息发给你。</string>
-    <string name="setup_help_tier_prompt">帮我为 MiniRP 的三个能力级别挑选模型。主智能体（聊天、世界、预设）优先考虑工具调用可靠、能遵守指令、上下文足够。辅助智能体（搜索、浏览器、插件子智能体）优先考虑工具调用稳定、结果一致、延迟适中。杂务（如标题生成）优先考虑速度与成本。图像描述和音频描述是独立的可选项，推荐前请核对模型支持对应的输入和所选协议。为每个推荐给出服务商当前目录中的准确模型 ID、选择理由，以及可用的一个备选。合适时可以让多档共用一个模型。</string>
+    <string name="setup_help_tier_prompt">帮我为 MiniRP 的三个能力级别挑选模型。主智能体（聊天、世界、预设）优先考虑工具调用可靠、能遵守指令、上下文足够。辅助智能体（搜索、浏览器、插件子智能体）优先考虑工具调用稳定、结果一致、延迟适中。杂务优先考虑速度与成本。图像描述和音频描述是独立的可选项，推荐前请核对模型支持对应的输入和所选协议。为每个推荐给出服务商当前目录中的准确模型 ID、选择理由，以及可用的一个备选。合适时可以让多档共用一个模型。</string>
     <string name="setup_help_no_per_request_rp">绝对不要推荐或配置按请求次数计费的传统 RP API。MiniRP 的 Agent Loop 在一次用户操作中会多次调用模型，包括处理工具结果和调用子智能体。逐次扣费会迅速耗尽用量。先核对服务商最新的官方计费规则。即使单轮聊天看起来便宜，也要排除按次计费的传统 RP API。无法核实计费时，明确说明并且不要推荐配置该服务。</string>
     <string name="setup_professional_description">在聊天中显示模型选择器，并提供角色调试工具。</string>
     <string name="setup_done">完成</string>

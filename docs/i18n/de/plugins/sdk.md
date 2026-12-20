@@ -14,7 +14,7 @@ Die laufende App stellt diese Dateien für Typen, eine Manifestvorlage und SDK-H
 
 Wenn dein Plugin Hilfsfunktionen verwendet, öffne das sdk-runtime-Asset und kopiere seine Bytes über die autorisierten ContainerFS- und Assets-APIs nach lib/minirp-sdk.mjs.
 Bei einem .mjs-Einstieg importiere die Hilfsfunktionen aus ./lib/minirp-sdk.mjs. Das mitgelieferte Modul hat keine externen Abhängigkeiten.
-Für eine optionale lokale TypeScript-Prüfung kannst du mit api.Assets.write in api.Storage.getContainer('workspace') die Dateien index.d.ts, index.js, manifest.schema.json und package.json im selben SDK-Verzeichnis deines Projekts speichern. Halte die Dateien zur Typprüfung außerhalb des Plugin-Entwurfs.
+Für eine optionale lokale TypeScript-Prüfung kannst du mit api.Assets.openWrite in api.Storage.getContainer('workspace') die Dateien index.d.ts, index.js, manifest.schema.json und package.json im selben SDK-Verzeichnis deines Projekts speichern. Halte die Dateien zur Typprüfung außerhalb des Plugin-Entwurfs.
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/sdk.md) · [繁體中文](../../zh-TW/plugins/sdk.md) · [English](../../en/plugins/sdk.md) · [日本語](../../ja/plugins/sdk.md) · [한국어](../../ko/plugins/sdk.md) · [Español](../../es/plugins/sdk.md) · [Français](../../fr/plugins/sdk.md) · **Deutsch**

@@ -35,10 +35,11 @@ internal class CoreClient(
     private val turnProtection: TurnProtection? = null,
     preferredPreset: String = "",
 ) : AutoCloseable {
-    private val owner = SupervisorJob(scope.coroutineContext[Job])
+    private val owner = SupervisorJob()
     private val clientScope = CoroutineScope(scope.coroutineContext + owner)
     private val commands = Channel<JSONObject>(Channel.UNLIMITED)
-    private val closed = AtomicBoolean()
+    private val closing = AtomicBoolean()
+    private val cleanup = CompletableDeferred<Unit>()
     private val workspace = context.filesDir.resolve("workspace").apply { mkdirs() }
     private val handle =
         NativeBridge.create(
@@ -63,6 +64,8 @@ internal class CoreClient(
     private val archiveProgress = ConcurrentHashMap<String, suspend (Int) -> Unit>()
     private val replies = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
     private val mutableEvents = Channel<JSONObject>(Channel.UNLIMITED)
+    private val nativeEventWait = NativeBridge.supportsEventWait()
+    private val uiFrames = if (nativeEventWait) UiEventFrames(clientScope, mutableEvents) else null
     val events = mutableEvents.receiveAsFlow()
     var browser: (suspend (JSONObject) -> JSONObject)? = null
     var picker: (suspend (JSONObject) -> JSONObject)? = null
@@ -72,6 +75,8 @@ internal class CoreClient(
 
     init {
         check(handle != 0L) { "Could not initialize native core" }
+        if (android.os.Build.VERSION.SDK_INT >= 29) NativeBridge.enableCodeModeRunVm(handle)
+        scope.coroutineContext[Job]?.invokeOnCompletion { close() }
         if (assetCommands.available("curl")) send(JSONObject().put("op", "_curl_available"))
         if (assetCommands.available("ffmpeg") && assetCommands.available("ffprobe")) {
             send(JSONObject().put("op", "_ffmpeg_available"))
@@ -85,7 +90,6 @@ internal class CoreClient(
         }
         clientScope.launch(Dispatchers.IO) {
             for (command in commands) {
-                if (closed.get()) break
                 val result =
                     JSONObject(
                         NativeBridge.dispatch(handle, command.toString().toByteArray())
@@ -101,6 +105,13 @@ internal class CoreClient(
         }
         clientScope.launch(Dispatchers.IO) {
             while (isActive) {
+                if (nativeEventWait) {
+                    val ready = awaitNativeEvents(
+                        wait = { NativeBridge.waitForEvents(handle) },
+                        stop = { NativeBridge.stopWaitingForEvents(handle) },
+                    )
+                    if (!ready) break
+                }
                 val events = JSONArray(NativeBridge.poll(handle).toString(Charsets.UTF_8))
                 for (event in events.coalescedDeltas()) {
                     when (event.optString("kind")) {
@@ -131,6 +142,11 @@ internal class CoreClient(
                         "agent_asset_sample",
                         "container_runtime",
                         "container_run",
+                        "container_opened",
+                        "container_checkpoint",
+                        "container_published",
+                        "container_stop",
+                        "layerfs_store",
                         "curl_download",
                         "ffmpeg_run",
                         "open_ui_catalog",
@@ -163,7 +179,7 @@ internal class CoreClient(
                         else -> dispatchEvent(event)
                     }
                 }
-                delay(16)
+                if (!nativeEventWait) delay(16)
             }
         }
     }
@@ -188,7 +204,9 @@ internal class CoreClient(
             "room_pause" -> true
             else -> reply == null
         }
-        if (publish) mutableEvents.send(event)
+        if (publish) {
+            if (uiFrames != null) uiFrames.publish(event) else mutableEvents.send(event)
+        }
         reply?.complete(event)
     }
 
@@ -233,7 +251,8 @@ internal class CoreClient(
                             context.applicationContext,
                         )
                     "plugin_http" -> pluginHttpRequest(event)
-                    "container_runtime", "container_run" -> container.handle(event)
+                    "container_runtime", "container_run", "container_opened", "container_checkpoint",
+                    "container_published", "container_stop", "layerfs_store" -> container.handle(event)
                     "curl_download", "ffmpeg_run" -> assetCommands.handle(event)
                     else -> picker?.invoke(event) ?: error("No picker is available")
                 }
@@ -436,50 +455,40 @@ internal class CoreClient(
         }
     }
 
-    override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        commands.close()
-        for (reply in replies.values) reply.cancel(CancellationException("The chat engine is closed."))
-        owner.cancel()
-        if (turnProtection != null) clientScope.launch(NonCancellable + Dispatchers.Main.immediate) {
-            turnProtection.clearRuns(owner)
-        }
-        calls.values.forEach(Call::cancel)
-        clientScope.launch(NonCancellable + Dispatchers.IO) {
-            owner.join()
-            mutableEvents.close()
-            try {
-                scripts.close()
-            } finally {
-                NativeBridge.destroy(handle)
-            }
-        }
+    suspend fun closeAndWait() {
+        close()
+        cleanup.await()
     }
-}
 
-private fun JSONArray.coalescedDeltas(): List<JSONObject> = buildList {
-    var index = 0
-    while (index < length()) {
-        val event = getJSONObject(index++)
-        val kind = event.optString("kind")
-        if (kind == "delta" || kind == "open_ui_delta" || kind == "model_help_delta") {
-            val blockKey = if (kind == "model_help_delta") "turn" else "block"
-            val block = event.optString(blockKey)
-            val type = event.optString("type")
-            val nextText = StringBuilder(event.optString("text"))
-            while (index < length()) {
-                val next = getJSONObject(index)
-                if (
-                    next.optString("kind") != kind ||
-                        next.optString(blockKey) != block ||
-                        next.optString("type") != type
-                )
-                    break
-                nextText.append(next.optString("text"))
-                index++
+    override fun close() {
+        if (!closing.compareAndSet(false, true)) return
+        val cleanupTask = CoroutineScope(Dispatchers.IO).async {
+            try {
+                // The Core and host pumps remain alive until the resident
+                // workspaces have completed their final frozen checkpoint.
+                query(JSONObject().put("op", "_workspace_shutdown"), timeoutMillis = 120_000)
+            } catch (error: Exception) {
+                android.util.Log.w("MiniRP", "Workspace shutdown did not complete.")
+                throw error
+            } finally {
+                commands.close()
+                for (reply in replies.values) reply.cancel(CancellationException("The chat engine is closed."))
+                if (nativeEventWait) NativeBridge.stopWaitingForEvents(handle)
+                owner.cancel()
+                if (turnProtection != null) withContext(Dispatchers.Main.immediate) {
+                    turnProtection.clearRuns(owner)
+                }
+                calls.values.forEach(Call::cancel)
+                owner.join()
+                try {
+                    uiFrames?.flush()
+                } finally {
+                    mutableEvents.close()
+                    try { scripts.close() }
+                    finally { NativeBridge.destroy(handle) }
+                }
             }
-            event.put("text", nextText.toString())
         }
-        add(event)
+        cleanupTask.invokeOnCompletion { error -> if (error == null) cleanup.complete(Unit) else cleanup.completeExceptionally(error) }
     }
 }

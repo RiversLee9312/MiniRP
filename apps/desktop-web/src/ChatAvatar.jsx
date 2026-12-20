@@ -35,7 +35,7 @@ async function crop(file) {
 }
 
 export function ChatSettingsDialog({ target, close, t }) {
-  const { preset, chat, conversation, canRename, canGenerateTitle } = target;
+  const { preset, chat, conversation, canRename } = target;
   const nameInput = useRef(null);
   const [name, setName] = useState(target.name);
   const [preview, setPreview] = useState();
@@ -63,8 +63,8 @@ export function ChatSettingsDialog({ target, close, t }) {
     catch { setError(t("attachment_read_failed")); }
     finally { setBusy(false); }
   }
-  async function save(generate = false) {
-    if (busy || (generate ? !canGenerateTitle || dirty : !valid)) return;
+  async function save() {
+    if (busy || !valid) return;
     setBusy(true);
     setError("");
     try {
@@ -76,8 +76,7 @@ export function ChatSettingsDialog({ target, close, t }) {
         // must not upload the same picture a second time.
         setSavedPicture(preview);
       }
-      if (generate) await send("generate_title", scope);
-      else if (changedName)
+      if (changedName)
         await send(conversation ? "rename_ensemble_chat" : "rename", { ...scope, name: name.trim() });
       close();
     } catch (failure) { setError(failure.message); }
@@ -103,8 +102,6 @@ export function ChatSettingsDialog({ target, close, t }) {
           <input ref={nameInput} type="text" dir="auto" maxLength={limit} readOnly={busy} value={name}
             placeholder={target.placeholder} onChange={event => setName(event.target.value)} />
         </label>
-        {canGenerateTitle && <button type="button" className="text-button" disabled={busy || dirty}
-          onClick={() => save(true)}><Icon name="auto_awesome" />{t("generate_title")}</button>}
       </div>}
       {error && <p className="destructive" role="alert">{error}</p>}
       <SaveBar t={t} form={form} cancel={close} changed={valid} saving={busy} />

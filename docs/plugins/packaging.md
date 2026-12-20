@@ -17,6 +17,8 @@ SDK 的通用 Library 导入命令可以将已有文档转成新库。把旧 JSO
 
 下面的命令在项目根目录执行。为开发签名使用本地证书，正式发布可使用自己的 PKCS#12 证书。在需要让多个插件共享 `protected` Asset 时，在清单中设置相同的 groupId，再用同一张证书签这些包。保持证书与私钥备份，更新已经安装的包时需要同一张证书。
 
+macOS ARM64 的打包工具在内存中读取 PFX。请使用只含目标签名私钥的 PFX，可保留完整证书链。工具会拒绝包含多个签名身份的 PFX，以防更新时选错证书。
+
 1. 在当前终端设置 `MINIRP_SIGNING_PASSWORD`，签名工具从环境变量读取密码。把密钥存放在包目录以外。仓库的 `.gitignore` 会屏蔽 `.keys/` 和 `.pfx`。
 2. 准备目录并生成私钥证书。以下为 PowerShell 示例。
 
@@ -60,7 +62,7 @@ return await dev.pluginDebug({})
 
 普通草稿调试提供 `preset` 和本次调用的 `session`。它可以访问隔离的设置、数据库和本项目的资源、Actions。涉及 `chat` 或 `room` 状态的卡片，可在一次 `api.OpenUI.preview` 调用里用 `handler` 写入初始数据再渲染。需要真实网络、文件选择器、模型、Harness 或另一个插件配合的部分，留到安装后从对应入口验证。
 
-截图成功时，`api.OpenUI.preview` 可以返回 PNG 的 `assetUrl`。用 `api.Assets.open` 读取，并在使用后关闭。
+截图成功时，`api.OpenUI.preview` 可以返回 PNG 的 `assetUrl`。用 `api.Assets.openRead` 读取，并在使用后关闭。
 
 数据库作用域不可用时，回执会列出请求的作用域和当前事件提供的作用域。需要 `chat` 或 `room` 的 Action 应从具备该上下文的入口验证。测试卡片时可通过卡片预览初始化隔离的聊天数据。
 
@@ -80,7 +82,7 @@ PluginAgent 的会话提供内置插件技能。把部署结果和真实入口�
 
 ### 手动排查
 
-先用打包工具抓清单和签名错误，再分别验证安装、Hook、资源读取和取消。给大资源优先使用 `api.Assets.open`，逐块处理并在退出时取消 reader。通过 `api.Library` 保存跨调用或进程的状态，通过模块变量保存可重建的缓存。测试两个插件共享资源时，分别验证同组同证书访问、同组异证书拒绝安装、异组同证书拒绝 protected 访问，以及其他主体拒绝 private 访问。
+先用打包工具抓清单和签名错误，再分别验证安装、Hook、资源读取和取消。给大资源优先使用 `api.Assets.openRead`，逐块处理并在退出时取消 reader。通过 `api.Library` 保存跨调用或进程的状态，通过模块变量保存可重建的缓存。测试两个插件共享资源时，分别验证同组同证书访问、同组异证书拒绝安装、异组同证书拒绝 protected 访问，以及其他主体拒绝 private 访问。
 
 插件失败由宿主上报 `plugin_error`，错误包含插件短 ID 和失败消息。回调中应显式处理来自宿主 API 的 Promise 拒绝。同一个插件的 Hook 可以与本插件的资源生成交错执行，更新共享状态时要考虑 `await` 间的顺序。升级和复现版本问题时记录 SDK API 版本、包名、证书指纹和相关 Hook URL。
 

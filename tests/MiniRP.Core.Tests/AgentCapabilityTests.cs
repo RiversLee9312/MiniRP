@@ -374,7 +374,7 @@ public sealed class AgentCapabilityTests
                 Assert.IsFalse(turn.Offers("grep"));
                 Assert.IsFalse(turn.Offers("watch_asset"));
                 var restored = Turn(true, legacy);
-                CollectionAssert.AreEquivalent(new[] { "Assets", CodeMode.Skill }, restored.ActiveNames.ToArray());
+                CollectionAssert.AreEquivalent(new[] { "Assets", CodeMode.Skill, "Harness", "Actions", "Hooks", "Storage", "ContainerFS", "Text", "Ripgrep" }, restored.ActiveNames.ToArray());
                 Assert.IsFalse(restored.Offers("grep"));
                 Assert.IsFalse(restored.Offers("text_edit"));
                 Assert.IsTrue(restored.Files("Assets").OwnFiles);

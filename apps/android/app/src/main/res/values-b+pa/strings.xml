@@ -156,7 +156,6 @@
     <string name="reset">ਮੁੜ ਸੈੱਟ ਕਰੋ</string>
     <string name="search_agent">ਖੋਜ</string>
     <string name="fetch_agent">ਬ੍ਰਾਊਜ਼ਰ ਉਪ-ਏਜੰਟ</string>
-    <string name="title_model">ਸਿਰਲੇਖ ਬਣਾਉਣਾ</string>
     <string name="model_help_title">ਇਹ ਕੀ ਹੈ?</string>
     <string name="model_help_intro">ਮਾਡਲ ਦੀ ਕਿਸੇ ਵੀ ਸੈਟਿੰਗ ਬਾਰੇ ਪੁੱਛੋ। ਇਹ ਚੈਟ ਅਸਥਾਈ ਹੈ।</string>
     <string name="model_help_no_model">ਸਵਾਲ ਪੁੱਛਣ ਲਈ ਡਿਫੌਲਟ ਚੈਟ ਮਾਡਲ ਚੁਣੋ।</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">ਪਿਛਲੀ ਸ਼ਾਖਾ</string>
     <string name="next_branch">ਅਗਲੀ ਸ਼ਾਖਾ</string>
     <string name="branch_position">%2$d ਵਿੱਚੋਂ ਸ਼ਾਖਾ %1$d</string>
+    <string name="branch_title">%1$s ਦੀ ਸ਼ਾਖਾ</string>
     <string name="branch_chat">ਇੱਥੋਂ ਸ਼ਾਖਾ ਬਣਾਓ</string>
-    <string name="generate_title">ਸਿਰਲੇਖ ਬਣਾਓ</string>
     <string name="protocol">ਪ੍ਰੋਟੋਕੋਲ</string>
     <string name="agent_models">ਏਜੰਟ ਮਾਡਲ</string>
     <string name="available_models">ਉਪਲਬਧ ਮਾਡਲ</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">ਕੋਈ ਚੈਟ ਨਹੀਂ ਚੁਣੀ ਗਈ</string>
     <string name="copilot_no_location">ਕੋਈ ਸਰਗਰਮ ਟਿਕਾਣਾ ਨਹੀਂ</string>
     <string name="copilot_replying">Copilot ਜਵਾਬ ਦੇ ਰਿਹਾ ਹੈ…</string>
+    <string name="ensemble_reading_animation">ਗਰੁੱਪ ਮੋਡ ਵਿੱਚ ਪੜ੍ਹਨ ਦੀ ਐਨੀਮੇਸ਼ਨ</string>
     <string name="room_reading_speed">ਪੜ੍ਹਨ ਦੀ ਗਤੀ</string>
     <string name="room_reading_sample">ਇੱਕ ਸ਼ਾਂਤ ਰੇਲਗੱਡੀ ਆਉਂਦੀ ਹੈ ਤਾਂ ਸਟੇਸ਼ਨ ਦੀਆਂ ਬੱਤੀਆਂ ਝਿਲਮਿਲਾਉਂਦੀਆਂ ਹਨ।</string>
     <string name="copilot_selecting_chat">Copilot ਚੈਟ ਚੁਣ ਰਿਹਾ ਹੈ…</string>

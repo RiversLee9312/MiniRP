@@ -33,6 +33,8 @@ internal sealed class ActionAttribute(string description) : Attribute
     public bool SessionState { get; set; }
     public bool Communication { get; set; }
     public bool Attachments { get; set; }
+    public bool StateFlow { get; set; }
+    public bool RegisteredFlow { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Property)]
@@ -82,13 +84,16 @@ internal sealed record SkillAction(string Name, JsonObject Definition, SkillBeha
 internal sealed record SkillStreamAction(string Name, JsonObject Definition,
     Func<JsonObject, CancellationToken, IAsyncEnumerable<JsonNode>> Execute);
 
-internal sealed class SkillStreamMethod<T, TResult>(string name, string description, SkillValue<T> input, SkillValue<TResult> output)
+internal sealed class SkillStreamMethod<T, TResult>(string name, string description, SkillValue<T> input, SkillValue<TResult> output,
+    bool stateFlow = false, bool registeredFlow = false)
 {
     internal JsonObject Definition()
     {
         var tool = Tools.Define(name, description);
         var method = tool.GetObject("function");
         method["kind"] = "stream";
+        if (stateFlow) method["flow"] = "state";
+        if (stateFlow || registeredFlow) method["source"] = "registered";
         method["parameters"] = input.Schema.DeepClone();
         method["returns"] = output.Schema.DeepClone();
         return tool;
@@ -169,6 +174,7 @@ internal sealed class NativeSkillContract
 {
     internal readonly string Id;
     internal string Visibility { get; }
+    internal IReadOnlyList<string> AgentRoles { get; }
     private readonly string description;
     private readonly JsonObject access;
     internal static JsonObject OmitAbsent(JsonObject record)
@@ -198,6 +204,7 @@ internal sealed class NativeSkillContract
         if (!SkillNaming.Skill(id)) throw new InvalidDataException("A host Skill requires a PascalCase name.");
         Id = id;
         Visibility = visibility;
+        AgentRoles = agents.ToArray();
         this.description = description;
         access = new() { ["plugins"] = new JsonArray(visibility) };
         if (agents.Length > 0) access["agents"] = new JsonArray(agents.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray());

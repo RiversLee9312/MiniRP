@@ -8,7 +8,7 @@ alwaysApply: true
 每次创建或更新公开发行版时执行。任一项缺失、无法核实或不匹配，停止发布并保留草稿。
 
 1. 按实际打包的二进制和依赖清点 GPL 组件，覆盖 FFmpeg、x264、滤镜依赖、QEMU 和随附的 Linux 内核等。逐项按其许可证版本核对完整对应源码、补丁、配置和编译安装脚本。核对上游版本和本地修改，禁止用不含依赖源码的仓库快照代替。
-2. 三端运行时构建完成后、打包应用前，运行 `python3 eng/ffmpeg/package-source.py artifacts/ffmpeg-complete-runtime`。核对三份 `ffmpeg-source.tar.xz` 的每个文件均可从共用的 `ffmpeg-source.zip` 恢复。核对全部安装包中的 `ffmpeg-source.sha256` 与同一附件。其他 GPL 组件同样提供对应源码并注明适用平台。
+2. 三端运行时构建完成后、打包应用前，运行 `python3 eng/ffmpeg/package-source.py artifacts/ffmpeg-complete-runtime`。发行版包含 macOS 安装包时，先完成 macOS 运行时构建，再给同一命令追加 `--macos`。核对参加合并的每份 `ffmpeg-source.tar.xz` 的每个文件均可从共用的 `ffmpeg-source.zip` 恢复。核对全部安装包中的 `ffmpeg-source.sha256` 与同一附件。QEMU 使用 `python3 eng/container/package-source.py <已核验的上游与各平台依赖源码ZIP> <输出源码ZIP>`，包含 macOS 运行时且随包分发库时追加 `--macos-source <实际库对应源码ZIP>`。输入归档必须包含覆盖全部文件的 SHA256SUMS。核对当前 ARM64 QEMU 配置、QCW/MSYS2 配方、实际链接库的来源与许可证，用 `python3 eng/container/package-image-source.py <最终ARM64镜像目录> <源码缓存目录> <container-source-all.zip>` 按实际 APK 包清单和 aports revisions 收集共享 Alpine 3.25 aarch64 镜像的完整对应源码。已有核验源码 ZIP 可通过 `--previous` 复用相同 SHA-512 的上游源码；Android PRoot 通过 `eng/container/proot/collect-source.py` 生成 `proot-source-android.zip`，只读旧盘迁移器通过 `eng/container/layerfs/legacy/package-source.py` 生成 `legacy-source-all.zip`，分别核对原始源码、补丁与实际二进制。LayerFS Store 的 MIT 与实际 Rust 依赖许可文本，以及原始版本和构建配方在相应运行时附注。
 3. 源码 ZIP 使用 Deflate 最高压缩级别，合并共用文件。只有许可允许且无本地改动的独立上游依赖可用精确版本源码直链代替副本，保留许可证、构建配方、版本和校验值，验证链接匿名可下载。GPLv2 的同处下载要求、随包分发义务和本地补丁不能用项目首页代替。
 4. 解包检查安装包保留运行时、许可和声明，未内嵌 FFmpeg 源码归档。核对「关于」指向本版本 Release，离线运行不需要下载源码。检查源码归档可完整解压、构建说明可用，并通过隐私与凭据扫描。
 5. 将安装包、源码附件及覆盖它们的 SHA256SUMS 一起上传到同一 GitHub Release 草稿。在发布说明中列出每个平台与源码附件的对应关系。逐个核对远端附件名、大小、SHA-256 和可下载性，全部通过后才可发布。

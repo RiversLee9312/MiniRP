@@ -11,6 +11,7 @@ internal sealed partial class AgentContainer
         private readonly SemaphoreSlim gate = new(1);
         private Selection? selected;
         private RoomVm? current;
+        private int closing;
         internal CancellationToken Lifetime => port.Lifetime;
         internal ShellJobFlows ShellJobs { get; } = new();
 
@@ -49,6 +50,7 @@ internal sealed partial class AgentContainer
             await gate.WaitAsync(ct);
             try
             {
+                if (Volatile.Read(ref closing) != 0) throw new InvalidOperationException("The workspace is closing.");
                 var selection = presetDatabase is null ? Volatile.Read(ref selected) :
                     File.Exists(presetDatabase) ? new Selection(preset, room, presetDatabase) : null;
                 if (selection is null || selection.Preset != preset || selection.Room != room)
@@ -86,6 +88,15 @@ internal sealed partial class AgentContainer
             finally { gate.Release(); }
         }
 
+        internal async Task PrepareShutdown(CancellationToken ct)
+        {
+            Interlocked.Exchange(ref closing, 1);
+            Volatile.Read(ref current)?.Interrupt();
+            await gate.WaitAsync(ct);
+            try { await StopCurrent(); }
+            finally { gate.Release(); }
+        }
+
         internal async Task Shutdown()
         {
             await gate.WaitAsync();
@@ -120,7 +131,7 @@ internal sealed partial class AgentContainer
         private JsonObject? checkpoint;
         private string image = "";
         private string Mailbox => Path.Combine(DirectoryPath, "mailbox.raw");
-        private string Disk => Path.Combine(DirectoryPath, "workspace.raw");
+        private LayerReference? reference;
         internal string DirectoryPath => Path.Combine(root, "container-runs", id);
         internal Rooms.Selection Target => selection;
         internal bool Alive => !lifetime.IsCancellationRequested && runner is { IsCompleted: false };
@@ -128,30 +139,89 @@ internal sealed partial class AgentContainer
         internal void Interrupt() => Interlocked.Exchange(ref retiring, 1);
         private bool supportsUnlimitedShell;
         internal bool SupportsFileSystem { get; private set; }
+        internal string? NativeDependencyNotice { get; private set; }
+        internal int Materializations { get; private set; }
+        internal long BytesMaterialized { get; private set; }
 
         internal async Task Start(CancellationToken ct)
         {
             var runtime = await port.CallHost("container_runtime", new(), ct, TimeSpan.FromSeconds(15));
             image = runtime.GetString("image");
-            if (!IsHash(image) || !runtime.GetBoolean("room_vm")) throw new IOException("Install a compatible MiniRP container image.");
+            if (!IsHash(image) || !runtime.GetBoolean("room_vm") || runtime.GetString("workspace_storage") != LayerStorage ||
+                runtime.GetString("guest_arch") != GuestArchitecture)
+                throw new IOException("Install the MiniRP ARM64 container image.");
+            var backend = runtime.GetString("backend", "qemu");
+            if (backend is not ("qemu" or "proot")) throw new IOException("Unknown workspace backend.");
             using (var db = MemoryDb.OpenScratch(selection.Database))
                 checkpoint = db.Get(StateKey) is { } saved ? JsonValues.ParseObject(saved) : null;
             Directory.CreateDirectory(DirectoryPath);
             ActiveRuns.TryAdd(DirectoryPath, 0);
-            await Restore(root, selection.Preset, Disk, checkpoint, ct);
+            var pendingPath = Path.Combine(root, LayerMigrationArea, selection.Preset, selection.Room + ".pending.json");
+            WorkspaceTransfer.EnsureUnlinked(pendingPath, root);
+            var identity = checkpoint is null ? "empty" : Hash(Encoding.UTF8.GetBytes(JsonValues.Serialize(checkpoint)));
+            var existing = File.Exists(pendingPath) ? JsonValues.ParseObject(await File.ReadAllTextAsync(pendingPath, ct)) : null;
+            if (existing is not null && existing.GetString("source") != identity)
+            {
+                // A crash just after publishing the initial reference can
+                // leave the pending marker behind, but only its own branch
+                // can supersede it.
+                if (checkpoint is null || !IsLayerCheckpoint(checkpoint) ||
+                    LayerState(checkpoint).Project != LayerReference.Read(existing.GetObject("reference")).Project ||
+                    LayerState(checkpoint).Branch != LayerReference.Read(existing.GetObject("reference")).Branch)
+                    throw new IOException("An earlier workspace open was interrupted. Its original checkpoint and working directory were retained.");
+                File.Delete(pendingPath);
+                existing = null;
+            }
+            reference = existing is null
+                ? await OpenLayerWorkspace(port, root, selection, checkpoint, ct)
+                : LayerReference.Read(existing.GetObject("reference"));
+            await new LayerStore(port, selection.Preset).Verify(reference, ct);
+            AtomicFile.Write(pendingPath, JsonValues.Serialize(new JsonObject
+            { ["source"] = identity, ["reference"] = reference.Write() }));
             using (var mailbox = File.Create(Mailbox))
             {
                 SparseDisk.EnableHoles(mailbox);
                 mailbox.SetLength(HeaderSize + MessageAttachments.MaxAssetBytes + 4096);
             }
-            runner = port.CallHost("container_run", new() { ["run"] = id, ["image"] = image,
-                ["arguments"] = QemuArguments(runtime.GetString("machine") == "microvm", checkpoint is null) }, lifetime.Token);
+            var launch = reference.Write();
+            launch["run"] = id;
+            launch["image"] = image;
+            launch["backend"] = backend;
+            launch["preset"] = selection.Preset;
+            launch["workspace"] = selection.Room;
+            launch["scan_legacy"] = checkpoint is not null && !IsLayerCheckpoint(checkpoint);
+            if (backend == "qemu") launch["arguments"] = QemuArguments(launch.GetBoolean("scan_legacy"));
+            runner = port.CallHost("container_run", launch, lifetime.Token);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
-            limit.CancelAfter(TimeSpan.FromSeconds(40));
+            limit.CancelAfter(TimeSpan.FromMinutes(10));
             var ready = await WaitFor(reply => reply.ContainsKey("ready"), limit.Token);
             if (!ready.GetBoolean("ready")) throw new IOException(ready.GetString("error", "The container did not boot."));
+            if (ready.GetString("guest_arch") != GuestArchitecture ||
+                ready.GetString("backend", "qemu") != backend ||
+                !ready.GetBoolean("workspace_verified") || ready.GetString("workspace_storage") != LayerStorage)
+                throw new IOException("The ARM64 workspace could not be verified.");
+            var prepared = await port.CallHost("container_opened", new() { ["run"] = id }, ct, TimeSpan.FromSeconds(30));
+            Materializations = prepared.GetInt32("materializations");
+            BytesMaterialized = prepared["bytes_materialized"]?.GetValue<long>() ?? 0;
+            var opened = LayerReference.Read(prepared.GetObject("reference"));
+            if (opened.Project != reference.Project || LayerReference.Read(prepared.GetObject("requested")) != reference)
+                throw new IOException("The workspace was opened at a different LayerFS branch.");
+            await new LayerStore(port, selection.Preset).Verify(opened, ct);
+            reference = opened;
+            AtomicFile.Write(pendingPath, JsonValues.Serialize(new JsonObject
+            { ["source"] = identity, ["reference"] = opened.Write() }));
+            await PublishLayerCheckpoint(opened, ct);
+            File.Delete(pendingPath);
             supportsUnlimitedShell = ready.GetBoolean("unlimited_shell");
             SupportsFileSystem = ready.GetBoolean("workspace_fs");
+            var legacyFiles = ready.GetInt32("legacy_native_files");
+            var incomplete = ready.GetBoolean("legacy_scan_incomplete");
+            if (legacyFiles > 0 || incomplete)
+            {
+                var notice = legacyFiles > 0 ? $"Detected {legacyFiles} legacy x86/x86-64 ELF files in the ARM64 workspace. " : "";
+                if (incomplete) notice += "The native-file scan reached its limit. ";
+                NativeDependencyNotice = notice + "Rebuild incompatible executables, Python native extensions and npm native dependencies for Linux ARM64 when needed.";
+            }
         }
 
         internal FileStream ReadOutput()
@@ -182,7 +252,7 @@ internal sealed partial class AgentContainer
             {
                 try
                 {
-                    await SaveDisk(lifetime.Token);
+                    await Capture(lifetime.Token);
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
@@ -204,17 +274,45 @@ internal sealed partial class AgentContainer
             ct.ThrowIfCancellationRequested();
             var reply = await Exchange(new() { ["op"] = "checkpoint" }, 30);
             if (!reply.GetBoolean("frozen")) throw new IOException(reply.GetString("error", "Could not freeze the workspace."));
-            try { await SaveDisk(lifetime.Token); }
+            try { await Capture(lifetime.Token); }
             finally { await Resume(); }
         }
 
-        private async Task SaveDisk(CancellationToken ct)
+        private async Task Capture(CancellationToken ct)
         {
-            var next = await Checkpoint(root, selection.Preset, Disk, image, ct);
-            if (JsonNode.DeepEquals(checkpoint, next)) return;
-            if (!File.Exists(selection.Database)) return;
+            var previous = reference ?? throw new IOException("The workspace has not started.");
+            var next = await new LayerStore(port, selection.Preset).Capture(id, previous, ct);
+            reference = next;
+            await PublishLayerCheckpoint(next, ct);
+        }
+
+        private async Task PublishLayerCheckpoint(LayerReference next, CancellationToken ct)
+        {
+            var state = LayerCheckpoint(next, image, checkpoint);
+            state["workspace"] = selection.Room;
+            if (!JsonNode.DeepEquals(checkpoint, state)) PublishCheckpoint(state, required: true, ct);
+            var acknowledgement = next.Write();
+            acknowledgement["run"] = id;
+            acknowledgement["preset"] = selection.Preset;
+            acknowledgement["workspace"] = selection.Room;
+            await port.CallHost("container_published", acknowledgement, ct, TimeSpan.FromSeconds(30));
+        }
+        private void PublishCheckpoint(JsonObject next, bool required, CancellationToken ct)
+        {
+            if (!File.Exists(selection.Database))
+            {
+                if (required) throw new IOException("The workspace session is closed.");
+                return;
+            }
             using var db = MemoryDb.OpenScratch(selection.Database);
-            db.Write(StateKey, JsonValues.Serialize(next), internalWrite: true);
+            db.UpdateInternal(StateKey, stored =>
+            {
+                ct.ThrowIfCancellationRequested();
+                var current = stored is null ? null : JsonValues.ParseObject(stored);
+                if (!JsonNode.DeepEquals(current, checkpoint))
+                    throw new IOException("The workspace checkpoint changed during this operation.");
+                return JsonValues.Serialize(next);
+            });
             checkpoint = next;
         }
 
@@ -234,13 +332,20 @@ internal sealed partial class AgentContainer
             {
                 if (save && Alive)
                 {
-                    if (File.Exists(selection.Database)) await Save(lifetime.Token);
-                    await Send(new() { ["op"] = "shutdown", ["id"] = JsonValues.NewId() }, lifetime.Token);
-                    if (runner is not null) await runner.WaitAsync(TimeSpan.FromSeconds(5), lifetime.Token);
+                    if (!File.Exists(selection.Database)) throw new IOException("The workspace session is closed.");
+                    var frozen = await Exchange(new() { ["op"] = "checkpoint" }, 30);
+                    if (!frozen.GetBoolean("frozen")) throw new IOException("Could not freeze the closing workspace.");
+                    await Capture(lifetime.Token);
+                    var stop = reference!.Write();
+                    stop["run"] = id;
+                    stop["preset"] = selection.Preset;
+                    stop["workspace"] = selection.Room;
+                    await port.CallHost("container_stop", stop, lifetime.Token, TimeSpan.FromSeconds(30));
+                    if (runner is not null) await runner.WaitAsync(TimeSpan.FromSeconds(30), lifetime.Token);
                 }
             }
             catch (Exception error) when (error is IOException or InvalidOperationException or TimeoutException or OperationCanceledException)
-            { System.Diagnostics.Trace.WriteLine(error.Message); }
+            { System.Diagnostics.Trace.WriteLine(error.Message); if (save) throw; }
             finally
             {
                 lifetime.Cancel();

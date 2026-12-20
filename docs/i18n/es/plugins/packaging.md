@@ -12,6 +12,8 @@
 
 Ejecuta los comandos en la raíz del proyecto. Usa un certificado local para desarrollo o tu propio PKCS#12 para publicar. Para compartir Assets `protected`, establece el mismo groupId en los manifiestos y firma los paquetes con el mismo certificado. Guarda copias del certificado y la clave privada: actualizar un paquete instalado requiere el mismo certificado.
 
+En macOS ARM64, la herramienta de empaquetado carga los archivos PFX en memoria. Usa un PFX que contenga únicamente la clave privada de firma deseada. Puede incluir la cadena de certificados completa. La herramienta rechaza las identidades de firma múltiples para evitar usar el certificado equivocado en una actualización.
+
 1. Defina `MINIRP_SIGNING_PASSWORD` en el terminal actual; la herramienta de firma lee la contraseña del entorno. Guarde las claves fuera del directorio del paquete. El `.gitignore` del repositorio excluye `.keys/` y `.pfx`.
 2. Prepare el directorio y genere el certificado con su clave privada. Ejemplo en PowerShell:
 
@@ -52,7 +54,7 @@ El parámetro opcional `handler` de una invocación de depuración es una HookUR
 
 La depuración ordinaria de un borrador proporciona `preset` y el `session` de esa llamada. Da acceso a ajustes y bases aislados y a los recursos y Actions del proyecto. Para tarjetas con estado `chat` o `room`, use una llamada `api.OpenUI.preview` con `handler` para inicializar datos antes de renderizar. Las funciones que necesitan red real, selector de archivos, modelo, Harness u otro complemento deben verificarse tras instalar desde su punto de entrada.
 
-Si la captura se realiza correctamente, `api.OpenUI.preview` puede devolver la `assetUrl` del PNG. Lee el archivo con `api.Assets.open` y ciérralo al terminar.
+Si la captura se realiza correctamente, `api.OpenUI.preview` puede devolver la `assetUrl` del PNG. Lee el archivo con `api.Assets.openRead` y ciérralo al terminar.
 
 Si no está disponible un ámbito de base de datos, el acuse indica el ámbito solicitado y el disponible en el evento. Pruebe las Actions que requieran `chat` o `room` desde una entrada con ese contexto. La vista previa de tarjetas permite inicializar datos aislados de chat.
 
@@ -76,6 +78,6 @@ La sesión de PluginAgent proporciona las habilidades de complementos integradas
 
 ### Diagnóstico manual
 
-Detecte primero errores de manifiesto y firma con el empaquetador. Compruebe por separado instalación, Hook, lectura y cancelación. Para recursos grandes prefiera `api.Assets.open`, procese por bloques y cancele el lector al salir. Conserve datos entre llamadas o procesos con `api.Library` y cachés regenerables en variables de módulo. Para compartir entre dos complementos, pruebe el mismo certificado, certificados distintos y Asset privado.
+Detecte primero errores de manifiesto y firma con el empaquetador. Compruebe por separado instalación, Hook, lectura y cancelación. Para recursos grandes prefiera `api.Assets.openRead`, procese por bloques y cancele el lector al salir. Conserve datos entre llamadas o procesos con `api.Library` y cachés regenerables en variables de módulo. Para compartir entre dos complementos, pruebe el mismo certificado, certificados distintos y Asset privado.
 
 El anfitrión comunica los fallos mediante `plugin_error`, con el identificador corto del complemento y el mensaje de error. Gestione explícitamente los rechazos de Promise de las API del anfitrión en los callbacks. Un Hook y la generación de recursos del mismo complemento pueden intercalarse. Tenga en cuenta el orden entre los `await` al actualizar estado compartido. Para actualizaciones y reproducciones, registre la versión de API del SDK, el nombre del paquete, la huella del certificado y las Hook URL pertinentes.

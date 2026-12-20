@@ -1,8 +1,8 @@
 #!/bin/sh
 # Build the static dependency prefix consumed by build.sh with a pinned vcpkg checkout.
 set -eu
-platform=${1:?android, windows or linux}
-work=$(realpath -m "${2:?dependency workspace}")
+platform=${1:?android, windows, linux or macos}
+work=$(python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve())' "${2:?dependency workspace}")
 vcpkg=${VCPKG_ROOT:?set VCPKG_ROOT to vcpkg at ed403b337098c6dab8fbdf4dfdba9ec89612eb27}
 mkdir -p "$work/triplets" "$work/ports"
 case "$platform" in
@@ -53,10 +53,30 @@ PY
             *) echo "Unsupported Linux architecture" >&2; exit 2 ;;
         esac
         base=triplets/$arch-linux.cmake; target=$arch-minirp-linux ;;
+    macos)
+        test "$(uname -s):$(uname -m)" = Darwin:arm64 || { echo "Use an Apple Silicon macOS build host." >&2; exit 2; }
+        base=triplets/arm64-osx.cmake; target=arm64-minirp-osx
+        case "${MINIRP_FFMPEG_CMAKE_GENERATOR:-}" in
+            '') ;;
+            'Unix Makefiles') target=arm64-minirp-osx-make ;;
+            *) echo 'For macOS, use the default CMake generator or Unix Makefiles.' >&2; exit 2 ;;
+        esac ;;
     *) exit 2 ;;
 esac
 cp "$vcpkg/$base" "$work/triplets/$target.cmake"
 echo "set(VCPKG_BUILD_TYPE release)" >> "$work/triplets/$target.cmake"
+if [ "$platform" = macos ]; then
+    echo 'set(VCPKG_OSX_DEPLOYMENT_TARGET "15.0")' >> "$work/triplets/$target.cmake"
+    if [ "$target" = arm64-minirp-osx-make ]; then
+        echo 'set(VCPKG_CMAKE_GENERATOR "Unix Makefiles")' >> "$work/triplets/$target.cmake"
+    fi
+    scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+    python3 "$scripts/prepare-macos-ports.py" "$vcpkg" "$work/ports"
+fi
+if [ "$platform" = linux ]; then
+    scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+    python3 "$scripts/prepare-macos-ports.py" "$vcpkg" "$work/ports" linux
+fi
 if [ "$platform" = android ]; then
     sed -i 's/set(VCPKG_CMAKE_SYSTEM_VERSION 28)/set(VCPKG_CMAKE_SYSTEM_VERSION 26)/' "$work/triplets/$target.cmake"
 fi

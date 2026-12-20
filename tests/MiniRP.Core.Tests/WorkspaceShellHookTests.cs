@@ -75,7 +75,7 @@ public sealed class WorkspaceShellHookTests
             var history = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
             var result = JsonValues.ParseObject(history.Last(item => item.GetString("role") == "tool").GetString("content"));
             Assert.AreEqual("failed", result.GetString("status"));
-            StringAssert.Contains(result.GetString("error"), "compatible MiniRP container image");
+            StringAssert.Contains(result.GetString("error"), "MiniRP ARM64 container image");
             Assert.IsTrue(WorkspaceIds.IsValid(result.GetString("id")));
             Assert.IsTrue(history.Any(item => item.GetString("content").Contains("Flow notification.", StringComparison.Ordinal)));
             ExtensionTestFixtures.Reply(engine, request, "The container image is unavailable.");
@@ -94,10 +94,11 @@ public sealed class WorkspaceShellHookTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             using var scripts = new PluginScripts();
             var requests = Channel.CreateUnbounded<JsonObject>();
+            var fixture = new LayerFsProtocolFixture(root.FullName);
             HostPort? port = null;
             port = new(item =>
             {
-                if (!ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)) requests.Writer.TryWrite(item);
+                if (!fixture.Handle(port!, item) && !ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)) requests.Writer.TryWrite(item);
             }, timeout.Token);
             var rooms = new AgentContainer.Rooms(port, root.FullName);
             try
@@ -184,11 +185,12 @@ public sealed class WorkspaceShellHookTests
                     return states;
                     """;
                 port.Reply(new() { ["id"] = probe.GetString("id"), ["result"] = new JsonObject
-                    { ["image"] = new string('1', 64), ["room_vm"] = true } });
+                    { ["image"] = new string('1', 64), ["room_vm"] = true, ["guest_arch"] = "aarch64", ["workspace_storage"] = "layerfs" } });
                 var boot = await requests.Reader.ReadAsync(timeout.Token);
                 Assert.AreEqual("container_run", boot.GetString("kind"));
                 var mailbox = Path.Combine(root.FullName, "container-runs", boot.GetString("run"), "mailbox.raw");
-                WriteHeader(mailbox, new() { ["ready"] = true, ["unlimited_shell"] = true });
+                WriteHeader(mailbox, new() { ["ready"] = true, ["unlimited_shell"] = true,
+                    ["guest_arch"] = "aarch64", ["workspace_storage"] = "layerfs", ["workspace_verified"] = true });
                 var shell = await ShellRequest(mailbox, timeout.Token);
                 Assert.AreEqual("printf fixture", shell.GetString("command"));
                 Assert.IsFalse(resultTask.IsCompleted);

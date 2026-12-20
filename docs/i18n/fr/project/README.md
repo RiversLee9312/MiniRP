@@ -9,4 +9,5 @@
 - [Structure du dépôt](layout.md) situe HarnessCore, les clients bureau et Android, les tests et le SDK.
 - [Exécution](runtime.md) suit les messages, appels aux modèles et extensions dans les différentes couches.
 - [Identifiants et migration](workspace-identifiers.md) couvre les UUID, l’ordre de migration et les données des extensions.
-- [Conteneur des agents](agent-container.md) décrit l’image Alpine commune, les archives et la compilation pour Android et Windows.
+- [Conteneur des agents](agent-container.md) décrit l’image Alpine commune, les archives et la compilation pour Android, Windows, Linux et macOS.
+- [macOS Apple Silicon](macos.md) décrit la compilation de bureau, le navigateur, les outils de plateforme et les tests.

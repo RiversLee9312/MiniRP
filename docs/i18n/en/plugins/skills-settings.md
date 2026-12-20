@@ -16,6 +16,10 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 Pass the URL from `api.Skills.list()` in the model tool’s `names` array. Plugin handlers use the `api` supplied for their call and open authorized Skills directly with `api.Skills.open(url)`. In both contexts, `api.Skills.inspect(url)` returns the authorized Action and Hook entries by name. Action entries describe parameters and results, and Hook entries describe the state type and subscription URL. To read a Hook, use the field on the bound Stub with `current()`, `next()` or a Flow adapter. Shared documentation includes only the members the caller may read.
 
+An unambiguous direct property such as `api.Ripgrep` refers to the same Stub as `await api.Skills.open("Ripgrep")` or opening its SkillURL. A Skill with a service also returns that Stub from `api.Actions.stub(service)`. Use the full SkillURL when short names conflict.
+
+The reflected `kind` describes how a member is called. Ordinary RPC Actions return a Promise, streaming Actions return an AsyncIterable, and declared StateFlow or SharedFlow members follow their respective Flow contracts. Local SDK helpers such as `Actions.stub` are synchronous. The SDK marks capabilities that depend on role, activation, providers or permissions as optional. Check them through `Skills.open`, `Skills.inspect` or member presence before calling. `Workspace.watchShell()` returns an AsyncIterable and authorized background jobs can still be subscribed to through `Communications.subscribeFlow`.
+
 Harness and built-in plugins use the owning Skill to register and bind public Actions and Hooks. Discovery, documentation, binding, dispatch and subscriptions use the same registered contract. Host shortcuts must use the same authorized binding. See [Plugins and Skills](foundations.md).
 
 <a id="skill-description"></a>

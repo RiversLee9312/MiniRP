@@ -185,7 +185,7 @@ private fun ModelSwitch(
     SegmentedListItem(
         checked = checked, onCheckedChange = onToggle,
         shapes = settingSwitchShapes(index, count),
-        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         modifier = Modifier.semantics { role = Role.Switch },
         leadingContent = icon?.let { name -> { Symbol(name, size = 20) } },
         trailingContent = { Switch(checked, onCheckedChange = null) },
@@ -238,13 +238,16 @@ internal fun ThinkingEffortField(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val label = stringResource(R.string.thinking_effort)
+    if (levels == null && !loadFailed) {
+        LoadingStatus(stringResource(R.string.thinking_effort_loading), Modifier.padding(vertical = 8.dp), compact = true)
+        return
+    }
     if (levels.isNullOrEmpty()) {
         Text(label, style = MaterialTheme.typography.titleMedium)
         Text(
             stringResource(
                 when {
                     loadFailed -> R.string.thinking_effort_load_failed
-                    levels == null -> R.string.thinking_effort_loading
                     else -> R.string.thinking_effort_unavailable
                 }
             ),

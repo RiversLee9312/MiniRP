@@ -33,6 +33,7 @@ internal static class PresetLibrary
                     ?? throw new InvalidDataException("Expected a preset document.");
                 if (legacy.ContainsKey("id") && legacy.GetString("id") != id)
                     throw new InvalidDataException("The preset identifier does not match the file.");
+                AgentTemplate.RemoveRetiredTitle(legacy);
                 NormalizeUrls(legacy);
                 Create(path, legacy);
                 return legacy;
@@ -44,7 +45,9 @@ internal static class PresetLibrary
                 config = ReadRoot(db);
                 db.Commit();
             }
-            if (NormalizeUrls(config)) Publish(path, config, replace: true, backup: path + ".before-url-objects");
+            var retired = AgentTemplate.RemoveRetiredTitle(config);
+            if (NormalizeUrls(config) || retired)
+                Publish(path, config, replace: true, backup: path + (retired ? ".before-title-retirement" : ".before-url-objects"));
             return config;
         }
     }
@@ -52,7 +55,11 @@ internal static class PresetLibrary
     private static JsonObject ReadRoot(LibraryDb db) =>
         db.Get(Store, "root") as JsonObject ?? throw new InvalidDataException("Missing preset document.");
 
-    internal static void Create(string path, JsonObject config) => Publish(path, config, replace: false);
+    internal static void Create(string path, JsonObject config)
+    {
+        AgentTemplate.RemoveRetiredTitle(config);
+        Publish(path, config, replace: false);
+    }
 
     // Android's platform SQLite and the embedded SQLite engine have separate
     // connection pools. Publish a closed, verified file to readers of either.
@@ -99,6 +106,7 @@ internal static class PresetLibrary
     {
         var path = Location(root, id);
         PrincipalGroup.FromPreset(id, config);
+        AgentTemplate.RemoveRetiredTitle(config);
         NormalizeUrls(config);
         lock (Gate(path)) Publish(path, config, replace: File.Exists(path));
     }
@@ -143,6 +151,8 @@ internal static class PresetLibrary
             if (File.Exists(path)) File.Move(path, Path.Combine(target, "preset.library"));
             if (File.Exists(path + ".before-url-objects"))
                 File.Move(path + ".before-url-objects", Path.Combine(target, "preset.library.before-url-objects"));
+            if (File.Exists(path + ".before-title-retirement"))
+                File.Move(path + ".before-title-retirement", Path.Combine(target, "preset.library.before-title-retirement"));
         }
     }
 }

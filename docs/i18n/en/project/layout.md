@@ -21,6 +21,8 @@
 | `eng` | NativeAOT, desktop and Android build entry points. |
 | `assets/branding` | Brand images and icon source records. |
 
+After changing a built-in Skill contract, maintainers run `npm run generate --prefix sdk/javascript` from the repository root. It generates the host and Agent client contracts from TypeScript and updates the SDK native and built-in service declarations from the C# registry. `npm run check --prefix sdk/javascript` and the Core regression tests verify the generated files against their sources.
+
 Agents share HarnessCore’s session and tool runtime. The UI exchanges JSON commands and events over the C ABI. Large resources use a separate raw-byte channel. The core parses plugin declarations. Android and desktop supply V8 and platform I/O.
 
 On Android a ViewModel owns UI state, observed by Compose with lifecycle awareness. Stable message and Markdown block keys anchor the chat list. Paging 3 loads the drawer from SQLite in batches. Navigation Compose uses typed routes. AndroidX and Material 3 handle back gestures.

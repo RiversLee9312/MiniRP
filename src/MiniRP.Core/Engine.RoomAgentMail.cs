@@ -67,42 +67,6 @@ public sealed partial class Engine
         private readonly CancellationTokenSource stopping;
         private readonly Dictionary<string, Receiver> receivers;
         private readonly Task workers;
-        private Task titleTask = Task.CompletedTask;
-        private CancellationTokenSource? titleCancellation;
-
-        // Only the command queue starts a request. A slow title should never
-        // block navigation, outlive this room, or overwrite a later manual edit.
-        public void StartTitle(Engine engine, Provider provider, string transcript)
-        {
-            CancellationTokenSource? previous;
-            var current = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
-            lock (workspace.RoomGate)
-            {
-                previous = titleCancellation;
-                previous?.Cancel();
-                titleCancellation = current;
-            }
-            var pending = titleTask;
-            titleTask = Task.Run(async () =>
-            {
-                await pending;
-                previous?.Dispose();
-                if (current.IsCancellationRequested) return;
-                try { await engine.GenerateChatTitle(workspace, provider, transcript, current.Token); }
-                catch (OperationCanceledException) when (current.IsCancellationRequested) { }
-                catch (Exception error)
-                {
-                    if (!current.IsCancellationRequested)
-                        engine.Emit(new() { ["kind"] = "error", ["agent"] = "title", ["message"] = error.Message });
-                }
-            });
-        }
-
-        public void CancelTitle()
-        {
-            lock (workspace.RoomGate) titleCancellation?.Cancel();
-        }
-
         public RoomAgentMail(Engine engine, Workspace workspace, IEnumerable<string> roles)
         {
             this.workspace = workspace;
@@ -133,7 +97,6 @@ public sealed partial class Engine
 
         public void Cancel(string role)
         {
-            if (role is "" or "title") CancelTitle();
             lock (workspace.RoomGate)
                 foreach (var (agent, receiver) in receivers)
                     if (role.Length == 0 || agent == role) receiver.Active?.Cancel();
@@ -181,14 +144,9 @@ public sealed partial class Engine
 
         public async ValueTask DisposeAsync()
         {
-            try { await Task.WhenAll(stopping.CancelAsync(), titleTask, workers); }
+            try { await Task.WhenAll(stopping.CancelAsync(), workers); }
             finally
             {
-                lock (workspace.RoomGate)
-                {
-                    titleCancellation?.Dispose();
-                    titleCancellation = null;
-                }
                 foreach (var receiver in receivers.Values) receiver.Turn.Dispose();
                 stopping.Dispose();
             }

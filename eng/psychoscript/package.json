@@ -9,6 +9,7 @@
   "dependencies": {
     "@babel/parser": "7.29.20",
     "@exodus/bytes": "1.16.0",
+    "@jsr/std__streams": "1.2.0",
     "abort-controller": "3.0.0",
     "acorn": "8.19.2",
     "core-js": "3.51.0",

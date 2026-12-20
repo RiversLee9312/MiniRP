@@ -33,7 +33,8 @@ internal static class AgentMediaSampler
             return await PreviewRaster(input, output, kind == "video_frame", start, viewport, ct);
         if (kind == "pdf_create_page")
         {
-            await Run("img2pdf", ["--output", output, input], ct);
+            if (OperatingSystem.IsMacOS()) await RunPdf(["create", input, output], ct);
+            else await Run("img2pdf", ["--output", output, input], ct);
         }
         else if (kind is "audio_clip" or "video_encode")
         {
@@ -95,6 +96,21 @@ internal static class AgentMediaSampler
         ImageViewport? viewport, CancellationToken ct)
     {
         var page = index.ToString(CultureInfo.InvariantCulture);
+        if (OperatingSystem.IsMacOS())
+        {
+            var pageSize = JsonValues.ParseObject(await RunPdf(["page", input, page], ct));
+            var pageWidth = pageSize.GetInt32("width");
+            var pageHeight = pageSize.GetInt32("height");
+            var region = viewport ?? new ImageViewport(0, 0, pageWidth, pageHeight);
+            region.RequireInside(pageWidth, pageHeight);
+            var limit = viewport is null ? 1400 : ImageViewport.MaxSide;
+            var scale = (double)limit / Math.Max(region.Width, region.Height);
+            string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+            int Pixels(int points) => Math.Clamp((int)Math.Round(points * scale), 1, limit);
+            await RunPdf(["render", input, page, output, Number(region.X), Number(region.Y), Number(region.Width),
+                Number(region.Height), Number(Pixels(region.Width)), Number(Pixels(region.Height))], ct);
+            return await FinishPreview(output, pageWidth, pageHeight, ct);
+        }
         var metadata = await Run("pdfinfo", ["-f", page, "-l", page, "-box", input], ct);
         var size = Regex.Match(metadata, @"^Page(?:\s+\d+)?\s+size:\s+([0-9.]+) x ([0-9.]+) pts", RegexOptions.Multiline);
         if (!size.Success) throw new IOException("PDF page dimensions are unavailable.");
@@ -186,6 +202,7 @@ internal static class AgentMediaSampler
 
     private static async Task<JsonObject> PdfMetadata(string input, CancellationToken ct)
     {
+        if (OperatingSystem.IsMacOS()) return JsonValues.ParseObject(await RunPdf(["metadata", input], ct));
         var details = await Run("pdfinfo", ["-enc", "UTF-8", input], ct);
         var result = new JsonObject();
         var keys = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -242,6 +259,13 @@ internal static class AgentMediaSampler
         return Path.Combine(directory, id);
     }
 
+    private static Task<string> RunPdf(string[] arguments, CancellationToken ct)
+    {
+        var helper = Path.Combine(AppContext.BaseDirectory, "media", "minirp-pdf");
+        if (!File.Exists(helper)) throw new IOException("Install the MiniRP build with the macOS PDF runtime.");
+        return Run(helper, arguments, ct);
+    }
+
     private static async Task<string> Run(string program, string[] arguments, CancellationToken ct,
         (string Input, string? Output)? assets = null)
     {
@@ -270,9 +294,13 @@ internal static class AgentMediaSampler
                 return url;
             }
         }
-        else foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        else
+        {
+            if (OperatingSystem.IsMacOS() && !Path.IsPathFullyQualified(program)) start.FileName = DesktopExecutable.Find(program) ?? program;
+            foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        }
         Process process;
-        try { process = Process.Start(start) ?? throw new InvalidOperationException("Media sampler did not start."); }
+        try { process = DesktopProcess.Start(start) ?? throw new InvalidOperationException("Media sampler did not start."); }
         catch (Win32Exception error) { throw new IOException("Install " + program + " to sample this asset on the desktop.", error); }
         using (process)
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))

@@ -801,6 +801,8 @@ public sealed class CopilotConversationTests
         Assert.IsFalse(SessionHistory.IsVisible(reply));
         Assert.IsFalse(history.Query("SELECT key FROM entries WHERE key GLOB '_history/messages/*' AND content LIKE ?",
             "%Private acknowledgement%").Any());
+        using var environment = MemoryDb.ReadOnly(SessionFiles.Conversation(engine.Workspace.ChatRoot, "env"));
+        Assert.IsFalse(SessionNotifications.Knows(environment, SessionNotifications.ConversationStartedId(engine.Workspace.ChatId)));
     }
 
     [TestMethod]
@@ -844,7 +846,15 @@ public sealed class CopilotConversationTests
         ReplyTool(engine, ca, "exec", new() { ["code"] = "return 1;" });
         ca = await NextModel(engine, scripts, events.Add);
         Reply(engine, ca, "Here is the map.");
-        copilot = await NextModel(engine, scripts, events.Add);
+        var next = await NextModels(engine, scripts, 2, events.Add, includeBackground: IsFirstConversationUpdate);
+        var environment = next.Single(IsFirstConversationUpdate);
+        StringAssert.Contains(environment.GetString("body"), "Can I see the map?");
+        StringAssert.Contains(environment.GetString("body"), "Here is the map.");
+        copilot = next.Single(item => item != environment);
+        ReplyTool(engine, environment, "set_room_title", new() { ["title"] = "Map and route" });
+        Reply(engine, await NextModel(engine, scripts, events.Add, includeBackground: IsFirstConversationUpdate), "");
+        await Until(engine, "completed", scripts, events.Add, item => item.GetString("agent") == "env");
+        Assert.AreEqual("Map and route", engine.Workspace.RoomInfo.GetString("name"));
         StringAssert.Contains(copilot.GetString("body"), "Here is the map.");
         Assert.AreEqual("Here is the map.", string.Concat(events.Where(item =>
             item.GetString("kind") == "delta" && item.GetString("type") == "content" &&

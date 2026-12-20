@@ -19,6 +19,4 @@
     <string name="core_error_operation">MiniRP આ ક્રિયા પૂરી કરી શક્યું નથી.</string>
     <string name="provider_authorization_failed">સેવા પ્રદાતાએ વિનંતી નકારી. API કી અને મોડલની ઍક્સેસ તપાસો.</string>
     <string name="compaction_failed">સંદર્ભનું સંકોચન પૂરું થયું નથી. મૂળ ઇતિહાસ જાળવવામાં આવ્યો છે.</string>
-    <string name="core_error_title_model">શીર્ષક બનાવવા માટે એક મોડલ ગોઠવો.</string>
-    <string name="core_error_world_title_model">રૂમનું શીર્ષક બનાવવા માટે વિશ્વ મોડલ ગોઠવો.</string>
 </resources>

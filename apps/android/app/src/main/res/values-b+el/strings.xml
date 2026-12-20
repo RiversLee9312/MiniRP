@@ -131,7 +131,6 @@
     <string name="reset">Επαναφορά</string>
     <string name="search_agent">Αναζήτηση</string>
     <string name="fetch_agent">Βοηθητικός πράκτορας περιήγησης</string>
-    <string name="title_model">Δημιουργία τίτλων</string>
     <string name="model_help_title">Τι είναι αυτό;</string>
     <string name="model_help_intro">Ρωτήστε για οποιαδήποτε ρύθμιση μοντέλου. Αυτή η συνομιλία είναι προσωρινή.</string>
     <string name="model_help_no_model">Επιλέξτε προεπιλεγμένο μοντέλο συνομιλίας για να κάνετε ερωτήσεις.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Προηγούμενος κλάδος</string>
     <string name="next_branch">Επόμενος κλάδος</string>
     <string name="branch_position">Κλάδος %1$d από %2$d</string>
+    <string name="branch_title">Κλάδος του %1$s</string>
     <string name="branch_chat">Δημιουργία διακλάδωσης από εδώ</string>
-    <string name="generate_title">Δημιουργία τίτλου</string>
     <string name="protocol">Πρωτόκολλο</string>
     <string name="agent_models">Μοντέλα πράκτορα</string>
     <string name="available_models">Διαθέσιμα μοντέλα</string>
@@ -277,6 +276,7 @@
     <string name="copilot_no_scene">Δεν έχει επιλεγεί συνομιλία</string>
     <string name="copilot_no_location">Καμία ενεργή τοποθεσία</string>
     <string name="copilot_replying">Το Copilot απαντά…</string>
+    <string name="ensemble_reading_animation">Κινούμενη εμφάνιση κειμένου στην ομαδική λειτουργία</string>
     <string name="room_reading_speed">Ταχύτητα ανάγνωσης</string>
     <string name="room_reading_sample">Τα φώτα του σταθμού τρεμοπαίζουν καθώς φτάνει ένα αθόρυβο τρένο.</string>
     <string name="copilot_selecting_chat">Το Copilot επιλέγει συνομιλία…</string>

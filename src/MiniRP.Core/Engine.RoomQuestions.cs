@@ -4,8 +4,30 @@ namespace MiniRP.Core;
 
 public sealed partial class Engine
 {
+    private readonly object roomReadingGate = new();
     private int readingSpeed = RoomPacing.DefaultReadingSpeed;
+    private bool ensembleReadingAnimation = true;
     private const string EnvironmentPauseState = "_room/playback_paused";
+
+    private void ChangeRoomReading(JsonObject input)
+    {
+        Workspace world;
+        bool animationChanged;
+        lock (roomReadingGate)
+        {
+            readingSpeed = Math.Clamp(input.GetInt32("characters_per_second", readingSpeed), 4, 80);
+            ensembleReadingAnimation = input.GetBoolean("animation_enabled", ensembleReadingAnimation);
+            world = Workspace;
+            animationChanged = world.Pacing.ConfigureReading(readingSpeed, ensembleReadingAnimation);
+        }
+        if (!animationChanged) return;
+        lock (world.RoomGate)
+        {
+            if (!ReferenceEquals(world, Workspace)) return;
+            EmitEnvironmentQuestion();
+        }
+        Volatile.Read(ref copilot)?.RefreshReadingAnimation();
+    }
 
     private void NotifyEnvironmentOfPause(Workspace world, bool paused)
     {

@@ -35,5 +35,5 @@ export async function verifyDetails(page, agent, { reply = false, container, che
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   const restored = reply || container ? trigger : menu;
-  assert.ok(await restored.evaluate(button => button === document.activeElement));
+  await page.waitForFunction(button => button === document.activeElement, await restored.elementHandle());
 }

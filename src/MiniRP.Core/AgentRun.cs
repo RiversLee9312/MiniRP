@@ -1,4 +1,7 @@
+using System.Buffers;
 using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
@@ -22,6 +25,7 @@ internal sealed class AgentRun : ICommunications
     private readonly MemoryDb db;
     private readonly object gate = new();
     private readonly Dictionary<string, CancellationTokenSource> executing = new(StringComparer.Ordinal);
+    private CodeMode.RunVm? codeVm;
     public string Id { get; }
     public string SessionId { get; }
     internal HarnessExecution Execution { get; }
@@ -31,6 +35,20 @@ internal sealed class AgentRun : ICommunications
     private int requestCount;
     private int toolBatchCount;
     private long? firstTextMs;
+
+    internal CodeMode.RunVm? CodeVm(HostPort port) =>
+        port.SupportsRunVm ? codeVm ??= new(port) : null;
+
+    internal void WarmCodeVm(HostPort port, AgentSkill.Turn skills, CancellationToken ct)
+    {
+        if (port.SupportsRunVmPreparation) CodeVm(port)?.TryWarm(db, skills, ct);
+    }
+
+    internal Task ResetCodeVm() => codeVm?.Reset() ?? Task.CompletedTask;
+
+    internal Task CommitCodeVm() => codeVm?.CommitStaged() ?? Task.CompletedTask;
+
+    internal void CloseCodeVm() => codeVm?.Close();
 
     internal AgentRun(AgentSession session, string? requestedId,
         Func<(JsonObject? Input, string? Delivery)>? selectInput = null)
@@ -105,9 +123,24 @@ internal sealed class AgentRun : ICommunications
     {
         toolBatchCount++;
         batch = WorkspaceIds.New();
-        db.WriteInternal((Batch, new JsonObject { ["id"] = batch, ["history"] = history.DeepClone(),
-            ["summary"] = summary, ["instructions"] = instructions.DeepClone(),
-            ["deliveries"] = new JsonArray(deliveries.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) }.ToJsonString()));
+        // The checkpoint is serialized synchronously. Write the owned trees in
+        // place, avoiding a second full history solely to reparent it in a frame.
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", batch);
+            writer.WritePropertyName("history");
+            history.WriteTo(writer);
+            writer.WriteString("summary", summary);
+            writer.WritePropertyName("instructions");
+            instructions.WriteTo(writer);
+            writer.WriteStartArray("deliveries");
+            foreach (var delivery in deliveries) writer.WriteStringValue(delivery);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        db.WriteInternal((Batch, Encoding.UTF8.GetString(buffer.WrittenSpan)));
     }
 
     internal void End(TerminalStatus status)

@@ -16,6 +16,10 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 Pasa la URL de `api.Skills.list()` en el array `names` de la herramienta del modelo. Los manejadores de plugins usan el objeto `api` recibido en cada llamada y abren los Skills autorizados directamente con `api.Skills.open(url)`. En ambos contextos, `api.Skills.inspect(url)` devuelve por nombre las Actions y los Hooks autorizados. Las Actions describen parámetros y resultados. Los Hooks describen el tipo de estado y la URL de suscripción. Lee el campo Hook del Stub vinculado con `current()`, `next()` o un adaptador Flow. La documentación compartida contiene los miembros que el llamador puede leer.
 
+Una propiedad directa inequívoca como `api.Ripgrep` referencia el mismo Stub que `await api.Skills.open("Ripgrep")` o la SkillURL correspondiente. Si el Skill tiene servicio, `api.Actions.stub(service)` devuelve ese Stub. Usa la SkillURL completa si coinciden los nombres cortos.
+
+El campo `kind` de la reflexión describe cómo se invoca un miembro. Los Action RPC ordinarios devuelven una Promise, los Action de flujo devuelven un AsyncIterable y los miembros declarados StateFlow o SharedFlow siguen su contrato Flow correspondiente. Los auxiliares locales del SDK como `Actions.stub` son síncronos. El SDK marca como opcionales las capacidades que dependen del rol, la activación, el proveedor o los permisos. Compruébalas con `Skills.open`, `Skills.inspect` o la existencia del miembro antes de llamar. `Workspace.watchShell()` devuelve un AsyncIterable y los trabajos de fondo autorizados se pueden suscribir mediante `Communications.subscribeFlow`.
+
 Harness y los plugins integrados registran y vinculan las Actions y los Hooks públicos mediante el Skill propietario. La detección, la documentación, la vinculación, el despacho y las suscripciones usan el mismo contrato registrado. Los accesos directos del anfitrión usan el mismo vínculo autorizado. Consulta [Plugins y Skills](foundations.md).
 
 <a id="skill-description"></a>

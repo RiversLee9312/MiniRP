@@ -3,7 +3,7 @@ import { request } from "./api.js";
 import { loadLanguage, resolveLocale, setDocumentLocale, translator } from "./i18n.js";
 
 const darkQuery = "(prefers-color-scheme: dark)";
-const defaultPreferences = { locale: "", theme: "system_default", thoughts: false, professionalMode: false, readingSpeed: 16 };
+const defaultPreferences = { locale: "", theme: "system_default", thoughts: false, professionalMode: false, readingSpeed: 16, ensembleReadingAnimation: true };
 
 function subscribeToSystemTheme(change) {
   const media = matchMedia(darkQuery);
@@ -65,15 +65,23 @@ export function useWorkspacePreferences(run) {
     });
   }, [run]);
   useEffect(() => {
-    function syncProfessionalMode(event) {
+    function syncPreferences(event) {
       if (event.key !== "minirp.ui") return;
-      let mode;
-      try { mode = JSON.parse(event.newValue)?.professionalMode; }
+      let saved;
+      try { saved = JSON.parse(event.newValue); }
       catch { return; }
-      if (typeof mode === "boolean") setProfessionalMode(mode);
+      if (!saved) return;
+      if (typeof saved.professionalMode === "boolean") setProfessionalMode(saved.professionalMode);
+      setPreferences(current => {
+        const ensembleReadingAnimation = typeof saved.ensembleReadingAnimation === "boolean"
+          ? saved.ensembleReadingAnimation : current.ensembleReadingAnimation;
+        const readingSpeed = Number.isFinite(saved.readingSpeed) ? saved.readingSpeed : current.readingSpeed;
+        return current.ensembleReadingAnimation === ensembleReadingAnimation && current.readingSpeed === readingSpeed
+          ? current : { ...current, ensembleReadingAnimation, readingSpeed };
+      });
     }
-    window.addEventListener("storage", syncProfessionalMode);
-    return () => window.removeEventListener("storage", syncProfessionalMode);
+    window.addEventListener("storage", syncPreferences);
+    return () => window.removeEventListener("storage", syncPreferences);
   }, [setProfessionalMode]);
   useEffect(() => setDocumentLocale(locale), [locale]);
   function savePreferences(value) {

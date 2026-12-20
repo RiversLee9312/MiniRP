@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Hashing;
 using System.Text;
 using System.Text.Json;
@@ -133,7 +134,24 @@ internal sealed class ContextUsage(MemoryDb db)
 
     internal static string Fingerprint(string text) => Convert.ToHexString(XxHash128.Hash(Encoding.UTF8.GetBytes(text)));
 
-    private static string Prefix(JsonArray messages, JsonArray tools, int count) =>
-        Fingerprint(JsonValues.Serialize(tools) + "\n" +
-            JsonValues.Serialize(new JsonArray(messages.Take(count).Select(JsonValues.Clone).ToArray())));
+    private static string Prefix(JsonArray messages, JsonArray tools, int count)
+    {
+        var hash = new XxHash128();
+        var buffer = new ArrayBufferWriter<byte>();
+        var options = new JsonWriterOptions { Encoder = JsonValues.Options.Encoder };
+        using (var writer = new Utf8JsonWriter(buffer, options)) tools.WriteTo(writer, JsonValues.Options);
+        hash.Append(buffer.WrittenSpan);
+        hash.Append("\n"u8);
+        buffer.Clear();
+        using (var writer = new Utf8JsonWriter(buffer, options))
+        {
+            writer.WriteStartArray();
+            foreach (var message in messages.Take(count))
+                if (message is null) writer.WriteNullValue();
+                else message.WriteTo(writer, JsonValues.Options);
+            writer.WriteEndArray();
+        }
+        hash.Append(buffer.WrittenSpan);
+        return Convert.ToHexString(hash.GetCurrentHash());
+    }
 }

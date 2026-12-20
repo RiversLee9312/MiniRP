@@ -8,19 +8,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.minirp.app.R
 import kotlinx.coroutines.delay
@@ -51,10 +46,10 @@ private fun AgentSessionContent(loaded: Boolean, content: @Composable () -> Unit
         else {
             var show by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { delay(openingDelayMillis); show = true }
-            Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(appSafeInsets).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
                 androidx.compose.animation.AnimatedVisibility(show, enter = fadeIn(motion.fastEffectsSpec()),
                     exit = fadeOut(motion.fastEffectsSpec())) {
-                    ConversationSkeleton()
+                    ConversationLoading()
                 }
             }
         }
@@ -62,18 +57,8 @@ private fun AgentSessionContent(loaded: Boolean, content: @Composable () -> Unit
 }
 
 @Composable
-private fun ConversationSkeleton() {
-    val shape = MaterialTheme.shapes.medium
-    Column(Modifier.widthIn(max = 300.dp).testTag("agent-session-opening"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        LoadingHighlight(Modifier.fillMaxWidth(.82f).height(14.dp).clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh))
-        LoadingHighlight(Modifier.fillMaxWidth(.56f).height(14.dp).clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh))
-        Text(stringResource(R.string.agent_session_loading),
-            Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+private fun ConversationLoading() {
+    LoadingStatus(stringResource(R.string.agent_session_loading), Modifier.testTag("agent-session-opening"))
 }
 
 // Keep one live transcript. Start fading the cover in the same composition that
@@ -99,9 +84,9 @@ internal fun ChatOpeningTransition(opening: Boolean, content: @Composable () -> 
         androidx.compose.animation.AnimatedVisibility(covered, enter = fadeIn(motion.fastEffectsSpec()),
             exit = fadeOut(motion.defaultEffectsSpec())) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
-                .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom))
+                .windowInsetsPadding(appSafeInsets)
                 .padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
-                ConversationSkeleton()
+                ConversationLoading()
             }
         }
     }

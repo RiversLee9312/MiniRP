@@ -206,14 +206,6 @@ export function Slider({ min = 0, max = 100, value, ...props }) {
     style={{ "--slider-position": (fraction * 100) + "%" }} {...props} />;
 }
 
-export function LinearProgress({ label, value, max = 1 }) {
-  const progress = value === undefined ? undefined : Math.min(max, Math.max(0, value));
-  return <div className="linear-progress" role="progressbar" aria-label={label} aria-valuemin={0}
-    aria-valuemax={max} aria-valuenow={progress} data-indeterminate={progress === undefined || undefined}>
-    <span style={progress === undefined ? undefined : { inlineSize: (progress / max * 100) + "%" }} />
-  </div>;
-}
-
 export function SettingToggle({ label, detail, checked, onChange, disabled, leading }) {
   return <label className="settings-row settings-toggle">
     {leading}

@@ -22,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -44,6 +47,24 @@ private val DrawerFabHeight = 56.dp
 private val DrawerFabInset = 16.dp
 private val DrawerFabGap = 8.dp
 
+// A start-aligned drawer only needs the portion of the opposite inset that
+// actually overlaps its width on narrow windows.
+@Composable
+internal fun drawerSafeInsets(): WindowInsets {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    val drawerWidth = with(density) { minOf(360.dp.roundToPx(), windowWidth) }
+    val outside = (windowWidth - drawerWidth).coerceAtLeast(0)
+    return appSafeInsets.exclude(drawerOutsideInsets(outside, direction))
+}
+
+internal fun drawerOutsideInsets(outside: Int, direction: LayoutDirection): WindowInsets =
+    WindowInsets(
+        left = if (direction == LayoutDirection.Rtl) outside else 0,
+        right = if (direction == LayoutDirection.Ltr) outside else 0,
+    )
+
 @Composable
 internal fun ConversationDrawer(
     state: ChatState,
@@ -59,7 +80,7 @@ internal fun ConversationDrawer(
     presetsFirst: Boolean = false,
 ) {
     // A fixed sheet width keeps the closed and open anchors stable when paging changes the contents.
-    ModalDrawerSheet(drawerState = drawer, modifier = Modifier.width(360.dp)) {
+    ModalDrawerSheet(drawerState = drawer, modifier = Modifier.width(360.dp), windowInsets = drawerSafeInsets()) {
         val library by model.chatLibrary.collectAsStateWithLifecycle()
         val preset = library.preset
         val presets = model.presets.collectAsLazyPagingItems()
@@ -126,20 +147,21 @@ internal fun ConversationDrawer(
                     enabled = enabled && showPresets == picking,
                     fallback =
                         if (!showPresets && ensemble) R.string.new_room else R.string.new_chat,
+                    isPreset = showPresets,
                     onDelete = { deletion = it to showPresets },
                     actions = { item ->
                         if (showPresets) listOf(
                             R.string.export_preset to { onArchiveExport(ArchiveType.Preset, item.name, item.id, "") },
                             R.string.export_save to { onArchiveExport(ArchiveType.Save, item.name, item.id, "") },
                         )
-                        else if (ensemble || item.ensemble) emptyList()
+                        else if (item.ensemble ?: ensemble) emptyList()
                         else listOf(R.string.export_save to { onArchiveExport(ArchiveType.Room, item.name, preset, item.id) })
                     },
                 ) { item ->
                     if (showPresets) {
                         onSelectPreset(item.id)
                         presetName = item.name
-                        selectedEnsemble = item.ensemble
+                        selectedEnsemble = item.ensemble == true
                     } else {
                         onSelect(preset, item.id)
                     }
@@ -365,6 +387,7 @@ private fun LazyListScope.pagedChoices(
     selected: String,
     enabled: Boolean = true,
     fallback: Int = R.string.new_chat,
+    isPreset: Boolean = false,
     onDelete: (Choice) -> Unit,
     actions: (Choice) -> List<Pair<Int, () -> Unit>>,
     onClick: (Choice) -> Unit,
@@ -372,7 +395,7 @@ private fun LazyListScope.pagedChoices(
     val before = rows.loadState.prepend
     if (before is LoadState.Loading)
         item(key = "prepend-progress", contentType = "progress") {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp))
+            LoadingStatus(stringResource(R.string.agent_session_loading), Modifier.padding(12.dp), compact = true)
         }
     if (before is LoadState.Error)
         item(key = "prepend-retry", contentType = "retry") {
@@ -392,6 +415,7 @@ private fun LazyListScope.pagedChoices(
                 { onDelete(row) },
                 fallback,
                 actions(row),
+                isPreset,
             )
         }
     }

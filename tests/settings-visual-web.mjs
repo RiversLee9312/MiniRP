@@ -23,9 +23,19 @@ try {
   page.setDefaultTimeout(12000);
   const errors=[]; page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.goto(url);
-  // The packaged host supplies synthetic application data; use the current
-  // workspace stylesheet so this also verifies unbuilt settings changes.
+  // Optionally verify a current UI build against the packaged host's synthetic data.
+  if (process.env.MINIRP_WEB_DIST) {
+    const origin = new URL(url).origin;
+    const dist = resolve(process.env.MINIRP_WEB_DIST);
+    await page.route('**/*', async route => {
+      const request = new URL(route.request().url());
+      if (request.origin === origin && (request.pathname === '/' || request.pathname.startsWith('/assets/')))
+        return route.fulfill({ path: join(dist, request.pathname === '/' ? 'index.html' : request.pathname.slice(1)) });
+      return route.continue();
+    });
+    await page.context().request.get(url);
+    await page.goto(origin + '/');
+  } else await page.goto(url);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.locator('.settings-modal');
   const screenshot = async name => { if (capture) await page.screenshot({ path: join(capture, 'settings-' + name + '.png'), animations: 'disabled' }); };
@@ -101,9 +111,7 @@ try {
   await dialog.getByRole('button', {name:'Models',exact:true}).click();
   await inspect('large-models');
   assert.equal(await dialog.locator('.dialog-actions .symbol').innerText(), 'help');
-  assert.ok(await dialog.locator('.model-mode > button').evaluateAll(buttons =>
-    buttons.length === 2 && buttons.every(button => button.scrollHeight <= button.clientHeight + 1)),
-    'Wrapped model selector labels must fit inside their buttons');
+  assert.equal(await dialog.locator('.model-mode').count(), 0, 'Model assignment modes belong to agent settings');
   await dialog.getByRole('button', {name:'Back',exact:true}).click();
   await dialog.getByRole('button', {name:'Providers',exact:true}).click();
   await inspect('large-providers');
@@ -133,6 +141,13 @@ try {
   const options = page.getByRole('dialog', {name:'Model settings',exact:true});
   await options.waitFor();
   await screenshot('large-model-options');
+  const mediaToggle = options.getByRole('switch').first();
+  await mediaToggle.uncheck();
+  assert.equal(await mediaToggle.isChecked(), false);
+  assert.ok(await mediaToggle.evaluate(input =>
+    getComputedStyle(input.closest('.settings-row')).backgroundColor !== getComputedStyle(input.closest('dialog')).backgroundColor),
+    'An off model setting must retain a visible container');
+  await screenshot('large-model-options-off');
   const optionScroll = options.locator('.model-option-scroll');
   assert.ok(await optionScroll.evaluate(e => e.scrollHeight > e.clientHeight));
   await optionScroll.evaluate(e => e.scrollTop = e.scrollHeight);

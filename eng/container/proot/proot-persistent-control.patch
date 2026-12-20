@@ -1,0 +1,151 @@
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -96,6 +96,11 @@
+ 
+ 	/* Is it currently running or not?  */
+ 	bool running;
++	bool minirp_held;
++	bool minirp_stop_sent;
++	int minirp_resume_signal;
++	uint64_t minirp_epoch;
++	bool minirp_worker_thread;
+ 
+ 	/* Is this tracee ready to be freed?  TODO: move to a list
+ 	 * dedicated to terminated tracees instead.  */
+--- a/src/tracee/tracee.c
++++ b/src/tracee/tracee.c
+@@ -773,6 +773,9 @@
+ 	    && child->parent == NULL
+ 	    && child->as_ptracee.ptracer == NULL);
+ 
++	child->minirp_epoch = parent->minirp_epoch;
++	child->minirp_worker_thread = (parent->vpid == 1 || parent->minirp_worker_thread) &&
++		(clone_flags & CLONE_THREAD) != 0;
+ 	child->verbose = parent->verbose;
+ 	child->seccomp = parent->seccomp;
+ 	child->sysexit_pending = parent->sysexit_pending;
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -64,6 +64,9 @@
+ #define PTRACE_O_EXITKILL 0x00100000
+ #endif
+ 
++#include "tracee/minirp_control.h"
++#include "tracee/minirp_tracee_guard.h"
++
+ static bool seccomp_after_ptrace_enter = false;
+ static bool seccomp_ptrace_event_supported = false;
+ 
+@@ -114,6 +116,10 @@
+ 		return -errno;
+ 
+ 	case 0: /* child */
++		if (getenv("MINIRP_PROOT_CONTROL_FD") != NULL) {
++			if (close(3) < 0 || setpgid(0, 0) < 0)
++				_exit(125);
++		}
+ 		/* Cover initial launch before the first ptrace stop. Once resumed,
+ 		 * the mandatory EXITKILL option also protects descendants. */
+ 		if (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) < 0 || getppid() != tracer_pid)
+@@ -143,6 +146,9 @@
+ 		 * does the same thing. */
+ 		kill(getpid(), SIGSTOP);
+ 
++		if (getenv("MINIRP_PROOT_CONTROL_FD") && minirp_tracee_guard() < 0)
++			_exit(125);
++
+ 		/* Improve performance by using seccomp mode 2, unless
+ 		 * this support is explicitly disabled.  */
+ 		if (getenv("PROOT_NO_SECCOMP") == NULL)
+@@ -391,6 +395,8 @@
+ 	if (status < 0)
+ 		note(NULL, WARNING, SYSTEM, "sigaction(SIGALRM)");
+ 
++	minirp_setup_control();
++
+ 	while (1) {
+ 		int tracee_status;
+ 		Tracee *tracee;
+@@ -400,6 +406,7 @@
+ 
+ 		/* This is the only safe place to free tracees.  */
+ 		free_terminated_tracees();
++		minirp_process_control();
+ 
+ 		/* Release shadow pipe read ends that are of no use
+ 		 * anymore.  */
+@@ -414,10 +421,15 @@
+ 		shadow_pipes_set_timer(shadow_pipes_held());
+ 
+ 		/* Wait for the next tracee's stop. */
+-		pid = waitpid(-1, &tracee_status, __WALL);
++		pid = waitpid(-1, &tracee_status, __WALL | (minirp_control >= 0 ? WNOHANG : 0));
+ 		saved_errno = errno;
+ 		shadow_pipes_set_timer(false);
+ 		errno = saved_errno;
++
++		if (pid == 0 && minirp_control >= 0) {
++			minirp_idle();
++			continue;
++		}
+ 
+ 		if (pid < 0) {
+ 			if (errno == EINTR)
+@@ -818,6 +830,10 @@
+ 			break;
+ 
+ 		case SIGSTOP:
++			if (minirp_is_own_stop(tracee)) {
++				signal = 0;
++				break;
++			}
+ 			/* Set EXITKILL before the initial tracee can execute any
+ 			 * instructions after its explicit stop. Descendants inherit
+ 			 * the full options installed during the first syscall stop. */
+@@ -964,6 +980,21 @@
+ 	/* Restart the tracee and stop it at the next instruction, or
+ 	 * at the next entry or exit of a system call. */
+ 	assert(tracee->restart_how != 0);
++	if (minirp_control >= 0 && minirp_cancel_epoch && !minirp_worker_member(tracee) &&
++	    tracee->minirp_epoch == minirp_cancel_epoch) {
++		if (kill(tracee->pid, SIGKILL) < 0 && errno != ESRCH)
++			_exit(EXIT_FAILURE);
++	}
++	/* The fork event may omit its child PID; let the already-entered
++	 * syscall reach its exit stop so upstream can resolve that child.
++	 * Do not allow an arbitrary guest instruction before freezing. */
++	if (minirp_freezing && tracee->pending_child)
++		tracee->restart_how = PTRACE_SYSCALL;
++	else if (minirp_freezing) {
++		tracee->minirp_held = true;
++		tracee->minirp_resume_signal = signal;
++		return false;
++	}
+ 	status = ptrace(tracee->restart_how, tracee->pid, NULL, signal);
+ 	if (status < 0)
+ 		return false; /* The process likely died in a syscall.  */
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -3366,6 +3366,10 @@
+ 	 * network namespace it believes it was given.  */
+ 	case PR_clone: {
+ 		word_t flags = peek_reg(tracee, CURRENT, SYSARG_1);
++		if (getenv("MINIRP_PROOT_CONTROL_FD") && (flags & CLONE_UNTRACED)) {
++			status = -EPERM;
++			break;
++		}
+ 		if ((flags & CLONE_NS_MASK) != 0) {
+ 			if ((flags & CLONE_NEWNS) != 0)
+ 				tracee->clone_stripped_newns = true;
+@@ -3379,6 +3383,11 @@
+ 	}
+ 
+ 	case PR_clone3: {
++		if (getenv("MINIRP_PROOT_CONTROL_FD")) {
++			/* Do not trust a concurrently mutable clone3 flag pointer. */
++			status = -ENOSYS;
++			break;
++		}
+ 		word_t args_addr = peek_reg(tracee, CURRENT, SYSARG_1);
+ 		word_t flags;
+ 

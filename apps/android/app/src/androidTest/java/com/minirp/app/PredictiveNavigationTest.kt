@@ -1,12 +1,21 @@
 package com.minirp.app
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.isDisplayed
@@ -18,6 +27,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.test.platform.app.InstrumentationRegistry
+import com.minirp.app.ui.AppRoute
+import com.minirp.app.ui.HomePresetMotion
+import com.minirp.app.ui.HomePresetSurface
+import com.minirp.app.ui.MiniRPTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -153,6 +166,50 @@ class PredictiveNavigationTest : NavigationFixture() {
     }
 
     private fun SemanticsNodeInteraction.xInRoot(): Float = fetchSemanticsNode().positionInRoot.x
+
+    @Test
+    fun homePresetContainerFadesIntoTheTitleWithoutAnOpaqueFlash() {
+        val motion = HomePresetMotion()
+        val anchor = AppRoute.HomePreset(.5f, .5f, .48f, .2f)
+        compose.runOnIdle {
+            settingsPreview = {
+                MiniRPTheme(darkTheme = false) {
+                    Box(Modifier.fillMaxSize().background(Color(0xFF4986BB)).testTag("preset-motion-surface")) {
+                        HomePresetSurface(motion, "Fixture", active = false, locked = false,
+                            openEditor = {}, onClose = { true }, onDismissed = motion::hide) {
+                            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+                        }
+                    }
+                }
+            }
+        }
+        val surface = compose.onNodeWithTag("preset-motion-surface")
+        fun sample(): Color {
+            val pixels = surface.captureToImage().toPixelMap()
+            return pixels[(pixels.width * .37f).toInt(), (pixels.height * .45f).toInt()]
+        }
+        fun difference(first: Color, second: Color) = maxOf(kotlin.math.abs(first.red - second.red),
+            kotlin.math.abs(first.green - second.green), kotlin.math.abs(first.blue - second.blue))
+        val home = sample()
+        // Hold the first expansion frame even though the overlay is already presented.
+        compose.runOnIdle { motion.show(anchor); motion.startBack() }
+        assertEquals(home, sample())
+        compose.runOnIdle { motion.cancelBack() }
+        compose.waitUntil(5_000) { motion.progress == 1f && motion.transcriptReady }
+
+        compose.runOnIdle { motion.startBack(); motion.trackBack(.5f) }
+        val middle = sample()
+        assertTrue("The expanding surface should still be visible halfway through the transition",
+            difference(home, middle) > .08f)
+        compose.runOnIdle { motion.trackBack(.95f) }
+        val nearTitle = sample()
+        assertTrue("The container must be almost transparent before reaching the title",
+            difference(home, nearTitle) < .03f)
+        // The last frame is still presented, so hiding the overlay cannot change its appearance.
+        compose.runOnIdle { motion.trackBack(1f) }
+        assertEquals(home, sample())
+        compose.runOnIdle { motion.hide() }
+    }
 
     @Test
     fun homePresetContainerFollowsBackAndRestoresOnCancel() {

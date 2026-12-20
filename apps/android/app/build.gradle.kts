@@ -6,6 +6,8 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.security.DigestInputStream
 import java.io.OutputStream
+import java.io.InputStream
+import java.util.zip.GZIPInputStream
 import java.util.HexFormat
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -56,10 +58,117 @@ if (managedStage == null) {
     tasks.named("preBuild") { dependsOn(checkBuildStorage) }
 }
 val optimizeDebug = providers.gradleProperty("minirp.optimizeDebug").orNull == "true"
-val containerRuntime = providers.gradleProperty("minirp.containerRuntime").orNull?.let(::file)
-    ?: file("../../../artifacts/container-runtime/android").takeIf { it.isDirectory }
-val containerImage = providers.gradleProperty("minirp.containerImage").orNull?.let(::file)
-    ?: file("../../../artifacts/container-image").takeIf { it.resolve("SHA256SUMS").isFile }
+val prootRuntime = providers.gradleProperty("minirp.prootRuntime").orNull?.takeIf { it.isNotBlank() }?.let(::file)
+    ?: file("../../../artifacts/proot-runtime/android").takeIf { it.resolve("ARM64_PROOT").isFile }
+val layerfsRuntime = providers.gradleProperty("minirp.layerfsRuntime").orNull?.takeIf { it.isNotBlank() }?.let(::file)
+    ?: file("../../../artifacts/layerfs-runtime/android-package").takeIf { it.resolve("ARM64_LAYERFS").isFile }
+require(prootRuntime == null || prootRuntime.resolve("ARM64_PROOT").isFile) {
+    "Use the verified Android ARM64 PRoot runtime."
+}
+require(layerfsRuntime == null || layerfsRuntime.resolve("ARM64_LAYERFS").isFile) {
+    "Use the verified Android ARM64 LayerFS runtime."
+}
+val prootProbeRuntime = providers.gradleProperty("minirp.prootProbeRuntime").orNull?.takeIf { it.isNotBlank() }?.let(::file)
+require(prootProbeRuntime == null || providers.gradleProperty("minirp.isolatedTest").orNull == "true") {
+    "The PRoot capability probe is only available in the isolated QA build."
+}
+if (prootRuntime != null) {
+    val verifyProotRuntime = tasks.register("verifyProotRuntime") {
+        val runtime = prootRuntime
+        inputs.dir(runtime)
+        inputs.file(rootProject.file("../../eng/container/guest.py"))
+        inputs.file(rootProject.file("../../eng/container/proot/worker.py"))
+        doLast {
+            fun hash(input: InputStream): String {
+                val digest = MessageDigest.getInstance("SHA-256")
+                DigestInputStream(input, digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+                return HexFormat.of().formatHex(digest.digest())
+            }
+            fun hash(file: File) = hash(file.inputStream())
+            fun readManifest(file: File): Map<String, String> {
+                val entries = linkedMapOf<String, String>()
+                file.readLines().filter { it.isNotBlank() }.forEach { line ->
+                    val fields = line.split(Regex("\\s+"), limit = 2)
+                    check(fields.size == 2 && fields[0].matches(Regex("[a-f0-9]{64}")) &&
+                        entries.put(fields[1], fields[0]) == null) { "Invalid PRoot runtime checksum." }
+                }
+                return entries
+            }
+            val entries = readManifest(runtime.resolve("SHA256SUMS"))
+            val native = "jniLibs/arm64-v8a/"
+            val requiredLibraries = setOf("libminirp_proot.so", "libminirp_proot_exec.so", "libminirp_proot_loader.so",
+                "libtalloc.so", "libandroid-shmem.so")
+                .map { native + it }.toSet()
+            val requiredAssets = setOf("assets/proot/rootfs.tar.gz", "assets/proot/image.sha256", "assets/proot/rootfs.sha256")
+            val required = requiredLibraries + requiredAssets + setOf("ROOTFS.SHA256", "WORKER.SHA256")
+            check(entries.keys.containsAll(required)) { "Incomplete Android PRoot runtime." }
+            val stagedLibraries = runtime.resolve("jniLibs").walkTopDown().filter { it.isFile }
+                .map { it.relativeTo(runtime).invariantSeparatorsPath }.toSet()
+            val stagedAssets = runtime.resolve("assets").walkTopDown().filter { it.isFile }
+                .map { it.relativeTo(runtime).invariantSeparatorsPath }.toSet()
+            check(stagedLibraries == requiredLibraries &&
+                stagedAssets.filterNot { it.startsWith("assets/licenses/") }.toSet() == requiredAssets &&
+                entries.keys == stagedLibraries + stagedAssets + setOf("ROOTFS.SHA256", "WORKER.SHA256")) {
+                "Unexpected Android PRoot runtime files."
+            }
+            entries.forEach { (name, expected) ->
+                val path = runtime.resolve(name).canonicalFile
+                check(path.toPath().startsWith(runtime.canonicalFile.toPath()) && path.isFile && hash(path) == expected) {
+                    "PRoot runtime checksum mismatch."
+                }
+            }
+            val imageHashes = readManifest(runtime.resolve("assets/proot/image.sha256"))
+            val rootHashes = readManifest(runtime.resolve("ROOTFS.SHA256"))
+            check(imageHashes.keys == setOf("kernel", "initrd.img", "root.squashfs") &&
+                rootHashes.keys == setOf("root.squashfs") && rootHashes["root.squashfs"] == imageHashes["root.squashfs"]) {
+                "PRoot root image provenance is invalid."
+            }
+            val archiveHashes = readManifest(runtime.resolve("assets/proot/rootfs.sha256"))
+            check(archiveHashes.keys == setOf("rootfs.tar") &&
+                archiveHashes["rootfs.tar"] == hash(GZIPInputStream(runtime.resolve("assets/proot/rootfs.tar.gz").inputStream()))) {
+                "PRoot root filesystem checksum mismatch."
+            }
+            val workerHashes = readManifest(runtime.resolve("WORKER.SHA256"))
+            check(workerHashes == mapOf("guest.py" to hash(rootProject.file("../../eng/container/guest.py")),
+                "worker.py" to hash(rootProject.file("../../eng/container/proot/worker.py")))) {
+                "Rebuild PRoot with current guest scripts."
+            }
+        }
+    }
+    tasks.named("preBuild") { dependsOn(verifyProotRuntime) }
+}
+if (layerfsRuntime != null) {
+    val verifyLayerfsRuntime = tasks.register("verifyLayerfsRuntime") {
+        val runtime = layerfsRuntime
+        inputs.dir(runtime)
+        doLast {
+            val entries = linkedMapOf<String, String>()
+            runtime.resolve("SHA256SUMS").readLines().filter { it.isNotBlank() }.forEach { line ->
+                val fields = line.split(Regex("\\s+"), limit = 2)
+                check(fields.size == 2 && fields[0].matches(Regex("[a-f0-9]{64}")) &&
+                    entries.put(fields[1], fields[0]) == null) { "Invalid LayerFS runtime checksum." }
+            }
+            val native = "jniLibs/arm64-v8a/"
+            val requiredLibraries = setOf(native + "libminirp_layerfs.so", native + "libminirp_layerfs_legacy.so")
+            val libraries = runtime.resolve("jniLibs").walkTopDown().filter { it.isFile }
+                .map { it.relativeTo(runtime).invariantSeparatorsPath }.toSet()
+            val licenses = runtime.resolve("assets").walkTopDown().filter { it.isFile }
+                .map { it.relativeTo(runtime).invariantSeparatorsPath }.toSet()
+            check(libraries == requiredLibraries && licenses.isNotEmpty() &&
+                licenses.all { it.startsWith("assets/licenses/") } && entries.keys == libraries + licenses) {
+                "Unexpected or incomplete Android LayerFS runtime files."
+            }
+            entries.forEach { (name, expected) ->
+                val path = runtime.resolve(name).canonicalFile
+                val digest = MessageDigest.getInstance("SHA-256")
+                check(path.toPath().startsWith(runtime.canonicalFile.toPath()) && path.isFile)
+                DigestInputStream(path.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+                check(HexFormat.of().formatHex(digest.digest()) == expected) { "LayerFS runtime checksum mismatch." }
+            }
+        }
+    }
+    tasks.named("preBuild") { dependsOn(verifyLayerfsRuntime) }
+}
 val curlRuntime = providers.gradleProperty("minirp.curlRuntime").orNull?.let(::file)
     ?: file("../../../artifacts/curl-runtime/android").takeIf { it.isDirectory }
 val ffmpegRuntime = providers.gradleProperty("minirp.ffmpegRuntime").orNull?.let(::file)
@@ -68,29 +177,12 @@ val ffmpegSourceArchive = ffmpegRuntime?.let { runtime ->
     listOf("ffmpeg-source.zip", "ffmpeg-source.tar.xz").map { runtime.resolve(it) }.firstOrNull { it.isFile }
 }
 
-abstract class StageContainerImage : Sync() {
+abstract class StageNativeLicenses : Sync() {
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
-    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestInit: RegularFileProperty
-    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestScript: RegularFileProperty
-    @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestChecksum: RegularFileProperty
-    @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestInitrd: RegularFileProperty
     @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val ffmpegSource: RegularFileProperty
 
     init {
         into(outputDirectory)
-        doFirst {
-            guestInitrd.asFile.orNull?.let { initrd ->
-                val inputs = listOf(guestInit.get().asFile, guestScript.get().asFile, initrd, initrd.resolveSibling("root.squashfs"))
-                val digest = MessageDigest.getInstance("SHA-256")
-                val hashes = inputs.map { file ->
-                    DigestInputStream(file.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
-                    HexFormat.of().formatHex(digest.digest())
-                }
-                check(guestChecksum.asFile.orNull?.readLines() == hashes) {
-                    "Rebuild the Alpine image with the current guest scripts."
-                }
-            }
-        }
         doLast {
             ffmpegSource.asFile.orNull?.let { source ->
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -104,19 +196,8 @@ abstract class StageContainerImage : Sync() {
     }
 }
 
-val stageContainerImage = tasks.register<StageContainerImage>("stageContainerImage") {
-    outputDirectory.set(layout.buildDirectory.dir("generated/container/assets"))
-    guestInit.set(rootProject.layout.projectDirectory.file("../../eng/container/init"))
-    guestScript.set(rootProject.layout.projectDirectory.file("../../eng/container/guest.py"))
-    if (containerImage != null) {
-        containerImage.resolve("guest.sha256").takeIf { it.isFile }?.let { guestChecksum.set(it) }
-        check(containerImage.resolve("HOST_FFMPEG").isFile) { "Rebuild the Alpine image without FFmpeg." }
-        guestInitrd.set(containerImage.resolve("initrd.img"))
-        from(containerImage) {
-            into("container-image")
-            include("kernel", "initrd.img", "root.squashfs", "SHA256SUMS", "MICROVM", "ROOM_VM")
-        }
-    }
+val stageNativeLicenses = tasks.register<StageNativeLicenses>("stageNativeLicenses") {
+    outputDirectory.set(layout.buildDirectory.dir("generated/native-licenses/assets"))
     if (curlRuntime != null) from(curlRuntime) {
         into("licenses")
         include("*-license.txt")
@@ -246,8 +327,8 @@ androidComponents.onVariants { variant ->
         variant.proguardFiles.add(trace.flatMap { it.rules })
     }
     variant.sources.assets?.addGeneratedSourceDirectory(buildOpenUiAssets, BuildOpenUiAssets::outputDirectory)
-    if (containerImage != null || curlRuntime != null || ffmpegRuntime != null) {
-        variant.sources.assets?.addGeneratedSourceDirectory(stageContainerImage, StageContainerImage::outputDirectory)
+    if (curlRuntime != null || ffmpegRuntime != null) {
+        variant.sources.assets?.addGeneratedSourceDirectory(stageNativeLicenses, StageNativeLicenses::outputDirectory)
     }
 }
 
@@ -260,10 +341,11 @@ android {
         // Android uses the application ID and signing key to preserve installed data on upgrade.
         applicationId = "com.minichat.app"
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        manifestPlaceholders["prootProbeEnabled"] = (prootProbeRuntime != null).toString()
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
-        versionName = "1.6.0"
+        versionCode = 35
+        versionName = "1.6.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val symbolSource = JsonSlurper().parse(file("../../../assets/branding/material-symbols-source.json")) as Map<*, *>
         testInstrumentationRunnerArguments["materialSymbols"] = (symbolSource["icons"] as List<*>).joinToString(",")
@@ -280,7 +362,6 @@ android {
     }
     androidResources {
         generateLocaleConfig = true
-        noCompress += "squashfs"
     }
     externalNativeBuild {
         cmake {
@@ -292,15 +373,31 @@ android {
     packaging {
         jniLibs {
             // The headless executable must run from the package manager's executable directory.
-            useLegacyPackaging = containerRuntime != null || curlRuntime != null || ffmpegRuntime != null
+            useLegacyPackaging = prootRuntime != null || layerfsRuntime != null || curlRuntime != null || ffmpegRuntime != null
+            // These standalone executables and their small dependency closure are
+            // already stripped and verified by their respective native builds.
+            // Preserve the byte-identical files covered by SHA256SUMS.
+            keepDebugSymbols += listOf(
+                "**/libminirp_proot.so", "**/libminirp_proot_exec.so", "**/libminirp_proot_loader.so",
+                "**/libtalloc.so", "**/libandroid-shmem.so",
+                "**/libminirp_layerfs.so", "**/libminirp_layerfs_legacy.so",
+            )
             // Older local builds may still have this generated binary in jniLibs.
             excludes += "**/libminichatcore.so"
         }
         resources { merges += "META-INF/LICENSE.md" }
     }
-    if (containerRuntime != null) sourceSets.named("main") {
-        jniLibs.directories.add(containerRuntime.resolve("jniLibs").absolutePath)
-        assets.directories.add(containerRuntime.resolve("assets").absolutePath)
+    if (prootRuntime != null) sourceSets.named("main") {
+        jniLibs.directories.add(prootRuntime.resolve("jniLibs").absolutePath)
+        assets.directories.add(prootRuntime.resolve("assets").absolutePath)
+    }
+    if (layerfsRuntime != null) sourceSets.named("main") {
+        jniLibs.directories.add(layerfsRuntime.resolve("jniLibs").absolutePath)
+        assets.directories.add(layerfsRuntime.resolve("assets").absolutePath)
+    }
+    if (prootProbeRuntime != null) sourceSets.named("debug") {
+        jniLibs.directories.add(prootProbeRuntime.resolve("jniLibs").absolutePath)
+        assets.directories.add(prootProbeRuntime.resolve("assets").absolutePath)
     }
     if (curlRuntime != null) sourceSets.named("main") { jniLibs.directories.add(curlRuntime.resolve("jniLibs").absolutePath) }
     if (ffmpegRuntime != null) sourceSets.named("main") { jniLibs.directories.add(ffmpegRuntime.resolve("jniLibs").absolutePath) }
@@ -329,12 +426,24 @@ android {
     }
 }
 
+tasks.matching { it.name == "packageDebug" }.configureEach {
+    doFirst {
+        check(prootRuntime?.resolve("ARM64_PROOT")?.isFile == true) {
+            "Android packages require the verified Android ARM64 PRoot runtime."
+        }
+        check(layerfsRuntime?.resolve("ARM64_LAYERFS")?.isFile == true) {
+            "Android packages require the verified Android ARM64 LayerFS runtime."
+        }
+    }
+}
+
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst {
-        check(containerImage?.resolve("SHA256SUMS")?.isFile == true &&
-            containerImage?.resolve("ROOM_VM")?.isFile == true &&
-            containerRuntime?.resolve("jniLibs/arm64-v8a/libminirp_qemu.so")?.isFile == true) {
-            "Release builds require the bundled x86-64 Alpine image and Android QEMU runtime."
+        check(prootRuntime?.resolve("ARM64_PROOT")?.isFile == true) {
+            "Release builds require the verified Android ARM64 PRoot runtime."
+        }
+        check(layerfsRuntime?.resolve("ARM64_LAYERFS")?.isFile == true) {
+            "Release builds require the verified Android ARM64 LayerFS runtime."
         }
         check(curlRuntime?.resolve("jniLibs/arm64-v8a/libminirp_curl.so")?.isFile == true) {
             "Release builds require the native curl runtime."

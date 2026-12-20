@@ -36,8 +36,7 @@ internal sealed partial class AgentHookJournal
 
     private static bool CanReadSessionLibrary(AgentSession session, Registration registration, string sessionId) =>
         WorkspaceIds.IsValid(sessionId) && registration.Preset == session.HookPreset() &&
-        session.HasHookSkill(AgentLibrary.Name) && HarnessExecution.Agent(sessionId, session.Name).Subject == registration.Owner &&
-        (registration.SessionLibrary == SessionLibraryView.Memory || session.CanReadSessionHistory);
+        session.HasHookSkill(AgentLibrary.Name) && HarnessExecution.Agent(sessionId, session.Name).Subject == registration.Owner;
 
     private static FlowReceipt SubscribeSessionLibrary(AgentSession session, string preset, FlowOrigin source, string mode, string sessionId)
     {

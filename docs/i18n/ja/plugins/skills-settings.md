@@ -16,6 +16,10 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 モデルツールの `names` 配列には `api.Skills.list()` の URL を指定します。プラグインのハンドラーは呼び出し時に渡された `api` を使い、許可された Skill を直接 `api.Skills.open(url)` で開きます。どちらの環境でも `api.Skills.inspect(url)` はアクセス可能な Action と Hook を名前ごとに返します。Action は引数と結果、Hook は状態の型と購読 URL を記述します。Hook を読むには、バインド済み Stub のフィールドに対して `current()` や `next()` または Flow アダプターを使います。共有文書には呼び出し元が読めるメンバーが含まれます。
 
+名前が一意の直接プロパティ（例：`api.Ripgrep`）は、`await api.Skills.open("Ripgrep")` や SkillURL から開いた場合と同じ Stub を参照します。サービスを持つ Skill では `api.Actions.stub(service)` も同じ Stub を返します。短い名前が重複する場合は完全な SkillURL を使います。
+
+反射の `kind` はメンバーの呼び出し形式を示します。通常の RPC Action は Promise、ストリーミング Action は AsyncIterable を返し、StateFlow または SharedFlow と宣言されたメンバーはそれぞれの Flow 契約に従います。`Actions.stub` などのローカル SDK ヘルパーは同期メンバーです。役割、アクティベーション、プロバイダー、権限に依存する機能は SDK で任意項目として宣言されます。使用前に `Skills.open`、`Skills.inspect` またはメンバーの有無で確認してください。`Workspace.watchShell()` は AsyncIterable を返し、許可されたバックグラウンドジョブは引き続き `Communications.subscribeFlow` で購読できます。
+
 Harness と組み込みプラグインも、公開 Action と Hook を所有する Skill で登録してバインドします。検出、文書、バインド、実行、購読では同じ登録済みの契約を使います。ホストのショートカットも同じ認可済みバインドを使います。[プラグインと Skill](foundations.md)を参照してください。
 
 <a id="skill-description"></a>

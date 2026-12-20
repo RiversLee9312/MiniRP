@@ -135,10 +135,11 @@ Nach der Veröffentlichung aktiviert der zuständige PluginAgent `Assets`, öffn
 | API | Argumente und Ergebnis |
 | --- | --- |
 | `api.Assets.url(id)` | Erzeugt synchron eine URL für eine Ressource dieses Pakets. Ungültige ID-Syntax löst einen Fehler aus. |
-| `api.Assets.open(url, options?)` | Liefert `{mimeType, length, body}`. Eine unbekannte Länge wird als `null` angegeben. `body` ist ein lesbarer WHATWG-Bytestrom mit Standard-Reader, BYOB-Reader, asynchroner Iteration und Abbruch. Der Aufrufer muss ihn konsumieren, freigeben oder abbrechen. |
+| `api.Assets.openRead(url, options?)` | Liefert `{name, mimeType, length, body, close}`. Eine unbekannte Länge wird als `null` angegeben. `body` ist ein lesbarer WHATWG-Bytestrom mit Standard-Reader, BYOB-Reader, asynchroner Iteration und Abbruch. Der Aufrufer muss ihn konsumieren, freigeben oder abbrechen. |
+| `api.Assets.openWrite(url)` | Liefert einen Standard-`WritableStream<Uint8Array>`. Schließen bestätigt den atomaren Austausch, Abbruch verwirft ihn. Unterstützt writer, pipeTo und await using. |
 | `api.Assets.read(url, options?)` | Liefert `{mimeType, bytes:Uint8Array}`. Für kleine Ressourcen mit bis zu 8 MiB geeignet. Für größere Ressourcen verwende `open`. |
 
-Agenten können eine freigegebene Asset-URL einem Skill-Werkzeug übergeben. In diesem Aufruf öffnen `api.Assets.open` und `api.Assets.read` die übergebenen Ressourcen, etwa Arbeitsbereichsanhänge und Ressourcen anderer Werkzeuge. Beim Öffnen prüft der Host die ursprüngliche Freigabe erneut. Siehe [Skills](skills-settings.md) zur Übergabe zwischen Agentenwerkzeugen.
+Agenten können eine freigegebene Asset-URL einem Skill-Werkzeug übergeben. In diesem Aufruf öffnen `api.Assets.openRead` und `api.Assets.read` die übergebenen Ressourcen, etwa Arbeitsbereichsanhänge und Ressourcen anderer Werkzeuge. Beim Öffnen prüft der Host die ursprüngliche Freigabe erneut. Siehe [Skills](skills-settings.md) zur Übergabe zwischen Agentenwerkzeugen.
 
 Agenten können freigegebene Assets in Markdown-Antworten verlinken. Beim Anklicken öffnet sich der Speicherdialog des Systems. `Link` von OpenUI unterstützt dieselben Downloads. `Image` lädt Rasterbilder wie PNG, JPEG, GIF, WebP oder AVIF. Der Lesezugriff ist auf die zugehörige Antwort oder Karte beschränkt. In der Sitzung erstellte Dateien und geteilte Dateiversionen werden mit dem Room oder Spielstand exportiert.
 
@@ -221,7 +222,7 @@ Ergänze beim Haupt-Asset `backgroundVariants` und verweise mit `square`, `lands
 | `api.Curl.run` | `http` | Nur ein deklarierter HTTP(S)-Ursprung pro Anfrage. Keine automatischen Weiterleitungen, Proxys oder lokalen Pfade. Zugangsdaten über Secrets verwenden. |
 | `api.Picker.media` | `picker` | `{type?}` mit Typ `image`, `video` oder `both`. Android nutzt die Fotoauswahl des Systems. |
 | `api.Picker.file` | `picker` | `{mimeTypes?}` unterstützt konkrete MIME-Typen und Platzhalter. Android nutzt die Dokumentauswahl des Systems, der interaktive Desktop eine Dateiauswahl. |
-| `api.Attachments.open` | Dateifreigabe im aktuellen Aufruf | `{id}` → dieselbe Stream-Struktur wie `api.Assets.open`. Nur durch Nutzerauswahl oder Anhangereignis freigegebene Dateien können geöffnet werden. MIME-Metadaten des Streams stammen aus der Auswahl oder dem Anhangereignis. |
+| `api.Attachments.open` | Dateifreigabe im aktuellen Aufruf | `{id}` → dieselbe Stream-Struktur wie `api.Assets.openRead`. Nur durch Nutzerauswahl oder Anhangereignis freigegebene Dateien können geöffnet werden. MIME-Metadaten des Streams stammen aus der Auswahl oder dem Anhangereignis. |
 
 Die Auswahl liefert `{files:[{id,name,mime}]}`. Bei Abbruch durch den Nutzer ist `files` leer. Datei-IDs sind Host-Verweise und nur in einem dafür autorisierten Aufruf verwendbar.
 

@@ -172,7 +172,7 @@ internal constructor(
                 setAgentForeground(agentForeground, agentRunProtected)
                 engine.complete(client)
                 configure()
-                command("room_reading_speed") { put("characters_per_second", state.value.readingSpeed) }
+                sendReadingSettings()
                 client.events.collect { event ->
                     // One malformed legacy snapshot must not stop delivery of settings, recovery or busy=false.
                     try {
@@ -286,8 +286,23 @@ internal constructor(
     internal fun changeReadingSpeed(speed: Int) {
         if (speed == state.value.readingSpeed) return
         mutableState.update { it.copy(readingSpeed = speed) }
-        command("room_reading_speed") { put("characters_per_second", speed) }
+        sendReadingSettings()
         persist()
+    }
+
+    internal fun changeEnsembleReadingAnimation(enabled: Boolean) {
+        if (enabled == state.value.ensembleReadingAnimation) return
+        mutableState.update { it.copy(ensembleReadingAnimation = enabled) }
+        sendReadingSettings()
+        persist()
+    }
+
+    private fun sendReadingSettings() {
+        val settings = state.value
+        command("room_reading_speed") {
+            put("characters_per_second", settings.readingSpeed)
+            put("animation_enabled", settings.ensembleReadingAnimation)
+        }
     }
 
     fun selectPreset(preset: String) {
@@ -366,6 +381,10 @@ internal constructor(
             setting.binding == "professional_mode" -> {
                 mutableState.update { it.copy(professionalMode = value == true) }
                 persist()
+                return
+            }
+            setting.binding == "ensemble_reading_animation" -> {
+                changeEnsembleReadingAnimation(value == true)
                 return
             }
             setting.binding == "fetch" -> {
@@ -473,11 +492,6 @@ internal constructor(
             if (target != null) put("target", target)
             put("mode", if (target != null) "switch" else if (replay) "replay" else if (afterReply) "reply" else "edit")
         }
-
-    internal fun generateTitle(target: BubbleTarget) = command("generate_title") {
-        put("preset", target.preset)
-        put("chat", target.room)
-    }
 
     internal fun retryStorageMigration() {
         val progress = state.value.storageMigration ?: return

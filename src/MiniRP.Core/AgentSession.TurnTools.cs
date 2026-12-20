@@ -101,7 +101,7 @@ public sealed partial class AgentSession
             "catalog" when session.bindings.Assets is not null => "minirp://assets/minirp.session/catalog",
             "research" when !checkpointBranch && session.bindings.Assets is { } assets => assets.ResearchLibrary(),
             "memory" => AgentSessionLibrary.MemoryUrl,
-            "history" when session.CanReadSessionHistory => AgentSessionLibrary.HistoryUrl,
+            "history" => AgentSessionLibrary.HistoryUrl,
             _ => throw new UnauthorizedAccessException("This session library is unavailable.")
         };
         public AgentLibraryBridge Library(AgentSkill.Turn enabled, AgentFileBridge files) => new(async (url, ct) =>
@@ -147,7 +147,7 @@ public sealed partial class AgentSession
                 }
                 return resource;
             }
-            if (url == AgentSessionLibrary.MemoryUrl || url == AgentSessionLibrary.HistoryUrl && session.CanReadSessionHistory)
+            if (url == AgentSessionLibrary.MemoryUrl || url == AgentSessionLibrary.HistoryUrl)
             {
                 var history = url == AgentSessionLibrary.HistoryUrl;
                 var view = history ? SessionLibraryView.History : SessionLibraryView.Memory;
@@ -199,8 +199,7 @@ public sealed partial class AgentSession
                     var id = url[resultPrefix.Length..];
                     if (replace || !WorkspaceIds.IsValid(id) || args.ContainsKey("string") || args.ContainsKey("blob"))
                         throw new UnauthorizedAccessException("This retained result is read-only.");
-                    var key = (session.delegatedSearch ? "_archive/public/tool/" : "_archive/tool/") + id;
-                    var text = session.Db.Get(key) ?? throw new UnauthorizedAccessException("The retained result is unavailable.");
+                    var text = session.RetainedResult(id) ?? throw new UnauthorizedAccessException("The retained result is unavailable.");
                     return StorageSession.RipgrepImage(System.Text.Encoding.UTF8.GetBytes(text), args, false, ct).Result;
                 }
                 if (enabled.AllowsLibrary && await Projection(enabled, url, ct) is not null)

@@ -100,6 +100,15 @@ public sealed class WorkspaceTransferTests
                 update = Task.Run(() =>
                 {
                     entered.Set();
+                    // The unrelated index entry describes an actual committed
+                    // preset and room, whose title can be verified on refresh.
+                    PresetLibrary.Write(root.FullName, other, new() { ["name"] = "Other" });
+                    var directory = Directory.CreateDirectory(Path.Combine(root.FullName, "conversations", other));
+                    RoomLibrary.Write(Path.Combine(directory.FullName, other + ".json"), new()
+                    {
+                        ["id"] = other, ["name"] = "Changed", ["title_source"] = "manual", ["mode"] = "character",
+                        ["blocks"] = new JsonArray(), ["messages"] = new JsonArray()
+                    });
                     index.Preset(other, "Other");
                     index.Chat(other, other, "Changed", "1");
                 });
@@ -407,6 +416,140 @@ public sealed class WorkspaceTransferTests
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => reopened.RequireScope(package.Id, WorkspaceIds.New()));
         }
         finally { root.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task SignedLegacyArchiveImportsDormantAndRetainsCheckpointAndPluginIdentity()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-legacy-transfer-");
+        try
+        {
+            var ct = TestContext.CancellationToken;
+            var source = new Workspace(Path.Combine(root.FullName, "source"));
+            source.Select(source.InitialPreset().Id, null);
+            source.Save();
+            var preset = source.PresetId;
+            var save = Path.Combine(root.FullName, "save.zip");
+            await using (var runtime = Runtime(source))
+                await new WorkspaceTransfer(source, runtime).Export("save", preset, "", "", save, ct);
+            const string plugin = "draft-legacy.plugin";
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=Portable legacy fixture", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var signer = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            using var otherKey = RSA.Create(2048);
+            using var otherSigner = new CertificateRequest("CN=Other fixture", otherKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+
+            string Archive(string name, string owner, X509Certificate2 certificate, bool damaged = false)
+            {
+                var package = Path.Combine(root.FullName, name + ".plugin");
+                using (var zip = ZipFile.Open(package, ZipArchiveMode.Create))
+                {
+                    using (var entry = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                        entry.Write(JsonValues.Serialize(new JsonObject { ["id"] = "draft-legacy", ["packageName"] = "local.minirp.plegacy",
+                            ["name"] = "Legacy fixture", ["presetId"] = owner, ["apiVersion"] = 2, ["entry"] = "index.js" }));
+                    using var script = new StreamWriter(zip.CreateEntry("index.js").Open());
+                    script.Write("throw new Error('Legacy code must stay disabled.');");
+                }
+                byte[] payload;
+                using (var zip = ZipFile.OpenRead(package)) payload = PluginSignature.Payload(zip).Bytes;
+                using (var zip = ZipFile.Open(package, ZipArchiveMode.Update))
+                {
+                    using (var signature = zip.CreateEntry(PluginSignature.EntryName).Open())
+                        signature.Write(PluginSignature.Sign(payload, certificate));
+                    if (damaged)
+                    {
+                        zip.GetEntry("index.js")!.Delete();
+                        using var script = new StreamWriter(zip.CreateEntry("index.js").Open());
+                        script.Write("altered");
+                    }
+                }
+                var archive = Path.Combine(root.FullName, name + ".zip");
+                File.Copy(save, archive);
+                using (var zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+                    zip.CreateEntryFromFile(package, "plugins/" + plugin);
+                return archive;
+            }
+
+            var invalidScope = Archive("wrong-owner", WorkspaceIds.New(), signer);
+            var invalidSignature = Archive("wrong-signature", preset, signer, true);
+            var target = new Workspace(Path.Combine(root.FullName, "target"), false);
+            await using var imported = Runtime(target);
+            var transfer = new WorkspaceTransfer(target, imported);
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => transfer.Import("save", invalidScope, ct));
+            await Assert.ThrowsAsync<CryptographicException>(() => transfer.Import("save", invalidSignature, ct));
+            Assert.IsEmpty(target.Presets());
+            var valid = Archive("valid", preset, signer);
+            await transfer.Import("save", valid, ct);
+            Assert.IsTrue(imported.HasLegacyPlugins);
+            Assert.IsTrue(imported.PresetDependenciesNeedUpgrade(preset, new()));
+            Assert.IsFalse(imported.PresetDependenciesNeedUpgrade(WorkspaceIds.New(), new()));
+            Assert.HasCount(1, imported.List());
+            var installed = Path.Combine(target.Root, "plugins", plugin);
+            var original = File.ReadAllBytes(Path.Combine(root.FullName, "valid.plugin"));
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(installed));
+            await transfer.Import("save", valid, ct);
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => transfer.Import("save", Archive("collision", preset, otherSigner), ct));
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(installed));
+            var roundtrip = Path.Combine(root.FullName, "roundtrip.zip");
+            await transfer.Export("save", preset, "", "", roundtrip, ct);
+            using (var zip = ZipFile.OpenRead(roundtrip))
+            using (var entry = zip.GetEntry("plugins/" + plugin)!.Open())
+            using (var bytes = new MemoryStream())
+            {
+                entry.CopyTo(bytes);
+                CollectionAssert.AreEqual(original, bytes.ToArray());
+            }
+            using var package = File.OpenRead(installed);
+            var identity = PluginPackage.ReadArchivedIdentity(package, null)!;
+            using var settings = MemoryDb.ReadOnly(Path.Combine(target.Root, "plugins", "data", identity.StorageKey, "settings.sqlite"));
+            var scope = PluginScope.Parse(JsonValues.ParseObject(settings.Get("host/scope")!));
+            Assert.IsTrue(scope.Allows(preset));
+            Assert.IsFalse(scope.Allows(WorkspaceIds.New()));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task OriginalLegacyContainerArchiveRetainsEveryCheckpointChunkWithDisabledPlugin()
+    {
+        var archive = Environment.GetEnvironmentVariable("MINIRP_LEGACY_CONTAINER_ARCHIVE");
+        if (string.IsNullOrWhiteSpace(archive)) Assert.Inconclusive("Set MINIRP_LEGACY_CONTAINER_ARCHIVE to the original synthetic x86 workspace save.");
+        var root = Directory.CreateTempSubdirectory("minirp-original-legacy-transfer-");
+        try
+        {
+            using var zip = ZipFile.OpenRead(archive!);
+            using var header = new StreamReader(zip.GetEntry("archive.json")!.Open());
+            var preset = JsonValues.ParseObject(header.ReadToEnd()).GetString("preset");
+            var target = new Workspace(Path.Combine(root.FullName, "target"), false);
+            await using var runtime = Runtime(target);
+            var transfer = new WorkspaceTransfer(target, runtime);
+            await transfer.Import("save", archive!, TestContext.CancellationToken);
+            Assert.IsTrue(runtime.HasLegacyPlugins);
+            Assert.IsTrue(runtime.PresetDependenciesNeedUpgrade(preset, new()));
+            Assert.HasCount(1, runtime.List());
+            var preserved = zip.Entries.Where(entry => entry.FullName.StartsWith("containers/", StringComparison.Ordinal) ||
+                entry.FullName.StartsWith("plugins/", StringComparison.Ordinal)).ToArray();
+            Assert.IsTrue(preserved.Any(entry => entry.FullName.EndsWith(".plugin", StringComparison.Ordinal)));
+            Assert.IsTrue(preserved.Any(entry => entry.FullName.StartsWith("containers/", StringComparison.Ordinal)));
+            foreach (var entry in preserved)
+            {
+                using var input = entry.Open();
+                using var expected = new MemoryStream();
+                await input.CopyToAsync(expected, TestContext.CancellationToken);
+                CollectionAssert.AreEqual(expected.ToArray(), File.ReadAllBytes(Path.Combine(target.Root, entry.FullName)));
+            }
+            var roundtrip = Path.Combine(root.FullName, "roundtrip.zip");
+            await transfer.Export("save", preset, "", "", roundtrip, TestContext.CancellationToken);
+            using var restored = ZipFile.OpenRead(roundtrip);
+            foreach (var entry in preserved)
+            {
+                using var original = entry.Open();
+                using var current = restored.GetEntry(entry.FullName)!.Open();
+                CollectionAssert.AreEqual(SHA256.HashData(original), SHA256.HashData(current));
+            }
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     [TestMethod]
@@ -876,8 +1019,15 @@ public sealed class WorkspaceTransferTests
             await AgentContainer.Restore(source.Root, preset, disk, null, ct);
             using (var file = File.OpenWrite(disk)) file.WriteByte(71);
             await AgentContainer.Checkpoint(source.Root, preset, disk, image, ct);
+            var rollbackBlock = new byte[4 * 1024 * 1024];
+            rollbackBlock[0] = 71;
+            var rollbackHash = AgentContainer.Hash(rollbackBlock);
+            await using (var compressed = new GZipStream(File.Create(AgentContainer.Blob(source.Root, preset, rollbackHash)), CompressionLevel.Fastest))
+                await compressed.WriteAsync(rollbackBlock, ct);
+            var legacy = new JsonObject { ["version"] = 2, ["image"] = new string('a', 64),
+                ["bytes"] = 512L * 1024 * 1024, ["chunks"] = new JsonObject { ["0"] = rollbackHash } };
             using (var file = File.OpenWrite(disk)) file.WriteByte(87);
-            var snapshot = await AgentContainer.Checkpoint(source.Root, preset, disk, image, ct);
+            var snapshot = await AgentContainer.Checkpoint(source.Root, preset, disk, image, ct, legacy);
             using (var db = new MemoryDb(SessionFiles.Conversation(source.ChatRoot, role)))
                 db.Write(AgentContainer.StateKey, JsonValues.Serialize(snapshot), internalWrite: true);
             source.Save();
@@ -886,8 +1036,9 @@ public sealed class WorkspaceTransferTests
             await new WorkspaceTransfer(source, runtime).Export("room", preset, source.ChatId, "", archive, ct);
             using (var zip = ZipFile.OpenRead(archive))
             {
-                var entry = zip.Entries.Single(e => e.FullName.StartsWith(AgentContainer.Storage + "/"));
-                Assert.AreEqual(AgentContainer.References(snapshot).Single(), entry.Name);
+                var entries = zip.Entries.Where(e => e.FullName.StartsWith(AgentContainer.Storage + "/")).Select(e => e.Name).ToArray();
+                CollectionAssert.AreEquivalent(AgentContainer.References(snapshot).ToArray(), entries);
+                Assert.AreEqual(2, entries.Length);
                 Assert.IsFalse(zip.Entries.Any(e => e.Name.EndsWith(".raw") || e.Name.EndsWith(".squashfs")));
                 Assert.IsLessThan(1024L * 1024, new FileInfo(archive).Length);
             }
@@ -897,7 +1048,7 @@ public sealed class WorkspaceTransferTests
             var damaged = Path.Combine(root.FullName, "missing-chunk.zip");
             File.Copy(archive, damaged);
             using (var zip = ZipFile.Open(damaged, ZipArchiveMode.Update))
-                zip.Entries.Single(entry => entry.FullName.StartsWith(AgentContainer.Storage + "/")).Delete();
+                zip.Entries.Single(entry => entry.FullName.StartsWith(AgentContainer.Storage + "/") && entry.Name == rollbackHash).Delete();
             var importer = new WorkspaceTransfer(target, plugins);
             await Assert.ThrowsExactlyAsync<InvalidDataException>(() => importer.Import("room", damaged, ct));
             Assert.IsEmpty(target.Presets());
@@ -913,8 +1064,11 @@ public sealed class WorkspaceTransferTests
             using var restored = MemoryDb.ReadOnly(SessionFiles.Conversation(target.ChatRoot, role));
             var state = JsonValues.ParseObject(restored.Get(AgentContainer.StateKey)!);
             await AgentContainer.Restore(target.Root, preset, disk, state, ct);
-            using var recovered = File.OpenRead(disk);
-            Assert.AreEqual(87, recovered.ReadByte());
+            using (var recovered = File.OpenRead(disk)) Assert.AreEqual(87, recovered.ReadByte());
+            var rollback = AgentContainer.LegacyRollback(state);
+            Assert.IsTrue(JsonNode.DeepEquals(legacy, rollback));
+            await AgentContainer.Restore(target.Root, preset, disk, rollback, ct);
+            using (var recovered = File.OpenRead(disk)) Assert.AreEqual(71, recovered.ReadByte());
         }
         finally { root.Delete(true); }
     }
@@ -1692,6 +1846,129 @@ public sealed class WorkspaceTransferTests
         finally { root.Delete(true); }
     }
 
+    [TestMethod]
+    public async Task NativeLayerFsRoomArchiveRestoresOnlyAuthorizedImmutableHistory()
+    {
+        if (Environment.GetEnvironmentVariable("MINIRP_NATIVE_CONTAINER_TEST") != "1")
+            Assert.Inconclusive("Set MINIRP_NATIVE_CONTAINER_TEST=1 with the verified LayerFS bridge.");
+        var root = Directory.CreateTempSubdirectory("minirp-layerfs-archive-");
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            var ct = timeout.Token;
+            var source = new Workspace(Path.Combine(root.FullName, "source"));
+            source.Select(source.InitialPreset().Id, null);
+            var preset = source.PresetId;
+            var room = source.ChatId;
+            var bridge = new MiniRP.Desktop.LayerFsHost(source.Root);
+            async Task<AgentContainer.LayerReference> Create(string name, AgentContainer.LayerReference? previous = null)
+            {
+                var project = previous?.Project ?? WorkspaceIds.New();
+                var branch = previous?.Branch ?? WorkspaceIds.New();
+                if (previous is null)
+                {
+                    var initial = await bridge.Invoke(preset, new()
+                        { ["op"] = "project-init", ["project"] = project, ["branch"] = branch }, ct);
+                    previous = AgentContainer.LayerReference.Read(initial);
+                }
+                var archive = Path.Combine(root.FullName, name + ".tar");
+                using (var writer = new System.Formats.Tar.TarWriter(File.Create(archive), leaveOpen: false))
+                {
+                    var directory = new System.Formats.Tar.PaxTarEntry(System.Formats.Tar.TarEntryType.Directory, ".")
+                    {
+                        Uid = 1000, Gid = 1000, Mode = (UnixFileMode)493, ModificationTime = DateTimeOffset.UnixEpoch
+                    };
+                    writer.WriteEntry(directory);
+                    var marker = new System.Formats.Tar.PaxTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "marker")
+                    {
+                        Uid = 1000, Gid = 1000, Mode = (UnixFileMode)420, ModificationTime = DateTimeOffset.UnixEpoch,
+                        DataStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(name))
+                    };
+                    writer.WriteEntry(marker);
+                }
+                var result = await bridge.Invoke(preset, new() { ["op"] = "snapshot-commit", ["project"] = project,
+                    ["branch"] = branch, ["expected"] = previous.Revision, ["input"] = archive }, ct);
+                return AgentContainer.LayerReference.Read(result);
+            }
+
+            await bridge.Invoke(preset, new() { ["op"] = "ensure" }, ct);
+            var original = await Create("visible-room");
+            var later = await Create("later-state", original);
+            var unrelated = await Create("unrelated-room");
+            var reference = AgentContainer.LayerCheckpoint(original, new string('1', 64), null);
+            reference["workspace"] = room;
+            using (var db = new MemoryDb(SessionFiles.Conversation(source.ChatRoot, "chat")))
+                db.WriteInternal((AgentContainer.StateKey, JsonValues.Serialize(reference)));
+            source.Save();
+
+            MiniRP.Desktop.PlatformHost? sourceHost = null;
+            var sourcePort = new HostPort(item => sourceHost!.Handle(item), ct);
+            await using var sourceBrowser = new MiniRP.Desktop.BrowserHost(source.Root);
+            await using var sourcePlatform = sourceHost = new(sourcePort.Reply, sourcePort.TakeBinary, sourcePort.WriteBinary,
+                sourceBrowser, source.Root);
+            await using var sourcePlugins = Runtime(source);
+            var portable = Path.Combine(root.FullName, "room.zip");
+            await new WorkspaceTransfer(source, sourcePlugins, port: sourcePort).Export("room", preset, room, "", portable, ct);
+
+            var target = new Workspace(Path.Combine(root.FullName, "target"), false);
+            var targetBridge = new MiniRP.Desktop.LayerFsHost(target.Root);
+            MiniRP.Desktop.PlatformHost? targetHost = null;
+            string? pendingRestore = null;
+            var interrupted = false;
+            var targetPort = new HostPort(item =>
+            {
+                if (!interrupted && item.GetString("kind") == "layerfs_store" && item.GetString("operation") == "restore")
+                    pendingRestore = item.GetString("id");
+                targetHost!.Handle(item);
+            }, ct);
+            await using var targetBrowser = new MiniRP.Desktop.BrowserHost(target.Root);
+            await using var targetPlatform = targetHost = new(reply =>
+            {
+                // Simulate loss of the platform acknowledgement after the actual
+                // Store merge succeeded, before Core publishes room/session files.
+                if (!interrupted && reply.GetString("id") == pendingRestore && reply.GetString("error").Length == 0)
+                {
+                    interrupted = true;
+                    targetPort.Reply(new() { ["id"] = pendingRestore, ["error"] = "Synthetic interrupted archive publication." });
+                }
+                else targetPort.Reply(reply);
+            }, targetPort.TakeBinary, targetPort.WriteBinary,
+                targetBrowser, target.Root);
+            await using var targetPlugins = Runtime(target);
+            var importer = new WorkspaceTransfer(target, targetPlugins, port: targetPort);
+            // A Store can already contain independently authorized projects.
+            // Retrying this import must not erase or overwrite any of them.
+            await targetBridge.Invoke(preset, new() { ["op"] = "ensure" }, ct);
+            var existingProject = WorkspaceIds.New();
+            var existingBranch = WorkspaceIds.New();
+            var existing = AgentContainer.LayerReference.Read(await targetBridge.Invoke(preset, new()
+                { ["op"] = "project-init", ["project"] = existingProject, ["branch"] = existingBranch }, ct));
+            await Assert.ThrowsAsync<HostPort.PlatformError>(() => importer.Import("room", portable, ct));
+            Assert.IsTrue(interrupted);
+            Assert.IsFalse(RoomLibrary.Exists(Path.Combine(target.Root, "conversations", preset, room + ".json")));
+            var committedBeforePublication = await targetBridge.Invoke(preset, new() { ["op"] = "inspect",
+                ["project"] = original.Project, ["branch"] = original.Branch }, ct);
+            Assert.AreEqual(original, AgentContainer.LayerReference.Read(committedBeforePublication));
+            await importer.Import("room", portable, ct);
+            await importer.Import("room", portable, ct);
+            var restored = await targetBridge.Invoke(preset, new() { ["op"] = "inspect",
+                ["project"] = original.Project, ["branch"] = original.Branch }, ct);
+            Assert.AreEqual(original, AgentContainer.LayerReference.Read(restored));
+            var retained = await targetBridge.Invoke(preset, new() { ["op"] = "inspect",
+                ["project"] = existingProject, ["branch"] = existingBranch }, ct);
+            Assert.AreEqual(existing, AgentContainer.LayerReference.Read(retained));
+            foreach (var excluded in new[] { later, unrelated })
+            {
+                var request = excluded.Write();
+                request["op"] = "inspect";
+                await Assert.ThrowsAsync<IOException>(() => targetBridge.Invoke(preset, request, ct));
+            }
+            var targetDb = SessionFiles.Conversation(Path.Combine(target.Root, "conversations", preset, room), "chat");
+            using var reopened = MemoryDb.ReadOnly(targetDb);
+            Assert.IsTrue(JsonNode.DeepEquals(reference, JsonValues.ParseObject(reopened.Get(AgentContainer.StateKey)!)));
+        }
+        finally { root.Delete(true); }
+    }
     private static PluginRuntime Runtime(Workspace workspace)
     {
         var runtime = new PluginRuntime(workspace.Root, new HostPort(_ => { }), _ => { },

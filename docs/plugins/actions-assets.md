@@ -61,7 +61,7 @@ return (await api.Ripgrep.replace({ ...source, edits: [edit] })).value
 
 ### 选择读取方式
 
-插件可用 `api.Text.read` 和 `api.Assets.read` 读取小文件。Agent 可用 Ripgrep 定位片段，复制文件用 `const input = await api.Assets.open(source)`，在 `try` 中执行 `await api.Assets.write(target, input.body)`，并在 `finally` 中执行 `await input.close()`。数据库记录使用 `api.Library.read`。
+首次获得文本、Markdown、日志或原始 JSON 的 AssetURL 时，先用 `api.Ripgrep.search({asset:url,pattern:keyword,limit:5,before:2,after:2})` 定位相关片段。`start/end` 是文本 UTF-16 代码单元或二进制字节的偏移，`offset/nextOffset` 用于匹配分页。需要完整读取、复制或逐块变换时再打开字节流。复制文件使用 `await using input = await api.Assets.openRead(source)`，然后 `await input.body.pipeTo(await api.Assets.openWrite(target))`。数据库记录使用 `api.Library.read` 或限定仓库、指针的 Ripgrep。
 
 
 Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`、`type`、`mimeType` 和可选的 `accessibility`。
@@ -138,10 +138,11 @@ globalThis.handlers = {
 | API | 参数与结果 |
 | --- | --- |
 | `api.Assets.url(id)` | 同步生成本包资源的 URL。ID 语法无效时抛错。 |
-| `api.Assets.open(url, options?)` | 返回 `{mimeType, length, body}`。长度未知为 `null`，`body` 为 WHATWG 可读字节流。支持默认 reader、BYOB reader、异步迭代和取消。调用方负责消费、释放或取消。 |
+| `api.Assets.openRead(url, options?)` | 返回 `{name, mimeType, length, body, close}`。长度未知为 `null`，`body` 为 WHATWG 可读字节流。支持默认 reader、BYOB reader、异步迭代和取消。使用 `await using` 或 `close()` 释放。 |
+| `api.Assets.openWrite(url)` | 返回标准 `WritableStream<Uint8Array>`。关闭提交原子替换，取消放弃改动。支持 `pipeTo`、writer 和 `await using`。 |
 | `api.Assets.read(url, options?)` | 返回 `{mimeType, bytes:Uint8Array}`。适合小资源，最多读 8 MiB。更大资源用 `open`。 |
 
-智能体可把已获授权的 Asset URL 传给技能工具。对于这种调用，`api.Assets.open` 和 `api.Assets.read` 可打开本次参数中传入的资源，包括工作区附件和来自其他工具的资源。宿主在打开时复查原始授权。智能体工具传递方式见 [技能文档](skills-settings.md)。
+智能体可把已获授权的 Asset URL 传给技能工具。对于这种调用，`api.Assets.openRead` 和 `api.Assets.read` 可打开本次参数中传入的资源，包括工作区附件和来自其他工具的资源。宿主在打开时复查原始授权。智能体工具传递方式见 [技能文档](skills-settings.md)。
 
 智能体可在 Markdown 回答里链接到已获授权的 Asset，点击后打开系统保存窗口。OpenUI 的 `Link` 支持相同的下载方式，`Image` 可以加载 PNG、JPEG、GIF、WebP、AVIF 等栅格图片。读取范围限定在对应的回复或卡片。会话自建文件和已分享的文件版本随 Room 或存档导出。
 
@@ -243,7 +244,7 @@ return await installBackgroundFile({type:"asset", href:"REPLACE_WITH_ATTACHMENT_
 | `api.Curl.run` | `http` | 每次请求仅限一个已声明的 HTTP(S) 来源。凭据请使用 Secrets API。 |
 | `api.Picker.media` | `picker` | `{type?}`，类型 `image`、`video` 或 `both`。Android 使用系统 Photo Picker。 |
 | `api.Picker.file` | `picker` | `{mimeTypes?}`，支持具体 MIME 或通配类型。Android 使用系统文档选择器，桌面交互模式使用文件选择器。 |
-| `api.Attachments.open` | 当前调用的文件授权 | `{id}` → 和 `api.Assets.open` 相同的流结构。用户选择或附件处理事件授权的文件才能打开。附件流的 MIME 元数据以 picker 或附件事件给出的类型为准。 |
+| `api.Attachments.open` | 当前调用的文件授权 | `{id}` → 和 `api.Assets.openRead` 相同的流结构。用户选择或附件处理事件授权的文件才能打开。附件流的 MIME 元数据以 picker 或附件事件给出的类型为准。 |
 
 Picker 返回 `{files:[{id,name,mime}]}`。用户取消时 `files` 为空。文件 ID 是宿主引用，只能在拿到相应授权的调用里打开。
 

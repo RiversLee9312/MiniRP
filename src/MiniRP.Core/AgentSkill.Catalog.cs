@@ -8,7 +8,7 @@ public sealed partial class AgentSkill
     private const string LibraryBulletin = """
 
         - Use api.Storage.listLibraries() to find authorized Libraries and query scopes. Pass the AssetURL from api.Storage.getLibrary(kind, scope) to api.Library.read(url) or api.Library.transform(url).
-        - Prefer Explicit Resource Management: use await using scope = await api.Library.read(url) or await using edit = await api.Library.transform(url). Read individual records with await scope.get(store,key). Call await edit.finish() only after every intended edit succeeds. Leaving the scope releases resources and rolls back unfinished edits.
+        - Prefer Explicit Resource Management: use await using scope = await api.Library.read(url) or await using edit = await api.Library.transform(url). Read individual records with await scope.get(store,key). Leaving either scope calls finish(), commits successful edits and releases resources. A failed Library operation rolls back the transaction. You can also call finish() manually.
         - Use api.Library.read for documentation Libraries. Read documentation/root for the guide and methods by name. Search large Libraries with api.Ripgrep.search({asset:url,pattern}).
         """;
 
@@ -40,14 +40,16 @@ public sealed partial class AgentSkill
             foreach (var definition in skill.tools)
             {
                 var name = definition.GetObject("function").GetString("name");
-                var target = skill.Behavior(name).Communication || skill.Name == "Communications"
-                    ? "Communications" : skill.Name;
+                var target = ProjectedOwnerName(skill.Name, skill.Behavior(name).Communication);
                 Project(target).Add(skill, name, definition!.AsObject());
             }
         }
         foreach (var (key, group) in projections) catalog.Add(key, group.Build());
         return catalog;
     }
+
+    internal static string ProjectedOwnerName(string skill, bool communication) =>
+        skill is "Communications" or "EnsembleChats" && communication ? "Communications" : skill;
 
     private void ValidateRegistration()
     {
@@ -64,6 +66,8 @@ public sealed partial class AgentSkill
         foreach (var name in names)
             if (!SkillNaming.Member(name) || !members.Add(name))
                 throw new ArgumentException($"Skill '{symbol}' has an invalid or conflicting Action or Hook: '{name}'.");
+        if (RegisteredHooks.Count() != (HookUrls?.Count ?? 0))
+            throw new ArgumentException($"Skill '{symbol}' has a Hook without a registered state contract.");
     }
 
     private sealed class Projection(string id)
@@ -86,12 +90,21 @@ public sealed partial class AgentSkill
                 : string.Join(" ", sources.Select(s => s.description));
             var instructions = string.Join("\n", sources.Select(s => s.instructions).Where(text => text.Length != 0));
             if (id == AgentLibrary.Name) description += LibraryBulletin;
+            var hooks = sources.SelectMany(source => source.RegisteredHooks).ToArray();
+            var hookOwners = sources.SelectMany(source => source.RegisteredHooks.Select(hook => (Url: hook.GetString("url"), Source: source)))
+                .ToDictionary(entry => entry.Url, entry => entry.Source, StringComparer.Ordinal);
             return new(id, description, methods, (name, args, ct) => owners[name].execute(name, args, ct),
                 Required: communications || sources.Any(s => s.required), Instructions: instructions)
             {
                 IsLibrary = id == AgentLibrary.Name,
                 PublicUrl = sources.Select(skill => skill.PublicUrl).FirstOrDefault(url => url is not null) ??
-                    (communications ? PluginRuntime.NativeSkillUrl(id) : null),
+                    (id != AgentLibrary.Name ? PluginRuntime.NativeSkillUrl(id) : null),
+                ActionUrl = PluginRuntime.HostServiceUrl(id),
+                Streams = sources.SelectMany(source => source.Streams).ToArray(),
+                HookReferences = hooks,
+                HookUrls = new SkillReflection.Members([], hooks).HookBindings(),
+                Flow = url => hookOwners.TryGetValue(url, out var owner) && owner.Visible?.Invoke() != false && owner.Flow is { } flow
+                    ? flow(url) : throw new UnauthorizedAccessException("The Hook is unavailable."),
                 DataLibrary = sources.Select(s => s.DataLibrary).SingleOrDefault(method => method is not null),
                 Embed = sources.Select(s => s.Embed).SingleOrDefault(method => method is not null),
                 Behavior = name => owners[name].Behavior(name),

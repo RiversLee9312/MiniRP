@@ -84,7 +84,10 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         return LibraryDb.ReadDocument("manifest", bytes);
     }
 
-    internal sealed record ArchiveIdentity(string Id, string PackageName, string Signer, bool Legacy);
+    internal sealed record ArchiveIdentity(string Id, string PackageName, string Signer, bool Legacy, string PresetId = "")
+    {
+        internal string StorageKey => PackageName + "." + Signer;
+    }
 
     // An incompatible archive can reserve its installed identity without loading its code.
     internal static ArchiveIdentity? ReadArchivedIdentity(Stream stream, Func<byte[], byte[], string>? platformVerifier)
@@ -101,7 +104,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         var id = Identifier(manifest.GetString("id"));
         if (id is "base" or "licenses") throw new InvalidDataException("This plugin identifier is reserved.");
         return new(id, PackageIdentifier(manifest.GetString("packageName")), signer,
-            entry.FullName == "manifest.json" || UsesLegacySkillContract(manifest));
+            entry.FullName == "manifest.json" || UsesLegacySkillContract(manifest), manifest.GetString("presetId"));
     }
 
     private static bool UsesLegacySkillContract(JsonObject manifest) =>
@@ -343,6 +346,9 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
                 var address = PluginActions.Parse(changeEvent);
                 if (!PluginActions.DeclaresEvent(manifest, address) || !changeSources.Add(address.Id))
                     throw new InvalidDataException("A listenable Asset needs a unique event source declared by its own plugin.");
+                var hook = PluginSkillExports.HookSpec(manifest, address.Id)!;
+                if (!JsonNode.DeepEquals(PluginRpc.HookData(hook), PluginRpc.AssetChangedEventSchema))
+                    throw new InvalidDataException("A listenable Asset must export a HookField<AssetChangedEvent>.");
             }
             if (access is not ("private" or "protected" or "public") || !MimeType(mime) ||
                 !assets.TryAdd(id, new(id, kind, mime, access, path, handler, asset.GetBoolean("writable"), variants, changeEvent)))

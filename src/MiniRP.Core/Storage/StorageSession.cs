@@ -161,31 +161,48 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         }
         if (method.StartsWith("library.", StringComparison.Ordinal))
         {
-            var file = Resolve(url, ResourceAccess.Read);
-            var flush = method == "library.commit" && file.Database?.IsWriting == true;
-            var result = await Library(method[8..], file, args, ct);
-            if (flush && file.Remote is { } remote)
+            var operation = method[8..];
+            var closeAfter = operation is ("commit" or "abort") && args.GetBoolean("close");
+            // A terminal request may release its own transaction after a grant
+            // is revoked, but must never open or release an unrelated handle.
+            var file = closeAfter ? handles.GetValueOrDefault(url) ??
+                throw new UnauthorizedAccessException("Open the library first.") : Resolve(url, ResourceAccess.Read);
+            if (closeAfter)
+                (file.Database ?? throw new InvalidOperationException("Open the library first.")).RequireInvocation(args, operation);
+            try
             {
-                try
+                if (closeAfter) Check(file, ResourceAccess.Read);
+                var flush = operation == "commit" && file.Database?.IsWriting == true;
+                var result = await Library(operation, file, args, ct);
+                if (flush && file.Remote is { } remote)
                 {
-                    // Close SQLite before streaming the committed file. This also
-                    // checkpoints any WAL and releases its write handle on Windows.
-                    var invocation = file.Database!.Invocation;
-                    file.Database!.Dispose();
-                    file.Database = null;
-                    await remote.Save(file.File.Path, ct);
-                    LibraryChanges.Publish(remote.LockPath);
-                    file.Database = new LibraryDb(file.File.Path, writable: true) { Invocation = invocation };
+                    try
+                    {
+                        // Checkpoint before streaming the committed file. A combined
+                        // terminal request needs no new SQLite connection afterwards.
+                        var invocation = file.Database!.Invocation;
+                        CloseLibrary(file);
+                        await remote.Save(file.File.Path, ct);
+                        LibraryChanges.Publish(remote.LockPath);
+                        if (!closeAfter)
+                            file.Database = new LibraryDb(file.File.Path, writable: true) { Invocation = invocation };
+                    }
+                    catch
+                    {
+                        // Never expose an uncommitted local snapshot after a guest conflict.
+                        handles.Remove(url);
+                        file.Dispose();
+                        throw;
+                    }
                 }
-                catch
-                {
-                    // Never expose an uncommitted local snapshot after a guest conflict.
-                    handles.Remove(url);
-                    file.Dispose();
-                    throw;
-                }
+                return closeAfter ? LibraryDb.ClosedInvocationResult(result) : result;
             }
-            return result;
+            catch
+            {
+                if (closeAfter) try { CloseLibrary(file); } catch { }
+                throw;
+            }
+            finally { if (closeAfter) CloseLibrary(file); }
         }
         var opened = Resolve(url, ResourceAccess.Write);
         if (opened.Managed is not null) throw new UnauthorizedAccessException("Use a Library transaction.");
@@ -225,6 +242,14 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
             try
             {
                 var schema = database.DescribeInvocation(args.GetString("scope"));
+                if (args.GetBoolean("begin"))
+                {
+                    var begin = database.InvocationBeginArguments(schema, args.GetString("url"));
+                    database.RequireInvocation(begin, "begin");
+                    Check(opened, begin.GetString("mode") == "readwrite" ? ResourceAccess.Read | ResourceAccess.Write : ResourceAccess.Read);
+                    Transaction("begin", database, begin, ct, opened);
+                    schema["begun"] = true;
+                }
                 opened.Database = database;
                 return schema;
             }
@@ -233,8 +258,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         opened.Database?.RequireInvocation(args, method);
         if (method == "close")
         {
-            opened.Database?.Dispose();
-            opened.Database = null;
+            CloseLibrary(opened);
             return null;
         }
         var db = opened.Database ?? throw new InvalidOperationException("Open the library first.");
@@ -251,6 +275,13 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
             finally { db.Invocation?.End(); }
         }
         return Transaction(method, db, args, ct, opened);
+    }
+
+    private static void CloseLibrary(OpenFile opened)
+    {
+        var database = opened.Database;
+        opened.Database = null;
+        database?.Dispose();
     }
 
     internal async Task<JsonNode?> Snapshot(string method, JsonObject args, Func<string, AssetContent> resolve,
@@ -276,6 +307,14 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
                 ct.ThrowIfCancellationRequested();
                 Recheck();
                 var schema = library.DescribeInvocation(args.GetString("scope"));
+                if (args.GetBoolean("begin"))
+                {
+                    var begin = library.InvocationBeginArguments(schema, url);
+                    Recheck();
+                    library.RequireInvocation(begin, "begin");
+                    Transaction("begin", library, begin, ct, null);
+                    schema["begun"] = true;
+                }
                 snapshots.Add(url, library);
                 return schema;
             }
@@ -294,7 +333,21 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
             db.Dispose();
             throw;
         }
-        return Transaction(method, db, args, ct, null);
+        var closeAfter = method is ("commit" or "abort") && args.GetBoolean("close");
+        try
+        {
+            var result = Transaction(method, db, args, ct, null);
+            return closeAfter ? LibraryDb.ClosedInvocationResult(result) : result;
+        }
+        catch
+        {
+            if (closeAfter && snapshots.Remove(url)) try { db.Dispose(); } catch { }
+            throw;
+        }
+        finally
+        {
+            if (closeAfter && snapshots.Remove(url)) db.Dispose();
+        }
 
         void Recheck()
         {
@@ -315,7 +368,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
                     if (opened?.Managed is not null && args.GetString("mode") == "versionchange")
                         throw new UnauthorizedAccessException("The host manages this schema.");
                     db.Begin(args.GetArray("stores").Select(s => JsonValues.GetText(s)), args.GetString("mode"), args.GetInt32("version"),
-                        allowEmpty: db.InvocationScope is not null);
+                        allowEmpty: db.InvocationScope is not null, ct: ct);
                     db.Invocation?.Start();
                     break;
                 case "upgrade":

@@ -1,0 +1,86 @@
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -342,6 +342,11 @@
+ 	{ PR_chroot,		FILTER_SYSEXIT },
+ 	{ PR_clone,		0 },
+ 	{ PR_clone3,		0 },
++	{ PR_kill,		0 },
++	{ PR_tkill,		0 },
++	{ PR_tgkill,		0 },
++	{ PR_rt_sigqueueinfo,		0 },
++	{ PR_rt_tgsigqueueinfo,		0 },
+ 	{ PR_connect,		0 },
+ 	{ PR_creat,		0 },
+ 	{ PR_recvfrom,		0 },
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -2595,6 +2595,38 @@
+ 	(void) set_sysarg_path(tracee, "/dev/null", reg);
+ }
+ 
++/* The MiniRP worker owns only this tracer's live process tree.
++ * A positive PID must still be tracked. A guest process group may be
++ * signaled only if it belongs to that tree, excluding the tracer's group.
++ * The supervisor starts every worker in a distinct session. This scopes
++ * ordinary guest signaling; it is not a kernel-enforced UID boundary. */
++static bool minirp_live_tracee(pid_t pid)
++{
++	const Tracee *candidate;
++	if (pid <= 0)
++		return false;
++	for (candidate = get_first_tracee(); candidate; candidate = LIST_NEXT(candidate, link)) {
++		if (!candidate->terminated && candidate->pid == pid)
++			return true;
++	}
++	return false;
++}
++
++static bool minirp_signal_group(const Tracee *tracee, pid_t target)
++{
++	const Tracee *candidate;
++	if (target == -1 || target == INT_MIN)
++		return false;
++	pid_t group = target == 0 ? getpgid(tracee->pid) : -target;
++	if (group <= 0 || group == getpgrp())
++		return false;
++	for (candidate = get_first_tracee(); candidate; candidate = LIST_NEXT(candidate, link)) {
++		if (!candidate->terminated && getpgid(candidate->pid) == group)
++			return true;
++	}
++	return false;
++}
++
+ /**
+  * Translate the input arguments of the current @tracee's syscall in the
+  * @tracee->pid process area. This function sets @tracee->status to
+@@ -2671,6 +2703,30 @@
+ 			break;
+ 		}
+ 		status = translate_execve_enter(tracee);
++		break;
++
++	case PR_kill: {
++		pid_t target = (pid_t) peek_reg(tracee, CURRENT, SYSARG_1);
++		if (target > 0)
++			status = minirp_live_tracee(target) ? 0 : -EPERM;
++		else if (target == -1 || target == INT_MIN)
++			status = -EPERM;
++		else
++			status = minirp_signal_group(tracee, target) ? 0 : -ESRCH;
++		break;
++	}
++
++	case PR_tkill:
++	case PR_rt_sigqueueinfo:
++		status = minirp_live_tracee((pid_t) peek_reg(tracee, CURRENT, SYSARG_1)) ?
++			0 : -EPERM;
++		break;
++
++	case PR_tgkill:
++	case PR_rt_tgsigqueueinfo:
++		status = minirp_live_tracee((pid_t) peek_reg(tracee, CURRENT, SYSARG_1)) &&
++			minirp_live_tracee((pid_t) peek_reg(tracee, CURRENT, SYSARG_2)) ?
++			0 : -EPERM;
+ 		break;
+ 
+ 	case PR_ptrace:

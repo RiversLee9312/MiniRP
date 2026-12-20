@@ -8,6 +8,13 @@ public sealed partial class Engine
     {
         AuthorizePluginCommand(command);
         var input = command.Input;
+        if (command.Name == "_workspace_shutdown")
+        {
+            if (input.ContainsKey("_plugin") || command.WebClient is not null) throw new UnauthorizedAccessException();
+            await Task.WhenAll(containers.PrepareShutdown(token), presetContainers.PrepareShutdown(token));
+            Emit(new() { ["kind"] = "workspace_closed", ["request"] = command.Request });
+            return;
+        }
         if (await ExecuteExtensionCommand(input, token)) return;
         if (TryRunHostCommand(command.Name, input) || await TryNavigateWorkspace(command.Name, input, token)) return;
         await PrepareMessageConversation(command, token);
@@ -48,10 +55,6 @@ public sealed partial class Engine
             case "system_message": SendSystemMessage(input); break;
             case "branch": await OpenConversationBranch(input, token); break;
             case "memory": ReadConversationMemory(input); break;
-            case "generate_title":
-                RequireActiveChat(input);
-                QueueTitleRequest();
-                break;
             case "set_chat_avatar":
                 RequireActiveChat(input);
                 var room = Workspace;
@@ -62,7 +65,6 @@ public sealed partial class Engine
                 break;
             case "rename":
                 RequireActiveChat(input);
-                roomAgentMail?.CancelTitle();
                 await UpdateRoomTitle(Workspace, input.GetString("name"), "manual", replaceManual: true, token);
                 break;
             case "set_world_date" when input.GetString("_plugin").Length > 0: SetPluginWorldDate(input); break;

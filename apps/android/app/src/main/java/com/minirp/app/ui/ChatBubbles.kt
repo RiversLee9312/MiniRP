@@ -226,7 +226,7 @@ private fun BubblePanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChatAvatar(model, state.preset, state.chatId, chat.id, chat.avatar, chat.name, size = 32.dp)
                 Spacer(Modifier.width(10.dp))
-                Text(chat.name, Modifier.weight(1f).semantics { heading() }, maxLines = 1,
+                Text(chat.name.ifBlank { stringResource(R.string.new_chat) }, Modifier.weight(1f).semantics { heading() }, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                 BubbleJump(history, !following, chat.unread > 0)
                 if (open != null) IconButton({ open(chat.id) }, enabled = active) { Symbol("open_in_full", stringResource(R.string.bubble_open_chat)) }
@@ -239,7 +239,7 @@ private fun BubblePanel(
                         FilterChip(other.id == selected, { select(other.id) }, enabled = active, leadingIcon = {
                             ChatAvatar(model, state.preset, state.chatId, other.id, other.avatar, other.name, size = 18.dp)
                         }, label = {
-                            Text(other.name, Modifier.widthIn(max = 160.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(other.name.ifBlank { stringResource(R.string.new_chat) }, Modifier.widthIn(max = 160.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (other.unread > 0) Badge { Text(other.unread.toString()) }
                         })
                     }

@@ -156,7 +156,6 @@
     <string name="reset">Ponastavi</string>
     <string name="search_agent">Iskanje</string>
     <string name="fetch_agent">Podagent brskalnika</string>
-    <string name="title_model">Ustvarjanje naslovov</string>
     <string name="model_help_title">Kaj je to?</string>
     <string name="model_help_intro">Vprašajte o kateri koli nastavitvi modelov. Ta klepet je začasen.</string>
     <string name="model_help_no_model">Za postavljanje vprašanj izberite privzeti model klepeta.</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">Prejšnja veja</string>
     <string name="next_branch">Naslednja veja</string>
     <string name="branch_position">Veja %1$d od %2$d</string>
+    <string name="branch_title">Veja iz %1$s</string>
     <string name="branch_chat">Razveji od tu</string>
-    <string name="generate_title">Ustvari naslov</string>
     <string name="protocol">Protokol</string>
     <string name="agent_models">Modeli agentov</string>
     <string name="available_models">Modeli, ki so na voljo</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">Ni izbranega klepeta</string>
     <string name="copilot_no_location">Ni aktivne lokacije</string>
     <string name="copilot_replying">Copilot odgovarja…</string>
+    <string name="ensemble_reading_animation">Animacija branja v skupinskem načinu</string>
     <string name="room_reading_speed">Hitrost branja</string>
     <string name="room_reading_sample">Luči na postaji utripajo, ko tiho pripelje vlak.</string>
     <string name="copilot_selecting_chat">Copilot izbira klepet…</string>

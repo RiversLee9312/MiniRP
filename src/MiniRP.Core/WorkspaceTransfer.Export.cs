@@ -14,9 +14,12 @@ internal sealed partial class WorkspaceTransfer
         var config = PresetLibrary.Read(workspace.Root, preset);
         config["id"] = preset;
         var bundle = kind == "room" ? [] : plugins.PresetPlugins(preset, config, workspace.Root);
+        var blocked = kind == "room" ? [] : plugins.PresetLegacyPlugins(preset, config, workspace.Root);
         var legacy = new JsonObject();
         foreach (var package in bundle.Where(plugin => plugin.PresetId.Length == 0))
             legacy[package.Id] = package.Signer;
+        foreach (var (_, identity) in blocked.Where(item => item.Value.PresetId.Length == 0))
+            legacy[identity.Id] = identity.Signer;
         config.Remove(PluginRuntime.LegacyOwners);
         if (legacy.Count > 0) config[PluginRuntime.LegacyOwners] = legacy;
         var contents = new Contents(preset);
@@ -25,6 +28,7 @@ internal sealed partial class WorkspaceTransfer
         File.WriteAllText(configPath, JsonValues.Serialize(config));
         sources.Add($"presets/{preset}.json", configPath);
         foreach (var package in bundle) sources.Add($"plugins/{package.Id}.plugin", package.ArchivePath);
+        foreach (var (path, identity) in blocked) sources.Add($"plugins/{identity.Id}.plugin", path);
         // Keep the transfer format portable, but never export the rollback copy.
         foreach (var (id, record) in new PresetKnowledge(workspace.Root, preset).Records(ct))
         {
@@ -134,6 +138,16 @@ internal sealed partial class WorkspaceTransfer
                 throw new InvalidDataException("A required agent-owned Asset is missing from the workspace.");
         }
 
+        if (kind is "save" or "room") ExportMigrationMaps(workspace.Root, stage.Path, contents, kind == "save", sources);
+        if (contents.LayerRoots.Count != 0)
+        {
+            if (port is null) throw new IOException("LayerFS archive support is unavailable.");
+            var store = new AgentContainer.LayerStore(port, preset);
+            await store.Archive("backup", stage.Path, preset, contents.LayerRoots, ct);
+            await store.Archive("verify-backup", stage.Path, preset, contents.LayerRoots, ct);
+            var path = $"layerfs/{preset}/store.tar";
+            sources.Add(path, Path.Combine(stage.Path, "layerfs", preset, "store.tar"));
+        }
         await WriteArchive(output, kind, preset, room, sources.Files, sources.Expanded, ct);
     }
 
@@ -186,12 +200,14 @@ internal sealed partial class WorkspaceTransfer
             ct.ThrowIfCancellationRequested();
             EnsureUnlinked(path, root);
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-            if (path.EndsWith(".sqlite", StringComparison.Ordinal))
+            if (path.EndsWith(".sqlite", StringComparison.Ordinal) || Path.GetFileName(path) == RoomFacts.FileName)
             {
                 var snapshot = Path.Combine(stagePath, JsonValues.NewId() + ".sqlite");
                 using (var db = MemoryDb.ReadOnly(path)) db.Snapshot(snapshot);
                 Add(relative, snapshot);
-                if (!relative.StartsWith("plugins/", StringComparison.Ordinal))
+                if (Path.GetFileName(path) == RoomFacts.FileName)
+                    foreach (var (_, record) in RoomFacts.Records(snapshot, ct)) contents.Collect(record);
+                else if (!relative.StartsWith("plugins/", StringComparison.Ordinal))
                     ReadSessionReferences(snapshot, contents, ct);
             }
             else

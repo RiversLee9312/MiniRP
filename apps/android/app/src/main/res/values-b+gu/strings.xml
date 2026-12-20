@@ -156,7 +156,6 @@
     <string name="reset">મૂળ સ્થિતિમાં લાવો</string>
     <string name="search_agent">શોધ</string>
     <string name="fetch_agent">બ્રાઉઝર ઉપ-એજન્ટ</string>
-    <string name="title_model">શીર્ષક બનાવવું</string>
     <string name="model_help_title">આ શું છે?</string>
     <string name="model_help_intro">મોડેલની કોઈપણ સેટિંગ વિશે પૂછો. આ ચેટ કામચલાઉ છે.</string>
     <string name="model_help_no_model">પ્રશ્નો પૂછવા માટે ડિફૉલ્ટ ચેટ મોડેલ પસંદ કરો.</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">પાછલી શાખા</string>
     <string name="next_branch">આગલી શાખા</string>
     <string name="branch_position">%2$d માંથી શાખા %1$d</string>
+    <string name="branch_title">%1$sની શાખા</string>
     <string name="branch_chat">અહીંથી નવી શાખા બનાવો</string>
-    <string name="generate_title">શીર્ષક બનાવો</string>
     <string name="protocol">પ્રોટોકૉલ</string>
     <string name="agent_models">એજન્ટનાં મૉડલ</string>
     <string name="available_models">ઉપલબ્ધ મૉડલ</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">કોઈ ચેટ પસંદ નથી</string>
     <string name="copilot_no_location">કોઈ સક્રિય સ્થાન નથી</string>
     <string name="copilot_replying">Copilot જવાબ આપી રહ્યું છે…</string>
+    <string name="ensemble_reading_animation">જૂથ મોડમાં વાંચન એનિમેશન</string>
     <string name="room_reading_speed">વાંચવાની ગતિ</string>
     <string name="room_reading_sample">એક શાંત ટ્રેન આવી પહોંચે છે ત્યારે સ્ટેશનની લાઇટ ઝબકે છે.</string>
     <string name="copilot_selecting_chat">Copilot ચેટ પસંદ કરી રહ્યું છે…</string>

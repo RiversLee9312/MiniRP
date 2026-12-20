@@ -131,7 +131,6 @@
     <string name="reset">รีเซ็ต</string>
     <string name="search_agent">ค้นหา</string>
     <string name="fetch_agent">เอเจนต์ย่อยของเบราว์เซอร์</string>
-    <string name="title_model">การสร้างชื่อเรื่อง</string>
     <string name="model_help_title">นี่คืออะไร</string>
     <string name="model_help_intro">ถามเกี่ยวกับการตั้งค่าโมเดลได้ทุกอย่าง แชทนี้เป็นแชทชั่วคราว</string>
     <string name="model_help_no_model">เลือกโมเดลแชทเริ่มต้นเพื่อถามคำถาม</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">สาขาก่อนหน้า</string>
     <string name="next_branch">สาขาถัดไป</string>
     <string name="branch_position">สาขาที่ %1$d จาก %2$d</string>
+    <string name="branch_title">สาขาจาก %1$s</string>
     <string name="branch_chat">แยกสาขาจากที่นี่</string>
-    <string name="generate_title">สร้างชื่อเรื่อง</string>
     <string name="protocol">โปรโตคอล</string>
     <string name="agent_models">โมเดลเอเจนต์</string>
     <string name="available_models">โมเดลที่พร้อมใช้งาน</string>
@@ -275,6 +274,7 @@
     <string name="copilot_no_scene">ยังไม่ได้เลือกแชท</string>
     <string name="copilot_no_location">ไม่มีตำแหน่งปัจจุบัน</string>
     <string name="copilot_replying">Copilot กำลังตอบ…</string>
+    <string name="ensemble_reading_animation">แอนิเมชันการอ่านในโหมดกลุ่ม</string>
     <string name="room_reading_speed">ความเร็วในการอ่าน</string>
     <string name="room_reading_sample">ไฟสถานีกะพริบขณะที่รถไฟแล่นเข้ามาอย่างเงียบ ๆ</string>
     <string name="copilot_selecting_chat">Copilot กำลังเลือกแชท…</string>

@@ -11,8 +11,35 @@ switch (args)
     case ["export", var library, var source]:
         LibrarySource.Export(library, source);
         break;
+    case ["verify-container-rollback", var workspace, var preset, var room]:
+        await Recover(workspace, preset, room, null);
+        Console.WriteLine("Verified pre-ARM64 workspace checkpoint.");
+        break;
+    case ["recover-container-rollback", var workspace, var preset, var room, var destination]:
+        await Recover(workspace, preset, room, destination);
+        Console.WriteLine("Created verified workspace recovery copy.");
+        break;
+    case ["export-container-original", var workspace, var preset, var room, var destination]:
+        using (var cancel = new CancellationTokenSource())
+        {
+            ConsoleCancelEventHandler handler = (_, args) => { args.Cancel = true; cancel.Cancel(); };
+            Console.CancelKeyPress += handler;
+            try { await ContainerRecovery.ExportOriginal(workspace, preset, room, destination, cancel.Token); }
+            finally { Console.CancelKeyPress -= handler; }
+        }
+        Console.WriteLine("Exported verified original workspace disk for offline recovery.");
+        break;
     default:
-        throw new ArgumentException("Expected build|verify <repository> or compile <source.jsonl> <output.library> or export <input.library> <new.jsonl>.");
+        throw new ArgumentException("Expected build|verify <repository>, compile <source.jsonl> <output.library>, export <input.library> <new.jsonl>, verify-container-rollback <workspace> <preset> <room|preset> or recover-container-rollback <workspace> <preset> <room|preset> <new-workspace> or export-container-original <workspace> <preset> <room|preset> <new-directory>.");
+}
+
+static async Task Recover(string workspace, string preset, string room, string? destination)
+{
+    using var cancel = new CancellationTokenSource();
+    ConsoleCancelEventHandler handler = (_, args) => { args.Cancel = true; cancel.Cancel(); };
+    Console.CancelKeyPress += handler;
+    try { await ContainerRecovery.Run(workspace, preset, room, destination, cancel.Token); }
+    finally { Console.CancelKeyPress -= handler; }
 }
 
 static void Build(string root, bool verify)
@@ -53,6 +80,13 @@ static void Build(string root, bool verify)
                 }
             }
             generated.Add(path);
+        }
+        // Older checkouts generated this one retired built-in Agent template.
+        // Keep the stale-output check for every other fixture and asset.
+        if (!verify && area == "src/MiniRP.Core/BasePlugin")
+        {
+            var retired = Path.Combine(output, "agents", "title.library");
+            if (!generated.Contains(retired)) File.Delete(retired);
         }
         // Never let a deleted fixture or example asset silently enter a signed package.
         if (Directory.Exists(output))

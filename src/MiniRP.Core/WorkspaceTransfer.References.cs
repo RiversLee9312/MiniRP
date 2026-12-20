@@ -25,7 +25,7 @@ internal sealed partial class WorkspaceTransfer
     }
 
     internal static async Task PublishPresetFork(Workspace workspace, string versionRoot, JsonObject config,
-        JsonArray blocks, JsonObject? draft, CancellationToken ct)
+        JsonArray blocks, JsonObject? draft, CancellationToken ct, HostPort? port = null)
     {
         ct.ThrowIfCancellationRequested();
         var target = WorkspaceIds.Require(config.GetString("id"));
@@ -58,6 +58,14 @@ internal sealed partial class WorkspaceTransfer
             File.Copy(source, snapshot);
             await AgentContainer.ValidateChunk(snapshot, hash, ct, size);
             stage.Include(snapshot);
+        }
+        if (contents.LayerRoots.Count != 0)
+        {
+            if (port is null) throw new IOException("LayerFS branch transfer is unavailable.");
+            var source = new AgentContainer.LayerStore(port, workspace.PresetId);
+            await source.Archive("backup", stage.Path, workspace.PresetId, contents.LayerRoots, ct);
+            await source.Archive("verify-backup", stage.Path, workspace.PresetId, contents.LayerRoots, ct);
+            await new AgentContainer.LayerStore(port, target).Archive("restore", stage.Path, workspace.PresetId, contents.LayerRoots, ct);
         }
         var research = new ResearchLibrary(workspace.Root, workspace.PresetId);
         var targetResearch = new ResearchLibrary(stage.Path, target);
@@ -108,7 +116,7 @@ internal sealed partial class WorkspaceTransfer
             var kind = path.EndsWith(".sqlite", StringComparison.Ordinal) ? "sqlite" :
                 Path.GetFileName(path);
             if (!scanned.Add((kind, layout.Fingerprint))) return;
-            if (kind != "sqlite")
+            if (kind != "sqlite" && kind != RoomFacts.FileName)
             {
                 using var snapshot = new MemoryStream(checked((int)layout.Length));
                 await VersionBlocks.RestoreAsync(storage, layout, snapshot, ct, verified);
@@ -124,7 +132,9 @@ internal sealed partial class WorkspaceTransfer
             {
                 await using (var output = File.Create(temp, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
                     await VersionBlocks.RestoreAsync(storage, layout, output, ct, verified);
-                ReadSessionReferences(temp, contents, ct);
+                if (kind == RoomFacts.FileName)
+                    foreach (var (_, record) in RoomFacts.Records(temp, ct)) contents.Collect(record);
+                else ReadSessionReferences(temp, contents, ct);
             }
             finally { File.Delete(temp); }
         }
@@ -134,8 +144,13 @@ internal sealed partial class WorkspaceTransfer
     {
         if (db.Get(AgentContainer.StateKey) is not { } stored) return;
         var state = JsonValues.ParseObject(stored);
-        var size = AgentContainer.BlockSize(state);
-        foreach (var hash in AgentContainer.References(state))
+        if (AgentContainer.IsLayerCheckpoint(state))
+        {
+            contents.LayerRoots.Add(AgentContainer.LayerState(state));
+            if (AgentContainer.OriginalLayerDisk(state) is { } original) AddLegacyDisk(contents, original);
+        }
+        else AddLegacyDisk(contents, state);
+        foreach (var (hash, size) in AgentContainer.ChunkReferences(state))
         {
             if (contents.ContainerChunks.TryGetValue(hash, out var previous) && previous != size)
                 throw new InvalidDataException("Conflicting workspace block sizes.");
@@ -155,7 +170,10 @@ internal sealed partial class WorkspaceTransfer
         public HashSet<string> Rooms { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, HashSet<string>> Children { get; } = new(StringComparer.Ordinal);
         public HashSet<string> Versions { get; } = new(StringComparer.Ordinal);
+        public List<string> VersionOrder { get; } = [];
         public HashSet<string> Attachments { get; } = new(StringComparer.Ordinal);
+        public HashSet<AgentContainer.LayerReference> LayerRoots { get; } = [];
+        public Dictionary<string, JsonObject> LegacyDisks { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, int> ContainerChunks { get; } = new(StringComparer.Ordinal);
         public HashSet<string> ResearchBlobs { get; } = new(StringComparer.Ordinal);
 
@@ -218,7 +236,7 @@ internal sealed partial class WorkspaceTransfer
                 foreach (var child in array) Collect(child);
             if (node is not JsonObject record) return;
             var version = record.GetString("version");
-            if (Id(version)) Versions.Add(version);
+            if (Id(version) && Versions.Add(version)) VersionOrder.Add(version);
             foreach (var file in record.GetArray("attachments"))
                 if (!MessageAttachments.IsQuote(file)) AddAttachment(file.GetString("id"));
             foreach (var (url, reference) in record.GetObject("asset_links"))

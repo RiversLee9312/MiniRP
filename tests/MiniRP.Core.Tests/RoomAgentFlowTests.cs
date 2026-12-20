@@ -19,8 +19,8 @@ public sealed class RoomAgentFlowTests
     [DataRow(true)]
     public async Task EnsembleTurnsUseChatMembershipAndSeparateCharacterSessions(bool changeModelWhileHidden)
     {
-        static string SystemPrompt(JsonObject request) => JsonValues.ParseObject(request.GetString("body"))
-            .GetArray("messages").First(message => message.GetString("role") == "system").GetString("content");
+        static string SystemPrompt(JsonObject request) => string.Join("\n", JsonValues.ParseObject(request.GetString("body"))
+            .GetArray("messages").Where(message => message.GetString("role") == "system").Select(message => message.GetString("content")));
         static bool IsCharacter(JsonObject request, string name) =>
             SystemPrompt(request).Contains("Your character is " + name + ".", StringComparison.Ordinal);
 
@@ -135,7 +135,7 @@ public sealed class RoomAgentFlowTests
         var denied = await NextModel(engine, scripts);
         StringAssert.Contains(denied.GetString("body"), "not a member");
         var messages = JsonValues.ParseObject(bryn.GetString("body")).GetArray("messages");
-        StringAssert.Contains(messages[0].GetString("content"), "Your character is Bryn");
+        StringAssert.Contains(SystemPrompt(bryn), "Your character is Bryn");
         Assert.IsFalse(messages.Any(message => message.GetString("content").Contains("Ada reported in.", StringComparison.Ordinal)));
         ReplyTool(engine, bryn, "chatSend", new() { ["chat"] = labId, ["text"] = "Lab note." });
         var brynFinal = await NextModel(engine, scripts);

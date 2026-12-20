@@ -45,7 +45,7 @@ internal sealed class FileLease : IDisposable
 
     internal FileLease(string file, bool writable)
     {
-        path = Path.GetFullPath(file);
+        path = HostFilePath.Key(file);
         this.writable = writable;
         lock (Locks)
         {
@@ -62,17 +62,17 @@ internal sealed class FileLease : IDisposable
         state.Acquire(writable);
     }
 
-    internal bool Conflicts(string file, bool write) => (writable || write) && Locks.Comparer.Equals(path, Path.GetFullPath(file));
+    internal bool Conflicts(string file, bool write) => (writable || write) && Locks.Comparer.Equals(path, HostFilePath.Key(file));
 
     internal FileLease? ReadPeer(string file)
     {
-        if (writable || !Locks.Comparer.Equals(path, Path.GetFullPath(file))) return null;
+        if (writable || !Locks.Comparer.Equals(path, HostFilePath.Key(file))) return null;
         lock (Locks) return released ? null : new(path, false, Locks[path]);
     }
 
     internal static FileLease? TryAcquire(string file, bool writable)
     {
-        var path = Path.GetFullPath(file);
+        var path = HostFilePath.Key(file);
         lock (Locks)
         {
             var state = For(path);
@@ -83,7 +83,7 @@ internal sealed class FileLease : IDisposable
     internal static async Task<FileLease> Acquire(string file, bool writable, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var path = Path.GetFullPath(file);
+        var path = HostFilePath.Key(file);
         State state;
         lock (Locks)
         {

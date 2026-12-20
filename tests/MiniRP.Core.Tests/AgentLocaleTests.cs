@@ -55,7 +55,7 @@ public sealed class AgentLocaleTests
         var activated = (await turn.Invoke("activateSkill", new() { ["names"] = new JsonArray(SkillUrl.Write(skill.SkillUrl)) }, default)).GetArray("skills")[0];
         Assert.AreEqual("WorldState", activated.GetString("name"));
         Assert.AreEqual("世界狀態", activated.GetString("displayName"));
-        CollectionAssert.AreEquivalent(new[] { "WorldState", CodeMode.Skill }, turn.ActiveNames.ToArray());
+        CollectionAssert.AreEquivalent(new[] { "WorldState", CodeMode.Skill, "Harness", "Actions", "Hooks", "Storage", "ContainerFS", "Text", "Ripgrep" }, turn.ActiveNames.ToArray());
 
         var next = new AgentSkill.Turn([skill, plugin], turn.ActiveNames, "ja");
         Assert.AreEqual("WorldState", next.OwnerOf("inspectWorld"));

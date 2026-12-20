@@ -54,6 +54,7 @@ internal fun restoreWorkspaceSettings(current: ChatState, profiles: JSONArray, o
         expandThoughts = options.optBoolean("cot"),
         professionalMode = options.optBoolean("professional_mode"),
         readingSpeed = options.optInt("reading_speed", 16).coerceIn(4, 80),
+        ensembleReadingAnimation = options.optBoolean("ensemble_reading_animation", true),
         fetchMode = options.optString("fetch", "api_then_local"),
         research = decodeResearchSettings(options),
     )
@@ -84,6 +85,7 @@ internal fun workspaceSettings(current: ChatState, reopenEditor: Boolean): Pair<
             .put("cot", current.expandThoughts)
             .put("professional_mode", current.professionalMode)
             .put("reading_speed", current.readingSpeed)
+            .put("ensemble_reading_animation", current.ensembleReadingAnimation)
             .put("onboarding_complete", !current.showOnboarding)
             .put("preset_home_hint_seen", current.presetHomeHintSeen)
             .put("preset_chat_hint_seen", current.presetChatHintSeen)

@@ -25,42 +25,72 @@ internal static class ConversationTitle
     private static bool IsRightToLeft(char character) => character is >= '\u0590' and <= '\u08ff' or
         >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufefc';
 
-    public static void ClearLegacyTitle(JsonObject chat)
+    internal static string Name(JsonObject room) => room.GetString("name", room.GetString("title")) is { } name &&
+        !string.IsNullOrWhiteSpace(name) ? name : "";
+
+    internal static bool IsUntitledBranch(JsonObject room) => Name(room).Length == 0 && room.GetString("title_source") == "branch";
+
+    // The old branch code prefixed the parent's first user-message preview when
+    // its saved name was empty. Recover only those explicitly automatic branches
+    // whose parent still provides evidence of that fallback. An unmarked title
+    // may be a user's deliberate choice even when it equals a message.
+    internal static bool RepairLegacyBranch(JsonObject room, Func<string, JsonObject?> parent,
+        Func<string, string, string, bool> isRetryOf)
     {
-        if (chat.ContainsKey("title_source") || chat.GetArray("messages").FirstOrDefault() is not JsonObject first)
+        var visited = new HashSet<string>(StringComparer.Ordinal) { room.GetString("id") };
+        var labels = Labels.Value.GetObject("branch_title");
+        var remaining = 1024;
+        bool Matches(string title, string sourceName) => sourceName.Length != 0 &&
+            labels.Any(label => title == Branch(sourceName, label.Key));
+        bool IsPreviewBranch(JsonObject branch, string title)
         {
-            return;
+            var parentId = branch.GetString("parent_chat");
+            if (--remaining < 0 || branch.GetString("title_source") != "branch" || title.Length == 0 ||
+                !WorkspaceIds.IsValid(parentId) || visited.Count >= 256 || !visited.Add(parentId)) return false;
+            try
+            {
+                if (parent(parentId) is not { } source) return false;
+                var sourceName = Name(source);
+                if ((sourceName.Length == 0 || title == sourceName) && source.GetString("title_source") == "branch" &&
+                    isRetryOf(parentId, branch.GetString("id"), branch.GetString("parent_message")) && IsPreviewBranch(source, title))
+                    return true;
+                if (sourceName.Length != 0) return Matches(title, sourceName) && IsPreviewBranch(source, sourceName);
+                if (source.GetString("title_source") == "manual") return false;
+                if (Matches(title, LegacyPreview(source))) return true;
+                // An ancestor may already have been repaired. Strip only an
+                // exact localized branch format, then verify its own ancestry.
+                if (source.GetString("title_source") != "branch") return false;
+                foreach (var candidate in BranchSources(title))
+                    if (IsPreviewBranch(source, candidate)) return true;
+                return false;
+            }
+            finally { visited.Remove(parentId); }
         }
-        var content = first.GetString("content");
-        if (chat.GetString("name") == content[..Math.Min(40, content.Length)])
+        if (!IsPreviewBranch(room, Name(room))) return false;
+        room["name"] = "";
+        return true;
+    }
+
+    private static IEnumerable<string> BranchSources(string title)
+    {
+        var candidates = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (locale, label) in Labels.Value.GetObject("branch_title"))
         {
-            chat["name"] = "";
+            var format = JsonValues.GetText(label).Split("%1$s", StringSplitOptions.None);
+            if (format.Length != 2 || !title.StartsWith(format[0], StringComparison.Ordinal) ||
+                !title.EndsWith(format[1], StringComparison.Ordinal) || title.Length <= format[0].Length + format[1].Length) continue;
+            var source = title.Substring(format[0].Length, title.Length - format[0].Length - format[1].Length);
+            if (source.StartsWith('\u2068') && source.EndsWith('\u2069')) source = source[1..^1];
+            if (Branch(source, locale) == title && candidates.Add(source)) yield return source;
         }
     }
 
-    public static string Display(JsonObject chat)
+    private static string LegacyPreview(JsonObject room)
     {
-        var name = chat.GetString("name", chat.GetString("title"));
-        if (name.Length > 0) return name;
-        var preview = chat.GetArray("messages").FirstOrDefault(item => item.GetString("role") == "user").GetString("content");
+        var preview = room.GetArray("messages").FirstOrDefault(item => item.GetString("role") == "user").GetString("content");
         var end = Math.Min(preview.Length, 80);
         if (end < preview.Length && char.IsHighSurrogate(preview[end - 1])) end--;
         return preview[..end].Trim();
-    }
-
-    public static string Transcript(JsonArray messages)
-    {
-        var chat = messages.Where(message => message.GetString("agent", "chat") == "chat" &&
-            message.GetString("role") is "user" or "assistant").ToArray();
-        if (!chat.Any(message => message.GetString("role") == "user"))
-        {
-            return "";
-        }
-        return string.Join("\n\n", chat.Take(2).Concat(chat.Skip(2).TakeLast(6)).Select(message =>
-        {
-            var content = MessageAttachments.Text(message);
-            return message.GetString("role") + ": " + content[..Math.Min(content.Length, 1600)];
-        }));
     }
 
     public static string Normalize(string input)

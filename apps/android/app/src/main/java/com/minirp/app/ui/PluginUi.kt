@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -62,29 +63,27 @@ internal fun PluginsScreen(
                     }
                 }
         }
-    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
         if (state.legacyPluginsDisabled) item(key = "legacy-plugins", contentType = "notice") {
-            Text(stringResource(R.string.plugin_upgrade_detail), style = MaterialTheme.typography.bodyMedium,
+            Text(stringResource(R.string.plugin_upgrade_detail), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item(key = "install", contentType = "action") {
-            FilledTonalButton(onClick = { installer.launch(arrayOf("*/*")) }) {
+            FilledTonalButton(onClick = { installer.launch(arrayOf("*/*")) }, modifier = Modifier.padding(bottom = 8.dp)) {
                 Symbol("add", size = 18)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.install_plugin))
             }
         }
-        items(state.installedPlugins, key = { it.id }, contentType = { "plugin" }) { plugin ->
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                SettingsRow(
-                    content = { Text(plugin.name) },
-                    supportingContent = { Text(stringResource(plugin.status)) },
-                    leadingContent = { Symbol("extension") },
-                    trailingContent = { Symbol("chevron_right") },
-                    modifier = Modifier.testTag("plugin:${plugin.id}").clickable(role = Role.Button) { onOpen(plugin) },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                )
-            }
+        itemsIndexed(state.installedPlugins, key = { _, plugin -> plugin.id }, contentType = { _, _ -> "plugin" }) { index, plugin ->
+            SettingsRow(
+                index = index, count = state.installedPlugins.size,
+                content = { Text(plugin.name) },
+                supportingContent = { Text(stringResource(plugin.status)) },
+                leadingContent = { Symbol("extension") },
+                trailingContent = { Symbol("chevron_right") },
+                modifier = Modifier.testTag("plugin:${plugin.id}").clickable(role = Role.Button) { onOpen(plugin) },
+            )
         }
     }
     candidate?.let { (file, plugin) ->
@@ -184,23 +183,23 @@ internal fun PluginDetailsScreen(
         }
         if (canRun || !plugin.builtIn) {
             item(key = "actions") {
-                Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
-                    Column {
-                        if (canRun) {
-                            PluginDetailAction(R.string.run_plugin, "play_arrow", enabled) { model.plugins.run(plugin.id) }
+                val count = (if (canRun) 1 else 0) + (if (plugin.builtIn) 0 else 2)
+                Column {
+                    if (canRun) {
+                        PluginDetailAction(R.string.run_plugin, "play_arrow", enabled, index = 0, count = count) {
+                            model.plugins.run(plugin.id)
                         }
-                        if (!plugin.builtIn) {
-                            if (canRun) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                            PluginDetailAction(R.string.plugin_scope, "tune", enabled, support = plugin.scope.mode.label) {
-                                editingScope = true
-                            }
-                            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                            PluginDetailAction(
-                                R.string.export_archive, "download", enabled && !state.archiveBusy,
-                                Modifier.testTag("plugin-export:${plugin.id}"),
-                                onClick = onExport,
-                            )
+                    }
+                    if (!plugin.builtIn) {
+                        PluginDetailAction(R.string.plugin_scope, "tune", enabled, support = plugin.scope.mode.label,
+                            index = count - 2, count = count) {
+                            editingScope = true
                         }
+                        PluginDetailAction(
+                            R.string.export_archive, "download", enabled && !state.archiveBusy,
+                            Modifier.testTag("plugin-export:${plugin.id}"), index = count - 1, count = count,
+                            onClick = onExport,
+                        )
                     }
                 }
             }
@@ -257,16 +256,16 @@ internal fun PluginDetailsScreen(
 @Composable
 private fun PluginDetailAction(
     label: Int, icon: String, enabled: Boolean, modifier: Modifier = Modifier, support: Int? = null,
+    index: Int, count: Int,
     onClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     SettingsRow(
+        index = index, count = count,
         content = { Text(stringResource(label)) },
         leadingContent = { Symbol(icon) },
         supportingContent = support?.let { { Text(stringResource(it)) } },
         trailingContent = if (support == null) null else { { Symbol("chevron_right") } },
         modifier = modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerLow),
         enabled = enabled,
     )
 }
@@ -280,11 +279,12 @@ private fun PluginScopeSheet(plugin: PluginInfo, model: ChatViewModel, onDismiss
     val scope = rememberCoroutineScope()
     FullSheetFrame(onDismiss) { close ->
         SheetHeading(stringResource(R.string.plugin_scope), null, {}, close)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item(key = "mode", contentType = "mode") {
                 Column(Modifier.selectableGroup()) {
-                    PluginScopeMode.entries.forEach { option ->
+                    PluginScopeMode.entries.forEachIndexed { index, option ->
                         SettingsRow(
+                            index = index, count = PluginScopeMode.entries.size,
                             content = { Text(stringResource(option.label)) },
                             leadingContent = {
                                 RadioButton(selected = mode == option, onClick = null)
@@ -301,6 +301,7 @@ private fun PluginScopeSheet(plugin: PluginInfo, model: ChatViewModel, onDismiss
                 }
             }
             if (mode != PluginScopeMode.Global) {
+                item(key = "preset-spacer", contentType = "spacer") { Spacer(Modifier.height(8.dp)) }
                 items(
                     presets.itemCount,
                     key = presets.itemKey { "preset:${it.id}" },
@@ -309,6 +310,7 @@ private fun PluginScopeSheet(plugin: PluginInfo, model: ChatViewModel, onDismiss
                     val preset = presets[index] ?: return@items
                     val selected = preset.id in checked
                     SettingsRow(
+                        index = index, count = presets.itemCount,
                         content = { Text(preset.name) },
                         leadingContent = { Checkbox(checked = selected, onCheckedChange = null) },
                         modifier =

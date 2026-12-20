@@ -1,0 +1,614 @@
+{
+  "Storage": {
+    "methods": {
+      "listLibraries": {
+        "name": "listLibraries",
+        "signature": "listLibraries(): Promise<LibraryDirectory>;",
+        "description": "List the currently authorized Libraries and their query scopes.",
+        "typeNames": [
+          "CodeModeLibraryKind",
+          "Json",
+          "JsonObject",
+          "LibraryAvailability",
+          "LibraryDirectory",
+          "Scope"
+        ],
+        "overloads": [
+          {
+            "args": [],
+            "result": "LibraryDirectory"
+          }
+        ],
+        "kind": "promise"
+      },
+      "getContainer": {
+        "name": "getContainer",
+        "signature": "getContainer(kind: \"session\" | \"workspace\" | \"pluginDraft\" | \"preset\"): Promise<ContainerURL>;",
+        "description": "Locate an authorized session, workspace, draft or preset container. Unavailable at a read-only checkpoint.",
+        "typeNames": [
+          "ContainerURL",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "kind",
+                "type": "\"session\" | \"workspace\" | \"pluginDraft\" | \"preset\""
+              }
+            ],
+            "result": "ContainerURL"
+          }
+        ],
+        "kind": "promise"
+      },
+      "getLibrary": {
+        "name": "getLibrary",
+        "signature": "getLibrary(kind: CodeModeLibraryKind): Promise<AssetURL>;\ngetLibrary(kind: \"chats\", scope: ChatLibraryScope): Promise<AssetURL>;",
+        "description": "Open an available Library by kind. Use listLibraries to discover permissions.",
+        "typeNames": [
+          "AssetURL",
+          "ChatLibraryScope",
+          "CodeModeLibraryKind",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "kind",
+                "type": "CodeModeLibraryKind"
+              }
+            ],
+            "result": "AssetURL"
+          },
+          {
+            "args": [
+              {
+                "name": "kind",
+                "type": "\"chats\""
+              },
+              {
+                "name": "scope",
+                "type": "ChatLibraryScope"
+              }
+            ],
+            "result": "AssetURL"
+          }
+        ],
+        "kind": "promise"
+      }
+    },
+    "types": {
+      "LibraryDirectory": "export interface LibraryDirectory {\n    libraries: (LibraryAvailability & {scope?: Scope | JsonObject})[];\n    queries: (LibraryAvailability & {scopeSchema: JsonObject})[];\n}",
+      "LibraryAvailability": "export interface LibraryAvailability {\n    kind: CodeModeLibraryKind | \"state\" | \"sessions\";\n    title: string;\n    modes: readonly (\"read\" | \"transform\" | \"watch\")[];\n}",
+      "CodeModeLibraryKind": "export type CodeModeLibraryKind = \"memory\" | \"history\" | \"research\" | \"catalog\" | \"manual\" | \"knowledge\" | \"world\" | \"facts\" | \"chats\";",
+      "Scope": "export type Scope = \"session\" | \"room\" | \"chat\" | \"preset\";",
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
+      "ContainerURL": "export type ContainerURL = TypedURL<\"container\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "ChatLibraryScope": "export type ChatLibraryScope = { view: \"directory\" } | { view: \"manage\" } |\n    ({ view: \"history\"; query?: string; before?: number; limit?: number } &\n        ({ chat: string; current?: never } | { chat?: never; current: true }));"
+    }
+  },
+  "ContainerFS": {
+    "methods": {
+      "getFile": {
+        "name": "getFile",
+        "signature": "getFile(root: ContainerURL, path: string, options?: { create?: boolean; mime?: string }): Promise<PathURL>;",
+        "description": "Locate or create a file relative to an authorized container or directory.",
+        "typeNames": [
+          "ContainerURL",
+          "PathURL",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "root",
+                "type": "ContainerURL"
+              },
+              {
+                "name": "path",
+                "type": "string"
+              },
+              {
+                "name": "options",
+                "type": "{ create?: boolean; mime?: string }",
+                "optional": true
+              }
+            ],
+            "result": "PathURL"
+          }
+        ],
+        "kind": "promise"
+      }
+    },
+    "types": {
+      "ContainerURL": "export type ContainerURL = TypedURL<\"container\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "PathURL": "export type PathURL = TypedURL<\"path\">;"
+    }
+  },
+  "Assets": {
+    "methods": {
+      "watch": {
+        "name": "watch",
+        "signature": "watch(url: AssetURL): SharedFlow<AssetChange>;",
+        "description": "Collect committed changes to an authorized Asset.",
+        "typeNames": [
+          "AssetChange",
+          "AssetURL",
+          "SharedFlow",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "AssetChange"
+          }
+        ],
+        "kind": "stream",
+        "flow": "shared"
+      },
+      "openRead": {
+        "name": "openRead",
+        "signature": "openRead(url: AssetURL): Promise<AssetBody>;",
+        "description": "Read the bytes of an authorized Asset. Use await using or close.",
+        "typeNames": [
+          "AssetBody",
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "AssetBody"
+          }
+        ],
+        "kind": "promise"
+      },
+      "openWrite": {
+        "name": "openWrite",
+        "signature": "openWrite(url: AssetURL): Promise<AssetWriter>;",
+        "description": "Write an authorized Asset through a standard byte stream. Closing commits.",
+        "typeNames": [
+          "AssetURL",
+          "AssetWriter",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "AssetWriter"
+          }
+        ],
+        "kind": "promise"
+      },
+      "open": {
+        "name": "open",
+        "signature": "open(url: AssetURL): Promise<AssetBody>;",
+        "description": "Open an authorized Asset.",
+        "typeNames": [
+          "AssetBody",
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "AssetBody"
+          }
+        ],
+        "kind": "promise"
+      },
+      "write": {
+        "name": "write",
+        "signature": "write(url: AssetURL, source: Blob | Uint8Array | ArrayBuffer | globalThis.AsyncIterable<Uint8Array>): Promise<void>;",
+        "description": "Replace authorized Asset bytes.",
+        "typeNames": [
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "source",
+                "type": "Blob | Uint8Array | ArrayBuffer | globalThis.AsyncIterable<Uint8Array>"
+              }
+            ],
+            "result": "void"
+          }
+        ],
+        "kind": "promise"
+      }
+    },
+    "types": {
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }",
+      "AssetChange": "export interface AssetChange {\n    readonly url: TypedURL<\"asset\">;\n    readonly source: TypedURL<\"hook\">;\n    readonly revision: string;\n    readonly reason: string;\n    readonly size?: number;\n}",
+      "AssetBody": "export interface AssetBody extends AsyncDisposable {\n    readonly name?: string | null;\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n    close(): Promise<void>;\n}",
+      "AssetWriter": "export interface AssetWriter extends WritableStream<Uint8Array>, AsyncDisposable {}"
+    }
+  },
+  "Actions": {
+    "methods": {
+      "stub": {
+        "name": "stub",
+        "signature": "stub<K extends keyof GeneratedAgentServices>(url: ActionURL & { readonly href: K }): NonNullable<GeneratedAgentServices[K]>;\nstub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;",
+        "description": "Bind the active authorized Skill service.",
+        "typeNames": [
+          "ActionInfo",
+          "ActionStub",
+          "ActionURL",
+          "ActionVariant",
+          "AgentActions",
+          "AgentAssetIO",
+          "AgentContainerOverrides",
+          "AgentLibrary",
+          "AgentSkillURL",
+          "AgentSkills",
+          "AgentStorage",
+          "AssetBody",
+          "AssetChange",
+          "AssetRight",
+          "AssetURL",
+          "AssetWriter",
+          "AvailableSkill",
+          "BaseAgentSkill",
+          "ChatLibraryScope",
+          "CodeModeFiles",
+          "CodeModeLibraryKind",
+          "CodeModeSkillInfo",
+          "CodeModeSkillMap",
+          "CodeModeSkillSummary",
+          "ContainerFS",
+          "ContainerURL",
+          "GeneratedAgentServices",
+          "GeneratedAgentSkills",
+          "HookInfo",
+          "HookURL",
+          "HookUrl",
+          "Json",
+          "JsonObject",
+          "LibraryAvailability",
+          "LibraryDirectory",
+          "LibraryKey",
+          "PathURL",
+          "Ripgrep",
+          "RipgrepBytes",
+          "RipgrepEdit",
+          "RipgrepMatch",
+          "RipgrepRangeEdit",
+          "RipgrepReplaceOptions",
+          "RipgrepSource",
+          "Scope",
+          "SharedFlow",
+          "SkillInfo",
+          "SkillSummary",
+          "SkillURL",
+          "StateFlow",
+          "StubMember",
+          "StubResult",
+          "TypedURL",
+          "URLType",
+          "VariantKeys"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "ActionURL & { readonly href: K }"
+              }
+            ],
+            "result": "NonNullable<GeneratedAgentServices[K]>"
+          },
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "ActionURL"
+              }
+            ],
+            "result": "ActionStub<T>"
+          }
+        ],
+        "kind": "sync"
+      }
+    },
+    "types": {
+      "GeneratedAgentServices": "export interface GeneratedAgentServices {\n    \"minirp://actions/minirp.app/actions\": NonNullable<CodeModeSkillMap[\"Actions\"]>;\n    \"minirp://actions/minirp.app/browser\": NonNullable<CodeModeSkillMap[\"Browser\"]>;\n    \"minirp://actions/minirp.app/browser-fetch-workflow\": NonNullable<CodeModeSkillMap[\"BrowserFetchWorkflow\"]>;\n    \"minirp://actions/minirp.app/browser-search-workflow\": NonNullable<CodeModeSkillMap[\"BrowserSearchWorkflow\"]>;\n    \"minirp://actions/minirp.app/chat-agent-lifecycle\": NonNullable<CodeModeSkillMap[\"ChatAgentLifecycle\"]>;\n    \"minirp://actions/minirp.app/communications\": NonNullable<CodeModeSkillMap[\"Communications\"]>;\n    \"minirp://actions/minirp.app/container-f-s\": NonNullable<CodeModeSkillMap[\"ContainerFS\"]>;\n    \"minirp://actions/minirp.app/copilot-readiness\": NonNullable<CodeModeSkillMap[\"CopilotReadiness\"]>;\n    \"minirp://actions/minirp.app/curl\": NonNullable<CodeModeSkillMap[\"Curl\"]>;\n    \"minirp://actions/minirp.app/ensemble-chats\": NonNullable<CodeModeSkillMap[\"EnsembleChats\"]>;\n    \"minirp://actions/minirp.app/ensemble-management\": NonNullable<CodeModeSkillMap[\"EnsembleManagement\"]>;\n    \"minirp://actions/minirp.app/f-fmpeg\": NonNullable<CodeModeSkillMap[\"FFmpeg\"]>;\n    \"minirp://actions/minirp.app/f-fprobe\": NonNullable<CodeModeSkillMap[\"FFprobe\"]>;\n    \"minirp://actions/minirp.app/harness\": NonNullable<CodeModeSkillMap[\"Harness\"]>;\n    \"minirp://actions/minirp.app/hooks\": NonNullable<CodeModeSkillMap[\"Hooks\"]>;\n    \"minirp://actions/minirp.app/library\": NonNullable<CodeModeSkillMap[\"Library\"]>;\n    \"minirp://actions/minirp.app/open-u-i\": NonNullable<CodeModeSkillMap[\"OpenUI\"]>;\n    \"minirp://actions/minirp.app/player-chats\": NonNullable<CodeModeSkillMap[\"PlayerChats\"]>;\n    \"minirp://actions/minirp.app/ripgrep\": NonNullable<CodeModeSkillMap[\"Ripgrep\"]>;\n    \"minirp://actions/minirp.app/room-decisions\": NonNullable<CodeModeSkillMap[\"RoomDecisions\"]>;\n    \"minirp://actions/minirp.app/room-loading\": NonNullable<CodeModeSkillMap[\"RoomLoading\"]>;\n    \"minirp://actions/minirp.app/search\": NonNullable<CodeModeSkillMap[\"Search\"]>;\n    \"minirp://actions/minirp.app/search-workflow\": NonNullable<CodeModeSkillMap[\"SearchWorkflow\"]>;\n    \"minirp://actions/minirp.app/skills\": NonNullable<CodeModeSkillMap[\"Skills\"]>;\n    \"minirp://actions/minirp.app/storage\": NonNullable<CodeModeSkillMap[\"Storage\"]>;\n    \"minirp://actions/minirp.app/text\": NonNullable<CodeModeSkillMap[\"Text\"]>;\n    \"minirp://actions/minirp.app/workspace\": NonNullable<CodeModeSkillMap[\"Workspace\"]>;\n    \"minirp://actions/minirp.base/assets\": NonNullable<CodeModeSkillMap[\"Assets\"]>;\n    \"minirp://actions/minirp.base/plugin-dev\": NonNullable<CodeModeSkillMap[\"PluginDev\"]>;\n    \"minirp://actions/minirp.base/search-full\": NonNullable<CodeModeSkillMap[\"SearchFull\"]>;\n    \"minirp://actions/minirp.base/subagents\": NonNullable<CodeModeSkillMap[\"Subagents\"]>;\n}",
+      "CodeModeSkillMap": "export interface CodeModeSkillMap extends CodeModeFiles, Omit<GeneratedAgentSkills, \"Assets\"> {\n    readonly Skills: AgentSkills;\n    readonly Actions: AgentActions;\n    readonly CodeMode?: object;\n    readonly WorldState?: object;\n    readonly PresetEditing?: object;\n}",
+      "CodeModeFiles": "export interface CodeModeFiles {\n    readonly Storage: AgentStorage;\n    readonly ContainerFS?: Omit<ContainerFS, \"getFile\"> & AgentContainerOverrides;\n    readonly Assets?: AgentAssetIO & NonNullable<GeneratedAgentSkills[\"Assets\"]>;\n    readonly Text: Pick<MiniRPApi[\"Text\"], \"encode\" | \"decode\">;\n    readonly Hooks: Pick<MiniRPApi[\"Hooks\"], \"stateFlow\" | \"sharedFlow\">;\n    readonly Harness: MiniRPApi[\"Harness\"];\n    readonly Library?: AgentLibrary;\n    readonly Ripgrep: Ripgrep;\n}",
+      "AgentStorage": "export interface AgentStorage {\n    /** List the currently authorized Libraries and their query scopes. */\n    listLibraries(): Promise<LibraryDirectory>;\n    /** Locate an authorized session, workspace, draft or preset container. Unavailable at a read-only checkpoint. */\n    getContainer?(kind: \"session\" | \"workspace\" | \"pluginDraft\" | \"preset\"): Promise<ContainerURL>;\n    /** Open an available Library by kind. Use listLibraries to discover permissions. */\n    getLibrary(kind: CodeModeLibraryKind): Promise<AssetURL>;\n    /** Open a scoped chats Library. */\n    getLibrary(kind: \"chats\", scope: ChatLibraryScope): Promise<AssetURL>;\n}",
+      "LibraryDirectory": "export interface LibraryDirectory {\n    libraries: (LibraryAvailability & {scope?: Scope | JsonObject})[];\n    queries: (LibraryAvailability & {scopeSchema: JsonObject})[];\n}",
+      "LibraryAvailability": "export interface LibraryAvailability {\n    kind: CodeModeLibraryKind | \"state\" | \"sessions\";\n    title: string;\n    modes: readonly (\"read\" | \"transform\" | \"watch\")[];\n}",
+      "CodeModeLibraryKind": "export type CodeModeLibraryKind = \"memory\" | \"history\" | \"research\" | \"catalog\" | \"manual\" | \"knowledge\" | \"world\" | \"facts\" | \"chats\";",
+      "Scope": "export type Scope = \"session\" | \"room\" | \"chat\" | \"preset\";",
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
+      "ContainerURL": "export type ContainerURL = TypedURL<\"container\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "ChatLibraryScope": "export type ChatLibraryScope = { view: \"directory\" } | { view: \"manage\" } |\n    ({ view: \"history\"; query?: string; before?: number; limit?: number } &\n        ({ chat: string; current?: never } | { chat?: never; current: true }));",
+      "ContainerFS": "export interface ContainerFS {\n    /** Resolve a file relative to the container root. Set create to create a missing file.\n     * Returns a PathURL for stat, open or rename. Invalid paths and denied access reject.\n     */\n    getFile(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;\n    /** Resolve a directory relative to the container root. Set create to create it if missing.\n     * Returns a PathURL that can be passed to stat or used in file operations.\n     */\n    getDirectory(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;\n    /** List immediate children of the selected directory. Omit path to list the container root.\n     * Each entry includes its PathURL, name and file/directory kind.\n     */\n    entries(root: ContainerURL, path?: string): Promise<{url: PathURL; name: string; kind: \"file\" | \"directory\"}[]>;\n    /** Inspect a file or directory without opening its contents. Returns its path, size and kind. */\n    stat(file: PathURL): Promise<{path: string; size: number; kind: \"file\" | \"directory\"}>;\n    /** Move an entry to a path relative to the same container root. Existing locks or conflicting paths can reject the move. */\n    move(file: PathURL, path: string): Promise<void>;\n    /** Rename an entry within its current parent directory. newName is a single name, without path separators. */\n    rename(file: PathURL, newName: string): Promise<void>;\n    /** Remove an entry from its container. Requires write access and can fail while the entry is open. */\n    remove(file: PathURL): Promise<void>;\n    /** Open a file as a scoped Asset handle. Access defaults to read.\n     * Use Assets for bytes or Library for transactions. Requested rights must be authorized.\n     */\n    open(file: PathURL, access?: readonly AssetRight[]): Promise<AssetURL>;\n    /** Release the handle after closing readers and Library connections. */\n    close(url: AssetURL): Promise<void>;\n}",
+      "PathURL": "export type PathURL = TypedURL<\"path\">;",
+      "AssetRight": "export type AssetRight = \"read\" | \"write\" | \"ownership\";",
+      "AgentContainerOverrides": "export interface AgentContainerOverrides {\n    /** Locate or create a file relative to an authorized container or directory. */\n    getFile(root: ContainerURL, path: string, options?: { create?: boolean; mime?: string }): Promise<PathURL>;\n}",
+      "AgentAssetIO": "export interface AgentAssetIO {\n    /** Collect committed changes to an authorized Asset. */\n    watch(url: AssetURL): SharedFlow<AssetChange>;\n    /** Read the bytes of an authorized Asset. Use await using or close. */\n    openRead(url: AssetURL): Promise<AssetBody>;\n    /** Write an authorized Asset through a standard byte stream. Closing commits. */\n    openWrite(url: AssetURL): Promise<AssetWriter>;\n    /** Open an authorized Asset. @deprecated Use openRead. */\n    open(url: AssetURL): Promise<AssetBody>;\n    /** Replace authorized Asset bytes. @deprecated Use openWrite and pipeTo. */\n    write(url: AssetURL, source: Blob | Uint8Array | ArrayBuffer | globalThis.AsyncIterable<Uint8Array>): Promise<void>;\n}",
+      "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }",
+      "AssetChange": "export interface AssetChange {\n    readonly url: TypedURL<\"asset\">;\n    readonly source: TypedURL<\"hook\">;\n    readonly revision: string;\n    readonly reason: string;\n    readonly size?: number;\n}",
+      "AssetBody": "export interface AssetBody extends AsyncDisposable {\n    readonly name?: string | null;\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n    close(): Promise<void>;\n}",
+      "AssetWriter": "export interface AssetWriter extends WritableStream<Uint8Array>, AsyncDisposable {}",
+      "GeneratedAgentSkills": "export interface GeneratedAgentSkills {\n    readonly Assets?: {\n        viewAudio?(args: (JsonObject & { \"url\": TypedURL<\"asset\">, \"mime\"?: string })): Promise<(JsonObject & { \"url\": TypedURL<\"asset\">, \"package\": string, \"id\": string, \"source\": string, \"length\": number | null, \"mime\": string, \"name\": string | null, \"writable\": boolean, \"listenable\": boolean, \"changeEvent\"?: TypedURL<\"hook\">, \"mode\": string, \"width\"?: number, \"height\"?: number, \"sourceWidth\"?: number, \"sourceHeight\"?: number })>;\n        viewImage?(args: (JsonObject & { \"url\": TypedURL<\"asset\">, \"viewport\"?: (JsonObject & { \"x\": number, \"y\": number, \"width\": number, \"height\": number }), \"mime\"?: string })): Promise<(JsonObject & { \"url\": TypedURL<\"asset\">, \"package\": string, \"id\": string, \"source\": string, \"length\": number | null, \"mime\": string, \"name\": string | null, \"writable\": boolean, \"listenable\": boolean, \"changeEvent\"?: TypedURL<\"hook\">, \"mode\": string, \"width\"?: number, \"height\"?: number, \"sourceWidth\"?: number, \"sourceHeight\"?: number })>;\n        viewImageMetadata?(args: (JsonObject & { \"url\": TypedURL<\"asset\">, \"mime\"?: string })): Promise<(JsonObject & { \"url\": TypedURL<\"asset\">, \"package\": string, \"id\": string, \"source\": string, \"length\": number | null, \"mime\": string, \"name\": string | null, \"writable\": boolean, \"listenable\": boolean, \"changeEvent\"?: TypedURL<\"hook\">, \"metadata\": JsonObject })>;\n        viewPdfMetadata?(args: (JsonObject & { \"url\": TypedURL<\"asset\">, \"mime\"?: string })): Promise<(JsonObject & { \"url\": TypedURL<\"asset\">, \"package\": string, \"id\": string, \"source\": string, \"length\": number | null, \"mime\": string, \"name\": string | null, \"writable\": boolean, \"listenable\": boolean, \"changeEvent\"?: TypedURL<\"hook\">, \"metadata\": JsonObject })>;\n        viewPdfPage?(args: (JsonObject & { \"url\": TypedURL<\"asset\">, \"page\"?: number, \"viewport\"?: (JsonObject & { \"x\": number, \"y\": number, \"width\": number, \"height\": number }), \"mime\"?: string })): Promise<(JsonObject & { \"url\": TypedURL<\"asset\">, \"package\": string, \"id\": string, \"source\": string, \"length\": number | null, \"mime\": string, \"name\": string | null, \"writable\": boolean, \"listenable\": boolean, \"changeEvent\"?: TypedURL<\"hook\">, \"mode\": string, \"width\"?: number, \"height\"?: number, \"sourceWidth\"?: number, \"sourceHeight\"?: number })>;\n        viewUrlMetadata?(args: (JsonObject & { \"url\": TypedURL<\"asset\"> })): Promise<(JsonObject & { \"url\": TypedURL<\"asset\">, \"package\": string, \"id\": string, \"source\": string, \"length\": number | null, \"mime\": string, \"name\": string | null, \"writable\": boolean, \"listenable\": boolean, \"changeEvent\"?: TypedURL<\"hook\"> })>;\n        viewVideo?(args: (JsonObject & { \"url\": TypedURL<\"asset\">, \"mime\"?: string })): Promise<(JsonObject & { \"url\": TypedURL<\"asset\">, \"package\": string, \"id\": string, \"source\": string, \"length\": number | null, \"mime\": string, \"name\": string | null, \"writable\": boolean, \"listenable\": boolean, \"changeEvent\"?: TypedURL<\"hook\">, \"mode\": string, \"width\"?: number, \"height\"?: number, \"sourceWidth\"?: number, \"sourceHeight\"?: number })>;\n        viewVideoAudioClip?(args: (JsonObject & { \"url\": TypedURL<\"asset\">, \"startMs\"?: number, \"durationMs\"?: number, \"mime\"?: string })): Promise<(JsonObject & { \"url\": TypedURL<\"asset\">, \"package\": string, \"id\": string, \"source\": string, \"length\": number | null, \"mime\": string, \"name\": string | null, \"writable\": boolean, \"listenable\": boolean, \"changeEvent\"?: TypedURL<\"hook\">, \"mode\": string, \"width\"?: number, \"height\"?: number, \"sourceWidth\"?: number, \"sourceHeight\"?: number })>;\n        viewVideoFrame?(args: (JsonObject & { \"url\": TypedURL<\"asset\">, \"startMs\"?: number, \"viewport\"?: (JsonObject & { \"x\": number, \"y\": number, \"width\": number, \"height\": number }), \"mime\"?: string })): Promise<(JsonObject & { \"url\": TypedURL<\"asset\">, \"package\": string, \"id\": string, \"source\": string, \"length\": number | null, \"mime\": string, \"name\": string | null, \"writable\": boolean, \"listenable\": boolean, \"changeEvent\"?: TypedURL<\"hook\">, \"mode\": string, \"width\"?: number, \"height\"?: number, \"sourceWidth\"?: number, \"sourceHeight\"?: number })>;\n        viewVideoMetadata?(args: (JsonObject & { \"url\": TypedURL<\"asset\">, \"mime\"?: string })): Promise<(JsonObject & { \"url\": TypedURL<\"asset\">, \"package\": string, \"id\": string, \"source\": string, \"length\": number | null, \"mime\": string, \"name\": string | null, \"writable\": boolean, \"listenable\": boolean, \"changeEvent\"?: TypedURL<\"hook\">, \"metadata\": JsonObject })>;\n    };\n    readonly Browser?: {\n        browserClick(args: { \"ref\": string }): Promise<{ \"snapshot\": string, \"url\"?: TypedURL<\"web\">, \"title\"?: string }>;\n        browserNavigate(args: { \"url\": TypedURL<\"web\"> }): Promise<{ \"snapshot\": string, \"url\"?: TypedURL<\"web\">, \"title\"?: string }>;\n        browserPressKey(args: { \"key\": string }): Promise<{ \"snapshot\": string, \"url\"?: TypedURL<\"web\">, \"title\"?: string }>;\n        browserScroll(args: { \"direction\": string }): Promise<{ \"snapshot\": string, \"url\"?: TypedURL<\"web\">, \"title\"?: string }>;\n        browserSnapshot(args?: Record<string, never>): Promise<{ \"snapshot\": string, \"url\"?: TypedURL<\"web\">, \"title\"?: string }>;\n        browserType(args: { \"ref\": string, \"text\": string, \"submit\"?: boolean }): Promise<{ \"snapshot\": string, \"url\"?: TypedURL<\"web\">, \"title\"?: string }>;\n        browserWait(args?: { \"seconds\"?: number }): Promise<{ \"snapshot\": string, \"url\"?: TypedURL<\"web\">, \"title\"?: string }>;\n        capturePage(args?: Record<string, never>): Promise<{ \"title\": string, \"url\": TypedURL<\"web\">, \"contentKey\": string, \"rawAsset\": TypedURL<\"asset\">, \"revision\": number, \"totalChars\": number, \"preview\": string }>;\n    };\n    readonly BrowserFetchWorkflow?: {\n        failRequest(args: { \"message\": string }): Promise<{ \"failed\": boolean }>;\n        finishFetch(args?: { \"contentKey\"?: string, \"summary\"?: string, \"complete\"?: boolean }): Promise<{ \"submitted\": boolean }>;\n    };\n    readonly BrowserSearchWorkflow?: {\n        failRequest(args: { \"message\": string }): Promise<{ \"failed\": boolean }>;\n        finishSearch(args: { \"results\": Array<{ \"url\": TypedURL<\"web\">, \"title\": string, \"snippet\"?: string }> }): Promise<{ \"submitted\": boolean }>;\n    };\n    readonly ChatAgentLifecycle?: {\n        confirmChatAgentEnabled?(args?: Record<string, never>): Promise<{ \"confirmed\": boolean }>;\n        confirmChatAgentStopped?(args?: Record<string, never>): Promise<{ \"confirmed\": boolean }>;\n    };\n    readonly Communications?: {\n        cancelCall(args: { \"id\": string }): Promise<{ \"requested\": boolean }>;\n        chatSend?(args: { \"chat\": string, \"text\": string, \"attachments\"?: Array<TypedURL<\"asset\">> }): Promise<{ \"sent\": boolean, \"chat\"?: string, \"id\"?: string, \"to\"?: string, \"resumed\"?: boolean, \"nextAction\"?: string }>;\n        inboxStatus(args?: Record<string, never>): Promise<{ \"session\": string, \"run\": string, \"pending\": Array<{ \"id\": string, \"type\": string }>, \"subscriptions\": Array<{ \"id\": string, \"source\": { \"type\": \"hook\", \"href\": string } | { \"type\": \"asset\", \"href\": string } | { \"type\": \"library\", \"url\": TypedURL<\"asset\"> } | { \"type\": \"shellJob\", \"id\": string } | { \"type\": \"subagentRun\", \"id\": string } | { \"type\": \"roomLifecycle\", \"id\": string }, \"mode\": string, \"status\": string }> }>;\n        outboxStatus(args?: { \"id\"?: string }): Promise<Array<{ \"id\": string, \"run\": string, \"batch\": string, \"toolCallId\": string, \"name\": string, \"status\": string, \"result\"?: string, \"plain\"?: boolean, \"deferred\"?: boolean, \"interaction\"?: string, \"parentToolCallId\"?: string, \"execution\"?: string }>>;\n        sendMessage?(args: { \"to\": string, \"text\": string, \"attachments\"?: Array<TypedURL<\"asset\">> }): Promise<{ \"accepted\": boolean, \"id\": string, \"to\": string }>;\n        subscribeFlow(args: { \"flow\": AsyncIterable<unknown> }): Promise<{ \"id\": string }>;\n        unsubscribeFlow(args: { \"id\": string }): Promise<void>;\n    };\n    readonly CopilotReadiness?: {\n        readyForCopilot(args: { \"barrierId\": string }): Promise<{ \"ready\": boolean }>;\n    };\n    readonly Curl?: {\n        run(args: { \"args\": Array<string>, \"readAssets\"?: Array<TypedURL<\"asset\">>, \"writeAssets\"?: Array<TypedURL<\"asset\">>, \"stdinAsset\"?: TypedURL<\"asset\">, \"assetUrl\"?: TypedURL<\"asset\">, \"seconds\"?: number }): Promise<{ \"exitCode\": number, \"stderr\"?: string, \"output\"?: string, \"assetUrl\"?: TypedURL<\"asset\">, \"writtenAssets\": Array<TypedURL<\"asset\">>, \"bytes\": number, \"timedOut\"?: boolean }>;\n    };\n    readonly EnsembleChats?: {\n        chatJoin?(args: { \"chat\": string, \"note\"?: string }): Promise<{ \"changed\": boolean, \"chat\": string, \"id\"?: string }>;\n        chatLeave?(args: { \"chat\": string, \"note\"?: string }): Promise<{ \"changed\": boolean, \"chat\": string, \"id\"?: string }>;\n    };\n    readonly EnsembleManagement?: {\n        cancelLifecycle(args: { \"request\": string }): Promise<{ \"requested\": boolean }>;\n        disableChatAgent(args: { \"participant\": string }): Promise<{ \"request\": string, \"participant\": string, \"accepted\": boolean, \"lifecycle\": string, \"requested\": string, \"status\": string, \"error\"?: string }>;\n        enableChatAgent(args: { \"participant\": string, \"message\"?: string }): Promise<{ \"request\": string, \"participant\": string, \"accepted\": boolean, \"lifecycle\": string, \"requested\": string, \"status\": string, \"error\"?: string }>;\n        waitLifecycle(args: { \"request\": string }): Promise<{ \"request\": string, \"participant\": string, \"accepted\": boolean, \"lifecycle\": string, \"requested\": string, \"status\": string, \"error\"?: string }>;\n        watchLifecycle(args: { \"request\": string }): StateFlow<{ \"request\": string, \"participant\": string, \"accepted\": boolean, \"lifecycle\": string, \"requested\": string, \"status\": string, \"error\"?: string }>;\n    };\n    readonly FFmpeg?: {\n        run(args: { \"args\": Array<string>, \"readAssets\"?: Array<TypedURL<\"asset\">>, \"writeAssets\"?: Array<TypedURL<\"asset\">>, \"stdinAsset\"?: TypedURL<\"asset\">, \"assetUrl\"?: TypedURL<\"asset\">, \"seconds\"?: number }): Promise<{ \"exitCode\": number, \"stderr\"?: string, \"output\"?: string, \"assetUrl\"?: TypedURL<\"asset\">, \"writtenAssets\": Array<TypedURL<\"asset\">>, \"bytes\": number, \"timedOut\"?: boolean }>;\n    };\n    readonly FFprobe?: {\n        run(args: { \"args\": Array<string>, \"readAssets\"?: Array<TypedURL<\"asset\">>, \"writeAssets\"?: Array<TypedURL<\"asset\">>, \"stdinAsset\"?: TypedURL<\"asset\">, \"assetUrl\"?: TypedURL<\"asset\">, \"seconds\"?: number }): Promise<{ \"exitCode\": number, \"stderr\"?: string, \"output\"?: string, \"assetUrl\"?: TypedURL<\"asset\">, \"writtenAssets\": Array<TypedURL<\"asset\">>, \"bytes\": number, \"timedOut\"?: boolean }>;\n    };\n    readonly OpenUI?: {\n        preview?(args: (JsonObject & { \"id\": string, \"handler\"?: TypedURL<\"hook\">, \"event\"?: JsonObject, \"ensemble\"?: boolean, \"width\"?: number, \"dark\"?: boolean, \"screenshot\"?: boolean, \"viewport\"?: (JsonObject & { \"x\": number, \"y\": number, \"width\": number, \"height\": number }), \"steps\"?: Array<(JsonObject & { \"control\": string, \"value\"?: string })> })): Promise<(JsonObject & { \"assetUrl\"?: TypedURL<\"asset\"> })>;\n        show?(args: { \"skill\": TypedURL<\"skill\">, \"id\": string }): Promise<{ \"shown\": boolean, \"id\": string }>;\n    };\n    readonly PlayerChats?: {\n        chatSend?(args: { \"text\": string, \"audience\": string, \"chat\"?: string, \"to\"?: string, \"attachments\"?: Array<TypedURL<\"asset\">> }): Promise<{ \"sent\": boolean, \"chat\"?: string, \"id\"?: string, \"to\"?: string, \"resumed\"?: boolean, \"nextAction\"?: string }>;\n        resumeRoom?(args: { \"responseId\": string }): Promise<{ \"resumed\": boolean, \"waitingForCharacters\": boolean }>;\n        showChat?(args: { \"chat\": string }): Promise<{ \"shown\": boolean, \"chat\": string }>;\n        updateCopilotStatus?(args: { \"text\": string, \"responseId\"?: string, \"style\"?: string }): Promise<{ \"updated\": boolean }>;\n    };\n    readonly PluginDev?: {\n        pluginDebug(args?: { \"handler\"?: TypedURL<\"hook\">, \"event\"?: JsonObject, \"expectedResultJson\"?: string, \"expectedResult\"?: Json }): Promise<Json>;\n        pluginPublish(args?: { \"handler\"?: TypedURL<\"hook\">, \"event\"?: JsonObject, \"expectedResultJson\"?: string, \"expectedResult\"?: Json }): Promise<Json>;\n        pluginUninstall(args?: Record<string, never>): Promise<Json>;\n        pluginVerify(args?: { \"handler\"?: TypedURL<\"hook\">, \"event\"?: JsonObject, \"expectedResultJson\"?: string, \"expectedResult\"?: Json }): Promise<Json>;\n    };\n    readonly RoomDecisions?: {\n        askQuestion(args: { \"question\": string, \"options\": Array<{ \"label\": string, \"description\"?: string }> }): Promise<{ \"waiting\": boolean, \"id\": string, \"reminder\"?: string }>;\n    };\n    readonly RoomLoading?: {\n        roomProgress(args?: { \"progress\": number } | { \"percent\": number }): Promise<{ \"progress\": number } | { \"percent\": number }>;\n    };\n    readonly Search?: {\n        openUrl(args: { \"url\": TypedURL<\"web\"> }): Promise<{ \"title\"?: string, \"url\": TypedURL<\"web\">, \"content\": string, \"date\"?: string, \"assetUrl\"?: TypedURL<\"asset\"> }>;\n        search(args: { \"query\": string }): Promise<{ \"results\": Array<{ \"title\"?: string, \"url\"?: TypedURL<\"web\">, \"snippet\"?: string, \"date\"?: string, \"assetUrl\"?: TypedURL<\"asset\"> }> }>;\n    };\n    readonly SearchFull?: {\n        openUrl(args: (JsonObject & { \"url\": TypedURL<\"web\">, \"backend\"?: \"auto\" | \"api\" | \"local\" | \"api_then_local\" })): Promise<{ \"ref\": string, \"assetUrl\": TypedURL<\"asset\">, \"url\"?: TypedURL<\"web\">, \"resolvedUrl\"?: TypedURL<\"web\">, \"title\"?: string, \"snippet\"?: string, \"date\"?: string, \"source\"?: string, \"credibility\"?: string, \"completeness\"?: string, \"content\"?: string, \"totalChars\"?: number }>;\n        realFetch?(args: (JsonObject & { \"url\": TypedURL<\"web\">, \"backend\"?: \"auto\" | \"api\" | \"local\" | \"api_then_local\" })): Promise<{ \"ref\": string, \"assetUrl\": TypedURL<\"asset\">, \"url\"?: TypedURL<\"web\">, \"resolvedUrl\"?: TypedURL<\"web\">, \"title\"?: string, \"snippet\"?: string, \"date\"?: string, \"source\"?: string, \"credibility\"?: string, \"completeness\"?: string, \"content\"?: string, \"totalChars\"?: number }>;\n        realSearch?(args: (JsonObject & { \"query\": string, \"browserFallback\"?: boolean, \"limit\"?: number })): Promise<{ \"results\": Array<{ \"ref\": string, \"assetUrl\": TypedURL<\"asset\">, \"url\"?: TypedURL<\"web\">, \"resolvedUrl\"?: TypedURL<\"web\">, \"title\"?: string, \"snippet\"?: string, \"date\"?: string, \"source\"?: string, \"credibility\"?: string, \"completeness\"?: string, \"content\"?: string, \"totalChars\"?: number }> }>;\n        search(args: (JsonObject & { \"query\": string })): Promise<{ \"results\": Array<{ \"ref\": string, \"assetUrl\": TypedURL<\"asset\">, \"url\"?: TypedURL<\"web\">, \"resolvedUrl\"?: TypedURL<\"web\">, \"title\"?: string, \"snippet\"?: string, \"date\"?: string, \"source\"?: string, \"credibility\"?: string, \"completeness\"?: string, \"content\"?: string, \"totalChars\"?: number }> }>;\n    };\n    readonly SearchWorkflow?: {\n        failRequest(args: { \"message\": string }): Promise<{ \"error\": string, \"code\": string }>;\n        submitPage(args?: { \"ref\"?: string }): Promise<{ \"submitted\": boolean }>;\n        submitSearchResults(args?: { \"refs\"?: Array<string> }): Promise<{ \"submitted\": boolean }>;\n    };\n    readonly Subagents?: {\n        cancelRun?(args: { \"run\": string }): Promise<{ \"requested\": boolean }>;\n        subagentArchive(args: { \"id\": string }): Promise<Json>;\n        subagentList(args?: Record<string, never>): Promise<Json>;\n        subagentResume(args: { \"id\": string }): Promise<Json>;\n        subagentSpawn(args: { \"template\": TypedURL<\"asset\">, \"name\": string, \"message\": string }): Promise<{ \"id\": string, \"run\": string, \"name\": string, \"status\": string, \"task\": string, \"template\": TypedURL<\"asset\">, \"role\": string, \"templateName\": string }>;\n        watchRun?(args: { \"run\": string }): StateFlow<{ \"id\": string, \"run\": string, \"name\": string, \"status\": string, \"result\": string }>;\n    };\n    readonly Workspace?: {\n        cancelShell?(args: { \"id\": string }): Promise<{ \"requested\": boolean }>;\n        shell(args: { \"command\": string, \"seconds\"?: number, \"memoryMiB\"?: number }): Promise<{ \"exitCode\"?: number, \"output\"?: string, \"outputTruncated\"?: boolean, \"outputBytes\"?: number, \"status\"?: string, \"id\"?: string, \"assetUrl\"?: TypedURL<\"asset\">, \"error\"?: string, \"timedOut\"?: boolean, \"size\"?: number, \"instruction\"?: string }>;\n        startShell?(args: { \"command\": string, \"seconds\"?: number, \"memoryMiB\"?: number }): Promise<{ \"id\": string, \"output\": TypedURL<\"asset\"> }>;\n        waitShell?(args: { \"id\": string }): Promise<{ \"exitCode\"?: number, \"output\"?: string, \"outputTruncated\"?: boolean, \"outputBytes\"?: number, \"status\"?: string, \"id\"?: string, \"assetUrl\"?: TypedURL<\"asset\">, \"error\"?: string, \"timedOut\"?: boolean, \"size\"?: number, \"instruction\"?: string }>;\n        watchShell?(args: { \"id\": string }): AsyncIterable<{ \"exitCode\"?: number, \"output\"?: string, \"outputTruncated\"?: boolean, \"outputBytes\"?: number, \"status\"?: string, \"id\"?: string, \"assetUrl\"?: TypedURL<\"asset\">, \"error\"?: string, \"timedOut\"?: boolean, \"size\"?: number, \"instruction\"?: string }>;\n    };\n}",
+      "StateFlow": "export interface StateFlow<T> extends SharedFlow<T> {\n    /** Read the latest value without starting a collector. */\n    current(): Promise<T | undefined>\n}",
+      "AgentLibrary": "type AgentLibrary = Pick<MiniRPApi[\"Library\"], \"read\"> & Partial<Omit<MiniRPApi[\"Library\"], \"read\">>;",
+      "Ripgrep": "export interface Ripgrep {\n    /** Search exactly one string, blob, AssetURL or PathURL. Set regex for a regular expression\n     * and caseSensitive to control matching. before and after add context. Directory paths\n     * are searched recursively, with include/exclude filters. Use limit and offset with\n     * nextOffset to page results. mode selects matches, files or counts.\n     * Libraries are searched as authorized records; restrict stores and JSON pointers as needed.\n     * Match offsets are UTF-16 for text and byte offsets for binary input.\n     */\n    search(options: RipgrepSource & {pattern:string | RipgrepBytes; regex?:boolean; caseSensitive?:boolean;\n        before?:number; after?:number; include?:string[]; exclude?:string[]; limit?:number; offset?:number;\n        mode?:'matches' | 'files' | 'count'; stores?:string[]; pointers?:string[]; version?:string; encoding?:string}): Promise<{\n            matches:RipgrepMatch[]; total:number; nextOffset?:number; files?:Array<{path?:PathURL;asset?:AssetURL;count:number}>; fileCount?:number}>;\n    /** Apply edits to the original input. A find must match once unless all is true.\n     * Range edits use start-inclusive, end-exclusive offsets and can check expect.\n     * Overlaps, mismatches and stale versions reject the batch. Use dryRun to validate\n     * without writing. Strings and blobs return a new value; authorized files and Library\n     * records are updated in place. File commits are atomic per file.\n     */\n    replace(options: {string:string;blob?:never;asset?:never;path?:never} & RipgrepReplaceOptions<string>): Promise<{value?:string;changes:number}>;\n    replace<T extends RipgrepBytes>(options: {blob:T;string?:never;asset?:never;path?:never} & RipgrepReplaceOptions<RipgrepBytes>): Promise<{value?:T;changes:number}>;\n    replace(options: ({asset:AssetURL;path?:never}|{path:PathURL;asset?:never}) &\n        {string?:never;blob?:never} & RipgrepReplaceOptions<string | RipgrepBytes>): Promise<{value?:string | RipgrepBytes;changes:number}>;\n}",
+      "RipgrepSource": "export type RipgrepSource = {string:string;blob?:never;asset?:never;path?:never} |\n    {blob:RipgrepBytes;string?:never;asset?:never;path?:never} |\n    {asset:AssetURL;string?:never;blob?:never;path?:never} |\n    {path:PathURL;string?:never;blob?:never;asset?:never};",
+      "RipgrepBytes": "export type RipgrepBytes = Blob | Uint8Array | ArrayBuffer;",
+      "RipgrepMatch": "export interface RipgrepMatch {\n    start:number; end:number; line:number; column:number; match:string | Uint8Array;\n    groups?: Array<string | Uint8Array | null>; namedGroups?:Record<string,string | Uint8Array | null>;\n    before?:Array<string | Uint8Array>; after?:Array<string | Uint8Array>;\n    path?:PathURL; store?:string; key?:LibraryKey; pointer?:string; version?:string;\n}",
+      "LibraryKey": "export type LibraryKey = string | number | TypedURL<URLType> | readonly LibraryKey[];",
+      "RipgrepReplaceOptions": "export interface RipgrepReplaceOptions<T> { edits:readonly RipgrepEdit<T>[]; dryRun?:boolean;\n    stores?:string[]; pointers?:string[]; version?:string; encoding?:string }",
+      "RipgrepEdit": "export type RipgrepEdit<T> = (RipgrepRangeEdit<T> | {find:T; regex:true; replace?:T; all?:boolean; caseSensitive?:boolean}) &\n    {path?:PathURL;store?:string;key?:LibraryKey;pointer?:string;version?:string};",
+      "RipgrepRangeEdit": "export type RipgrepRangeEdit<T> =\n    | { find: T; replace?: T; all?: boolean; start?: never; end?: never; expect?: never }\n    | { start: number; end: number; replace?: T; expect?: T; find?: never; all?: never };",
+      "AgentSkills": "export interface AgentSkills<Map extends object = CodeModeSkillMap> {\n    /** All visible Skills, including inactive entries. */\n    list(): Promise<readonly CodeModeSkillSummary[]>;\n    /** List the currently active Skills. */\n    listActive(): Promise<readonly (CodeModeSkillSummary & { active: true })[]>;\n    /** Reflect an active Skill by its canonical URL or unique short name. */\n    inspect(url: SkillURL | Capitalize<string>): Promise<CodeModeSkillInfo>;\n    /** Open the authorized active Skill with the same members as the direct API. */\n    open<K extends Extract<keyof Map, string>>(id: K | AgentSkillURL<K>): Promise<NonNullable<Map[K]>>;\n    /** Open a dynamically provided Skill with an explicitly declared contract. */\n    open<T = Record<string, (input?: JsonObject) => Promise<Json>>>(id: SkillURL | Capitalize<string>): Promise<ActionStub<T>>;\n}",
+      "CodeModeSkillSummary": "export interface CodeModeSkillSummary {\n    name: string;\n    url: SkillURL;\n    displayName: string;\n    description: string;\n    /** Present when this active Skill exposes a client through open(url). */\n    callable?: boolean;\n    documentation?: AssetURL;\n    important?: string;\n    service?: ActionURL;\n    active: boolean;\n}",
+      "SkillURL": "export type SkillURL = TypedURL<\"skill\">;",
+      "ActionURL": "export type ActionURL = TypedURL<\"action\">;",
+      "CodeModeSkillInfo": "export interface CodeModeSkillInfo extends SkillInfo {\n    displayName: string;\n    callable?: boolean;\n    active: true;\n    symbol?: string;\n    tools?: readonly JsonObject[];\n}",
+      "SkillInfo": "export interface SkillInfo extends AvailableSkill {\n    readonly actions: Readonly<Record<string, ActionInfo>>;\n    readonly hooks: Readonly<Record<string, HookInfo>>;\n    readonly properties?: Readonly<Record<string, { name: string; description: string; signature: string }>>;\n    readonly stateLibrary?: AssetURL;\n    readonly catalog?: AssetURL;\n    readonly cards?: readonly string[];\n    /** SDK types referenced by signatures that use JavaScript handles or streams. */\n    readonly types?: Readonly<Record<string, string>>;\n}",
+      "AvailableSkill": "export interface AvailableSkill extends SkillSummary { url: SkillURL }",
+      "SkillSummary": "export interface SkillSummary {\n    name: string;\n    title?: string;\n    description: string;\n    important?: string;\n    documentation: AssetURL;\n    service?: ActionURL;\n}",
+      "ActionInfo": "export interface ActionInfo {\n    readonly name: string;\n    readonly description: string;\n    readonly kind: \"sync\" | \"promise\" | \"stream\";\n    readonly flow?: \"state\" | \"shared\";\n    readonly source?: \"registered\" | \"execution\";\n    /** The RPC input record, including required fields and variant schemas. */\n    readonly argTypes?: Readonly<JsonObject>;\n    readonly resultType?: Readonly<JsonObject>;\n    readonly signature?: string;\n}",
+      "HookInfo": "export interface HookInfo {\n    readonly name: string;\n    readonly description: string;\n    readonly stateType?: Readonly<JsonObject>;\n    readonly url?: HookUrl;\n}",
+      "HookUrl": "export type HookUrl = HookURL;",
+      "HookURL": "export type HookURL = TypedURL<\"hook\">;",
+      "AgentSkillURL": "export type AgentSkillURL<K extends string> = SkillURL & { readonly href: `minirp://skills/${K extends BaseAgentSkill ? \"minirp.base\" : \"minirp.api\"}/${K}` };",
+      "BaseAgentSkill": "type BaseAgentSkill = \"Assets\" | \"Library\" | \"Skills\" | \"CodeMode\" | \"Subagents\" | \"SearchFull\" | \"PluginDev\" | \"WorldState\" | \"PresetEditing\";",
+      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: StubMember<T[M]> };",
+      "StubMember": "type StubMember<T> = T extends (...args: infer P) => infer R\n    ? ((...args: P) => R) extends T\n        ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => StubResult<R>\n        : T // Preserve overloads and generic call signatures.\n    : T;",
+      "ActionVariant": "export type ActionVariant<T, All = T> = [Json] extends [T] ? T : T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? string extends keyof T ? T : { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
+      "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;",
+      "StubResult": "type StubResult<T> = T extends Promise<infer R> ? Promise<ActionVariant<R>> :\n    T extends StateFlow<infer R> ? StateFlow<ActionVariant<R>> :\n    T extends SharedFlow<infer R> ? T extends AsyncIterableIterator<R> ? T : SharedFlow<ActionVariant<R>> : T;",
+      "AgentActions": "export interface AgentActions {\n    /** Bind the active authorized Skill service. */\n    stub<K extends keyof GeneratedAgentServices>(url: ActionURL & { readonly href: K }): NonNullable<GeneratedAgentServices[K]>;\n    /** Bind a Skill service with an explicitly declared contract. Calls recheck authorization. */\n    stub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;\n}"
+    }
+  },
+  "Skills": {
+    "methods": {
+      "list": {
+        "name": "list",
+        "signature": "list(): Promise<readonly CodeModeSkillSummary[]>;",
+        "description": "All visible Skills, including inactive entries.",
+        "typeNames": [
+          "ActionURL",
+          "AssetURL",
+          "CodeModeSkillSummary",
+          "SkillURL",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [],
+            "result": "readonly CodeModeSkillSummary[]"
+          }
+        ],
+        "kind": "promise"
+      },
+      "listActive": {
+        "name": "listActive",
+        "signature": "listActive(): Promise<readonly (CodeModeSkillSummary & { active: true })[]>;",
+        "description": "List the currently active Skills.",
+        "typeNames": [
+          "ActionURL",
+          "AssetURL",
+          "CodeModeSkillSummary",
+          "SkillURL",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [],
+            "result": "readonly (CodeModeSkillSummary & { active: true })[]"
+          }
+        ],
+        "kind": "promise"
+      },
+      "inspect": {
+        "name": "inspect",
+        "signature": "inspect(url: SkillURL | Capitalize<string>): Promise<CodeModeSkillInfo>;",
+        "description": "Reflect an active Skill by its canonical URL or unique short name.",
+        "typeNames": [
+          "ActionInfo",
+          "ActionURL",
+          "AssetURL",
+          "AvailableSkill",
+          "CodeModeSkillInfo",
+          "HookInfo",
+          "HookURL",
+          "HookUrl",
+          "Json",
+          "JsonObject",
+          "SkillInfo",
+          "SkillSummary",
+          "SkillURL",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "SkillURL | Capitalize<string>"
+              }
+            ],
+            "result": "CodeModeSkillInfo"
+          }
+        ],
+        "kind": "promise"
+      },
+      "open": {
+        "name": "open",
+        "signature": "open<K extends Extract<keyof Map, string>>(id: K | AgentSkillURL<K>): Promise<NonNullable<Map[K]>>;\nopen<T = Record<string, (input?: JsonObject) => Promise<Json>>>(id: SkillURL | Capitalize<string>): Promise<ActionStub<T>>;",
+        "description": "Open the authorized active Skill with the same members as the direct API.",
+        "typeNames": [
+          "ActionStub",
+          "ActionVariant",
+          "AgentSkillURL",
+          "BaseAgentSkill",
+          "Json",
+          "JsonObject",
+          "SharedFlow",
+          "SkillURL",
+          "StateFlow",
+          "StubMember",
+          "StubResult",
+          "TypedURL",
+          "URLType",
+          "VariantKeys"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "id",
+                "type": "K | AgentSkillURL<K>"
+              }
+            ],
+            "result": "NonNullable<Map[K]>"
+          },
+          {
+            "args": [
+              {
+                "name": "id",
+                "type": "SkillURL | Capitalize<string>"
+              }
+            ],
+            "result": "ActionStub<T>"
+          }
+        ],
+        "kind": "promise"
+      }
+    },
+    "types": {
+      "CodeModeSkillSummary": "export interface CodeModeSkillSummary {\n    name: string;\n    url: SkillURL;\n    displayName: string;\n    description: string;\n    /** Present when this active Skill exposes a client through open(url). */\n    callable?: boolean;\n    documentation?: AssetURL;\n    important?: string;\n    service?: ActionURL;\n    active: boolean;\n}",
+      "SkillURL": "export type SkillURL = TypedURL<\"skill\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "ActionURL": "export type ActionURL = TypedURL<\"action\">;",
+      "CodeModeSkillInfo": "export interface CodeModeSkillInfo extends SkillInfo {\n    displayName: string;\n    callable?: boolean;\n    active: true;\n    symbol?: string;\n    tools?: readonly JsonObject[];\n}",
+      "SkillInfo": "export interface SkillInfo extends AvailableSkill {\n    readonly actions: Readonly<Record<string, ActionInfo>>;\n    readonly hooks: Readonly<Record<string, HookInfo>>;\n    readonly properties?: Readonly<Record<string, { name: string; description: string; signature: string }>>;\n    readonly stateLibrary?: AssetURL;\n    readonly catalog?: AssetURL;\n    readonly cards?: readonly string[];\n    /** SDK types referenced by signatures that use JavaScript handles or streams. */\n    readonly types?: Readonly<Record<string, string>>;\n}",
+      "AvailableSkill": "export interface AvailableSkill extends SkillSummary { url: SkillURL }",
+      "SkillSummary": "export interface SkillSummary {\n    name: string;\n    title?: string;\n    description: string;\n    important?: string;\n    documentation: AssetURL;\n    service?: ActionURL;\n}",
+      "ActionInfo": "export interface ActionInfo {\n    readonly name: string;\n    readonly description: string;\n    readonly kind: \"sync\" | \"promise\" | \"stream\";\n    readonly flow?: \"state\" | \"shared\";\n    readonly source?: \"registered\" | \"execution\";\n    /** The RPC input record, including required fields and variant schemas. */\n    readonly argTypes?: Readonly<JsonObject>;\n    readonly resultType?: Readonly<JsonObject>;\n    readonly signature?: string;\n}",
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
+      "HookInfo": "export interface HookInfo {\n    readonly name: string;\n    readonly description: string;\n    readonly stateType?: Readonly<JsonObject>;\n    readonly url?: HookUrl;\n}",
+      "HookUrl": "export type HookUrl = HookURL;",
+      "HookURL": "export type HookURL = TypedURL<\"hook\">;",
+      "AgentSkillURL": "export type AgentSkillURL<K extends string> = SkillURL & { readonly href: `minirp://skills/${K extends BaseAgentSkill ? \"minirp.base\" : \"minirp.api\"}/${K}` };",
+      "BaseAgentSkill": "type BaseAgentSkill = \"Assets\" | \"Library\" | \"Skills\" | \"CodeMode\" | \"Subagents\" | \"SearchFull\" | \"PluginDev\" | \"WorldState\" | \"PresetEditing\";",
+      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: StubMember<T[M]> };",
+      "StubMember": "type StubMember<T> = T extends (...args: infer P) => infer R\n    ? ((...args: P) => R) extends T\n        ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => StubResult<R>\n        : T // Preserve overloads and generic call signatures.\n    : T;",
+      "ActionVariant": "export type ActionVariant<T, All = T> = [Json] extends [T] ? T : T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? string extends keyof T ? T : { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
+      "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;",
+      "StubResult": "type StubResult<T> = T extends Promise<infer R> ? Promise<ActionVariant<R>> :\n    T extends StateFlow<infer R> ? StateFlow<ActionVariant<R>> :\n    T extends SharedFlow<infer R> ? T extends AsyncIterableIterator<R> ? T : SharedFlow<ActionVariant<R>> : T;",
+      "StateFlow": "export interface StateFlow<T> extends SharedFlow<T> {\n    /** Read the latest value without starting a collector. */\n    current(): Promise<T | undefined>\n}",
+      "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }"
+    }
+  },
+  "CheckpointRipgrep": {
+    "methods": {
+      "replace": {
+        "name": "replace",
+        "signature": "replace(options: {string:string;blob?:never;asset?:never;path?:never} & RipgrepReplaceOptions<string>): Promise<{value?:string;changes:number}>;\nreplace<T extends RipgrepBytes>(options: {blob:T;string?:never;asset?:never;path?:never} & RipgrepReplaceOptions<RipgrepBytes>): Promise<{value?:T;changes:number}>;",
+        "description": "Replace contents of a string in memory.",
+        "typeNames": [
+          "LibraryKey",
+          "PathURL",
+          "RipgrepBytes",
+          "RipgrepEdit",
+          "RipgrepRangeEdit",
+          "RipgrepReplaceOptions",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "options",
+                "type": "{string:string;blob?:never;asset?:never;path?:never} & RipgrepReplaceOptions<string>"
+              }
+            ],
+            "result": "{value?:string;changes:number}"
+          },
+          {
+            "args": [
+              {
+                "name": "options",
+                "type": "{blob:T;string?:never;asset?:never;path?:never} & RipgrepReplaceOptions<RipgrepBytes>"
+              }
+            ],
+            "result": "{value?:T;changes:number}"
+          }
+        ],
+        "kind": "promise"
+      }
+    },
+    "types": {
+      "RipgrepReplaceOptions": "export interface RipgrepReplaceOptions<T> { edits:readonly RipgrepEdit<T>[]; dryRun?:boolean;\n    stores?:string[]; pointers?:string[]; version?:string; encoding?:string }",
+      "RipgrepEdit": "export type RipgrepEdit<T> = (RipgrepRangeEdit<T> | {find:T; regex:true; replace?:T; all?:boolean; caseSensitive?:boolean}) &\n    {path?:PathURL;store?:string;key?:LibraryKey;pointer?:string;version?:string};",
+      "RipgrepRangeEdit": "export type RipgrepRangeEdit<T> =\n    | { find: T; replace?: T; all?: boolean; start?: never; end?: never; expect?: never }\n    | { start: number; end: number; replace?: T; expect?: T; find?: never; all?: never };",
+      "PathURL": "export type PathURL = TypedURL<\"path\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "LibraryKey": "export type LibraryKey = string | number | TypedURL<URLType> | readonly LibraryKey[];",
+      "RipgrepBytes": "export type RipgrepBytes = Blob | Uint8Array | ArrayBuffer;"
+    }
+  }
+}

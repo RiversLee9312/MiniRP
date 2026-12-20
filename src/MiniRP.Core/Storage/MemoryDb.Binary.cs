@@ -43,7 +43,8 @@ public sealed partial class MemoryDb
                 ct.ThrowIfCancellationRequested();
                 if (step != 101) Check(step);
             }
-            finally { FinalizeStatement(statement); }
+            catch { sessionReaderHealthy = false; throw; }
+            finally { ReleaseStatement(sql, statement); }
         }
     }
 }

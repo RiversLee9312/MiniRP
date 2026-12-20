@@ -90,7 +90,19 @@ public sealed class PluginCommandTests
     }
 
     [TestMethod]
-    public async Task SignedPluginUsesHostCommandsWithoutWorkspaceAndOnlyDeclaredOriginsAndAssets()
+    public Task SignedPluginUsesHostCommandsWithoutWorkspaceAndOnlyDeclaredOriginsAndAssets() =>
+        ExerciseSignedPluginCommands(includeMedia: true,
+            requireNative: Environment.GetEnvironmentVariable("MINIRP_NATIVE_COMMAND_TEST") == "1");
+
+    [TestMethod]
+    public Task PublishedCurlRuntimeServesSignedPluginWithoutMediaRuntime()
+    {
+        if (Environment.GetEnvironmentVariable("MINIRP_NATIVE_CURL_TEST") != "1")
+            Assert.Inconclusive("Set MINIRP_NATIVE_CURL_TEST=1 with the verified Curl runtime.");
+        return ExerciseSignedPluginCommands(includeMedia: false, requireNative: true);
+    }
+
+    private static async Task ExerciseSignedPluginCommands(bool includeMedia, bool requireNative)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var ct = timeout.Token;
@@ -99,8 +111,9 @@ public sealed class PluginCommandTests
         server.Start();
         var origin = $"http://{server.LocalEndpoint}";
         var host = new AssetCommandHost(root.FullName);
-        var native = new[] { "curl", "ffmpeg", "ffprobe" }.All(name => File.Exists(AssetCommandHost.Executable(name)));
-        if (Environment.GetEnvironmentVariable("MINIRP_NATIVE_COMMAND_TEST") == "1") Assert.IsTrue(native);
+        var commands = includeMedia ? new[] { "curl", "ffmpeg", "ffprobe" } : new[] { "curl" };
+        var native = commands.All(name => File.Exists(AssetCommandHost.Executable(name)));
+        if (requireNative) Assert.IsTrue(native);
         var calls = new List<string>();
         try
         {
@@ -155,6 +168,7 @@ public sealed class PluginCommandTests
                     if (response.exitCode !== 0 || "exit_code" in response || "asset_url" in response) fail(response.stderr || "invalid Curl result");
                     const text = await api.Text.decode((await api.Assets.read(response.assetUrl)).bytes);
                     await api.ContainerFS.close(response.assetUrl);
+                    if (!{{{(includeMedia ? "true" : "false")}}}) return api.Text.encode(text);
                     const file = await api.ContainerFS.getFile(await api.Storage.getContainer("plugin"),"sample.wav",{create:true});
                     const audio = await api.ContainerFS.open(file,["read","write"]);
                     const result = await api.FFmpeg.run({args:["-v","error","-f","lavfi","-i","sine=duration=0.1","-f","wav",audio.href],writeAssets:[audio]});
@@ -170,8 +184,8 @@ public sealed class PluginCommandTests
                 new() { ["preset"] = WorkspaceIds.New() });
             await using var stream = new AssetStream(asset, ct);
             using var reader = new StreamReader(stream);
-            Assert.AreEqual("fixture/wav", await reader.ReadToEndAsync(ct));
-            CollectionAssert.AreEqual(new[] { "curl", "ffmpeg", "ffprobe" }, calls);
+            Assert.AreEqual(includeMedia ? "fixture/wav" : "fixture", await reader.ReadToEndAsync(ct));
+            CollectionAssert.AreEqual(commands, calls);
 
             async Task Respond(JsonObject item)
             {

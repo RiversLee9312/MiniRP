@@ -6,7 +6,7 @@ namespace MiniRP.Core;
 /// <summary>Coordinates serialized workspace changes; platform I/O replies never wait in that queue.</summary>
 public sealed partial class Engine : IAsyncDisposable
 {
-    private readonly ConcurrentQueue<JsonObject> events = new();
+    private readonly EngineEventQueue events = new();
     private readonly WorkspaceCommandQueue commands;
     private readonly CancellationTokenSource lifetime = new();
     private readonly Dictionary<string, AgentSession> sessions = new(StringComparer.Ordinal);
@@ -91,7 +91,7 @@ public sealed partial class Engine : IAsyncDisposable
             })
         };
         plugins = new(Workspace.Root, Port, Emit, PluginApi, stateChanged: change =>
-            Dispatch(new() { ["op"] = "_plugin_state_changed", ["change"] = change.DeepClone() }), clock: clock)
+            Dispatch(new() { ["op"] = "_plugin_state_changed", ["change"] = change.DeepClone() }))
         {
             EmbeddingProvider = () => Volatile.Read(ref routing).Optional("embedding"),
             WorkspaceQueueBlocked = context => commands.Active is { } active && context.GetString("_workspace_command") == active.Id
@@ -205,6 +205,10 @@ public sealed partial class Engine : IAsyncDisposable
         return batch;
     }
 
+    internal bool WaitForEvents() => events.Wait();
+
+    internal void StopWaitingForEvents() => events.StopWaiting();
+
     private void Emit(JsonObject item) => Emit(item, null);
 
     private void Emit(JsonObject item, SessionModelInfo? sessionInfo)
@@ -307,6 +311,7 @@ public sealed partial class Engine : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        StopWaitingForEvents();
         agentSessions.SetForeground(false);
         lifetime.Cancel();
         commands.Close();

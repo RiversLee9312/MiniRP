@@ -6,6 +6,7 @@ import { RoomNetworkRecovery } from "./EnsembleRoom.jsx";
 import { pluginAttachmentTypes } from "./WorkspaceTools.jsx";
 import { Modal, Notice, Surface } from "./ui.jsx";
 import { DetailsContext, useConversationDetails } from "./ConversationDetails.jsx";
+import { ReadingAnimationSince } from "./MessageBlock.jsx";
 import { conversationScope } from "./conversation-details.js";
 import { RoomLoading, StorageMigration } from "./RoomLoading.jsx";
 import { WorkspaceBackdrop } from "./HomeWallpaper.jsx";
@@ -26,6 +27,7 @@ import { WorkspaceSceneStrip } from "./WorkspaceSceneStrip.jsx";
 import { useConversationNavigation } from "./useConversationNavigation.js";
 import { WorkspaceConversation } from "./WorkspaceConversation.jsx";
 import { buildWorkspaceMenus } from "./workspaceMenus.jsx";
+import { roomDisplayTitle } from "./workspaceRoom.js";
 import "./styles.css";
 
 function App() {
@@ -73,6 +75,11 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
     preset, appearance: config.appearance, plugins: workspace.plugins, dark,
   });
   const loadedEnsemble = Boolean(chat) && workspace.ensemble !== null;
+  const [readingCutoff, setReadingCutoff] = useState(-Infinity);
+  useLayoutEffect(() => {
+    if (preferences.ensembleReadingAnimation === false) setReadingCutoff(performance.now());
+  }, [preferences.ensembleReadingAnimation]);
+  const readingSince = loadedEnsemble ? (preferences.ensembleReadingAnimation === false ? null : readingCutoff) : -Infinity;
   const pane = role === "chat" && loadedEnsemble ? "ensemble" : role;
   const ensembleRoom = pane === "ensemble";
   const inlineNetworkRecovery = role === "chat" && !loadedEnsemble && Boolean(chat && workspace.roomNetwork);
@@ -130,13 +137,11 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
 
   const scene = workspace.ensemble?.find(item => item.id === conversation);
   const sceneTitle = scene?.name;
-  const chatPreview = workspace.chats.find((item) => item.id === chat)?.name || workspace.chatPreview;
-  const chatTitle = sceneTitle || workspace.title || chatPreview ||
-    (chat ? t(loadedEnsemble ? "new_room" : "new_chat") : "");
+  const chatTitle = sceneTitle || (chat ? roomDisplayTitle(workspace.title, loadedEnsemble, workspace.untitledBranch, t) : "");
   const title = role === "preset" ? t("edit_preset")
     : role === "env" ? t("world")
       : privateChat ? privatePerson?.name || t("ensemble_private_messages")
-      : chat ? (workspace.untitledBranch && !sceneTitle ? t("branch_title", chatTitle) : chatTitle) : config.name || "MiniRP";
+      : chat ? chatTitle : config.name || "MiniRP";
 
   useEffect(() => {
     if (notice.length === 0) return;
@@ -147,9 +152,6 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
   useEffect(() => {
     if (connected) send("plugin_locale", { locale }).catch((error) => onError(error.message));
   }, [connected, locale, onError]);
-  useEffect(() => {
-    if (connected) send("room_reading_speed", { characters_per_second: preferences.readingSpeed }).catch((error) => onError(error.message));
-  }, [connected, preferences.readingSpeed, onError]);
 
   async function saveSettings(value) {
     const { environment, default_research, preferences: _, ...editable } = value;
@@ -252,16 +254,13 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
     submit: () => send("delete_" + type, { preset, id: item.id }),
   });
   const canRename = role === "chat" && Boolean(chat) && !privateChat && !camera;
-  const userMessage = (block) => (block.kind || block.role) === "user";
-  const canGenerateTitle = canRename && !conversation &&
-    (workspace.panes.chat.some(userMessage) || workspace.history.chat?.ruler?.some(userMessage) || Boolean(workspace.ensemble));
   const editChat = role === "chat" && chat && !opening && !navigationBusy ? (focusName = false) => setDialog({
     // Surface retains the previous editor during its exit animation. A new
     // opening must never inherit a cancelled draft or pending image decode.
     type: "chatSettings", editorId: crypto.randomUUID(), preset, chat, conversation,
     avatar: conversation ? scene?.avatar : workspace.avatar,
-    name: privateChat ? title : sceneTitle || workspace.title || chatPreview || "", placeholder: chatTitle,
-    canRename, canGenerateTitle, focusName,
+    name: privateChat ? title : sceneTitle || workspace.title || "", placeholder: chatTitle,
+    canRename, focusName,
   }) : null;
   const closeDialog = () => setDialog(null);
   const show = (type) => setDialog({ type });
@@ -275,14 +274,13 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
   const canExportTranscript = role === "preset" || Boolean(chat && !loadedEnsemble);
   const canShareRoom = ensembleRoom && (!conversation || camera);
   const { roomActions, conversationActions, toolbarActions } = buildWorkspaceMenus({
-    t, config, exportType, confirmDelete, canShareRoom, setDialog, chat, role, setRole, home, openPreset, navigationBusy,
+    t, exportType, confirmDelete, canShareRoom, setDialog, chat, role, setRole, home, openPreset, navigationBusy,
     editChat, prepareUpgrade,
     ensembleRoom, conversation, preset, canExportTranscript, presenceScene, presenceUpdating, show, roomPaused, run, context,
     copilotInput, professionalMode, privateChat, subagents, transcriptKey, privateParticipant,
     setPresence, settings, showDetails: () => openDetails(conversationScope(scope, ensembleRoom, camera)),
   });
   const emptyAgent = role !== "chat" && !mainBlocks.length && !history?.before;
-  const loadingPreset = workspace.presets.find((item) => item.id === workspace.roomLoading?.preset);
   const canQuote = canCompose && connected && !sending && (!busy || Boolean(generating[role]) || framedComposer);
   const composer = canCompose && <WorkspaceComposer
     {...{ t, role, scope, draft, changeDraft, chooseFiles, connected, sending, busy, privateChat, ensembleRoom,
@@ -291,7 +289,7 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
     roomPaused={roomPaused} generating={Boolean(generating[role])} professionalMode={preferences.professionalMode}
     stop={() => run(() => send("cancel", context({ agent: role })))} />;
 
-  return <DetailsContext value={openDetails}><div className="app-layout">
+  return <ReadingAnimationSince value={readingSince}><DetailsContext value={openDetails}><div className="app-layout">
     <button aria-label={t("close")} className="scrim" type="button" data-open={sidebar && compact}
       inert={!sidebar || !compact} onClick={closeLibrary} />
     <Sidebar notify={setNotice} workspace={workspace} visible={sidebar} compact={compact} close={closeLibrary} select={select} createPreset={createPreset}
@@ -323,7 +321,7 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
 
     <Surface>{notice && <Notice key={notice} message={notice === "provider_authorization_failed" ? t(notice) : notice} close={() => setNotice("")} t={t} />}</Surface>
     <Surface>{workspace.roomLoading && <RoomLoading key={workspace.roomLoading.room}
-      loading={workspace.roomLoading} title={loadingPreset?.name} stop={() => run(() => send("cancel"))} t={t} />}</Surface>
+      loading={workspace.roomLoading} stop={() => run(() => send("cancel"))} t={t} locale={locale} />}</Surface>
     <Surface>{link && <Modal title={t("open_menu")} close={() => setLink("")} t={t}>
       <a href={link} target="_blank" rel="noreferrer" onClick={() => setLink("")}>{link}</a>
     </Modal>}</Surface>
@@ -331,11 +329,11 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
       conversation, presenceScene, setPresence, transcriptKey, pane, canExportTranscript, runExport, history, scope,
       addHistory, busy, onError, preset, chat, moreButton, privateParticipant, thinking, openScene, canShareRoom,
       exportType, copilotInput, loadedEnsemble, branch, subscribeModelHelp, savePreferences, saveSettings, config, confirmDelete }} />
-    {Object.values(workspace.interactions).map((item) => <WorkspaceInteraction key={item.id} {...{ item, t, run, theme, dark }} />)}
+    {Object.values(workspace.interactions).map((item) => <WorkspaceInteraction key={item.id} {...{ item, t, run, theme, dark, locale }} />)}
     <Surface>{ensembleRoom && workspace.roomNetwork && <RoomNetworkRecovery state={workspace.roomNetwork}
       retry={retryNetwork} leave={() => select("home", { preset })} t={t} />}</Surface>
     {detailsDialog}
-  </div></DetailsContext>;
+  </div></DetailsContext></ReadingAnimationSince>;
 }
 
 loadInitialWorkspaceLanguage().finally(() =>

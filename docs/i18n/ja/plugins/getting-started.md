@@ -127,7 +127,7 @@ PresetAgent は `api.Storage.getContainer("preset")` でプリセットコンテ
 
 追加の指示は `api.Communications.sendMessage` の `to` に子 Agent ID を指定して送ります。チャットへの投稿には現在許可されている `chatSend` を使います。 `chatSend` と `sendMessage` の任意の `attachments` パラメーターには、許可済みの `AssetURL[]` を指定します。たとえば `[assetUrl]` の各要素は `{type:"asset",href:...}` オブジェクトで、受信者に読み取り権限を付与します。本文 `text` はテキストのままで、Markdown リンクには `assetUrl.href` を使用します。
 
-ファイルを追加するには `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])` で元の Asset を作り、`api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → api.Assets.write(url,(await api.Assets.open(source)).body)` で PathURL を取得します。`api.ContainerFS.open(file,["read","write"])` で AssetURL を開き、使用後に `api.ContainerFS.close(url)` で閉じます。`api.ContainerFS.remove(file)` は草稿のファイルを外し、元の Asset を残します。
+ファイルを追加するには `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])` で元の Asset を作り、`api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → (await api.Assets.openRead(source)).body.pipeTo(await api.Assets.openWrite(url))` で PathURL を取得します。`api.ContainerFS.open(file,["read","write"])` で AssetURL を開き、使用後に `api.ContainerFS.close(url)` で閉じます。`api.ContainerFS.remove(file)` は草稿のファイルを外し、元の Asset を残します。
 
 同じプリセットの PresetAgent と PluginAgent は Asset URL を渡して `/workspace` を共有できます。PresetAgent は受け取った草稿 Asset を読み取り専用で確認し、修正と再テストは元の PluginAgent が担当します。PluginAgent は `Curl` でダウンロードを保存し、`SearchFull` Skill の `realSearch` と `openUrl` で設定済みの検索、取得サービスやローカルブラウザーのフォールバックを使えます。
 

@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,8 +21,9 @@ import com.minirp.app.data.ProviderUrl
 @Composable
 internal fun ProvidersScreen(state: ChatState, modifier: Modifier, edit: (String?) -> Unit) {
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)) {
-        items(state.providers, key = { it.id }) { provider ->
+        itemsIndexed(state.providers, key = { _, provider -> provider.id }) { index, provider ->
             SettingsRow(
+                index = index, count = state.providers.size,
                 content = { Text(provider.name) },
                 leadingContent = { Symbol("cloud") },
                 supportingContent = {

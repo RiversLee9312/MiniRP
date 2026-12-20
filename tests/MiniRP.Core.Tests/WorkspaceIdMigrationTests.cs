@@ -37,8 +37,9 @@ public sealed class WorkspaceIdMigrationTests
     [TestMethod]
     public async Task ResumesAnInterruptedCaseOnlyRenameWithoutDroppingThePreset()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Inconclusive("Windows case-only migration fixture.");
         var root = Path.Combine(Path.GetTempPath(), "minirp-id-case-resume-" + Guid.NewGuid().ToString("N"));
+        if (HostFilePath.Comparison(root) != StringComparison.OrdinalIgnoreCase)
+            Assert.Inconclusive("The case-only migration fixture requires a case-insensitive volume.");
         const string preset = "a06bbc72-2d6f-4db4-a415-86c875ac2d43";
         var stageId = WorkspaceIds.New();
         var record = Path.Combine(root, "presets", preset + ".json");

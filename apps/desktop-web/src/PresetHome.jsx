@@ -6,7 +6,8 @@ export function PresetHome({ required, name, startLabel, createPreset, openPrese
   const heading = useRef(null);
   const hasHeading = Boolean(name);
   const caption = t("welcome_to_preset");
-  useWallpaperContrast(heading, wallpaper, dark, caption, name);
+  const detail = required ? t("preset_upgrade_detail") : "";
+  useWallpaperContrast(heading, wallpaper, dark, caption, name, detail);
   return <section className="preset-home" aria-labelledby="preset-home-title">
     <div className="preset-home-content">
       {hasHeading ? <>
@@ -14,11 +15,9 @@ export function PresetHome({ required, name, startLabel, createPreset, openPrese
           <p className="preset-home-caption">{caption}</p>
           <h1 id="preset-home-title"><button type="button" className="text-button home-preset-name" title={t("edit_preset")}
             dir="auto" disabled={busy} onClick={openPreset}>{name}</button></h1>
+          {required && <p className="preset-home-detail">{detail}</p>}
         </div>
-        {required && <>
-          <p>{t("preset_upgrade_detail")}</p>
-          <button type="button" className="filled" onClick={upgradePreset} disabled={busy}>{t("preset_upgrade")}</button>
-        </>}
+        {required && <button type="button" className="filled" onClick={upgradePreset} disabled={busy}>{t("preset_upgrade")}</button>}
         {startLabel && <button type="button" className="filled" disabled={busy} onClick={startConversation}>{startLabel}</button>}
       </> : <>
         <h1 id="preset-home-title" className="preset-home-caption">{t("no_presets_yet")}</h1>

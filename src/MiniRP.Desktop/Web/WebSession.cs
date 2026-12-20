@@ -42,10 +42,18 @@ internal sealed class WebSession : IAsyncDisposable
         Root = root;
         Send(new() { ["op"] = "agent_foreground", ["visible"] = false });
         journal = new(() => Send(new() { ["op"] = "_transcript_checkpoint" }));
+        ApplyReadingSettings();
         Send(new() { ["op"] = "list_presets" });
         Send(new() { ["op"] = "plugins_list" });
         Send(new() { ["op"] = "plugin_settings" });
         savedSelection = settings.Desktop().GetObject("preferences").GetObject("webSelection");
+    }
+
+    internal void ApplyReadingSettings()
+    {
+        var preferences = Settings.Desktop().GetObject("preferences");
+        Send(new() { ["op"] = "room_reading_speed", ["characters_per_second"] = preferences.GetInt32("readingSpeed", 16),
+            ["animation_enabled"] = preferences.GetBoolean("ensembleReadingAnimation", true) });
     }
 
     internal void Start() => pump = Pump();

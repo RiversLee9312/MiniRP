@@ -19,6 +19,4 @@
     <string name="core_error_operation">Hindi nakumpleto ng MiniRP ang pagkilos na ito.</string>
     <string name="provider_authorization_failed">Tinanggihan ng provider ang kahilingan. Suriin ang API key at ang access sa modelo.</string>
     <string name="compaction_failed">Hindi nakumpleto ang pagpapaikli ng konteksto. Napanatili ang orihinal na kasaysayan.</string>
-    <string name="core_error_title_model">Mag-configure ng modelo para gumawa ng pamagat.</string>
-    <string name="core_error_world_title_model">I-configure ang modelo ng Mundo para gumawa ng pamagat ng silid.</string>
 </resources>

@@ -48,6 +48,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -203,44 +204,52 @@ class TraceInteractionTest {
     }
 
     @Test
-    fun fullscreenWorkerListFollowsPredictiveBackAndKeepsTheEditorAttached() {
+    fun worldWorkerSheetFollowsPredictiveBackAndKeepsTheEditorAttached() {
         val input = DirectNavigationEventInput()
         var disposed = 0
+        lateinit var dispatcher: NavigationEventDispatcher
         compose.setContent {
-            val dispatcher = checkNotNull(LocalNavigationEventDispatcherOwner.current).navigationEventDispatcher
-            DisposableEffect(dispatcher) {
-                dispatcher.addInput(input)
-                onDispose { dispatcher.removeInput(input) }
-            }
             MiniRPTheme {
                 val worker = TraceBlock("worker", "BrowserAgent", content = "Worker reply", parentAgent = AgentRole.World.id)
-                AgentPanel(AgentRole.World, listOf(worker), null, onClose = {}, conversation = { modifier ->
+                AgentPanel(AgentRole.World, listOf(worker), null, onClose = {}, snackbarHost = {
+                    val owner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
+                    SideEffect { dispatcher = owner.navigationEventDispatcher }
+                }, conversation = { modifier ->
                     DisposableEffect(Unit) { onDispose { disposed++ } }
                     Text("Editor stays mounted", modifier)
                 })
             }
         }
         val action = compose.onNodeWithTag("subagents-action")
-        val title = compose.onNodeWithText(label(R.string.subagents))
+        val title = compose.onNode(hasText(label(R.string.subagents)) and hasAnyAncestor(isDialog()))
         val openWorkers = checkNotNull(action.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         compose.runOnIdle {
             openWorkers()
             openWorkers()
         }
-        val open = title.fetchSemanticsNode().positionInRoot.x
+        val dialog = compose.onNode(isDialog())
+        dialog.assertIsDisplayed()
+        title.assertIsDisplayed()
+        val pages = compose.onNodeWithTag("subagent-sheet-pages")
+        val open = pages.fetchSemanticsNode().boundsInRoot.width
+        val target = compose.runOnIdle { dispatcher.also { it.addInput(input) } }
         fun drag() = compose.runOnIdle {
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             input.backProgressed(NavigationEvent(progress = .45f, swipeEdge = NavigationEvent.EDGE_LEFT))
         }
-        drag()
-        assertTrue(title.fetchSemanticsNode().positionInRoot.x > open)
-        compose.runOnIdle { input.backCancelled() }
-        assertEquals(open, title.fetchSemanticsNode().positionInRoot.x, 1f)
-        drag()
-        compose.runOnIdle { input.backCompleted() }
-        title.assertDoesNotExist()
-        compose.onNodeWithText("Editor stays mounted").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(0, disposed) }
+        try {
+            drag()
+            assertTrue(pages.fetchSemanticsNode().boundsInRoot.width < open)
+            compose.runOnIdle { input.backCancelled() }
+            assertEquals(open, pages.fetchSemanticsNode().boundsInRoot.width, 1f)
+            drag()
+            compose.runOnIdle { input.backCompleted() }
+            dialog.assertDoesNotExist()
+            compose.onNodeWithText("Editor stays mounted").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(0, disposed) }
+        } finally {
+            if (dialog.isDisplayed()) compose.runOnIdle { target.removeInput(input) }
+        }
     }
 
     @Test
@@ -654,55 +663,54 @@ class TraceInteractionTest {
         compose.onNodeWithText("write manifest").assertIsDisplayed()
         compose.onNodeWithText("Plugin published").assertIsDisplayed()
         compose.onNodeWithText("Browser fetch detail").assertDoesNotExist()
-        compose.onNodeWithTag("subagents-action").performClick()
+        compose.onNode(hasTestTag("subagents-action") and hasAnyAncestor(isDialog())).performClick()
         compose.onNodeWithTag("plugin-agent:fetch").performClick()
         compose.onNodeWithText("Browser fetch detail").assertIsDisplayed()
         compose.onNodeWithText("Plugin published").assertDoesNotExist()
     }
 
     @Test
-    fun presetSubagentListAndConversationFollowTheBackGesture() = subagentBackGesture(inSheet = false)
+    fun presetSubagentTraceAndListFollowTheBackGestureInOneSheet() = subagentBackGesture(AgentRole.Preset)
 
     @Test
-    fun chatSubagentTraceAndItsListFollowTheBackGestureInTheSheetWindow() = subagentBackGesture(inSheet = true)
+    fun chatSubagentTraceAndItsListFollowTheBackGestureInTheSheetWindow() = subagentBackGesture(AgentRole.Chat)
 
     @Test
-    fun systemEdgeSwipeReturnsFromThePresetSubagentList() = subagentBackGesture(inSheet = false, systemGesture = true)
+    fun systemEdgeSwipeReturnsFromThePresetSubagentTrace() = subagentBackGesture(AgentRole.Preset, systemGesture = true)
 
     @Test
-    fun systemEdgeSwipeReturnsFromTheChatSubagentTrace() = subagentBackGesture(inSheet = true, systemGesture = true)
+    fun systemEdgeSwipeReturnsFromTheChatSubagentTrace() = subagentBackGesture(AgentRole.Chat, systemGesture = true)
 
-    private fun subagentBackGesture(inSheet: Boolean, systemGesture: Boolean = false) {
+    private fun subagentBackGesture(role: AgentRole, systemGesture: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         if (systemGesture) {
             assumeTrue(Build.VERSION.SDK_INT >= 34 && Settings.Secure.getInt(context.contentResolver, "navigation_mode", 0) == 2)
         }
-        val role = if (inSheet) AgentRole.Chat else AgentRole.Preset
-        val block = if (inSheet) TraceBlock("search", "SearchAgent", content = "Worker detail") else
+        val standalone = role == AgentRole.Chat
+        val block = if (standalone) TraceBlock("search", "SearchAgent", content = "Worker detail") else
             TraceBlock("plugin", "PluginAgent", content = "Worker detail", pluginRun = "fixture", pluginAgentName = "Writer")
         var panelVisible by mutableStateOf(true)
         lateinit var dispatcher: NavigationEventDispatcher
         compose.setContent {
             MaterialExpressiveTheme {
-                if (!inSheet) {
+                if (panelVisible) AgentPanel(role, listOf(block), null, onClose = { panelVisible = false }, snackbarHost = {
                     val owner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
                     SideEffect { dispatcher = owner.navigationEventDispatcher }
-                }
-                if (panelVisible) AgentPanel(role, listOf(block), null, onClose = { panelVisible = false }, snackbarHost = {
-                    if (inSheet) {
-                        val owner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
-                        SideEffect { dispatcher = owner.navigationEventDispatcher }
-                    }
-                }, conversation = if (inSheet) null else { modifier ->
-                    androidx.compose.material3.Text("Preset conversation", modifier)
+                }, conversation = if (standalone) null else { modifier ->
+                    Text("Preset conversation", modifier.background(Color.Magenta))
                 })
             }
         }
-        if (inSheet) compose.onNodeWithTag("plugin-agent:search").performClick()
-        else compose.onNodeWithTag("subagents-action").performClick()
-        val incoming = if (inSheet) compose.onNodeWithTag("plugin-agent:search") else compose.onNodeWithText("Preset conversation")
-        val outgoing = if (inSheet) compose.onNodeWithText("Worker detail") else compose.onNodeWithText("Writer")
+        if (!standalone) compose.onNodeWithTag("subagents-action").performClick()
+        val dialog = compose.onNode(isDialog())
+        val root = dialog.fetchSemanticsNode().root
+        val incoming = compose.onNodeWithTag(if (standalone) "plugin-agent:search" else "plugin-agent:fixture")
+        incoming.performClick()
+        val outgoing = compose.onNodeWithText("Worker detail")
+        val pages = compose.onNodeWithTag("subagent-sheet-pages")
+        val viewport = pages.fetchSemanticsNode().boundsInRoot
+        assertEquals(root, outgoing.fetchSemanticsNode().root)
         if (systemGesture) {
             outgoing.assertIsDisplayed()
             val screen = context.resources.displayMetrics
@@ -710,39 +718,51 @@ class TraceInteractionTest {
             val motion = instrumentation.uiAutomation.executeShellCommand("input swipe 1 $y ${screen.widthPixels / 2} $y 350")
             android.os.ParcelFileDescriptor.AutoCloseInputStream(motion).use { it.readBytes() }
             compose.waitUntil(5_000) { incoming.isDisplayed() && !outgoing.isDisplayed() }
-            if (inSheet) {
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                compose.waitUntil(5_000) { !panelVisible }
+        } else {
+            val outgoingX = outgoing.fetchSemanticsNode().positionInRoot.x
+            val input = DirectNavigationEventInput()
+            val target = compose.runOnIdle { dispatcher.also { it.addInput(input) } }
+            fun start() = compose.runOnIdle {
+                input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                input.backProgressed(NavigationEvent(progress = 0.35f, swipeEdge = NavigationEvent.EDGE_LEFT))
             }
-            return
-        }
-        val outgoingX = outgoing.fetchSemanticsNode().positionInRoot.x
-        val input = DirectNavigationEventInput()
-        val target = compose.runOnIdle { dispatcher.also { it.addInput(input) } }
-        fun start() = compose.runOnIdle {
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backProgressed(NavigationEvent(progress = 0.35f, swipeEdge = NavigationEvent.EDGE_LEFT))
-        }
-        try {
-            repeat(2) {
+            try {
+                repeat(2) {
+                    start()
+                    incoming.assertIsDisplayed()
+                    assertTrue(outgoing.fetchSemanticsNode().positionInRoot.x > outgoingX)
+                    assertEquals(viewport, pages.fetchSemanticsNode().boundsInRoot)
+                    assertEquals(root, dialog.fetchSemanticsNode().root)
+                    if (!standalone) {
+                        val pixels = pages.captureToImage().toPixelMap()
+                        val strideX = (pixels.width / 20).coerceAtLeast(1)
+                        val strideY = (pixels.height / 20).coerceAtLeast(1)
+                        for (y in strideY until pixels.height step strideY) {
+                            for (x in strideX until pixels.width step strideX) {
+                                val pixel = pixels[x, y]
+                                assertTrue("The editor background leaked through the worker sheet",
+                                    pixel.red - pixel.green < .25f || pixel.blue - pixel.green < .25f)
+                            }
+                        }
+                        pages.captureBottomBar("preset-subagent-predictive-back")
+                    }
+                    compose.runOnIdle { input.backCancelled() }
+                    incoming.assertDoesNotExist()
+                    assertEquals(outgoingX, outgoing.fetchSemanticsNode().positionInRoot.x, 1f)
+                }
                 start()
+                compose.runOnIdle { input.backCompleted() }
                 incoming.assertIsDisplayed()
-                assertTrue(outgoing.fetchSemanticsNode().positionInRoot.x > outgoingX)
-                compose.runOnIdle { input.backCancelled() }
-                incoming.assertDoesNotExist()
-                assertEquals(outgoingX, outgoing.fetchSemanticsNode().positionInRoot.x, 1f)
+                outgoing.assertDoesNotExist()
+            } finally {
+                compose.runOnIdle { target.removeInput(input) }
             }
-            start()
-            compose.runOnIdle { input.backCompleted() }
-            incoming.assertIsDisplayed()
-            outgoing.assertDoesNotExist()
-        } finally {
-            compose.runOnIdle { target.removeInput(input) }
         }
-        if (inSheet) {
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            compose.waitUntil(5_000) { !panelVisible }
-        }
+        assertEquals(root, dialog.fetchSemanticsNode().root)
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { !dialog.isDisplayed() }
+        compose.runOnIdle { assertEquals(!standalone, panelVisible) }
+        if (!standalone) compose.onNodeWithText("Preset conversation").assertIsDisplayed()
     }
 
     @Test

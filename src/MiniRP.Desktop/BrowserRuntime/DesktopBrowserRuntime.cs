@@ -30,7 +30,7 @@ internal sealed class DesktopBrowserRuntime(string workspace, string userData, s
         {
             if (selected is not null && selected.Family != skip) return selected;
 
-            var candidates = preference == "cef" ? [] : await BrowserSelection.Discover(workspace, preference, token);
+            var candidates = preference == "cef" && !OperatingSystem.IsMacOS() ? [] : await BrowserSelection.Discover(workspace, preference, token);
             foreach (var browser in candidates)
             {
                 if (browser.Family == skip) continue;
@@ -41,6 +41,9 @@ internal sealed class DesktopBrowserRuntime(string workspace, string userData, s
                 catch (Exception error) when (!token.IsCancellationRequested &&
                     error is IOException or Win32Exception or InvalidOperationException or HttpRequestException or OperationCanceledException) { }
             }
+
+            if (OperatingSystem.IsMacOS())
+                throw new IOException("BrowserAgent needs a compatible Chromium browser. Install Google Chrome, Microsoft Edge, or Playwright's Chromium runtime.");
 
             if (await cef.FindAsync(token) is { } available)
             {
@@ -68,7 +71,8 @@ internal sealed class DesktopBrowserRuntime(string workspace, string userData, s
         {
             if (!await browser.IsRecentChromium(ct))
                 throw new IOException("The Chromium runtime version is too old.");
-            if (BrowserSelection.HasDisplay)
+            // macOS uses its system WebKit for the desktop window. Chromium only needs to support headless BrowserAgent.
+            if (!OperatingSystem.IsMacOS() && BrowserSelection.HasDisplay)
                 await VerifyChromiumWindow(browser, ct);
         }
         else

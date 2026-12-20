@@ -197,7 +197,7 @@ internal fun Composer(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (preparing)
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        LoadingGlyph(Modifier.size(24.dp))
                     else
                         Symbol(
                             when {

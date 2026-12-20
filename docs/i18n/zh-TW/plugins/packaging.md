@@ -12,6 +12,8 @@
 
 在專案根目錄執行以下命令。開發可用本地憑證，正式發布可用自己的 PKCS#12 憑證。要共享 `protected` Asset，須在清單設定相同 groupId 並用同一憑證簽署。請備份憑證和私鑰；更新已安裝套件須使用同一憑證。
 
+macOS ARM64 的打包工具在記憶體中讀取 PFX。請使用只含目標簽署私鑰的 PFX，可以保留完整憑證鏈。工具會拒絕包含多個簽署身分的 PFX，避免更新時選錯憑證。
+
 1. 在目前終端設定 `MINIRP_SIGNING_PASSWORD`，簽名工具從環境變數讀取密碼。把金鑰存放在包目錄以外。倉庫的 `.gitignore` 會遮蔽 `.keys/` 和 `.pfx`。
 2. 準備目錄並生成含私鑰的憑證。以下為 PowerShell 範例。
 
@@ -52,7 +54,7 @@ PluginAgent 啟用 `PluginDev` 後，用 `await (await api.Skills.open("PluginDe
 
 普通草稿除錯提供 `preset` 和本次呼叫的 `session`。它可以存取隔離的設定、資料庫和本專案的資源、Actions。涉及 `chat` 或 `room` 狀態的卡片，可在一次 `api.OpenUI.preview` 呼叫裡用 `handler` 寫入初始資料再渲染。需要真實網路、檔案選擇器、模型、Harness 或另一個外掛配合的部分，留到安裝後從對應入口驗證。
 
-擷取成功時，`api.OpenUI.preview` 可以傳回 PNG 的 `assetUrl`。以 `api.Assets.open` 讀取，用完後關閉。
+擷取成功時，`api.OpenUI.preview` 可以傳回 PNG 的 `assetUrl`。以 `api.Assets.openRead` 讀取，用完後關閉。
 
 資料庫作用域不可用時，回傳結果會列出請求的作用域和目前事件提供的作用域。需要 `chat` 或 `room` 的 Action 應從具備該上下文的入口驗證。測試卡片時可透過卡片預覽初始化隔離的聊天資料。
 
@@ -76,6 +78,6 @@ PluginAgent 的會話提供內建外掛技能。把部署結果和真實入口�
 
 ### 手動排查
 
-先用打包工具抓清單和簽名錯誤，再分別驗證安裝、Hook、資源讀取和取消。給大資源優先使用 `api.Assets.open`，逐塊處理並在退出時取消 reader。透過 `api.Library` 儲存跨呼叫或程序的狀態，透過模組變數儲存可重建的快取。測試兩個外掛共享資源時，要分別覆蓋同憑證、不同憑證和私有 Asset。
+先用打包工具抓清單和簽名錯誤，再分別驗證安裝、Hook、資源讀取和取消。給大資源優先使用 `api.Assets.openRead`，逐塊處理並在退出時取消 reader。透過 `api.Library` 儲存跨呼叫或程序的狀態，透過模組變數儲存可重建的快取。測試兩個外掛共享資源時，要分別覆蓋同憑證、不同憑證和私有 Asset。
 
 外掛失敗由宿主上報 `plugin_error`，錯誤包含外掛短 ID 和失敗訊息。回呼中應顯式處理來自宿主 API 的 Promise 拒絕。同一個外掛的 Hook 可以與本外掛的資源生成交錯執行，更新共享狀態時要考慮 `await` 間的順序。升級和復現版本問題時記錄 SDK API 版本、包名、憑證指紋和相關 Hook URL。

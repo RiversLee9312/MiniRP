@@ -26,7 +26,7 @@ function createFlows(read, decode = value => value) {
         if (!source || source.owner !== execution) throw new TypeError("Expected a flow field from this execution.");
         return source.target;
     }
-    function collect(field, mode) {
+    function collect(field, mode, exposeCurrent = mode === "state") {
         const source = locate(field);
         const flow = {
             [Symbol.asyncIterator]() {
@@ -54,7 +54,7 @@ function createFlows(read, decode = value => value) {
                 });
             }
         };
-        if (mode === "state") flow.current = field.current;
+        if (exposeCurrent) flow.current = field.current;
         setDescriptor(flow, freeze({source, mode, execution}));
         return freeze(flow);
     }
@@ -72,7 +72,7 @@ function createFlows(read, decode = value => value) {
     function watchShell(input) {
         if (typeof input?.id !== "string" || Object.keys(input).length !== 1)
             throw new TypeError("Expected a Shell job ID.");
-        return collect(bind(freeze({type: "shellJob", id: input.id})), "state");
+        return collect(bind(freeze({type: "shellJob", id: input.id})), "state", false);
     }
     function watchRun(input) {
         if (typeof input?.run !== "string" || Object.keys(input).length !== 1)
@@ -84,11 +84,29 @@ function createFlows(read, decode = value => value) {
             throw new TypeError("Expected a request ID.");
         return collect(bind(freeze({type, id: input.request})), "state");
     }
+    const watchAsset = url => observe(url, "asset");
+    const watchLibrary = url => observe(url, "library");
+    const watchCommand = input => watchRequest(input, "sessionCommand");
+    const watchLifecycle = input => watchRequest(input, "roomLifecycle");
+    // Registered Action streams are bound through the same adapters in both
+    // guests. The owning service and its authorized projection select them.
+    const registered = {
+        "minirp://actions/minirp.app/workspace": {watchShell},
+        "minirp://actions/minirp.app/sessions": {watchCommand},
+        "minirp://actions/minirp.base/subagents": {watchRun},
+        "minirp://actions/minirp.app/ensemble-management": {watchLifecycle},
+        "minirp://actions/minirp.app/assets": {watch: watchAsset},
+        "minirp://actions/minirp.base/assets": {watch: watchAsset},
+        "minirp://actions/minirp.app/library": {watch: watchLibrary},
+    };
+    function registeredAction(service, member) {
+        const adapter = registered[service]?.[member];
+        if (!adapter) throw new Error("Missing registered Flow adapter: " + member);
+        return adapter;
+    }
     return { field, describe, renew() { execution = {}; },
         stateFlow: field => collect(field, "state"), sharedFlow: field => collect(field, "shared"),
-        watchAsset: url => observe(url, "asset"), watchLibrary: url => observe(url, "library"), watchShell, watchRun,
-        watchCommand: input => watchRequest(input, "sessionCommand"),
-        watchLifecycle: input => watchRequest(input, "roomLifecycle") };
+        watchAsset, watchLibrary, watchShell, watchRun, watchCommand, watchLifecycle, registeredAction };
 }
 
 function createActionStreams(owner, read, close, encode, decode) {

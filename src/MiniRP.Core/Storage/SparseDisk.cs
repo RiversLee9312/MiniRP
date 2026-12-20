@@ -20,17 +20,6 @@ internal static partial class SparseDisk
     [LibraryImport("libc", EntryPoint = "lseek", SetLastError = true)]
     private static partial long Seek(SafeFileHandle file, long offset, int origin);
 
-    // The virtual capacity follows available host space at boot. A checkpoint may
-    // have come from a larger volume, so never truncate a restored file system.
-    internal static void Initialize(FileStream stream, long previous, int chunk)
-    {
-        EnableHoles(stream);
-        var folder = Path.GetDirectoryName(stream.Name)!;
-        var drive = new DriveInfo(OperatingSystem.IsWindows() ? Path.GetPathRoot(folder)! : folder);
-        long available = drive.AvailableFreeSpace;
-        stream.SetLength(Math.Max(previous, available / chunk * chunk));
-    }
-
     internal static unsafe void EnableHoles(FileStream stream)
     {
         if (OperatingSystem.IsWindows() &&
@@ -88,15 +77,21 @@ internal static partial class SparseDisk
 
     private static Range Unix(SafeFileHandle file, long offset, long size)
     {
-        var start = Seek(file, offset, 3); // SEEK_DATA
+        // Darwin uses the opposite values for SEEK_DATA and SEEK_HOLE.
+        var seekData = OperatingSystem.IsMacOS() ? 4 : 3;
+        var seekHole = OperatingSystem.IsMacOS() ? 3 : 4;
+        var start = Seek(file, offset, seekData);
         if (start < 0)
         {
             var error = Marshal.GetLastPInvokeError();
             if (error == 6) return default; // ENXIO, no more data
-            if (error is 22 or 95) return new() { Offset = offset, Length = size - offset };
+            if (error == 22 || (OperatingSystem.IsMacOS() ? error is 45 or 102 : error == 95))
+                return new() { Offset = offset, Length = size - offset };
             throw new IOException("Cannot locate workspace data.", new Win32Exception(error));
         }
-        var end = Seek(file, start, 4); // SEEK_HOLE
+        var end = Seek(file, start, seekHole);
+        if (end < 0 && OperatingSystem.IsMacOS() && Marshal.GetLastPInvokeError() == 6)
+            end = size; // No further hole before the end of the file.
         if (end <= start) throw new IOException("Cannot locate workspace hole.");
         return new() { Offset = start, Length = end - start };
     }

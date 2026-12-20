@@ -144,7 +144,6 @@ class RoomLoadingFlowTest {
                     fun progress(points: Int) = tool("roomProgress", JSONObject().put(if (usePluginProgress) "progress" else "percent", points))
                     var reasoning = ""
                     val call = when {
-                        names.isEmpty() -> null // Optional room title generation.
                         "WorldState" in CodeModeFixture.activeSkills(body) && agentReply in last.optString("content") -> {
                             receivedAgentReply.set(true)
                             null
@@ -268,7 +267,6 @@ class RoomLoadingFlowTest {
                             CodeModeFixture.delta("$name:$order", name, JSONObject(function.getString("arguments")))
                                 .put("reasoning_content", reasoning).toString()
                         }
-                        names.isEmpty() -> """{"content":"Station watch"}"""
                         else -> "{}"
                     }
                     lastFixtureRequest.set("request $order, tool=${call?.let(::JSONObject)?.optString("name")}, " +

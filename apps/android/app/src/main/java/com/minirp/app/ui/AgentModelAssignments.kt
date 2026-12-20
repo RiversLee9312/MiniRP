@@ -116,7 +116,7 @@ private fun ModelAssignmentOption(
     SegmentedListItem(
         selected = selected, onClick = onChoose,
         shapes = ListItemDefaults.segmentedShapes(index, count),
-        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         leadingContent = { RadioButton(selected, onClick = null) },
         supportingContent = detail?.let { name -> { SecondaryLabel(name) } },
     ) { Text(label) }

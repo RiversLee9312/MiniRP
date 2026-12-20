@@ -132,6 +132,9 @@ internal fun WorkspaceHomePage(
                     true
                 }
             },
+            LocalHomePresetAnchor provides homePreset::updateAnchor,
+            LocalHomePresetTitleAlpha provides homePreset::homeTitleAlpha,
+            LocalHomePresetTitleStyle provides homePreset::updateTitleStyle,
             LocalBackdropMotionEnabled provides (presetMotion?.presented != true),
         ) {
             Box(Modifier.then(

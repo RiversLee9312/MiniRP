@@ -42,15 +42,19 @@ export interface StateFlow<T> extends SharedFlow<T> {
 }
 type VariantKeys<T> = T extends unknown ? keyof T : never;
 /** Object variants are closed. A single call cannot supply selectors from another branch. */
-export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :
+export type ActionVariant<T, All = T> = [Json] extends [T] ? T : T extends Blob | Uint8Array | ArrayBuffer ? T :
     T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :
-    T extends object ? { [K in keyof T]: ActionVariant<T[K]> } &
+    T extends object ? string extends keyof T ? T : { [K in keyof T]: ActionVariant<T[K]> } &
         { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;
-export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends HookField<infer S>
-    ? HookField<S> : T[M] extends (...args: infer P) => Promise<infer R>
-    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>>
-    : T[M] extends (...args: infer P) => globalThis.AsyncIterable<infer R>
-    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => globalThis.AsyncIterable<ActionVariant<R>> : never };
+type StubResult<T> = T extends Promise<infer R> ? Promise<ActionVariant<R>> :
+    T extends StateFlow<infer R> ? StateFlow<ActionVariant<R>> :
+    T extends SharedFlow<infer R> ? T extends AsyncIterableIterator<R> ? T : SharedFlow<ActionVariant<R>> : T;
+type StubMember<T> = T extends (...args: infer P) => infer R
+    ? ((...args: P) => R) extends T
+        ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => StubResult<R>
+        : T // Preserve overloads and generic call signatures.
+    : T;
+export type ActionStub<T> = { readonly [M in keyof T]: StubMember<T[M]> };
 export type HookURL = TypedURL<"hook">;
 export type HookUrl = HookURL;
 export type LocalHandlerBinding = Readonly<{ handler: string }>;
@@ -65,7 +69,7 @@ export type AssetURL = TypedURL<"asset">;
 /** Created by the host when a file is shared with an Agent. Use the URL supplied by the host. */
 export type WorkspaceAssetURL = AssetURL & { readonly href: `minirp://assets/minirp.attachments/${string}` };
 export type AssetToolResult = AssetURL | readonly AssetURL[];
-export type LibraryAgent = SessionAgent | "copilot" | "plugin" | "model-help" | "title" | "media-description" | "plugin-generation";
+export type LibraryAgent = SessionAgent | "copilot" | "plugin" | "model-help" | "media-description" | "plugin-generation";
 /** IDs reference public Assets declared in the same signed manifest. */
 export interface PluginLibraryDeclaration {
     asset: string;
@@ -182,7 +186,8 @@ export interface AvailableSkill extends SkillSummary { url: SkillURL }
 export interface ActionInfo {
     readonly name: string;
     readonly description: string;
-    readonly kind: "promise" | "stream";
+    readonly kind: "sync" | "promise" | "stream";
+    readonly flow?: "state" | "shared";
     readonly source?: "registered" | "execution";
     /** The RPC input record, including required fields and variant schemas. */
     readonly argTypes?: Readonly<JsonObject>;
@@ -198,25 +203,28 @@ export interface HookInfo {
 export interface SkillInfo extends AvailableSkill {
     readonly actions: Readonly<Record<string, ActionInfo>>;
     readonly hooks: Readonly<Record<string, HookInfo>>;
+    readonly properties?: Readonly<Record<string, { name: string; description: string; signature: string }>>;
     readonly stateLibrary?: AssetURL;
     readonly catalog?: AssetURL;
     readonly cards?: readonly string[];
     /** SDK types referenced by signatures that use JavaScript handles or streams. */
     readonly types?: Readonly<Record<string, string>>;
 }
-type HostSkillMap = Omit<MiniRPApi, "environment">;
+type HostSkillMap = Required<Omit<MiniRPApi, "environment">> & ProtectedHostSkills;
 export interface PluginSkills {
     /** List Skills visible in this preset, with their URLs and documentation references.
      * Visibility can change with the preset or permissions.
      */
-    list(): Promise<AvailableSkill[]>;
+    list(): Promise<readonly AvailableSkill[]>;
+    /** List Skills currently available to this plugin invocation. */
+    listActive(): Promise<readonly AvailableSkill[]>;
     /** Reflect the members currently available to this caller. Rejects for an unavailable Skill. */
-    inspect(url: SkillURL | keyof HostSkillMap): Promise<SkillInfo>;
+    inspect(url: SkillURL | Capitalize<string>): Promise<SkillInfo>;
     /** Resolve a visible Skill URL to its bound API. The host checks access again on each call.
      * Await methods as Promises and consume Hook fields with stateFlow or sharedFlow.
      */
     open<K extends keyof HostSkillMap>(target: K | HostSkillURL<K>): Promise<HostSkillMap[K]>;
-    open<T>(url: SkillURL): Promise<ActionStub<T>>;
+    open<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: SkillURL | Capitalize<string>): Promise<ActionStub<T>>;
 }
 export type Scope = "session" | "room" | "chat" | "preset";
 export type RoomTarget = { preset?: UUID; room?: UUID };
@@ -232,7 +240,7 @@ export interface Environment {
     readonly room?: UUID | null;
     readonly participant?: string | null;
     readonly preset?: UUID | null;
-    readonly agent?: SessionAgent | "title" | null;
+    readonly agent?: SessionAgent | null;
 }
 
 export interface SelectedFile {
@@ -251,11 +259,14 @@ export interface Message {
 
 export interface Queued { queued: true; request: UUID }
 export interface Accepted { accepted: true }
-export interface AssetBody {
+export interface AssetBody extends AsyncDisposable {
+    readonly name?: string | null;
     readonly mimeType: string;
     readonly length: number | null;
     readonly body: ReadableStream<Uint8Array>;
+    close(): Promise<void>;
 }
+export interface AssetWriter extends WritableStream<Uint8Array>, AsyncDisposable {}
 export interface AssetBytes { readonly mimeType: string; readonly bytes: Uint8Array }
 export interface AssetMetadata {
     readonly url: AssetURL;
@@ -596,98 +607,102 @@ export interface CodeModeSkillInfo extends SkillInfo {
     tools?: readonly JsonObject[];
 }
 
-/** File capabilities in Agent Code Mode. The host checks the active Skills on every call. */
+/** The caller-specific declarations consumed by the host contract generator. */
+export interface AgentStorage {
+    /** List the currently authorized Libraries and their query scopes. */
+    listLibraries(): Promise<LibraryDirectory>;
+    /** Locate an authorized session, workspace, draft or preset container. Unavailable at a read-only checkpoint. */
+    getContainer?(kind: "session" | "workspace" | "pluginDraft" | "preset"): Promise<ContainerURL>;
+    /** Open an available Library by kind. Use listLibraries to discover permissions. */
+    getLibrary(kind: CodeModeLibraryKind): Promise<AssetURL>;
+    /** Open a scoped chats Library. */
+    getLibrary(kind: "chats", scope: ChatLibraryScope): Promise<AssetURL>;
+}
+export interface AgentContainerOverrides {
+    /** Locate or create a file relative to an authorized container or directory. */
+    getFile(root: ContainerURL, path: string, options?: { create?: boolean; mime?: string }): Promise<PathURL>;
+}
+export interface AgentAssetIO {
+    /** Collect committed changes to an authorized Asset. */
+    watch(url: AssetURL): SharedFlow<AssetChange>;
+    /** Read the bytes of an authorized Asset. Use await using or close. */
+    openRead(url: AssetURL): Promise<AssetBody>;
+    /** Write an authorized Asset through a standard byte stream. Closing commits. */
+    openWrite(url: AssetURL): Promise<AssetWriter>;
+    /** Open an authorized Asset. @deprecated Use openRead. */
+    open(url: AssetURL): Promise<AssetBody>;
+    /** Replace authorized Asset bytes. @deprecated Use openWrite and pipeTo. */
+    write(url: AssetURL, source: Blob | Uint8Array | ArrayBuffer | globalThis.AsyncIterable<Uint8Array>): Promise<void>;
+}
+export interface AgentActions {
+    /** Bind the active authorized Skill service. */
+    stub<K extends keyof GeneratedAgentServices>(url: ActionURL & { readonly href: K }): NonNullable<GeneratedAgentServices[K]>;
+    /** Bind a Skill service with an explicitly declared contract. Calls recheck authorization. */
+    stub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;
+}
+export interface AgentSkills<Map extends object = CodeModeSkillMap> {
+    /** All visible Skills, including inactive entries. */
+    list(): Promise<readonly CodeModeSkillSummary[]>;
+    /** List the currently active Skills. */
+    listActive(): Promise<readonly (CodeModeSkillSummary & { active: true })[]>;
+    /** Reflect an active Skill by its canonical URL or unique short name. */
+    inspect(url: SkillURL | Capitalize<string>): Promise<CodeModeSkillInfo>;
+    /** Open the authorized active Skill with the same members as the direct API. */
+    open<K extends Extract<keyof Map, string>>(id: K | AgentSkillURL<K>): Promise<NonNullable<Map[K]>>;
+    /** Open a dynamically provided Skill with an explicitly declared contract. */
+    open<T = Record<string, (input?: JsonObject) => Promise<Json>>>(id: SkillURL | Capitalize<string>): Promise<ActionStub<T>>;
+}
+interface AgentClientContracts {
+    Storage: AgentStorage;
+    ContainerFS: AgentContainerOverrides;
+    Assets: AgentAssetIO;
+    Actions: AgentActions;
+    Skills: AgentSkills;
+    CheckpointRipgrep: CheckpointRipgrep;
+}
+
+/** Local replacement operations remain available in a read-only checkpoint. */
+export interface CheckpointRipgrep extends Pick<Ripgrep, "search"> {
+    /** Replace contents of a string in memory. */
+    replace(options: {string:string;blob?:never;asset?:never;path?:never} & RipgrepReplaceOptions<string>): Promise<{value?:string;changes:number}>;
+    /** Replace contents of a byte sequence in memory. */
+    replace<T extends RipgrepBytes>(options: {blob:T;string?:never;asset?:never;path?:never} & RipgrepReplaceOptions<RipgrepBytes>): Promise<{value?:T;changes:number}>;
+}
+
+type AgentLibrary = Pick<MiniRPApi["Library"], "read"> & Partial<Omit<MiniRPApi["Library"], "read">>;
+/** File capabilities in Agent Code Mode. Discovery and every call recheck the active Skills. */
 export interface CodeModeFiles {
-    readonly Storage: {
-        listLibraries(): Promise<LibraryDirectory>;
-        getContainer(kind: "session" | "workspace" | "pluginDraft" | "preset"): Promise<ContainerURL>;
-        /** Only chats accepts a filter. Permissions are restricted to this Agent and the active room. */
-        getLibrary(kind: CodeModeLibraryKind): Promise<AssetURL>;
-        getLibrary(kind: "chats", scope: ChatLibraryScope): Promise<AssetURL>;
-    };
-    readonly ContainerFS: Omit<ContainerFS, "getFile"> & {
-        getFile(root: ContainerURL, path: string, options?: { create?: boolean; mime?: string }): Promise<PathURL>;
-    };
-    readonly Assets: {
-        watch(url: TypedURL<"asset">): SharedFlow<AssetChange>;
-        open(url: AssetURL): Promise<{ name?: string; mimeType: string; length: number | null;
-            body: globalThis.AsyncIterable<Uint8Array>; close(): Promise<void> }>;
-        write(url: AssetURL, source: Blob | Uint8Array | ArrayBuffer | globalThis.AsyncIterable<Uint8Array>): Promise<void>;
-    };
+    readonly Storage: AgentStorage;
+    readonly ContainerFS?: Omit<ContainerFS, "getFile"> & AgentContainerOverrides;
+    readonly Assets?: AgentAssetIO & NonNullable<GeneratedAgentSkills["Assets"]>;
     readonly Text: Pick<MiniRPApi["Text"], "encode" | "decode">;
     readonly Hooks: Pick<MiniRPApi["Hooks"], "stateFlow" | "sharedFlow">;
     readonly Harness: MiniRPApi["Harness"];
-    readonly Library: MiniRPApi["Library"];
-    readonly Ripgrep: MiniRPApi["Ripgrep"];
+    readonly Library?: AgentLibrary;
+    readonly Ripgrep: Ripgrep;
 }
-
-export interface InboxFlowSubscription {
-    readonly id: string;
-    readonly source: TypedURL<"hook" | "asset"> | { readonly type: "library"; readonly url: AssetURL } |
-        { readonly type: "shellJob" | "subagentRun" | "roomLifecycle"; readonly id: UUID };
-    readonly mode: "state" | "shared";
-    readonly status: "active" | "completed" | "revoked";
+type BaseAgentSkill = "Assets" | "Library" | "Skills" | "CodeMode" | "Subagents" | "SearchFull" | "PluginDev" | "WorldState" | "PresetEditing";
+export type AgentSkillURL<K extends string> = SkillURL & { readonly href: `minirp://skills/${K extends BaseAgentSkill ? "minirp.base" : "minirp.api"}/${K}` };
+/** Capabilities are projected according to role, activation, and the current execution. */
+export interface CodeModeSkillMap extends CodeModeFiles, Omit<GeneratedAgentSkills, "Assets"> {
+    readonly Skills: AgentSkills;
+    readonly Actions: AgentActions;
+    readonly CodeMode?: object;
+    readonly WorldState?: object;
+    readonly PresetEditing?: object;
 }
-
-export interface CodeModeCommunications {
-    subscribeFlow(input: { flow: globalThis.AsyncIterable<unknown> }): Promise<{ id: string }>;
-    unsubscribeFlow(input: { id: string }): Promise<void>;
-    inboxStatus(): Promise<{ session: string; run: string; pending: { id: string; type: string }[];
-        subscriptions: InboxFlowSubscription[] }>;
-    outboxStatus(input?: { id?: UUID }): Promise<OutboxCall[]>;
-    cancelCall(input: { id: UUID }): Promise<{ requested: boolean }>;
+export interface CodeModeApi extends CodeModeSkillMap {}
+/** A checkpoint exposes discovery and read-only session history and local text operations. */
+export interface CheckpointCodeModeApi extends Pick<CodeModeFiles, "Text" | "Hooks" | "Harness"> {
+    readonly Storage: Omit<AgentStorage, "getContainer">;
+    readonly Library: Pick<MiniRPApi["Library"], "read">;
+    readonly Ripgrep: CheckpointRipgrep;
+    readonly Actions: AgentActions;
+    readonly Skills: AgentSkills<Omit<CheckpointCodeModeApi, "Skills">>;
 }
-
-export interface OutboxCall {
-    readonly id: UUID;
-    readonly run: UUID;
-    readonly batch: UUID;
-    readonly toolCallId: string;
-    readonly name: string;
-    readonly status: string;
-    readonly result?: string;
-    readonly plain?: boolean;
-    readonly deferred?: boolean;
-    readonly interaction?: string;
-    readonly parentToolCallId?: string;
-    readonly execution?: UUID;
-}
-
-/** Shared Code Mode entry points. Activated native Skills add their own methods to this surface. */
-export interface CodeModeApi extends CodeModeFiles {
-    readonly Communications: CodeModeCommunications;
-    readonly Actions: Pick<MiniRPApi["Actions"], "stub">;
-    /** Available after activating Workspace in a session with a Linux work container. */
-    readonly Workspace?: MiniRPApi["Workspace"];
-    readonly Skills: {
-        /** All visible Skills. Pass the URL to activateSkill. Inactive entries contain summaries only. */
-        list(): Promise<CodeModeSkillSummary[]>;
-        /** Compatibility shortcut for filtering list() by active. */
-        listActive(): Promise<(CodeModeSkillSummary & { active: true })[]>;
-        /** Reflect an active Skill by its URL or a unique short name. */
-        inspect(url: SkillURL | Capitalize<string>): Promise<CodeModeSkillInfo>;
-        open(id: "Communications" | HostSkillURL<"Communications">): Promise<CodeModeCommunications>;
-        open(id: "Workspace" | HostSkillURL<"Workspace">): Promise<MiniRPApi["Workspace"]>;
-        open(id: "Subagents" | (SkillURL & { readonly href: "minirp://skills/minirp.base/Subagents" })): Promise<ProtectedHostSkills["Subagents"] & {
-            watchRun(input: {run: string}): StateFlow<SubagentRunUpdate>;
-            cancelRun(input: {run: string}): Promise<{requested: boolean}>;
-        }>;
-        open(id: "EnsembleManagement" | HostSkillURL<"EnsembleManagement">): Promise<{
-            enableChatAgent(input: { participant: string; message?: string }): Promise<ChatAgentLifecycleRequest>;
-            disableChatAgent(input: { participant: string }): Promise<ChatAgentLifecycleRequest>;
-            watchLifecycle(input: { request: UUID }): StateFlow<ChatAgentLifecycleRequest>;
-            waitLifecycle(input: { request: UUID }): Promise<ChatAgentLifecycleRequest>;
-            cancelLifecycle(input: { request: UUID }): Promise<{requested: boolean}>;
-        }>;
-        open<T = Record<string, (input?: JsonObject) => Promise<Json>>>(id: SkillURL | Capitalize<string>): Promise<ActionStub<T>>;
-    };
-    readonly OpenUI: {
-        show(input: { skill: SkillURL; id: string }): Promise<{ shown: boolean; id: string }>;
-        /** A successful screenshot may also grant a readable PNG AssetURL for this session. */
-        preview(input: Parameters<ProtectedHostSkills["Development"]["openUiPreview"]>[0]):
-            Promise<JsonObject & { assetUrl?: AssetURL }>;
-    };
-}
+export type CodeModeCommunications = NonNullable<GeneratedAgentSkills["Communications"]>;
+export type InboxFlowSubscription = Awaited<ReturnType<NonNullable<CodeModeCommunications["inboxStatus"]>>>["subscriptions"][number];
+export type OutboxCall = Awaited<ReturnType<NonNullable<CodeModeCommunications["outboxStatus"]>>>[number];
 
 export type ChatAgentLifecycleRequest = {
     request: UUID;
@@ -740,36 +755,37 @@ export interface MiniRPApi {
          */
         getLibrary(kind: "sessions", scope: Page & ReadTarget & {view: "presets" | "rooms" | "chats" | "room" | "chat" | "worldDate" | "session"; agent?: SessionAgent; id?: string; participant?: string; writeOnly?: boolean}): Promise<AssetURL>;
     };
-    readonly Workspace: {
+    /** @nativeContract */
+    readonly Workspace?: {
         /** Run a Bash command in the current Agent's Linux workspace. Requires workspace.execute.
          * seconds and memoryMiB limit the command; output may be truncated.
          */
         shell(input: ShellInput): Promise<ShellResult>;
         /** Start a background job that can outlive the current execution. */
-        startShell(input: ShellInput): Promise<ShellJob>;
+        startShell?(input: ShellInput): Promise<ShellJob>;
         /** Wait for the saved result. Cancelling the wait leaves the job running. */
-        waitShell(input: {id: UUID}): Promise<ShellResult>;
+        waitShell?(input: {id: UUID}): Promise<ShellResult>;
         /** Observe the current state through completion. Each iterator ends after the terminal result. */
-        watchShell(input: {id: UUID}): AsyncIterable<ShellResult>;
+        watchShell?(input: {id: UUID}): AsyncIterable<ShellResult>;
         /** Request cancellation of a running job you own. */
-        cancelShell(input: {id: UUID}): Promise<{requested: boolean}>;
+        cancelShell?(input: {id: UUID}): Promise<{requested: boolean}>;
     };
     readonly ContainerFS: ContainerFS;
     readonly Library: {
         /** Read authorized records in this Execution. Prefer await using to release the scope. */
         read(url: AssetURL): Promise<LibraryRead>;
-        /** Edit an authorized Library. Prefer await using and call finish() to commit. Disposal rolls back pending edits. */
+        /** Edit an authorized Library. Prefer await using to finish automatically. Successful operations commit when the scope finishes. */
         transform(url: AssetURL): Promise<LibraryModification>;
         /** Collect committed change notifications for a Library whose provider supports observation. */
         watch(url: TypedURL<"asset">): SharedFlow<LibraryChange>;
         /** Requires model permission. Send text to the user-selected embedding provider and return its vector.
          * @permission model
          */
-        embed(text: string): Promise<number[]>;
+        embed?(text: string): Promise<number[]>;
         /** Embed the bytes of an authorized Asset using the selected provider's declared modality support.
          * @permission model
          */
-        embed(asset: TypedURL<"asset">, modality: EmbedMedia): Promise<number[]>;
+        embed?(asset: TypedURL<"asset">, modality: EmbedMedia): Promise<number[]>;
     };
     readonly environment: Environment;
     readonly Assets: {
@@ -779,8 +795,10 @@ export interface MiniRPApi {
          * opening it still requires the appropriate access.
          */
         url(id: string): AssetURL;
+        /** Open a writable Asset byte stream. Closing commits the replacement. Aborting discards it. */
+        openWrite(url: AssetURL): Promise<AssetWriter>;
         /** Replace the content of a writable Asset from a Blob, bytes or byte stream.
-         * Await completion before reading the new content. A failed write is aborted.
+         * @deprecated Use openWrite and pipeTo or getWriter.
          */
         write(url: AssetURL, source: Blob | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>): Promise<void>;
         /** Grant a subset of held rights to the recipient. Requires ownership and each
@@ -789,12 +807,14 @@ export interface MiniRPApi {
         grant(url: AssetURL, recipient: string, access: readonly AssetRight[]): Promise<AssetURL>;
         /** Withdraw a previously issued grant using the owner URL and the granted URL. */
         revoke(url: AssetURL, grant: AssetURL): Promise<void>;
-        /** Open an authorized Asset, including URLs supplied as Agent RPC arguments for this
-         * invocation. Read the returned body stream and cancel it when done early.
+        /** Open an authorized Asset as a readable byte stream. Use await using or close when finished. */
+        openRead(url: AssetURL, options?: JsonObject): Promise<AssetBody>;
+        /** Open an authorized Asset as a readable byte stream.
+         * @deprecated Use openRead.
          */
         open(url: AssetURL, options?: JsonObject): Promise<AssetBody>;
         /** Read an Asset into memory as bytes and MIME type. The read is limited to 8 MiB;
-         * use open for larger resources.
+         * use openRead for larger resources.
          */
         read(url: AssetURL, options?: JsonObject): Promise<AssetBytes>;
         /** Inspect content type, size, write access and available change notifications. */
@@ -814,19 +834,22 @@ export interface MiniRPApi {
          */
         read(url: AssetURL, options?: { encoding?: TextEncoding; offset?: number; length?: number }): Promise<TextPage>;
     };
+    /** @nativeContract */
     readonly FFmpeg: {
         /** Run host FFmpeg with argument tokens. List authorized inputs in readAssets and
          * destinations in writeAssets. Await the exit code and written Asset URLs.
          */
         run(command: NativeCommand): Promise<CommandResult>;
     };
+    /** @nativeContract */
     readonly FFprobe: {
         /** Inspect media with host ffprobe. Include the input URL in readAssets.
          * Returns the exit code and probe output when small enough.
          */
         run(command: NativeCommand): Promise<CommandResult>;
     };
-    readonly Curl: {
+    /** @nativeContract */
+    readonly Curl?: {
         /** Run host cURL with argument tokens. Requires http and one declared origin.
          * Use Secrets for authenticated requests. Inspect the exit code and stderr on failure.
          */
@@ -906,7 +929,7 @@ export interface MiniRPApi {
     };
     readonly Actions: {
         /** Bind a Skill service to its authorized Actions and read-only Hook fields. */
-        stub(url: ActionURL & { readonly href: "minirp://actions/minirp.app/sessions" }): MiniRPApi["Sessions"];
+        stub<K extends keyof GeneratedHostServices>(url: ActionURL & { readonly href: K }): NonNullable<GeneratedHostServices[K]>;
         /** Bind a Skill service URL to Promise methods and readonly Hook sources.
          * Each invocation checks the caller and contract. Use the service's declared types
          * for arguments and results. The host rejects unavailable services and invalid calls.
@@ -925,7 +948,7 @@ export interface MiniRPApi {
          */
         open(args: { id: string }): Promise<AssetBody>;
     };
-    readonly Picker: {
+    readonly Picker?: {
         /** Ask the user to select images or videos with the system picker. Choose a type to
          * restrict the selection. Returns files granted to this invocation.
          */
@@ -933,7 +956,7 @@ export interface MiniRPApi {
         /** Ask the user to choose files matching the requested MIME types. Returns selected file IDs. */
         file(args?: { mimeTypes?: string[] }): Promise<{ files: SelectedFile[] }>;
     };
-    readonly Secrets: {
+    readonly Secrets?: {
         /** Check whether the named credential is configured and authorized. Returns flags only. */
         status(args: { id: string }): Promise<{ configured: boolean; authorized: boolean }>;
         /** Start OAuth device authorization. Show the verification URI and user code to the user,
@@ -955,12 +978,12 @@ export interface MiniRPApi {
         /** Revoke authorization and clear stored credentials for the given ID. */
         revoke(args: { id: string }): Promise<void>;
     };
-    readonly Sessions: {
+    readonly Sessions?: {
         /** Read the model context budget for this invocation. Returns null without a calculated
          * model context. The remaining token count excludes current usage.
          * @permission harness.read
          */
-        getSessionInfo(): Promise<{
+        getSessionInfo?(): Promise<{
             model: string;
             provider: string;
             contextWindow: number;
@@ -971,22 +994,22 @@ export interface MiniRPApi {
          * Use the returned request ID to observe this command.
          * @permission harness.write
          */
-        createChat(args?: { preset?: UUID }): Promise<Queued>;
+        createChat?(args?: { preset?: UUID }): Promise<Queued>;
         /** Queue creation of a room in the selected ensemble preset.
          * Use the returned request ID to observe this command.
          * @permission harness.write
          */
-        createRoom(args?: { preset?: UUID }): Promise<Queued>;
+        createRoom?(args?: { preset?: UUID }): Promise<Queued>;
         /** Queue creation of a named preset draft. Omit name for the default.
          * @permission harness.write
          */
-        createPreset(args?: { name?: string }): Promise<Queued>;
+        createPreset?(args?: { name?: string }): Promise<Queued>;
         /** Queue a message to the selected chat and Agent, requesting a model reply.
          * Supply text or authorized attachments. In ensembles, select the room and chat.
          * Wait for the command from an independent invocation.
          * @permission harness.write
          */
-        send(args: ChatTarget & {
+        send?(args: ChatTarget & {
             text?: string;
             stage?: boolean;
             role?: "user" | "system";
@@ -995,54 +1018,49 @@ export interface MiniRPApi {
         /** Observe one authorized command by its request ID.
          * @permission harness.write
          */
-        watchCommand(input: { request: UUID }): StateFlow<WorkspaceCommandUpdate>;
+        watchCommand?(input: { request: UUID }): StateFlow<WorkspaceCommandUpdate>;
         /** Wait for a terminal command receipt from outside its owning workspace queue.
          * @permission harness.write
          */
-        waitCommand(input: { request: UUID }): Promise<WorkspaceCommandUpdate>;
+        waitCommand?(input: { request: UUID }): Promise<WorkspaceCommandUpdate>;
         /** Request cancellation of a queued or running command.
          * @permission harness.write
          */
-        cancelCommand(input: { request: UUID }): Promise<{ requested: boolean }>;
+        cancelCommand?(input: { request: UUID }): Promise<{ requested: boolean }>;
         /** Steer an active room through its durable inbox. Set system for a system message.
          * Returns accepted when queued. Preset sessions must already be generating.
          * @permission harness.write
          */
-        steer(args: ChatTarget & { text: string; system?: boolean }): Promise<Accepted>;
+        steer?(args: ChatTarget & { text: string; system?: boolean }): Promise<Accepted>;
         /** Insert a system message into a conversation. In an ensemble, participant targets
          * one character. Returns accepted for immediate inbox delivery or a queued request.
          * @permission harness.write
          */
-        insertSystemMessage(args: ChatTarget & { text: string; participant?: string }): Promise<Accepted | Queued>;
-        /** Queue a title request for the selected chat. In ensembles, use the world Library
-         * to update the room title through EnvAgent.
-         * @permission harness.write
-         */
-        generateTitle(args?: ReadTarget): Promise<Queued>;
+        insertSystemMessage?(args: ChatTarget & { text: string; participant?: string }): Promise<Accepted | Queued>;
         /** Queue a branch from a checkpointed user block and replay that input.
          * Returns a request ID. An unavailable checkpoint rejects the command.
          * @permission harness.write
          */
-        branchChat(args: ReadTarget & { block: string }): Promise<Queued>;
+        branchChat?(args: ReadTarget & { block: string }): Promise<Queued>;
         /** Create a plugin-owned in-memory model session. Returns its ID.
          * Close it when finished. The host limits the number of open sessions.
          * @permission harness.write
          */
-        createTemporarySession(args?: Record<string, never>): Promise<{ id: string }>;
+        createTemporarySession?(args?: Record<string, never>): Promise<{ id: string }>;
         /** Run a turn in this plugin's temporary session. Supply text and optional system
          * instructions. Returns the generated text and retains the session's prior context.
          * @permission harness.write
          */
-        runTemporary(args: { id: string; text: string; system?: string }): Promise<{ text: string }>;
+        runTemporary?(args: { id: string; text: string; system?: string }): Promise<{ text: string }>;
         /** Release the selected temporary session. The ID cannot be used after closing.
          * @permission harness.write
          */
-        closeTemporary(args: { id: string }): Promise<{ closed: true }>;
+        closeTemporary?(args: { id: string }): Promise<{ closed: true }>;
         /** Generate a one-off response with the configured model. Supply text and optional
          * system instructions. Returns text without retaining a session. Requires model permission.
          * @permission model
          */
-        generate(args: { text: string; system?: string }): Promise<{ text: string }>;
+        generate?(args: { text: string; system?: string }): Promise<{ text: string }>;
     };
 }
 
@@ -1101,6 +1119,202 @@ export function assetUrl(packageName: string, id: string): AssetURL;
 export function workspaceId(value: unknown): UUID;
 
 declare global {
+    /** Consume a stream of text or UTF-8 byte chunks as a complete string. */
+    function toText(stream: ReadableStream<string | Uint8Array>): Promise<string>;
+    /** Consume a stream containing a complete JSON document. */
+    function toJson(stream: ReadableStream<string | Uint8Array>): Promise<unknown>;
+    /** Consume a byte stream as a complete ArrayBuffer. */
+    function toArrayBuffer(stream: ReadableStream<Uint8Array>): Promise<ArrayBuffer>;
+    /** Split a text stream into individual lines across chunk boundaries. */
+    class TextLineStream extends TransformStream<string, string> {
+        constructor(options?: { allowCR?: boolean });
+    }
     var services: Record<string, Record<string, (args: never, api: MiniRPApi) => Promise<unknown>>>;
     var handlers: Record<string, (event: never, api: MiniRPApi) => unknown>;
 }
+
+// <generated-skill-contracts>
+// Generated by the MiniRP plugin tool (skills generate).
+export interface GeneratedAgentSkills {
+    readonly Assets?: {
+        viewAudio?(args: (JsonObject & { "url": TypedURL<"asset">, "mime"?: string })): Promise<(JsonObject & { "url": TypedURL<"asset">, "package": string, "id": string, "source": string, "length": number | null, "mime": string, "name": string | null, "writable": boolean, "listenable": boolean, "changeEvent"?: TypedURL<"hook">, "mode": string, "width"?: number, "height"?: number, "sourceWidth"?: number, "sourceHeight"?: number })>;
+        viewImage?(args: (JsonObject & { "url": TypedURL<"asset">, "viewport"?: (JsonObject & { "x": number, "y": number, "width": number, "height": number }), "mime"?: string })): Promise<(JsonObject & { "url": TypedURL<"asset">, "package": string, "id": string, "source": string, "length": number | null, "mime": string, "name": string | null, "writable": boolean, "listenable": boolean, "changeEvent"?: TypedURL<"hook">, "mode": string, "width"?: number, "height"?: number, "sourceWidth"?: number, "sourceHeight"?: number })>;
+        viewImageMetadata?(args: (JsonObject & { "url": TypedURL<"asset">, "mime"?: string })): Promise<(JsonObject & { "url": TypedURL<"asset">, "package": string, "id": string, "source": string, "length": number | null, "mime": string, "name": string | null, "writable": boolean, "listenable": boolean, "changeEvent"?: TypedURL<"hook">, "metadata": JsonObject })>;
+        viewPdfMetadata?(args: (JsonObject & { "url": TypedURL<"asset">, "mime"?: string })): Promise<(JsonObject & { "url": TypedURL<"asset">, "package": string, "id": string, "source": string, "length": number | null, "mime": string, "name": string | null, "writable": boolean, "listenable": boolean, "changeEvent"?: TypedURL<"hook">, "metadata": JsonObject })>;
+        viewPdfPage?(args: (JsonObject & { "url": TypedURL<"asset">, "page"?: number, "viewport"?: (JsonObject & { "x": number, "y": number, "width": number, "height": number }), "mime"?: string })): Promise<(JsonObject & { "url": TypedURL<"asset">, "package": string, "id": string, "source": string, "length": number | null, "mime": string, "name": string | null, "writable": boolean, "listenable": boolean, "changeEvent"?: TypedURL<"hook">, "mode": string, "width"?: number, "height"?: number, "sourceWidth"?: number, "sourceHeight"?: number })>;
+        viewUrlMetadata?(args: (JsonObject & { "url": TypedURL<"asset"> })): Promise<(JsonObject & { "url": TypedURL<"asset">, "package": string, "id": string, "source": string, "length": number | null, "mime": string, "name": string | null, "writable": boolean, "listenable": boolean, "changeEvent"?: TypedURL<"hook"> })>;
+        viewVideo?(args: (JsonObject & { "url": TypedURL<"asset">, "mime"?: string })): Promise<(JsonObject & { "url": TypedURL<"asset">, "package": string, "id": string, "source": string, "length": number | null, "mime": string, "name": string | null, "writable": boolean, "listenable": boolean, "changeEvent"?: TypedURL<"hook">, "mode": string, "width"?: number, "height"?: number, "sourceWidth"?: number, "sourceHeight"?: number })>;
+        viewVideoAudioClip?(args: (JsonObject & { "url": TypedURL<"asset">, "startMs"?: number, "durationMs"?: number, "mime"?: string })): Promise<(JsonObject & { "url": TypedURL<"asset">, "package": string, "id": string, "source": string, "length": number | null, "mime": string, "name": string | null, "writable": boolean, "listenable": boolean, "changeEvent"?: TypedURL<"hook">, "mode": string, "width"?: number, "height"?: number, "sourceWidth"?: number, "sourceHeight"?: number })>;
+        viewVideoFrame?(args: (JsonObject & { "url": TypedURL<"asset">, "startMs"?: number, "viewport"?: (JsonObject & { "x": number, "y": number, "width": number, "height": number }), "mime"?: string })): Promise<(JsonObject & { "url": TypedURL<"asset">, "package": string, "id": string, "source": string, "length": number | null, "mime": string, "name": string | null, "writable": boolean, "listenable": boolean, "changeEvent"?: TypedURL<"hook">, "mode": string, "width"?: number, "height"?: number, "sourceWidth"?: number, "sourceHeight"?: number })>;
+        viewVideoMetadata?(args: (JsonObject & { "url": TypedURL<"asset">, "mime"?: string })): Promise<(JsonObject & { "url": TypedURL<"asset">, "package": string, "id": string, "source": string, "length": number | null, "mime": string, "name": string | null, "writable": boolean, "listenable": boolean, "changeEvent"?: TypedURL<"hook">, "metadata": JsonObject })>;
+    };
+    readonly Browser?: {
+        browserClick(args: { "ref": string }): Promise<{ "snapshot": string, "url"?: TypedURL<"web">, "title"?: string }>;
+        browserNavigate(args: { "url": TypedURL<"web"> }): Promise<{ "snapshot": string, "url"?: TypedURL<"web">, "title"?: string }>;
+        browserPressKey(args: { "key": string }): Promise<{ "snapshot": string, "url"?: TypedURL<"web">, "title"?: string }>;
+        browserScroll(args: { "direction": string }): Promise<{ "snapshot": string, "url"?: TypedURL<"web">, "title"?: string }>;
+        browserSnapshot(args?: Record<string, never>): Promise<{ "snapshot": string, "url"?: TypedURL<"web">, "title"?: string }>;
+        browserType(args: { "ref": string, "text": string, "submit"?: boolean }): Promise<{ "snapshot": string, "url"?: TypedURL<"web">, "title"?: string }>;
+        browserWait(args?: { "seconds"?: number }): Promise<{ "snapshot": string, "url"?: TypedURL<"web">, "title"?: string }>;
+        capturePage(args?: Record<string, never>): Promise<{ "title": string, "url": TypedURL<"web">, "contentKey": string, "rawAsset": TypedURL<"asset">, "revision": number, "totalChars": number, "preview": string }>;
+    };
+    readonly BrowserFetchWorkflow?: {
+        failRequest(args: { "message": string }): Promise<{ "failed": boolean }>;
+        finishFetch(args?: { "contentKey"?: string, "summary"?: string, "complete"?: boolean }): Promise<{ "submitted": boolean }>;
+    };
+    readonly BrowserSearchWorkflow?: {
+        failRequest(args: { "message": string }): Promise<{ "failed": boolean }>;
+        finishSearch(args: { "results": Array<{ "url": TypedURL<"web">, "title": string, "snippet"?: string }> }): Promise<{ "submitted": boolean }>;
+    };
+    readonly ChatAgentLifecycle?: {
+        confirmChatAgentEnabled?(args?: Record<string, never>): Promise<{ "confirmed": boolean }>;
+        confirmChatAgentStopped?(args?: Record<string, never>): Promise<{ "confirmed": boolean }>;
+    };
+    readonly Communications?: {
+        cancelCall(args: { "id": string }): Promise<{ "requested": boolean }>;
+        chatSend?(args: { "chat": string, "text": string, "attachments"?: Array<TypedURL<"asset">> }): Promise<{ "sent": boolean, "chat"?: string, "id"?: string, "to"?: string, "resumed"?: boolean, "nextAction"?: string }>;
+        inboxStatus(args?: Record<string, never>): Promise<{ "session": string, "run": string, "pending": Array<{ "id": string, "type": string }>, "subscriptions": Array<{ "id": string, "source": { "type": "hook", "href": string } | { "type": "asset", "href": string } | { "type": "library", "url": TypedURL<"asset"> } | { "type": "shellJob", "id": string } | { "type": "subagentRun", "id": string } | { "type": "roomLifecycle", "id": string }, "mode": string, "status": string }> }>;
+        outboxStatus(args?: { "id"?: string }): Promise<Array<{ "id": string, "run": string, "batch": string, "toolCallId": string, "name": string, "status": string, "result"?: string, "plain"?: boolean, "deferred"?: boolean, "interaction"?: string, "parentToolCallId"?: string, "execution"?: string }>>;
+        sendMessage?(args: { "to": string, "text": string, "attachments"?: Array<TypedURL<"asset">> }): Promise<{ "accepted": boolean, "id": string, "to": string }>;
+        subscribeFlow(args: { "flow": AsyncIterable<unknown> }): Promise<{ "id": string }>;
+        unsubscribeFlow(args: { "id": string }): Promise<void>;
+    };
+    readonly CopilotReadiness?: {
+        readyForCopilot(args: { "barrierId": string }): Promise<{ "ready": boolean }>;
+    };
+    readonly Curl?: {
+        run(args: { "args": Array<string>, "readAssets"?: Array<TypedURL<"asset">>, "writeAssets"?: Array<TypedURL<"asset">>, "stdinAsset"?: TypedURL<"asset">, "assetUrl"?: TypedURL<"asset">, "seconds"?: number }): Promise<{ "exitCode": number, "stderr"?: string, "output"?: string, "assetUrl"?: TypedURL<"asset">, "writtenAssets": Array<TypedURL<"asset">>, "bytes": number, "timedOut"?: boolean }>;
+    };
+    readonly EnsembleChats?: {
+        chatJoin?(args: { "chat": string, "note"?: string }): Promise<{ "changed": boolean, "chat": string, "id"?: string }>;
+        chatLeave?(args: { "chat": string, "note"?: string }): Promise<{ "changed": boolean, "chat": string, "id"?: string }>;
+    };
+    readonly EnsembleManagement?: {
+        cancelLifecycle(args: { "request": string }): Promise<{ "requested": boolean }>;
+        disableChatAgent(args: { "participant": string }): Promise<{ "request": string, "participant": string, "accepted": boolean, "lifecycle": string, "requested": string, "status": string, "error"?: string }>;
+        enableChatAgent(args: { "participant": string, "message"?: string }): Promise<{ "request": string, "participant": string, "accepted": boolean, "lifecycle": string, "requested": string, "status": string, "error"?: string }>;
+        waitLifecycle(args: { "request": string }): Promise<{ "request": string, "participant": string, "accepted": boolean, "lifecycle": string, "requested": string, "status": string, "error"?: string }>;
+        watchLifecycle(args: { "request": string }): StateFlow<{ "request": string, "participant": string, "accepted": boolean, "lifecycle": string, "requested": string, "status": string, "error"?: string }>;
+    };
+    readonly FFmpeg?: {
+        run(args: { "args": Array<string>, "readAssets"?: Array<TypedURL<"asset">>, "writeAssets"?: Array<TypedURL<"asset">>, "stdinAsset"?: TypedURL<"asset">, "assetUrl"?: TypedURL<"asset">, "seconds"?: number }): Promise<{ "exitCode": number, "stderr"?: string, "output"?: string, "assetUrl"?: TypedURL<"asset">, "writtenAssets": Array<TypedURL<"asset">>, "bytes": number, "timedOut"?: boolean }>;
+    };
+    readonly FFprobe?: {
+        run(args: { "args": Array<string>, "readAssets"?: Array<TypedURL<"asset">>, "writeAssets"?: Array<TypedURL<"asset">>, "stdinAsset"?: TypedURL<"asset">, "assetUrl"?: TypedURL<"asset">, "seconds"?: number }): Promise<{ "exitCode": number, "stderr"?: string, "output"?: string, "assetUrl"?: TypedURL<"asset">, "writtenAssets": Array<TypedURL<"asset">>, "bytes": number, "timedOut"?: boolean }>;
+    };
+    readonly OpenUI?: {
+        preview?(args: (JsonObject & { "id": string, "handler"?: TypedURL<"hook">, "event"?: JsonObject, "ensemble"?: boolean, "width"?: number, "dark"?: boolean, "screenshot"?: boolean, "viewport"?: (JsonObject & { "x": number, "y": number, "width": number, "height": number }), "steps"?: Array<(JsonObject & { "control": string, "value"?: string })> })): Promise<(JsonObject & { "assetUrl"?: TypedURL<"asset"> })>;
+        show?(args: { "skill": TypedURL<"skill">, "id": string }): Promise<{ "shown": boolean, "id": string }>;
+    };
+    readonly PlayerChats?: {
+        chatSend?(args: { "text": string, "audience": string, "chat"?: string, "to"?: string, "attachments"?: Array<TypedURL<"asset">> }): Promise<{ "sent": boolean, "chat"?: string, "id"?: string, "to"?: string, "resumed"?: boolean, "nextAction"?: string }>;
+        resumeRoom?(args: { "responseId": string }): Promise<{ "resumed": boolean, "waitingForCharacters": boolean }>;
+        showChat?(args: { "chat": string }): Promise<{ "shown": boolean, "chat": string }>;
+        updateCopilotStatus?(args: { "text": string, "responseId"?: string, "style"?: string }): Promise<{ "updated": boolean }>;
+    };
+    readonly PluginDev?: {
+        pluginDebug(args?: { "handler"?: TypedURL<"hook">, "event"?: JsonObject, "expectedResultJson"?: string, "expectedResult"?: Json }): Promise<Json>;
+        pluginPublish(args?: { "handler"?: TypedURL<"hook">, "event"?: JsonObject, "expectedResultJson"?: string, "expectedResult"?: Json }): Promise<Json>;
+        pluginUninstall(args?: Record<string, never>): Promise<Json>;
+        pluginVerify(args?: { "handler"?: TypedURL<"hook">, "event"?: JsonObject, "expectedResultJson"?: string, "expectedResult"?: Json }): Promise<Json>;
+    };
+    readonly RoomDecisions?: {
+        askQuestion(args: { "question": string, "options": Array<{ "label": string, "description"?: string }> }): Promise<{ "waiting": boolean, "id": string, "reminder"?: string }>;
+    };
+    readonly RoomLoading?: {
+        roomProgress(args?: { "progress": number } | { "percent": number }): Promise<{ "progress": number } | { "percent": number }>;
+    };
+    readonly Search?: {
+        openUrl(args: { "url": TypedURL<"web"> }): Promise<{ "title"?: string, "url": TypedURL<"web">, "content": string, "date"?: string, "assetUrl"?: TypedURL<"asset"> }>;
+        search(args: { "query": string }): Promise<{ "results": Array<{ "title"?: string, "url"?: TypedURL<"web">, "snippet"?: string, "date"?: string, "assetUrl"?: TypedURL<"asset"> }> }>;
+    };
+    readonly SearchFull?: {
+        openUrl(args: (JsonObject & { "url": TypedURL<"web">, "backend"?: "auto" | "api" | "local" | "api_then_local" })): Promise<{ "ref": string, "assetUrl": TypedURL<"asset">, "url"?: TypedURL<"web">, "resolvedUrl"?: TypedURL<"web">, "title"?: string, "snippet"?: string, "date"?: string, "source"?: string, "credibility"?: string, "completeness"?: string, "content"?: string, "totalChars"?: number }>;
+        realFetch?(args: (JsonObject & { "url": TypedURL<"web">, "backend"?: "auto" | "api" | "local" | "api_then_local" })): Promise<{ "ref": string, "assetUrl": TypedURL<"asset">, "url"?: TypedURL<"web">, "resolvedUrl"?: TypedURL<"web">, "title"?: string, "snippet"?: string, "date"?: string, "source"?: string, "credibility"?: string, "completeness"?: string, "content"?: string, "totalChars"?: number }>;
+        realSearch?(args: (JsonObject & { "query": string, "browserFallback"?: boolean, "limit"?: number })): Promise<{ "results": Array<{ "ref": string, "assetUrl": TypedURL<"asset">, "url"?: TypedURL<"web">, "resolvedUrl"?: TypedURL<"web">, "title"?: string, "snippet"?: string, "date"?: string, "source"?: string, "credibility"?: string, "completeness"?: string, "content"?: string, "totalChars"?: number }> }>;
+        search(args: (JsonObject & { "query": string })): Promise<{ "results": Array<{ "ref": string, "assetUrl": TypedURL<"asset">, "url"?: TypedURL<"web">, "resolvedUrl"?: TypedURL<"web">, "title"?: string, "snippet"?: string, "date"?: string, "source"?: string, "credibility"?: string, "completeness"?: string, "content"?: string, "totalChars"?: number }> }>;
+    };
+    readonly SearchWorkflow?: {
+        failRequest(args: { "message": string }): Promise<{ "error": string, "code": string }>;
+        submitPage(args?: { "ref"?: string }): Promise<{ "submitted": boolean }>;
+        submitSearchResults(args?: { "refs"?: Array<string> }): Promise<{ "submitted": boolean }>;
+    };
+    readonly Subagents?: {
+        cancelRun?(args: { "run": string }): Promise<{ "requested": boolean }>;
+        subagentArchive(args: { "id": string }): Promise<Json>;
+        subagentList(args?: Record<string, never>): Promise<Json>;
+        subagentResume(args: { "id": string }): Promise<Json>;
+        subagentSpawn(args: { "template": TypedURL<"asset">, "name": string, "message": string }): Promise<{ "id": string, "run": string, "name": string, "status": string, "task": string, "template": TypedURL<"asset">, "role": string, "templateName": string }>;
+        watchRun?(args: { "run": string }): StateFlow<{ "id": string, "run": string, "name": string, "status": string, "result": string }>;
+    };
+    readonly Workspace?: {
+        cancelShell?(args: { "id": string }): Promise<{ "requested": boolean }>;
+        shell(args: { "command": string, "seconds"?: number, "memoryMiB"?: number }): Promise<{ "exitCode"?: number, "output"?: string, "outputTruncated"?: boolean, "outputBytes"?: number, "status"?: string, "id"?: string, "assetUrl"?: TypedURL<"asset">, "error"?: string, "timedOut"?: boolean, "size"?: number, "instruction"?: string }>;
+        startShell?(args: { "command": string, "seconds"?: number, "memoryMiB"?: number }): Promise<{ "id": string, "output": TypedURL<"asset"> }>;
+        waitShell?(args: { "id": string }): Promise<{ "exitCode"?: number, "output"?: string, "outputTruncated"?: boolean, "outputBytes"?: number, "status"?: string, "id"?: string, "assetUrl"?: TypedURL<"asset">, "error"?: string, "timedOut"?: boolean, "size"?: number, "instruction"?: string }>;
+        watchShell?(args: { "id": string }): AsyncIterable<{ "exitCode"?: number, "output"?: string, "outputTruncated"?: boolean, "outputBytes"?: number, "status"?: string, "id"?: string, "assetUrl"?: TypedURL<"asset">, "error"?: string, "timedOut"?: boolean, "size"?: number, "instruction"?: string }>;
+    };
+}
+
+export interface GeneratedAgentServices {
+    "minirp://actions/minirp.app/actions": NonNullable<CodeModeSkillMap["Actions"]>;
+    "minirp://actions/minirp.app/browser": NonNullable<CodeModeSkillMap["Browser"]>;
+    "minirp://actions/minirp.app/browser-fetch-workflow": NonNullable<CodeModeSkillMap["BrowserFetchWorkflow"]>;
+    "minirp://actions/minirp.app/browser-search-workflow": NonNullable<CodeModeSkillMap["BrowserSearchWorkflow"]>;
+    "minirp://actions/minirp.app/chat-agent-lifecycle": NonNullable<CodeModeSkillMap["ChatAgentLifecycle"]>;
+    "minirp://actions/minirp.app/communications": NonNullable<CodeModeSkillMap["Communications"]>;
+    "minirp://actions/minirp.app/container-f-s": NonNullable<CodeModeSkillMap["ContainerFS"]>;
+    "minirp://actions/minirp.app/copilot-readiness": NonNullable<CodeModeSkillMap["CopilotReadiness"]>;
+    "minirp://actions/minirp.app/curl": NonNullable<CodeModeSkillMap["Curl"]>;
+    "minirp://actions/minirp.app/ensemble-chats": NonNullable<CodeModeSkillMap["EnsembleChats"]>;
+    "minirp://actions/minirp.app/ensemble-management": NonNullable<CodeModeSkillMap["EnsembleManagement"]>;
+    "minirp://actions/minirp.app/f-fmpeg": NonNullable<CodeModeSkillMap["FFmpeg"]>;
+    "minirp://actions/minirp.app/f-fprobe": NonNullable<CodeModeSkillMap["FFprobe"]>;
+    "minirp://actions/minirp.app/harness": NonNullable<CodeModeSkillMap["Harness"]>;
+    "minirp://actions/minirp.app/hooks": NonNullable<CodeModeSkillMap["Hooks"]>;
+    "minirp://actions/minirp.app/library": NonNullable<CodeModeSkillMap["Library"]>;
+    "minirp://actions/minirp.app/open-u-i": NonNullable<CodeModeSkillMap["OpenUI"]>;
+    "minirp://actions/minirp.app/player-chats": NonNullable<CodeModeSkillMap["PlayerChats"]>;
+    "minirp://actions/minirp.app/ripgrep": NonNullable<CodeModeSkillMap["Ripgrep"]>;
+    "minirp://actions/minirp.app/room-decisions": NonNullable<CodeModeSkillMap["RoomDecisions"]>;
+    "minirp://actions/minirp.app/room-loading": NonNullable<CodeModeSkillMap["RoomLoading"]>;
+    "minirp://actions/minirp.app/search": NonNullable<CodeModeSkillMap["Search"]>;
+    "minirp://actions/minirp.app/search-workflow": NonNullable<CodeModeSkillMap["SearchWorkflow"]>;
+    "minirp://actions/minirp.app/skills": NonNullable<CodeModeSkillMap["Skills"]>;
+    "minirp://actions/minirp.app/storage": NonNullable<CodeModeSkillMap["Storage"]>;
+    "minirp://actions/minirp.app/text": NonNullable<CodeModeSkillMap["Text"]>;
+    "minirp://actions/minirp.app/workspace": NonNullable<CodeModeSkillMap["Workspace"]>;
+    "minirp://actions/minirp.base/assets": NonNullable<CodeModeSkillMap["Assets"]>;
+    "minirp://actions/minirp.base/plugin-dev": NonNullable<CodeModeSkillMap["PluginDev"]>;
+    "minirp://actions/minirp.base/search-full": NonNullable<CodeModeSkillMap["SearchFull"]>;
+    "minirp://actions/minirp.base/subagents": NonNullable<CodeModeSkillMap["Subagents"]>;
+}
+
+export interface GeneratedHostServices {
+    "minirp://actions/minirp.app/actions": NonNullable<MiniRPApi["Actions"]>;
+    "minirp://actions/minirp.app/asset-view": NonNullable<ProtectedHostSkills["AssetView"]>;
+    "minirp://actions/minirp.app/assets": NonNullable<MiniRPApi["Assets"]>;
+    "minirp://actions/minirp.app/attachments": NonNullable<MiniRPApi["Attachments"]>;
+    "minirp://actions/minirp.app/container-f-s": NonNullable<MiniRPApi["ContainerFS"]>;
+    "minirp://actions/minirp.app/curl": NonNullable<MiniRPApi["Curl"]>;
+    "minirp://actions/minirp.app/development": NonNullable<ProtectedHostSkills["Development"]>;
+    "minirp://actions/minirp.app/f-fmpeg": NonNullable<MiniRPApi["FFmpeg"]>;
+    "minirp://actions/minirp.app/f-fprobe": NonNullable<MiniRPApi["FFprobe"]>;
+    "minirp://actions/minirp.app/harness": NonNullable<MiniRPApi["Harness"]>;
+    "minirp://actions/minirp.app/hooks": NonNullable<MiniRPApi["Hooks"]>;
+    "minirp://actions/minirp.app/image": NonNullable<ProtectedHostSkills["Image"]>;
+    "minirp://actions/minirp.app/library": NonNullable<MiniRPApi["Library"]>;
+    "minirp://actions/minirp.app/pdf": NonNullable<MiniRPApi["Pdf"]>;
+    "minirp://actions/minirp.app/picker": NonNullable<MiniRPApi["Picker"]>;
+    "minirp://actions/minirp.app/research": NonNullable<ProtectedHostSkills["Research"]>;
+    "minirp://actions/minirp.app/ripgrep": NonNullable<MiniRPApi["Ripgrep"]>;
+    "minirp://actions/minirp.app/secrets": NonNullable<MiniRPApi["Secrets"]>;
+    "minirp://actions/minirp.app/sessions": NonNullable<MiniRPApi["Sessions"]>;
+    "minirp://actions/minirp.app/skills": NonNullable<MiniRPApi["Skills"]>;
+    "minirp://actions/minirp.app/storage": NonNullable<MiniRPApi["Storage"]>;
+    "minirp://actions/minirp.app/subagents": NonNullable<ProtectedHostSkills["Subagents"]>;
+    "minirp://actions/minirp.app/text": NonNullable<MiniRPApi["Text"]>;
+    "minirp://actions/minirp.app/viewer": NonNullable<ProtectedHostSkills["Viewer"]>;
+    "minirp://actions/minirp.app/workspace": NonNullable<MiniRPApi["Workspace"]>;
+}
+// </generated-skill-contracts>

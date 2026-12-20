@@ -118,7 +118,7 @@ public sealed partial class Engine
                 state["status_id"] = status;
                 state["status_reveal_ms"] = reveal;
                 state["status_started_ms"] = now;
-                state["status_read_until_ms"] = style == "detailed" && text.Length > 0 ? now + reveal + 750 : 0;
+                state["status_read_until_ms"] = style == "detailed" && reveal > 0 ? now + reveal + 750 : 0;
                 responseState.Acknowledge();
                 world.Save();
                 world.Pacing.Changed();

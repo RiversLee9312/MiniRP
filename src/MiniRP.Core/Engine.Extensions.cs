@@ -64,19 +64,20 @@ public sealed partial class Engine
                     await presetContainers.Flush(command.GetString("preset"), "", token);
                 Action<int>? progress = command.GetBoolean("progress") ? percent =>
                     Emit(new() { ["kind"] = "archive_progress", ["request"] = request, ["percent"] = percent }) : null;
-                await new WorkspaceTransfer(Workspace, plugins, progress, await catalog).Export(command.GetString("type"),
+                await new WorkspaceTransfer(Workspace, plugins, progress, await catalog, Port).Export(command.GetString("type"),
                     command.GetString("preset"), command.GetString("room"), command.GetString("id"), command.GetString("path"), token);
                 Emit(new() { ["kind"] = "archive_exported", ["request"] = request });
                 return true;
             case "archive_import":
-                var (imported, room, changed) = await new WorkspaceTransfer(Workspace, plugins, catalog: await catalog)
+                var (imported, room, changed) = await new WorkspaceTransfer(Workspace, plugins, catalog: await catalog, port: Port)
                     .ImportWithResult(command.GetString("type"), command.GetString("path"), token);
                 var index = await catalog;
                 var importedPreset = new Workspace(Workspace.Root, seedDefaultPreset: false);
                 importedPreset.UsePreset(imported);
                 index.Preset(imported, importedPreset.Config.GetString("name", imported));
                 foreach (var item in importedPreset.ChatEntries(imported))
-                    index.Chat(imported, item.GetString("id"), item.GetString("name"), item.GetString("updated_at"), item["avatar"] as JsonObject);
+                    index.Chat(imported, item.GetString("id"), item.GetString("name"), item.GetString("updated_at"), item["avatar"] as JsonObject,
+                        item.GetBoolean("untitled_branch"), item.GetBoolean("ensemble"));
                 if (changed)
                 {
                     if (room.Length > 0) await SelectConversation(imported, room, token);

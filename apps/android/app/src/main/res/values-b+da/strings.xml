@@ -131,7 +131,6 @@
     <string name="reset">Nulstil</string>
     <string name="search_agent">Søg</string>
     <string name="fetch_agent">Browserunderagent</string>
-    <string name="title_model">Generering af titler</string>
     <string name="model_help_title">Hvad er det?</string>
     <string name="model_help_intro">Spørg om modelindstillingerne. Denne chat er midlertidig.</string>
     <string name="model_help_no_model">Vælg en standardmodel til chat for at stille spørgsmål.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Forrige gren</string>
     <string name="next_branch">Næste gren</string>
     <string name="branch_position">Gren %1$d af %2$d</string>
+    <string name="branch_title">Gren af %1$s</string>
     <string name="branch_chat">Forgren herfra</string>
-    <string name="generate_title">Generér titel</string>
     <string name="protocol">Protokol</string>
     <string name="agent_models">Agentmodeller</string>
     <string name="available_models">Tilgængelige modeller</string>
@@ -277,6 +276,7 @@
     <string name="copilot_no_scene">Ingen chat valgt</string>
     <string name="copilot_no_location">Ingen aktiv placering</string>
     <string name="copilot_replying">Copilot svarer…</string>
+    <string name="ensemble_reading_animation">Læseanimation i gruppetilstand</string>
     <string name="room_reading_speed">Læsehastighed</string>
     <string name="room_reading_sample">Lyset på stationen flimrer, mens et stille tog kører ind.</string>
     <string name="copilot_selecting_chat">Copilot vælger en chat…</string>

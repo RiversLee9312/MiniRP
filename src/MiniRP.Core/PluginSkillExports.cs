@@ -24,6 +24,7 @@ internal static class PluginSkillExports
             var method = Methods.GetObject(name).DeepClone().AsObject();
             method["name"] = name;
             method["description"] = package.MemberDescription(Documentation, name, method);
+            method["signature"] = CodeMode.ActionSignature(method);
             return method;
         }
 
@@ -37,12 +38,18 @@ internal static class PluginSkillExports
                 hook["name"] = member;
                 hook["kind"] = "event";
                 hook["url"] = urls[field]!.DeepClone();
+                hook["data"] = PluginRpc.HookData(hook).DeepClone();
                 hook["description"] = package.MemberDescription(Documentation, member, hook);
                 yield return hook;
             }
         }
 
         internal JsonObject Methods => Contract.GetObject("methods");
+        internal SkillReflection.Members Members(PluginPackage package)
+        {
+            var binding = this;
+            return new(Methods.Select(pair => binding.DescribeAction(package, pair.Key)), DescribeHooks(package));
+        }
         internal JsonObject Access => Skill.GetObject("access");
         internal bool ReturnsAsset(string name) => Skill.GetArray("assetResults").Any(value => JsonValues.GetText(value) == name);
     }

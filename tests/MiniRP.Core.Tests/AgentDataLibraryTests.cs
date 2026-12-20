@@ -46,7 +46,7 @@ public sealed class AgentDataLibraryTests
     }
 
     [TestMethod]
-    public async Task FactsProjectionNormalizesInPlaceAndRejectsAStaleWriter()
+    public void FactsLibraryNormalizesRecordsAndReadsTheLatestCommittedVersion()
     {
         var world = new Workspace(NewRoot());
         world.Select(world.InitialPreset().Id, null);
@@ -56,29 +56,72 @@ public sealed class AgentDataLibraryTests
         var id = WorkspaceIds.New();
         using var db = current.Open();
         using var other = stale.Open();
-        static void Put(LibraryDb db, string key, string body)
+        static void Put(AgentLibraryBridge.Resource resource, LibraryDb db, string key, string body)
         {
             db.Begin(["facts"], "readwrite");
-            db.Put("facts", key, new JsonObject { ["title"] = "  Fixture  ", ["body"] = body });
+            var value = new JsonObject { ["title"] = "  Fixture  ", ["body"] = body };
+            resource.Validate!("put", new() { ["store"] = "facts", ["key"] = key, ["value"] = value });
+            db.Put("facts", key, value);
             db.Commit();
         }
-        Put(db, id, "  First  ");
-        await current.PublishProjection!(db, false, default);
+        Put(current, db, id, "  First  ");
         db.Begin(["facts"], "readonly");
         var record = db.Get("facts", id);
         db.Commit();
         Assert.AreEqual("First", record.GetString("body"));
         Assert.AreEqual("Fixture", record.GetString("title"));
         Assert.AreEqual("World facts", record.GetString("category"));
-        Put(db, id, "Second");
-        await current.PublishProjection!(db, false, default);
-        Put(other, id, "Stale");
-        await Assert.ThrowsExactlyAsync<IOException>(() => stale.PublishProjection!(other, false, default));
-        Assert.AreEqual("Second", new RoomFacts(world.State).Entries().Single(entry => entry.Url.EndsWith(id)).Body);
+        Put(current, db, id, "Second");
+        other.Begin(["facts"], "readonly");
+        Assert.AreEqual("Second", other.Get("facts", id).GetString("body"));
+        other.Commit();
+        Assert.AreEqual("Second", new RoomFacts(world).Entries().Single(entry => entry.Url.EndsWith(id)).Body);
+        Assert.IsFalse(world.State.ContainsKey("canon"));
     }
 
     [TestMethod]
-    public async Task FactsProjectionRejectsAnOversizedTitleWithoutSavingOrNotifying()
+    public void LegacyFactsMigrationRetainsDuplicateBodiesAndStableIds()
+    {
+        var world = new Workspace(NewRoot());
+        world.Select(world.InitialPreset().Id, null);
+        var id = WorkspaceIds.New();
+        world.State["canon"] = new JsonArray("Repeated", "Repeated",
+            new JsonObject { ["id"] = id, ["title"] = "Existing", ["body"] = "Repeated" });
+        var legacy = world.State["canon"]!.DeepClone();
+        var facts = new RoomFacts(world);
+        facts.EnsureMigrated();
+        var records = RoomFacts.Records(facts.LibraryPath, default).ToArray();
+        Assert.HasCount(3, records);
+        Assert.HasCount(3, records.Select(record => record.Id).Distinct().ToArray());
+        Assert.IsTrue(records.All(record => record.Record.GetString("body") == "Repeated"));
+        Assert.AreEqual("Existing", records.Single(record => record.Id == id).Record.GetString("title"));
+        Assert.IsTrue(JsonNode.DeepEquals(legacy, JsonNode.Parse(File.ReadAllText(
+            Path.Combine(world.ChatRoot, "migration", RoomFacts.LegacyFileName)))));
+        Assert.IsFalse(world.State.ContainsKey("canon"));
+        facts.EnsureMigrated();
+        CollectionAssert.AreEqual(records.Select(record => record.Id).ToArray(),
+            RoomFacts.Records(facts.LibraryPath, default).Select(record => record.Id).ToArray());
+    }
+
+    [TestMethod]
+    public void LegacyFactsOutsideCurrentWriteLimitsRemainAvailableAfterMigration()
+    {
+        var world = new Workspace(NewRoot());
+        world.Select(world.InitialPreset().Id, null);
+        var title = new string('x', 161);
+        world.State["canon"] = new JsonArray(new JsonObject { ["title"] = title, ["body"] = "Legacy fact" });
+        var legacy = world.State["canon"]!.DeepClone();
+        var facts = new RoomFacts(world);
+        facts.EnsureMigrated();
+        Assert.AreEqual("Legacy fact", facts.Entries().Single().Body);
+        Assert.AreEqual(title, facts.Entries().Single().Title);
+        Assert.IsTrue(JsonNode.DeepEquals(legacy, JsonNode.Parse(File.ReadAllText(
+            Path.Combine(world.ChatRoot, "migration", RoomFacts.LegacyFileName)))));
+        Assert.IsFalse(world.State.ContainsKey("canon"));
+    }
+
+    [TestMethod]
+    public void FactsLibraryRejectsAnOversizedTitleWithoutSavingOrNotifying()
     {
         var root = Directory.CreateTempSubdirectory("minirp-invalid-fact-");
         try
@@ -88,14 +131,14 @@ public sealed class AgentDataLibraryTests
             var skill = new WorldStateSkill(world, null);
             var resource = skill.FactsLibrary(new(), default);
             var before = world.State.DeepClone();
-            var flow = LibraryChanges.Watch(RoomFacts.Library, resource.LockPath!, () => resource.Authorize!(false));
+            var flow = LibraryChanges.Watch(RoomFacts.Library, resource.WatchPath!, () => resource.Authorize!(false));
             using var reader = flow.Topic.Open("shared", () => { }, flow.Authorize);
             using var db = resource.Open();
             db.Begin(["facts"], "readwrite");
             var id = WorkspaceIds.New();
-            db.Put("facts", id, new JsonObject { ["title"] = new string('x', 161), ["body"] = "Uncommitted fact." });
-            db.Commit();
-            await Assert.ThrowsExactlyAsync<ArgumentException>(() => resource.PublishProjection!(db, false, default));
+            Assert.ThrowsExactly<ArgumentException>(() => resource.Validate!("put", new() { ["store"] = "facts", ["key"] = id,
+                ["value"] = new JsonObject { ["title"] = new string('x', 161), ["body"] = "Uncommitted fact." } }));
+            db.Abort();
             Assert.IsTrue(JsonNode.DeepEquals(before, world.State));
             Assert.IsFalse(reader.Read(out _));
 

@@ -24,9 +24,9 @@ public static class PluginArchive
         ct.ThrowIfCancellationRequested();
         var source = Path.GetFullPath(sourceDirectory);
         var destination = Path.GetFullPath(destinationFile);
-        var root = Path.TrimEndingDirectorySeparator(source) + Path.DirectorySeparatorChar;
+        var root = Path.TrimEndingDirectorySeparator(HostFilePath.Key(source)) + Path.DirectorySeparatorChar;
         var comparer = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!destination.EndsWith(".plugin", StringComparison.OrdinalIgnoreCase) || destination.StartsWith(root, comparer))
+        if (!destination.EndsWith(".plugin", StringComparison.OrdinalIgnoreCase) || HostFilePath.Key(destination).StartsWith(root, comparer))
             throw new ArgumentException("Choose a .plugin destination outside the source directory.");
         var inputs = new Dictionary<string, string>(StringComparer.Ordinal);
         var outputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -91,24 +91,14 @@ button.room-thinking-bubble:hover { background: var(--surface-highest); }
   display: grid;
   align-content: center;
   gap: 10px;
-  inline-size: min(70%, 300px);
+  inline-size: min(calc(100% - 32px), 440px);
   block-size: fit-content;
   margin: auto;
   border-radius: var(--radius-pane);
   padding: 20px;
   background: var(--surface);
-  color: var(--variant);
-  font-size: var(--label);
   animation: panel-in 150ms both;
 }
-.agent-session-opening > span {
-  inline-size: 82%;
-  block-size: 14px;
-  border-radius: var(--radius-full);
-  background: var(--surface-high);
-}
-.agent-session-opening > span:nth-child(2) { inline-size: 56%; }
-.agent-session-opening p { margin: 4px 0 0; }
 @media (prefers-reduced-motion: reduce) { .agent-session-opening { animation: none; } }
 .chat-body:has(+ .agent-session-opening) { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {

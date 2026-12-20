@@ -1,17 +1,18 @@
 import { send } from "./api.js";
 import { SubagentButton } from "./SubagentActivity.jsx";
+import { roomDisplayTitle } from "./workspaceRoom.js";
 
 export function buildWorkspaceMenus({
-  t, config, exportType, confirmDelete, canShareRoom, setDialog, chat, role, setRole, home, openPreset, navigationBusy,
+  t, exportType, confirmDelete, canShareRoom, setDialog, chat, role, setRole, home, openPreset, navigationBusy,
   editChat, prepareUpgrade,
   ensembleRoom, conversation, preset, canExportTranscript, presenceScene, presenceUpdating, show, roomPaused, run, context,
   copilotInput, professionalMode, privateChat, subagents, transcriptKey, privateParticipant, setPresence, settings, showDetails,
 }) {
   const action = (key, icon, select, options) => ({ label: t(key), icon, select, ...options });
   const roomActions = (item) => [
-    item.ensemble || config.chat_mode === "ensemble" ? [] :
+    item.ensemble ? [] :
       [action("export_chat", "share", () => exportType("room", { room: item.id, conversation: "", agent: "chat", name: item.name }))],
-    [action("delete_chat", "delete", () => confirmDelete({ ...item, name: item.name || t("chat") }, "chat"), { danger: true })],
+    [action("delete_chat", "delete", () => confirmDelete({ ...item, name: roomDisplayTitle(item.name, item.ensemble, item.untitled_branch, t) }, "chat"), { danger: true })],
   ];
   const conversationActions = [
     canShareRoom ? [action("share_room", "share", () => setDialog({ type: "roomShare", chat }), { next: true })] : [],

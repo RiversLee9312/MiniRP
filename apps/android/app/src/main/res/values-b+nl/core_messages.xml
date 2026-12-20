@@ -19,6 +19,4 @@
     <string name="core_error_operation">MiniRP kon deze actie niet voltooien.</string>
     <string name="provider_authorization_failed">De aanbieder heeft het verzoek geweigerd. Controleer de API-sleutel en toegang tot het model.</string>
     <string name="compaction_failed">Het comprimeren van de context is niet voltooid. De oorspronkelijke geschiedenis is behouden.</string>
-    <string name="core_error_title_model">Configureer een model om een titel te genereren.</string>
-    <string name="core_error_world_title_model">Configureer het wereldmodel om een kamertitel te genereren.</string>
 </resources>

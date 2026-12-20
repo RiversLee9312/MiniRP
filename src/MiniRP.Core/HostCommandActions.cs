@@ -43,7 +43,7 @@ internal interface IWorkspace
     [Action("Return the terminal result of a Shell job you own. Ending this wait leaves the job running.")]
     Task<ShellResult> WaitShell(ShellJobRequest input, CancellationToken token);
 
-    [Action("Observe the current state of a Shell job you own. The stream ends after its terminal result.")]
+    [Action("Observe the current state of a Shell job you own. The stream ends after its terminal result.", RegisteredFlow = true)]
     IAsyncEnumerable<ShellResult> WatchShell(ShellJobRequest input, CancellationToken token);
 
     [Action("Request cancellation of a running Shell job you own.")]

@@ -107,7 +107,10 @@ internal sealed partial class PluginRuntime
         var preset = environment.GetString("preset");
         var depth = environment.GetInt32("_hook_depth");
         if (depth >= 8) throw new InvalidOperationException("Too many nested Hook notifications.");
-        var skill = PluginSkillExports.Hook(owner, address);
+        var skill = PluginSkillExports.Hook(owner, address) ?? throw new UnauthorizedAccessException("Only a Skill can publish a Hook.");
+        var spec = PluginSkillExports.HookSpec(owner.Manifest, address.Id) ?? throw new UnauthorizedAccessException("The Hook is unavailable.");
+        var data = payload.ContainsKey("data") ? payload["data"] : payload;
+        ToolArguments.ValidateResult(data, PluginRpc.HookData(spec));
         if (FlowOrigin.For(owner, address) is { } origin)
         {
             try { agentHooks.Publish(owner, address, preset, payload, origin, revision); }
@@ -118,12 +121,11 @@ internal sealed partial class PluginRuntime
         }
 
         var count = 0;
-        var data = payload.ContainsKey("data") ? payload["data"] : payload;
-        if (skill is not null) Topic(owner, preset, address.Url).Emit(data, asset, revision);
+        Topic(owner, preset, address.Url).Emit(data, asset, revision);
         foreach (var target in catalog.Current)
         {
             if (!Available(target, preset) ||
-                target != owner && (skill is null || !PluginRpc.AllowsPlugin(skill.GetObject("access"), target, owner)) ||
+                target != owner && !PluginRpc.AllowsPlugin(skill.GetObject("access"), target, owner) ||
                 asset is not null && !PluginAssetStore.CanReadAsset(owner, asset, target)) continue;
 
             if (Subscription(target, address.Url) is { } listener &&

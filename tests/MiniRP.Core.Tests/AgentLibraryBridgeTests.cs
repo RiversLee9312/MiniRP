@@ -6,6 +6,87 @@ namespace MiniRP.Core.Tests;
 public sealed class AgentLibraryBridgeTests
 {
     [TestMethod]
+    public void FixedEmptySchemaClonesKeepConcurrentSessionOwnersAndTransactionsIndependent()
+    {
+        Parallel.For(0, 16, index =>
+        {
+            using var owner = new MemoryDb(":memory:");
+            owner.Write("note", $"fixture {index}");
+            using var first = AgentSessionLibrary.Open(owner, false).Connect!();
+            using var second = AgentSessionLibrary.Open(owner, false).Connect!();
+            using var history = AgentSessionLibrary.Open(owner, true).Connect!();
+            CollectionAssert.AreEquivalent(new[] { "notes", "jobs" }, first.Schema().GetObject("stores").Select(item => item.Key).ToArray());
+            Assert.AreEqual(1, first.Version);
+            CollectionAssert.AreEqual(new[] { "messages" }, history.Schema().GetObject("stores").Select(item => item.Key).ToArray());
+            Assert.AreEqual(1, history.Version);
+            first.Begin(["notes"], "readwrite");
+            second.Begin(["notes"], "readonly");
+            history.Begin(["messages"], "readonly");
+            first.Put("notes", "pending", new JsonObject { ["content"] = "private pending" });
+            Assert.IsNull(second.Get("notes", "pending"));
+            Assert.AreEqual($"fixture {index}", second.Get("notes", "note").GetString("content"));
+            Assert.IsEmpty(history.Scan("messages", new()));
+            Assert.HasCount(1, first.Scan("notes", new() { ["query"] = "pending" }));
+            Assert.IsEmpty(second.Scan("notes", new() { ["query"] = "pending" }));
+            first.Abort();
+            second.Commit();
+            history.Commit();
+            using var later = AgentSessionLibrary.Open(owner, false).Connect!();
+            later.Begin(["notes"], "readonly");
+            Assert.IsNull(later.Get("notes", "pending"));
+            Assert.IsEmpty(later.Scan("notes", new() { ["query"] = "pending" }));
+            later.Commit();
+        });
+    }
+
+    [TestMethod]
+    public async Task CombinedScopeRechecksAuthorizationAndReleasesOnlyItsOwnTransaction()
+    {
+        using var owner = new MemoryDb(":memory:");
+        owner.Write("existing", "value");
+        var allowed = true;
+        var rejectBegin = true;
+        var resource = AgentSessionLibrary.Open(owner, false) with
+        {
+            Authorize = _ => { if (!allowed) throw new UnauthorizedAccessException(); },
+            Validate = (method, _) =>
+            {
+                if (method == "begin" && rejectBegin) throw new UnauthorizedAccessException();
+            }
+        };
+        using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(resource));
+        const string url = "minirp://assets/fixture/session";
+        Task<JsonNode?> Open(string mode) => bridge.Call("open", new() { ["url"] = url, ["scope"] = mode, ["begin"] = true }, default);
+        Task<JsonNode?> Call(string method, string scope, JsonObject? args = null)
+        {
+            args ??= new();
+            args["url"] = url;
+            args["scopeId"] = scope;
+            return bridge.Call(method, args, default);
+        }
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Open("readwrite"));
+        rejectBegin = false;
+        var first = (await Open("readwrite")).GetString("scopeId");
+        await Call("put", first, new() { ["store"] = "notes", ["key"] = "committed", ["value"] = new JsonObject { ["content"] = "saved" } });
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Call("abort", WorkspaceIds.New(), new() { ["close"] = true }));
+        await Call("commit", first, new() { ["close"] = true });
+        Assert.AreEqual("saved", owner.Get("committed"));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Call("commit", first, new() { ["close"] = true }));
+        var second = (await Open("readwrite")).GetString("scopeId");
+        await Call("put", second, new() { ["store"] = "notes", ["key"] = "discarded", ["value"] = new JsonObject { ["content"] = "pending" } });
+        allowed = false;
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Call("commit", second, new() { ["close"] = true }));
+        Assert.IsNull(owner.Get("discarded"));
+        allowed = true;
+        var third = (await Open("readonly")).GetString("scopeId");
+        await Call("abort", third, new() { ["close"] = true });
+        var legacy = new LibraryProjectionFixture.Invocation(bridge, url);
+        await legacy.Start("readonly", "notes");
+        await legacy.Call("commit");
+        await legacy.Call("close");
+    }
+
+    [TestMethod]
     public async Task BridgeRejectsInvalidLifetimesAndInaccessibleVersionsWithoutPublishing()
     {
         var root = Directory.CreateTempSubdirectory();

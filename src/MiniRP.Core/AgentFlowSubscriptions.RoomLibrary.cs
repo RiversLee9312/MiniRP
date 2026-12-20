@@ -39,7 +39,7 @@ internal sealed partial class AgentHookJournal
         if (source.View == RoomLibraryView.Research)
             return entry.AssetHref == ResearchAssets.Library && session.Assets?.ResearchObservation == source ? workspace.ChatRoot : null;
         if (source.View != RoomLibraryView.Chats && (source.View == RoomLibraryView.World ? session.Template.Role != "env" || !session.HasHookSkill("WorldState") :
-            session.Template.Role is not ("env" or "search") || !PluginRuntime.CanUseCoreLibrary(RoomFacts.Key, session.Template.Role)))
+            !RoomFacts.CanAccess(workspace, session.Template.Role)))
             return null;
         if (entry.AssetHref is not { } href || !href.StartsWith(AgentLibraryBridge.LocatorPrefix, StringComparison.Ordinal)) return null;
         var id = href[AgentLibraryBridge.LocatorPrefix.Length..];

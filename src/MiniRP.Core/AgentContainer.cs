@@ -11,6 +11,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
 {
     internal const string StateKey = "_context/container";
     internal const string Storage = "containers";
+    internal const string GuestArchitecture = "aarch64";
     internal const string JobPrefix = "_context/shell-job/";
     internal const string JobRollbackPrefix = "_context/shell-job-rollback/";
     private const int HeaderSize = 64 * 1024;
@@ -178,7 +179,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
         return WorkspaceSkill.Contract.Bind(role, false,
             [shell with { Behavior = shell.Behavior with { Result = SkillResult.Shell } }, .. workspace.ShellControls],
             new(), linuxFiles: workspace,
-            important: "Prefer FFmpeg and Curl for media and network operations when available.",
+            important: "The Linux workspace uses ARM64. Rebuild incompatible native dependencies as needed. Prefer FFmpeg and Curl for media and network operations when available.",
             instructions: "Commands start in /workspace, which is saved with this " + (presetDatabase is null ? "room. " : "preset. ") +
                 "Use startShell for a Bash job that can outlive this execution. Wait or request cancellation by job ID. " +
                 "Use api.Storage.getContainer('workspace'), api.ContainerFS and api.Assets to transfer files.",
@@ -302,6 +303,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
                     assets.Output.WithDatabase(assetConnection ?? connection), url, active.Token);
                 if (result["exit_code"] is { } code) status["exit_code"] = code.DeepClone();
                 if (result["timed_out"] is { } timedOut) status["timed_out"] = timedOut.DeepClone();
+                if (result["instruction"] is { } instruction) status["instruction"] = instruction.DeepClone();
                 if (result["error"] is { } error) status["error"] = error.DeepClone();
                 else if (result.GetInt32("exit_code", -1) == 0) status["status"] = "success";
             }
@@ -401,6 +403,8 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             if (error.Length > 0 && !response.ContainsKey("exit_code")) throw new IOException(error);
             response.Remove("id");
             response.Remove("frozen");
+            if (vm.NativeDependencyNotice is { } notice)
+                response["instruction"] = notice;
             if (response.ContainsKey("size") || outputUrl is not null)
             {
                 JsonObject stored;
@@ -435,36 +439,37 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             return response;
         }, ct);
 
-    private static JsonArray QemuArguments(bool microVm, bool initialize)
+    internal static JsonArray QemuArguments(bool scanLegacy)
     {
-        string Block(string drive, int address) => microVm
-            ? $"virtio-blk-device,drive=minirp-{drive},serial=minirp-{drive}"
-            : $"virtio-blk-pci,drive=minirp-{drive},addr=0x{address:x}";
-        var boot = "console=ttyS0 rdinit=/init quiet panic=-1";
-        if (microVm) boot += " reboot=t minirp.microvm=1";
-        if (initialize) boot += " minirp.initialize=1";
+        string Block(string drive) => $"virtio-blk-device,drive=minirp-{drive},serial=minirp-{drive}";
+        var boot = "console=ttyAMA0 rdinit=/init quiet panic=-1";
+        if (scanLegacy) boot += " minirp.scan_legacy=1";
+
         return new(
-            "-machine", microVm ? "microvm,acpi=off,x-option-roms=off" : "q35", "-cpu", "qemu64",
+            "-machine", "virt,gic-version=3", "-cpu", "cortex-a72",
             "-m", "2048", "-object", "memory-backend-ram,id=room-ram,size=2G,prealloc=off",
             "-machine", "memory-backend=room-ram",
             "-smp", "2", "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none", "-no-reboot",
             "-serial", "file:console.log", "-kernel", "{kernel}", "-initrd", "{initrd}",
             "-append", boot,
             "-drive", "file={rootfs},if=none,id=minirp-root,format=raw,readonly=on",
-            "-device", Block("root", 5),
-            "-drive", "file=workspace.raw,if=none,id=minirp-workspace,format=raw,discard=unmap,detect-zeroes=unmap",
-            "-device", Block("workspace", 6),
+            "-device", Block("root"),
+            "-fsdev", "local,id=minirp-workspace,path={workspace},security_model=mapped-xattr",
+            "-device", "virtio-9p-device,fsdev=minirp-workspace,mount_tag=minirp-workspace",
             "-drive", "file=mailbox.raw,if=none,id=minirp-mailbox,format=raw",
-            "-device", Block("mailbox", 7),
+            "-device", Block("mailbox"),
             "-netdev", "user,id=outbound", "-device",
-            microVm ? "virtio-net-device,netdev=outbound" : "virtio-net-pci,netdev=outbound,addr=0x8,romfile=");
+            "virtio-net-device,netdev=outbound");
     }
 
     internal static async Task Restore(string root, string preset, string path, JsonObject? previous, CancellationToken ct)
     {
         var (size, block, chunks) = previous is null ? (LegacyCapacity, Chunk, new Dictionary<long, string>()) : Layout(previous);
         await using var disk = File.Create(path);
-        SparseDisk.Initialize(disk, size, Chunk);
+        // The old volume is a read-only migration source or an offline
+        // recovery artifact. Reproduce its declared byte length exactly.
+        SparseDisk.EnableHoles(disk);
+        disk.SetLength(size);
         var bytes = new byte[block];
         foreach (var (index, hash) in chunks)
         {
@@ -473,7 +478,33 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
         }
     }
 
-    internal static async Task<JsonObject> Checkpoint(string root, string preset, string path, string image, CancellationToken ct)
+    internal static async Task VerifyRestoredDisk(string path, JsonObject state, CancellationToken ct)
+    {
+        var (size, block, chunks) = Layout(state);
+        await using var disk = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (disk.Length != size) throw new IOException("The legacy source length changed during migration.");
+        var bytes = new byte[block];
+        var zero = Hash(bytes);
+        var remaining = new Dictionary<long, string>(chunks);
+        foreach (var index in SparseDisk.Blocks(disk, block, ct))
+        {
+            var read = 0;
+            while (read < bytes.Length)
+            {
+                var count = await RandomAccess.ReadAsync(disk.SafeFileHandle, bytes.AsMemory(read), index * block + read, ct);
+                if (count == 0) throw new EndOfStreamException();
+                read += count;
+            }
+            var actual = Hash(bytes);
+            if (actual != (remaining.Remove(index, out var expected) ? expected : zero))
+                throw new IOException("The legacy source blocks changed during migration.");
+        }
+        if (remaining.Values.Any(hash => hash != zero))
+            throw new IOException("The legacy source lost allocated data during migration.");
+    }
+
+    internal static async Task<JsonObject> Checkpoint(string root, string preset, string path, string image, CancellationToken ct,
+        JsonObject? previous = null)
     {
         var chunks = new JsonObject();
         var bytes = new byte[Chunk];
@@ -494,16 +525,64 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             var target = Blob(root, preset, hash);
             await WriteChunk(target, bytes, ct);
         }
-        return new() { ["version"] = 3, ["image"] = image, ["bytes"] = disk.Length, ["chunks"] = chunks };
+        var snapshot = new JsonObject { ["version"] = 4, ["guest_arch"] = GuestArchitecture,
+            ["image"] = image, ["bytes"] = disk.Length, ["chunks"] = chunks };
+        if (previous is not null)
+        {
+            // The first ARM64 checkpoint retains the exact pre-migration disk.
+            // Later checkpoints retain that single rollback point.
+            var rollback = IsLegacyCheckpoint(previous) ? previous : LegacyRollback(previous);
+            if (rollback is not null) snapshot["rollback"] = rollback.DeepClone();
+        }
+        return snapshot;
     }
 
-    internal static IEnumerable<string> References(JsonObject state) => Layout(state).Chunks.Values;
+    internal static bool IsLegacyCheckpoint(JsonObject state) => state.GetInt32("version", 1) is >= 1 and <= 3;
 
-    internal static int BlockSize(JsonObject state) => state.GetInt32("version", 1) == 3 ? Chunk : LegacyChunk;
+    internal static JsonObject? LegacyRollback(JsonObject state)
+    {
+        if (!state.ContainsKey("rollback")) return null;
+        if (state.GetInt32("version") != 4 || state["rollback"] is not JsonObject rollback ||
+            !IsLegacyCheckpoint(rollback) || rollback.ContainsKey("rollback"))
+            throw new InvalidDataException("Invalid workspace rollback checkpoint.");
+        _ = Layout(rollback);
+        return rollback;
+    }
+
+    internal static IEnumerable<(string Hash, int BlockSize)> ChunkReferences(JsonObject state)
+    {
+        if (IsLayerCheckpoint(state))
+        {
+            if (OriginalLayerDisk(state) is { } original)
+                foreach (var chunk in ChunkReferences(original)) yield return chunk;
+            yield break;
+        }
+        var (_, block, chunks) = Layout(state);
+        foreach (var hash in chunks.Values) yield return (hash, block);
+        if (LegacyRollback(state) is { } rollback)
+        {
+            var (_, rollbackBlock, rollbackChunks) = Layout(rollback);
+            foreach (var hash in rollbackChunks.Values) yield return (hash, rollbackBlock);
+        }
+    }
+
+    internal static IEnumerable<string> References(JsonObject state)
+    {
+        if (IsLayerCheckpoint(state))
+            return OriginalLayerDisk(state) is { } original ? References(original) : Array.Empty<string>();
+        var hashes = Layout(state).Chunks.Values;
+        return LegacyRollback(state) is { } rollback
+            ? hashes.Concat(Layout(rollback).Chunks.Values) : hashes;
+    }
+
+    internal static int BlockSize(JsonObject state) => state.GetInt32("version", 1) is 3 or 4 ? Chunk : LegacyChunk;
 
     private static (long Size, int Block, Dictionary<long, string> Chunks) Layout(JsonObject state)
     {
         if (!IsHash(state.GetString("image"))) throw new InvalidDataException("Invalid container image.");
+        if (state.GetInt32("version") == 4 && state.GetString("guest_arch") != GuestArchitecture)
+            throw new InvalidDataException("Invalid workspace architecture.");
+        _ = LegacyRollback(state);
         var chunks = new Dictionary<long, string>();
         if (state.GetInt32("version", 1) == 1 && state["chunks"] is JsonArray legacy && legacy.Count == LegacyCapacity / LegacyChunk)
         {
@@ -516,7 +595,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             return (LegacyCapacity, LegacyChunk, chunks);
         }
         var block = BlockSize(state);
-        if (state.GetInt32("version") is not (2 or 3) || state["chunks"] is not JsonObject extents ||
+        if (state.GetInt32("version") is not (2 or 3 or 4) || state["chunks"] is not JsonObject extents ||
             state["bytes"] is not JsonValue value || !value.TryGetValue<long>(out var size) ||
             size < LegacyCapacity || size % block != 0)
             throw new InvalidDataException("Invalid container checkpoint.");

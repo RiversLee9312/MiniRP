@@ -102,7 +102,7 @@ private fun ModelTierAssignments(
                 onClick = { onAssignTier(tier) },
                 modifier = Modifier.testTag("agent-tier-${tier.id}"),
                 shapes = ListItemDefaults.segmentedShapes(index, AgentModelTier.entries.size),
-                colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 leadingContent = if (largeSettingsText()) null else ({ Symbol(tier.symbol, size = 20) }),
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -141,7 +141,7 @@ private fun LazyListScope.modelAssignmentRows(roles: List<AgentRole>, state: Cha
         SegmentedListItem(
             onClick = { onAssign(role) },
             shapes = ListItemDefaults.segmentedShapes(index, roles.size),
-            colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             supportingContent = {
                 SecondaryLabel(selection?.choice?.name ?: stringResource(
                     if (!role.independentModel) R.string.select_model else R.string.media_description_off,
@@ -226,16 +226,20 @@ private fun ModelCatalogContent(
                         Text(stringResource(R.string.refresh_models))
                     }
                 }
-                if (catalog.loading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("model-catalog-loading"))
-                catalog.error?.let { ModelMessage(it, "info", error = true) }
+                if (!catalog.loading) catalog.error?.let { ModelMessage(it, "info", error = true) }
             }
         }
-        if (models.isEmpty() && !catalog.loading && catalog.error == null) {
+        if (catalog.loading) {
+            item(key = "catalog-loading", contentType = "progress") {
+                LoadingStatus(stringResource(R.string.running), Modifier.padding(bottom = 8.dp)
+                    .testTag("model-catalog-loading"), compact = true)
+            }
+        } else if (models.isEmpty() && catalog.error == null) {
             item(key = "catalog-empty", contentType = "message") {
                 ModelMessage(stringResource(R.string.no_models), if (query.isBlank()) "model_training" else "search")
             }
         }
-        itemsIndexed(models, key = { _, choice -> "model:${provider.id}:${choice.id}" },
+        if (!catalog.loading) itemsIndexed(models, key = { _, choice -> "model:${provider.id}:${choice.id}" },
             contentType = { _, _ -> "catalog-model" }) { index, choice ->
             val checked = choice.id in configured
             val stacked = largeSettingsText()
@@ -253,7 +257,7 @@ private fun ModelCatalogContent(
                 checked = checked,
                 onCheckedChange = { model.enableModel(SavedModel(provider.id, choice), it) },
                 shapes = settingSwitchShapes(index, models.size),
-                colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 modifier = Modifier.semantics { role = Role.Switch },
                 supportingContent = if (stacked || choice.id != choice.name) ({
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -300,7 +304,7 @@ private fun ModelProviderPicker(
         SegmentedListItem(
             onClick = { expanded = true },
             shapes = ListItemDefaults.segmentedShapes(0, 1),
-            colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             modifier = Modifier.fillMaxWidth().testTag("model-provider-picker"),
             leadingContent = if (largeSettingsText()) null else ({ Symbol("cloud") }),
             overlineContent = { Text(stringResource(R.string.provider_type)) },

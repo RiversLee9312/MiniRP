@@ -15,9 +15,11 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
@@ -36,6 +38,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationTest : NavigationFixture() {
+    @Test
+    fun ensembleReadingAnimationControlsReadingSpeedAndPersists() {
+        openSettingsCategory(R.string.behavior_settings)
+        val list = compose.onNodeWithTag("declared-settings-list")
+        val label = compose.activity.getString(R.string.ensemble_reading_animation)
+        val toggle = settingRow(R.string.ensemble_reading_animation)
+        val slider = compose.onNodeWithTag("reading-speed-slider")
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("declared-settings-list").fetchSemanticsNodes().size == 1 && list.isDisplayed()
+        }
+        list.performScrollToNode(hasText(label))
+        assertTrue(model.state.value.ensembleReadingAnimation)
+        toggle.performClick()
+        compose.waitUntil(8_000) { !model.state.value.ensembleReadingAnimation &&
+            !runBlocking { preferences.load().second.optBoolean("ensemble_reading_animation", true) } }
+        slider.assertDoesNotExist()
+        toggle.performClick()
+        compose.waitUntil(8_000) { model.state.value.ensembleReadingAnimation &&
+            runBlocking { preferences.load().second.optBoolean("ensemble_reading_animation", false) } }
+        list.performScrollToNode(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "reading-speed-slider"))
+        slider.assertIsDisplayed()
+    }
+
     @Test
     fun presetGreetingUsesTheCenteredCreationActionInsteadOfTheComposer() {
         presetFile.writeText(
@@ -132,22 +157,37 @@ class NavigationTest : NavigationFixture() {
     @Test
     fun settingsActionAndPluginPageReturnToTheirParent() {
         fun label(resource: Int) = compose.activity.getString(resource)
+        val settingsList = compose.onNodeWithTag("declared-settings-list")
+        fun showCategory(resource: Int) = settingsList.performScrollToNode(hasText(label(resource)) and hasClickAction())
         val providerName = "Navigation provider fixture"
         compose.runOnIdle { model.saveProvider(ProviderConfig(id = "navigation-provider", name = providerName, url = providerUrl("http://127.0.0.1:1/v1"))) }
         compose.onNodeWithContentDescription(label(R.string.settings)).performClick()
         val categories = listOf(
-            R.string.model_provider_settings, R.string.agents_settings, R.string.behavior_settings, R.string.research_apis,
-            R.string.plugins, R.string.about,
+            R.string.model_provider_settings to "model-group", R.string.agents_settings to "agents",
+            R.string.behavior_settings to "behavior", R.string.research_apis to "research",
+            R.string.plugins to "plugins", R.string.about to "about",
         )
-        compose.waitUntil(10_000) { settingRow(categories.first()).isDisplayed() }
-        val positions = categories.map { settingRow(it).fetchSemanticsNode().boundsInRoot.top }
+        compose.waitUntil(10_000) { settingRow(categories.first().first).isDisplayed() }
+        val indexForKey = settingsList.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+        assertEquals(-1, indexForKey("device-settings"))
+        compose.onNodeWithTag("workspace-runtime-setting").assertDoesNotExist()
+        val positions = categories.map { (_, key) -> indexForKey("base/$key") }
+        assertTrue(positions.all { it >= 0 })
         assertTrue(positions.zipWithNext().all { (first, next) -> first < next })
+        for ((resource, _) in categories) {
+            showCategory(resource)
+            settingRow(resource).assertIsDisplayed()
+        }
+        showCategory(R.string.model_provider_settings)
         settingRow(R.string.providers).assertDoesNotExist()
         settingRow(R.string.models).assertDoesNotExist()
         settingRow(R.string.model_provider_settings).performClick()
         settingRow(R.string.providers).performClick()
         compose.waitUntil(10_000) { compose.onNodeWithText(label(R.string.add_provider)).isDisplayed() }
         compose.onNodeWithText(providerName).performClick()
+        val providerFields = compose.onNodeWithTag("provider-editor-fields")
+        compose.waitUntil(10_000) { providerFields.isDisplayed() }
+        providerFields.performScrollToNode(hasText(label(R.string.api_key)))
         compose.waitUntil(10_000) { compose.onNodeWithText(label(R.string.api_key)).isDisplayed() }
         compose.onRoot().captureBottomBar("provider-editor-back")
         val providerBack = DirectNavigationEventInput()
@@ -175,23 +215,32 @@ class NavigationTest : NavigationFixture() {
         compose.onNodeWithText(label(R.string.system_prompt)).assertDoesNotExist()
         settingRow(R.string.models).performClick()
         compose.waitUntil(10_000) { compose.onNodeWithText(label(R.string.models)).isDisplayed() }
-        settingRow(R.string.title_model).assertDoesNotExist()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         settingRow(R.string.providers).assertIsDisplayed()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
+        showCategory(R.string.agents_settings)
         settingRow(R.string.agents_settings).performClick()
+        compose.onNodeWithTag("agent-models-by-role").performClick()
+        val modelList = compose.onNodeWithTag("models-list")
+        modelList.performScrollToNode(hasText(label(R.string.chat)) and hasClickAction())
         settingRow(R.string.chat).assertIsDisplayed()
-        settingRow(R.string.title_model).assertDoesNotExist()
+        modelList.performScrollToNode(hasText(label(R.string.world)) and hasClickAction())
+        settingRow(R.string.world).assertIsDisplayed()
+        val assignmentIndex = modelList.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+        assertTrue(assignmentIndex("assignment:env") >= 0)
+        assertEquals(-1, assignmentIndex("assignment:title"))
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
         val about = runBlocking { model.plugins.page("base", "about") }
         val notices = about.children.single { it.key == "notices" }
         val noticesTitle = notices.localized(compose.activity.resources.configuration.locales[0])
         val noticesLink = compose.onNode(hasText(noticesTitle) and hasClickAction())
+        showCategory(R.string.about)
         settingRow(R.string.about).performClick()
         compose.waitUntil(10_000) { compose.onNodeWithTag("open-ui-rendered:base/app-info", useUnmergedTree = true).isDisplayed() }
         compose.onRoot().captureBottomBar("about-github")
+        settingsList.performScrollToNode(hasText(noticesTitle) and hasClickAction())
         noticesLink.performClick()
         compose.waitUntil(10_000) { compose.onNodeWithText(noticesTitle).isDisplayed() }
         val component = compose.onNode(hasText(".NET") and hasClickAction())
@@ -203,6 +252,7 @@ class NavigationTest : NavigationFixture() {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntil(10_000) { noticesLink.isDisplayed() }
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        showCategory(R.string.about)
         settingRow(R.string.about).assertIsDisplayed()
     }
 

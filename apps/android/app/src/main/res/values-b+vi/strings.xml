@@ -131,7 +131,6 @@
     <string name="reset">Đặt lại</string>
     <string name="search_agent">Tìm kiếm</string>
     <string name="fetch_agent">Tác nhân phụ của trình duyệt</string>
-    <string name="title_model">Tạo tiêu đề</string>
     <string name="model_help_title">Đây là gì?</string>
     <string name="model_help_intro">Hãy hỏi về bất kỳ chế độ cài đặt mô hình nào. Cuộc trò chuyện này chỉ là tạm thời.</string>
     <string name="model_help_no_model">Chọn một mô hình trò chuyện mặc định để đặt câu hỏi.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Nhánh trước</string>
     <string name="next_branch">Nhánh tiếp theo</string>
     <string name="branch_position">Nhánh %1$d trên %2$d</string>
+    <string name="branch_title">Nhánh từ %1$s</string>
     <string name="branch_chat">Tạo nhánh từ đây</string>
-    <string name="generate_title">Tạo tiêu đề</string>
     <string name="protocol">Giao thức</string>
     <string name="agent_models">Mô hình tác nhân</string>
     <string name="available_models">Mô hình hiện có</string>
@@ -275,6 +274,7 @@
     <string name="copilot_no_scene">Chưa chọn cuộc trò chuyện</string>
     <string name="copilot_no_location">Không có vị trí hiện tại</string>
     <string name="copilot_replying">Copilot đang phản hồi…</string>
+    <string name="ensemble_reading_animation">Hiệu ứng đọc trong chế độ nhóm</string>
     <string name="room_reading_speed">Tốc độ đọc</string>
     <string name="room_reading_sample">Đèn nhà ga chập chờn khi một đoàn tàu lặng lẽ tiến vào.</string>
     <string name="copilot_selecting_chat">Copilot đang chọn đoạn chat…</string>

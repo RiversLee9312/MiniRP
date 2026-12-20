@@ -1,3 +1,4 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { Fragment, startTransition, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { transcriptPage } from "./api.js";
 import { ReplySelectionMenu } from "./ReplySelectionMenu.jsx";
@@ -421,7 +422,7 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
       {historyError ? <button className="tonal" type="button" aria-controls={controls} onClick={() => {
         list.current.focus({ preventScroll: true });
         loadOlder();
-      }}><Icon name="refresh" />{t("retry")}</button> : t("agent_session_loading")}
+      }}><Icon name="refresh" />{t("retry")}</button> : <LoadingStatus title={t("agent_session_loading")} compact />}
     </div>}
     <TranscriptRuler key={contextKey} scroller={list} controls={controls} rowPrefix={rowPrefix} turns={turns}
       before={before} loadingOlder={loadingOlder} historyError={historyError} loadOlder={loadOlder} t={t} />

@@ -1,4 +1,4 @@
-param([string]$Runtime = 'win-x64', [string]$OutputDirectory, [string]$ContainerImage, [string]$QemuRuntime, [string]$CurlRuntime, [string]$FfmpegRuntime, [switch]$NoSymbols)
+param([string]$Runtime = 'win-x64', [string]$OutputDirectory, [string]$ContainerImage, [string]$QemuRuntime, [string]$CurlRuntime, [string]$FfmpegRuntime, [string]$LayerfsRuntime, [switch]$NoSymbols)
 $ErrorActionPreference = 'Stop'
 $workspace = Split-Path -Parent $PSScriptRoot
 $output = if ($OutputDirectory) { [System.IO.Path]::GetFullPath($OutputDirectory, $workspace) }
@@ -98,9 +98,11 @@ if ($Runtime -eq 'win-x64') {
     if (!$QemuRuntime) { $QemuRuntime = Join-Path $workspace 'artifacts/container-runtime/windows' }
     if (!(Test-Path -LiteralPath (Join-Path $ContainerImage 'SHA256SUMS')) -or
         !(Test-Path -LiteralPath (Join-Path $ContainerImage 'ROOM_VM')) -or
+        !(Test-Path -LiteralPath (Join-Path $ContainerImage 'ARM64_VIRT')) -or
         !(Test-Path -LiteralPath (Join-Path $ContainerImage 'HOST_FFMPEG')) -or
-        !(Test-Path -LiteralPath (Join-Path $QemuRuntime 'qemu-system-x86_64.exe'))) {
-        throw 'Build the bundled x86-64 Alpine image and headless QEMU runtime first. See docs/project/agent-container.md.'
+        !(Test-Path -LiteralPath (Join-Path $ContainerImage 'LAYERFS_WORKSPACE')) -or
+        !(Test-Path -LiteralPath (Join-Path $QemuRuntime 'qemu-system-aarch64.exe'))) {
+        throw 'Build the bundled ARM64 Alpine image and headless QEMU runtime first. See docs/project/agent-container.md.'
     }
     $guestHash = Join-Path $ContainerImage 'guest.sha256'
     $inputs = @((Join-Path $workspace 'eng/container/init'), (Join-Path $workspace 'eng/container/guest.py'),
@@ -111,11 +113,20 @@ if ($Runtime -eq 'win-x64') {
     }
     $imageOutput = Join-Path $output 'container-image'
     $qemuOutput = Join-Path $output 'qemu'
+    if ((Test-Path -LiteralPath (Join-Path $qemuOutput 'qemu-system-x86_64.exe')) -or
+        (Test-Path -LiteralPath (Join-Path $qemuOutput 'firmware'))) {
+        throw 'Use a fresh desktop output directory for the ARM64 guest.'
+    }
     New-Item -ItemType Directory -Force $imageOutput,$qemuOutput | Out-Null
-    foreach ($name in @('kernel', 'initrd.img', 'root.squashfs', 'SHA256SUMS', 'ROOM_VM')) {
+    foreach ($name in @('kernel', 'initrd.img', 'root.squashfs', 'SHA256SUMS', 'ROOM_VM', 'ARM64_VIRT', 'HOST_FFMPEG', 'LAYERFS_WORKSPACE')) {
         Copy-Item -LiteralPath (Join-Path $ContainerImage $name) -Destination $imageOutput
     }
     Get-ChildItem -LiteralPath $QemuRuntime | Copy-Item -Destination $qemuOutput -Recurse -Force
+    if (!$LayerfsRuntime) {
+        $LayerfsRuntime = if ($env:MINIRP_LAYERFS_RUNTIME) { $env:MINIRP_LAYERFS_RUNTIME } else { Join-Path $workspace 'artifacts/layerfs-runtime/windows' }
+    }
+    python (Join-Path $PSScriptRoot 'container/layerfs/stage-runtime.py') $LayerfsRuntime (Join-Path $output 'layerfs') windows
+    if ($LASTEXITCODE -ne 0) { throw 'LayerFS runtime staging failed.' }
     dotnet run --file (Join-Path $PSScriptRoot 'packaging/VerifyWindowsTools.cs') -- $output
     if ($LASTEXITCODE -ne 0) { throw 'Published Windows tools failed the isolated runtime check.' }
 }

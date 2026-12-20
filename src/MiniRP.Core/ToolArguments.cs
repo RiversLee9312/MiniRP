@@ -40,6 +40,8 @@ internal static class ToolArguments
             throw Invalid(path, type);
         if (schema["const"] is { } literal && !JsonNode.DeepEquals(literal, value))
             throw Invalid(path, literal.ToJsonString());
+        if (schema["enum"] is JsonArray choices && !choices.Any(choice => JsonNode.DeepEquals(choice, value)))
+            throw Invalid(path, string.Join(" or ", choices.Select(JsonValues.Serialize)));
         if (schema.GetString("format") == "typed-url")
         {
             var kind = schema.GetString("kind");

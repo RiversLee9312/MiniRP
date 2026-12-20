@@ -34,7 +34,7 @@ interface Preview {
 
 export async function nativeCommands(api: MiniRPApi, url: import("./index.js").AssetURL) {
     const input = { args: ["-version"], readAssets: [url], seconds: 10 }
-    for (const command of [api.Curl, api.FFmpeg, api.FFprobe]) {
+    for (const command of [await api.Skills.open("Curl"), api.FFmpeg, api.FFprobe]) {
         const result = await command.run(input)
         result.exitCode.toFixed()
         result.writtenAssets.map(item => api.Assets.describe(item))
@@ -48,27 +48,31 @@ export async function nativeCommands(api: MiniRPApi, url: import("./index.js").A
     api.Network.curl(input)
 }
 export async function workspace(api: MiniRPApi) {
-    const result = await api.Workspace.shell({ command: "pwd", seconds: 10, memoryMiB: 512 })
+    const workspace = await api.Skills.open("Workspace")
+    const result = await workspace.shell({ command: "pwd", seconds: 10, memoryMiB: 512 })
     result.exitCode?.toFixed()
     result.output?.trim()
-    const { id } = await api.Workspace.startShell({command: "pwd"})
-    for await (const update of api.Workspace.watchShell({id})) {
+    if (!workspace.startShell || !workspace.watchShell || !workspace.waitShell || !workspace.cancelShell) return
+    const { id } = await workspace.startShell({command: "pwd"})
+    for await (const update of workspace.watchShell({id})) {
         update.exitCode?.toFixed()
         update.assetUrl?.href.trim()
     }
-    await api.Workspace.waitShell({id})
-    await api.Workspace.cancelShell({id})
+    await workspace.waitShell({id})
+    await workspace.cancelShell({id})
     // @ts-expect-error background execution has a dedicated action
-    await api.Workspace.shell({ command: "pwd", async: true })
-    const queued = await api.Sessions.createPreset({name: "Fixture"})
-    const latest = await api.Sessions.watchCommand({request: queued.request}).current()
+    await workspace.shell({ command: "pwd", async: true })
+    const sessions = await api.Skills.open("Sessions")
+    if (!sessions.createPreset || !sessions.watchCommand || !sessions.waitCommand || !sessions.cancelCommand) return
+    const queued = await sessions.createPreset({name: "Fixture"})
+    const latest = await sessions.watchCommand({request: queued.request}).current()
     latest?.status.toUpperCase()
-    await api.Sessions.waitCommand({request: queued.request})
-    await api.Sessions.cancelCommand({request: queued.request})
+    await sessions.waitCommand({request: queued.request})
+    await sessions.cancelCommand({request: queued.request})
     // @ts-expect-error only the host can select a workspace
-    await api.Workspace.shell({ command: "pwd", container: await api.Storage.getContainer("workspace") })
+    await workspace.shell({ command: "pwd", container: await api.Storage.getContainer("workspace") })
     // @ts-expect-error no positional overload
-    await api.Workspace.shell(await api.Storage.getContainer("workspace"), "pwd")
+    await workspace.shell(await api.Storage.getContainer("workspace"), "pwd")
     // @ts-expect-error the result uses camelCase fields
     result.exit_code
 }

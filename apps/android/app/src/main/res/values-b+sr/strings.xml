@@ -156,7 +156,6 @@
     <string name="reset">Врати на почетно</string>
     <string name="search_agent">Претрага</string>
     <string name="fetch_agent">Подагент прегледача</string>
-    <string name="title_model">Генерисање наслова</string>
     <string name="model_help_title">Шта је ово?</string>
     <string name="model_help_intro">Питајте о било ком подешавању модела. Ово ћаскање је привремено.</string>
     <string name="model_help_no_model">Изаберите подразумевани модел за ћаскање да бисте постављали питања.</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">Претходна грана</string>
     <string name="next_branch">Следећа грана</string>
     <string name="branch_position">Грана %1$d од %2$d</string>
+    <string name="branch_title">Грана из %1$s</string>
     <string name="branch_chat">Направи грану одавде</string>
-    <string name="generate_title">Генериши наслов</string>
     <string name="protocol">Протокол</string>
     <string name="agent_models">Модели агената</string>
     <string name="available_models">Доступни модели</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">Није изабрано ћаскање</string>
     <string name="copilot_no_location">Нема активне локације</string>
     <string name="copilot_replying">Copilot одговара…</string>
+    <string name="ensemble_reading_animation">Анимација читања у групном режиму</string>
     <string name="room_reading_speed">Брзина читања</string>
     <string name="room_reading_sample">Светла на станици трепере док тихо стиже воз.</string>
     <string name="copilot_selecting_chat">Copilot бира ћаскање…</string>

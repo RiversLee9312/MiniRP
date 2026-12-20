@@ -16,6 +16,10 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 模型工具的 `names` 陣列使用 `api.Skills.list()` 傳回的 URL。外掛處理函式使用這次呼叫傳入的 `api`，透過 `api.Skills.open(url)` 直接開啟已授權的 Skill。兩端皆可使用 `api.Skills.inspect(url)` 按名稱查詢有權使用的 Action 和 Hook。Action 記錄包含參數和結果，Hook 記錄包含狀態型別和訂閱網址。讀值時，從已繫結的服務 Stub 取用唯讀欄位，再呼叫 `current()`、`next()` 或用 Flow 轉接器讀取。共用文件只包含呼叫者有權讀取的成員。
 
+名稱唯一的直接屬性（例如 `api.Ripgrep`）與 `await api.Skills.open("Ripgrep")` 或使用 SkillURL 開啟時指向同一 Stub。若 Skill 具有服務，`api.Actions.stub(service)` 也返回同一 Stub。短名稱重複時使用完整 SkillURL。
+
+反射記錄中的 `kind` 表明成員的實際呼叫方式。一般 RPC Action 回傳 Promise，串流 Action 回傳 AsyncIterable，宣告為 StateFlow 或 SharedFlow 的成員遵循對應的 Flow 契約。`Actions.stub` 等純本機 SDK 輔助方法為同步成員。SDK 將取決於角色、啟用狀態、提供者或權限的能力宣告為選用項目，使用前透過 `Skills.open`、`Skills.inspect` 或成員存在檢查確認。`Workspace.watchShell()` 回傳 AsyncIterable，仍可使用 `Communications.subscribeFlow` 訂閱已授權的背景工作。
+
 Harness 與內建外掛也會透過所屬 Skill 註冊並繫結公開的 Action 和 Hook。探索、文件、繫結、派發和訂閱都使用同一份已註冊契約。宿主捷徑使用同一個已獲授權的繫結。參閱[外掛與 Skill](foundations.md)。
 
 <a id="skill-description"></a>

@@ -131,7 +131,6 @@
     <string name="reset">Resetovat</string>
     <string name="search_agent">Hledat</string>
     <string name="fetch_agent">Subagent prohlížeče</string>
-    <string name="title_model">Generování názvů</string>
     <string name="model_help_title">Co je to?</string>
     <string name="model_help_intro">Zeptejte se na nastavení modelů. Tento chat je dočasný.</string>
     <string name="model_help_no_model">Vyberte výchozí model chatu, abyste mohli klást otázky.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Předchozí větev</string>
     <string name="next_branch">Další větev</string>
     <string name="branch_position">Větev %1$d z %2$d</string>
+    <string name="branch_title">Větev z %1$s</string>
     <string name="branch_chat">Vytvořit větev odsud</string>
-    <string name="generate_title">Vygenerovat název</string>
     <string name="protocol">Protokol</string>
     <string name="agent_models">Modely agenta</string>
     <string name="available_models">Dostupné modely</string>
@@ -281,6 +280,7 @@
     <string name="copilot_no_scene">Není vybraný žádný chat</string>
     <string name="copilot_no_location">Žádná aktivní poloha</string>
     <string name="copilot_replying">Copilot odpovídá…</string>
+    <string name="ensemble_reading_animation">Animace čtení ve skupinovém režimu</string>
     <string name="room_reading_speed">Rychlost čtení</string>
     <string name="room_reading_sample">Světla na nádraží zablikají, když přijíždí tichý vlak.</string>
     <string name="copilot_selecting_chat">Copilot vybírá chat…</string>

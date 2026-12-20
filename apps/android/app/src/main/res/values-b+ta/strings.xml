@@ -156,7 +156,6 @@
     <string name="reset">மீட்டமை</string>
     <string name="search_agent">தேடல்</string>
     <string name="fetch_agent">உலாவி துணை முகவர்</string>
-    <string name="title_model">தலைப்பு உருவாக்கம்</string>
     <string name="model_help_title">இது என்ன?</string>
     <string name="model_help_intro">மாதிரியின் எந்த அமைப்பைப் பற்றியும் கேட்கலாம். இந்த உரையாடல் தற்காலிகமானது.</string>
     <string name="model_help_no_model">கேள்விகளைக் கேட்க இயல்புநிலை அரட்டை மாதிரியைத் தேர்ந்தெடுக்கவும்.</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">முந்தைய கிளை</string>
     <string name="next_branch">அடுத்த கிளை</string>
     <string name="branch_position">%2$d கிளைகளில் கிளை %1$d</string>
+    <string name="branch_title">%1$s இலிருந்து கிளை</string>
     <string name="branch_chat">இங்கிருந்து கிளையை உருவாக்கு</string>
-    <string name="generate_title">தலைப்பை உருவாக்கு</string>
     <string name="protocol">நெறிமுறை</string>
     <string name="agent_models">முகவர் மாதிரிகள்</string>
     <string name="available_models">கிடைக்கும் மாதிரிகள்</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">அரட்டை தேர்ந்தெடுக்கப்படவில்லை</string>
     <string name="copilot_no_location">செயலில் உள்ள இடம் இல்லை</string>
     <string name="copilot_replying">Copilot பதிலளிக்கிறது…</string>
+    <string name="ensemble_reading_animation">குழு பயன்முறையில் வாசிப்பு அசைவூட்டம்</string>
     <string name="room_reading_speed">வாசிப்பு வேகம்</string>
     <string name="room_reading_sample">அமைதியான ரயில் வரும்போது நிலையத்தின் விளக்குகள் மினுங்குகின்றன.</string>
     <string name="copilot_selecting_chat">Copilot ஒரு அரட்டையைத் தேர்வுசெய்கிறது…</string>

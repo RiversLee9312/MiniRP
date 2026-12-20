@@ -6,12 +6,12 @@
 [简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · **English** · [日本語](../../ja/project/agent-container.md) · [한국어](../../ko/project/agent-container.md) · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Android, Windows and Linux share one x86-64 Alpine image and use platform-specific headless QEMU builds. ChatAgent, PresetAgent and PluginAgent can activate `Workspace`. PresetAgent and its PluginAgent share a preset workspace and authorized Assets. Plugins with `workspace.execute` can request the current Linux ContainerURL via `api.Storage.getContainer("workspace")`. Host FFmpeg and cURL work without a VM, often run faster and can give FFmpeg access to hardware acceleration.
+Windows, Linux and macOS use headless QEMU, while Android uses PRoot inside one APK. All four share Alpine 3.25 ARM64 userland and LayerFS file-level versioning. Each workspace has a persistent directory, shared through VirtIO 9p on desktop and accessed through PRoot on Android. ChatAgent, PresetAgent and PluginAgent can activate `Workspace`. PresetAgent and its PluginAgent share a preset workspace and authorized Assets. Plugins with `workspace.execute` can request the current Linux ContainerURL via `api.Storage.getContainer("workspace")`. Host FFmpeg and cURL work without a VM, often run faster and can give FFmpeg access to hardware acceleration.
 
 `Workspace.shell(input)` waits within the current execution. `Workspace.startShell(input)` starts a background job and returns its `id`. Observe it with `watchShell({id})` or await its terminal result with `waitShell({id})`. An agent can subscribe to the job Flow with `Communications.subscribeFlow({flow})` for delivery to the session Inbox. Ending collection releases the reader. Call `cancelShell({id})` to cancel the job. Output AssetURLs remain subject to resource permissions.
 
 For `shell`, `Curl`, `FFmpeg` and `FFprobe`, `seconds` sets an optional deadline. Omit it to run until completion or cancellation.
-- The image includes Alpine `apk`, BusyBox, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, ripgrep (`rg`), `sqlite3`, `pdftotext`, `unzip`, `zstd` and GNU diffutils. All three hosts expose the same user-mode networking and tool parameters.
+- The image includes Alpine `apk`, BusyBox, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, ripgrep (`rg`), `sqlite3`, `pdftotext`, `unzip`, `zstd` and GNU diffutils. Desktop QEMU uses common user-mode networking; Android PRoot uses the host network. Tool parameters are shared.
 - Copy between session files and the Linux workspace (`Assets`, `container`).
 
 ```js
@@ -19,14 +19,43 @@ const root = await api.Storage.getContainer("workspace");
 const file = await api.ContainerFS.getFile(root, path, {create:true});
 const output = await api.ContainerFS.open(file, ["write"]);
 try {
-    const input = await api.Assets.open(source);
-    try { await api.Assets.write(output, input.body); }
+    const input = await api.Assets.openRead(source);
+    try { await input.body.pipeTo(await api.Assets.openWrite(output)); }
     finally { await input.close(); }
 } finally { await api.ContainerFS.close(output); }
 ```
 
-- `api.ContainerFS.open(file, ["read"])` → `api.Assets.open(url)` → `api.Assets.write(target, input.body)`.
+- `api.ContainerFS.open(file, ["read"])` → `api.Assets.openRead(url)` → `input.body.pipeTo(await api.Assets.openWrite(target))`.
 - Agents can activate `Curl` independently and call `api.Curl.run({args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?})`. Supply native curl arguments in `args` without the executable name. Use Asset URLs for file arguments and declare them in `readAssets` or `writeAssets`. Explicit destinations such as `-o` are committed only on success. `stdinAsset` supplies stdin. Stdout is saved as an Asset; use `assetUrl` to select an existing writable file. Each Asset is limited to 128 MiB. The host ships a separately built curl and can run it without waiting for the Room VM.
+
+## Android workspace container
+
+The Android Linux workspace uses PRoot within the app's APK. PRoot shares the Android kernel, the app's system identity and the host network, including loopback addresses. Each run has a separate root, workspace and temporary directory. Its application-level path and process restrictions are intended for trusted commands and authorized plugins. PRoot has no separate guest-kernel security domain.
+
+All platforms share LayerFS Store, Project, Branch and Commit semantics. Checkpoints freeze the guest or traced PRoot processes and commit the persistent tree incrementally. Unchanged content reuses its Commit. A clean reopen at the same revision needs no tree copy. Background descendants survive ordinary commands; cancellation or timeout stops the affected descendants before saving and resuming other tasks. Closing stops all descendants. PRoot enforces `memoryMiB` as a per-process address space limit.
+
+If metadata cannot be represented without loss, or permissions or I/O fail, the new Commit is rejected and the saved version is retained. Original legacy disks remain available for read-only migration and independent recovery.
+
+
+
+<a id="workspace-recovery"></a>
+
+## Recovering an older workspace
+
+On the first access to a legacy ext4 checkpoint, MiniRP verifies its original blocks, imports files and metadata through the read-only migrator, and advances the reference after verifying the LayerFS revision. The original disk, historical branches and rollback copy remain available. Rebuild incompatible ELF, Python and npm native dependencies when needed. Verified old signed plugins remain disabled until their owning preset is repaired. Other presets remain available.
+
+Close MiniRP and keep a backup of the original workspace. Use the current repository SDK to verify a pre-upgrade checkpoint or create a separate recovery workspace. Set `source` to the full original workspace and `newWorkspace` to the independent copy. Supply the preset and room UUIDs, or use `preset` for the room argument to recover the shared preset container. The new directory must be unused and outside the source workspace. When the verified original signer updates a legacy plugin, the host retains the old signed package as a rollback copy.
+
+```sh
+dotnet run --project src/MiniRP.Core -p:LibrarySourceTool=true --artifacts-path artifacts/library-tool -- verify-container-rollback "$source" "$preset" "$room"
+dotnet run --project src/MiniRP.Core -p:LibrarySourceTool=true --artifacts-path artifacts/library-tool -- recover-container-rollback "$source" "$preset" "$room" "$newWorkspace"
+```
+
+For offline recovery, close the app and export the original legacy checkpoint to a new unused directory. The output contains `workspace.raw`, `checkpoint.json`, `SHA256SUMS` and any preARM copy. This is an offline migration and recovery source.
+
+```sh
+dotnet run --project src/MiniRP.Core -p:LibrarySourceTool=true --artifacts-path artifacts/library-tool -- export-container-original "$source" "$preset" "$room" "$newDirectory"
+```
 
 <a id="topic-2"></a>
 
@@ -51,25 +80,29 @@ Provide external filter resources as Assets. Whisper `model` takes a whisper.cpp
 
 The host runs the FFmpeg CLI in a separate process. Shared-library AVIO callbacks carry binary streams. Declared Assets are staged in chunks for random access by the CLI and x264. The bundled FFmpeg runtime includes `libx264`; the combined runtime is distributed under GPL 3.0 or later. Inspect `-formats`, `-encoders`, `-decoders` and `-filters` for supported features. Download remote media with `curl`. Device capture, network protocols and filters or segment formats that access host paths directly are excluded.
 
-The VM boots on first workspace use. Opening a Room alone creates no work disk. The system disk is read-only XZ-compressed SquashFS. The agent’s home, `/workspace`, is a separate sparse ext4 disk. Calls reuse the guest kernel, processes and temporary directory. Redirect background output to the workspace. Checkpoints briefly freeze ext4. Leaving the Room saves the disk and shuts down the VM.
+Desktop QEMU boots on first workspace use. The read-only SquashFS system and ARM64 guest access the persistent `/workspace` directory via VirtIO 9p. Calls reuse the kernel, processes and temporary directory. The guest freezes for checkpoints, and leaving the Room confirms the save before shutting down.
 
-Each Room has up to 2 GiB of guest memory, allocated on demand by QEMU. With a guest cgroup v2 memory controller, `memoryMiB` can limit a command and its children further. The image rebuilds Alpine’s matching musl with an 8 MiB default pthread stack. Android ARM64 uses microVM and TCG. Windows x64 prefers WHPX when available and can use TCG.
+In QEMU mode, each Room has up to 2 GiB of guest memory, allocated on demand. With a guest cgroup v2 memory controller, `memoryMiB` can limit a command and its children further. The image rebuilds Alpine’s matching musl with an 8 MiB default pthread stack. The desktop platforms use ARM virt, GICv3, cortex-a72, VirtIO MMIO and TCG, booting the kernel and initrd directly.
 
-Linux user-mode reserves guest virtual addresses with `-R`. The high x86-64 vsyscall page lies outside `-R 4G`, so the Android ARM64 PRoot prototype fails at startup. [QEMU user-mode options](https://www.qemu.org/docs/master/user/main.html) · [x86-64 loader source](https://gitlab.com/qemu-project/qemu/-/blob/v11.1.4/linux-user/x86_64/elfload.c)
+Workspace revisions use immutable LayerFS content trees, deduplicated file objects and branch references. A scoped archive carries only the selected history and necessary ancestors, verifies content and identity, and restores the selected revision. Materialization applies differences to the persistent directory. Packaging checks the guest scripts and image against `guest.sha256`.
 
-Checkpoints store nonzero 256 KiB work disk pages, including ext4 metadata, deduplicated by content hash and compressed with Brotli. Full archives include pages referenced by preset sessions, chats and branches. Import verifies sizes and SHA-256. Branching restores the selected message’s checkpoint. Packaging checks `eng/container/guest.py` against `guest.sha256`. Rebuild the shared image after changing the script.
+An explicit archive import replays and verifies its contents in a private candidate Store on the same volume, then publishes it atomically. Allow temporary space for the destination Store database and incoming archive. Ordinary commits, revision changes and clean reopens do not copy the entire Store.
 
-Revisions store raw session records and world snapshots. Restore rebuilds full-text indexes. The live index covers notes and recallable messages. An archive prefix queries the original text. Revisions are compressed locally without changing the export layout. Deleted sessions stay in compressed trash for 30 days. Cleanup preserves referenced revisions and expires abandoned VM workspaces and temporary Android import/export files.
+Conversation history retains original records and world snapshots, rebuilding text indexes on restore. Deleted conversation retention still applies; persistent workspace directories are never automatically evicted, and referenced LayerFS history is retained.
 
 <a id="topic-3"></a>
 
 ## Building
 
-1. Run `sh eng/container/build-image.sh <repo-root>/artifacts/container-image` as root on x86-64 Linux or WSL. Install curl, cpio, kmod, squashfs-tools, xz-utils, Python 3, a C compiler, make, binutils and patch. Android, Windows and Linux use the same image, checksum manifest and `ROOM_VM` marker from this build. The read-only image retains Python sources and bytecode for startup and common imports. Other bytecode caches are omitted only when the corresponding source is present.
-2. For Android, extract headless QEMU and its dependencies from signed Termux aarch64 packages, or build a minimal runtime with `eng/container/build-qemu.sh android`. Apply the matching Termux patches and `eng/container/qemu-android-bionic.patch` to that QEMU release. Set up the NDK compiler and Termux dependency paths. Run `python3 eng/container/prepare-android.py <termux-prefix> artifacts/container-runtime/android` with readelf and patchelf available. Select a custom executable with `--executable`. Build with `eng/build-android.ps1`. Package release APKs from clean Gradle outputs to avoid gaps left by older images. The APK serves SquashFS directly as a read-only disk and caches the kernel and initrd in reclaimable storage.
-3. On Windows, install or extract QEMU from a Windows distribution listed by QEMU. Run `eng/container/prepare-windows.ps1 -Qemu <qemu-dir> -Destination artifacts/container-runtime/windows`, then `eng/build-desktop.ps1`. The desktop build copies the x86-64 target, dependencies and image. Extract into a new directory and launch to check that no QEMU installation on PATH is needed. For a smaller runtime, build QEMU 11.1.4 on Linux with MinGW-w64 (including WHPX VMX definitions), GLib, zlib and cross-target pkg-config using `sh eng/container/build-qemu.sh windows <source> <build>`. On Windows run `eng/container/prepare-windows.ps1 -Qemu <build>/windows -DependencyDirectory <mingw>/bin -Destination artifacts/qemu-headless`. Pass `-QemuRuntime artifacts/qemu-headless` to the packaging script. Existing distribution builds remain supported.
+1. Run `sh eng/container/build-image.sh <repo-root>/artifacts/container-image` as root on x86-64 Linux or WSL. Install curl, cpio, kmod, squashfs-tools, xz-utils, Python 3, a C compiler, make, binutils and patch. Windows, Linux and macOS use the image, checksum manifest and `ROOM_VM`, `ARM64_VIRT`, `HOST_FFMPEG`, `LAYERFS_WORKSPACE` markers from this build. Android PRoot creates its userland asset from the same root image. The read-only image retains Python sources and bytecode for startup and common imports. Other bytecode caches are omitted only when the corresponding source is present. An x64 builder also needs qemu-aarch64-static registered in its dedicated build namespace so AArch64 executables run directly in the chroot, plus an AArch64 C cross-compiler and target compiler runtime.
+2. For Android, follow the [PRoot build guide](../../../../eng/container/proot/README.md) and [LayerFS build guide](../../../../eng/container/layerfs/README.md) to build the Android bridge and read-only migrator. Run `eng/build-android.ps1 -ProotRuntime <directory> -LayerfsRuntime <directory>`. The APK does not include QEMU.
+3. Windows x64 requires QEMU 11.1.4 with the pinned QCW and MiniRP VirtFS patches. On Linux/WSL prepare MinGW-w64, GLib, zlib, Ninja and cross pkg-config, then run `sh eng/container/build-qemu.sh windows <verified-source> <build-directory>`. On Windows run `eng/container/prepare-windows.ps1 -Qemu <build>/windows -DependencyDirectory <mingw>/bin -Destination <runtime-directory>` to collect DLLs. Build with `eng/build-desktop.ps1 -QemuRuntime <directory> -LayerfsRuntime <directory>`, and test the bundled tools without relying on system PATH.
 4. Build host curl with `eng/curl/build.sh` using curl 8.23.0, Mbed TLS 3.6.8, libssh2 1.11.1, nghttp2 1.71.0, zlib 1.4 and the Mozilla CA bundle. Android also needs OpenLDAP 2.6.16 and the Linux-host NDK. Linux uses system OpenLDAP development libraries and may use `eng/curl/build.sh linux`. Place outputs under `artifacts/curl-runtime/android`, `artifacts/curl-runtime/windows` or `artifacts/curl-runtime/linux` for the target. Inspect supported protocols and features with `--version`.
-5. Linux hosts can use the distribution’s `qemu-system-x86_64` or bundle a compatible QEMU via `MINIRP_QEMU_RUNTIME`. Build the Linux desktop WebUI with `eng/build-desktop.sh` and the same Alpine image.
+5. Linux x64 and Apple Silicon Mac need QEMU with VirtIO 9p and mapped-xattr support. Set `MINIRP_QEMU_RUNTIME` and `MINIRP_LAYERFS_RUNTIME`; see the [LayerFS build guide](../../../../eng/container/layerfs/README.md) and [macOS guide](macos.md), then test actual guest and host behavior.
 6. Verify and extract [FFmpeg 8.1.4](https://ffmpeg.org/download.html#releases) and use [x264](https://www.videolan.org/developers/x264.html) revision `31e19f92f00c7003fa115047ce50978bc98c3a0d`. Pin vcpkg to `ed403b337098c6dab8fbdf4dfdba9ec89612eb27`. Set `VCPKG_ROOT`, run `sh eng/ffmpeg/dependencies.sh <android|windows|linux> <deps-build-dir>` and set `MINIRP_FFMPEG_DEPS` to the resulting target prefix. Install Python 3.11+, CMake, Ninja, Autotools including autoconf-archive, pkg-config and the target C/C++ toolchain. Run `sh eng/ffmpeg/build.sh <android|windows|linux> <ffmpeg-source> <build-dir> <runtime-dir> <x264-source>`. Linux requires zlib, libva and libdrm development packages. Windows uses MinGW-w64 and accepts `MINIRP_MINGW_LICENSE` for the runtime license text. Android uses the Linux-host NDK at `ANDROID_NDK_ROOT`. All targets package from `artifacts/ffmpeg-complete-runtime/<platform>` by default. Override with `-FfmpegRuntime` on Windows and Android or `MINIRP_FFMPEG_RUNTIME` on Linux. Installers include the GPL license and `ffmpeg-source.sha256`. After building all three runtimes and before packaging the apps, run `python3 eng/ffmpeg/package-source.py artifacts/ffmpeg-complete-runtime`. Attach the shared `ffmpeg-source.zip` to the same GitHub Release and verify each installer’s checksum file. Open About to download the source.
 
-See [QEMU invocation](https://www.qemu.org/docs/master/system/invocation.html), [WHPX acceleration](https://www.qemu.org/docs/master/system/whpx.html), [Termux headless QEMU](https://github.com/termux/termux-packages/tree/master/packages/qemu-system-x86-64-headless) and the [ext4 journal](https://docs.kernel.org/filesystems/ext4/journal.html).
+For distribution, provide `qemu-source-desktop.zip` for desktop QEMU and its bundled libraries, `container-source-all.zip` for the shared Alpine image, `proot-source-android.zip` for PRoot and `legacy-source-all.zip` for the read-only legacy migrator. Source collectors are `eng/container/package-source.py`, `eng/container/package-image-source.py`, `eng/container/proot/collect-source.py` and `eng/container/layerfs/legacy/package-source.py`. Include actual bundled macOS library sources.
+
+
+
+See [QEMU invocation](https://www.qemu.org/docs/master/system/invocation.html), [ARM virt](https://www.qemu.org/docs/master/system/arm/virt.html), [Termux PRoot](https://github.com/termux/proot/tree/v5.1.107.105) and the [ext4 journal](https://docs.kernel.org/filesystems/ext4/journal.html).

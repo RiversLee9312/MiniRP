@@ -34,7 +34,6 @@ Preset、Room 和 Chat 都使用標準小寫 UUID，例如 `7844467a-14ae-48eb-8
 | `api.Sessions.send` | `harness.write` | `{chat?,room?,agent?,text?,role?,stage?,attachments?}` → 傳送並請求模型回覆。智能體可選 `chat`、`env`、`preset`。EnvAgent 根據請求和預設規則判斷是否推進。舊外掛的 `stage:true` 仍可用來提示 EnvAgent 考慮推進。群像聊天傳送給 `chat` 時提供房間，事件有房間時可沿用。附件必須由目前呼叫獲得授權。 |
 | `api.Sessions.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`。向目前房間的 Agent 收件匣投遞訊息。群像中按指定 Chat 投遞給已參與且啟用的角色。若模型正在生成，會打斷目前的串流，已啟動的工具仍可完成。PresetAgent 須已在生成中。 |
 | `api.Sessions.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 普通智能體生成時可插入系統訊息，返回 `{accepted:true}`。空閒時入隊寫入歷史。群像模式給 `chat` 發訊息時用 `participant` 選擇單個角色，或用 `room` 通知房間。 |
-| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → 為目前對話要求產生標題。EnvAgent 透過 `world` Library 更新標題，手動產生使用已選標題模型，未選時使用 EnvAgent 模型。 |
 | `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → 從有檢查點的使用者訊息 ID 分支並重新執行該則訊息。產生的重試變體沿用來源對話標題，在側邊欄合併到原對話的重試項目，可從原訊息切換。 |
 | `api.Sessions.createTemporarySession` | `harness.write` | `{}` → `{id}`。使用目前 Chat 模型建立記憶體會話，不進入會話列表。宿主總數上限 16。 |
 | `api.Sessions.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`。在外掛自己的臨時會話中執行，保留同一臨時會話的前文。 |

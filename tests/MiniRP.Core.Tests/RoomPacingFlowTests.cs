@@ -15,6 +15,53 @@ namespace MiniRP.Core.Tests;
 public sealed class RoomPacingFlowTests
 {
     [TestMethod]
+    public async Task DisablingEnsembleReadingAnimationReleasesReadingWaitsAndKeepsQuestionPauses()
+    {
+        var world = new Workspace(NewRoot(), seedDefaultPreset: false);
+        world.Config["chat_mode"] = "ensemble";
+        world.Config["copilot"] = new JsonObject { ["enabled"] = true };
+        var pacing = world.Pacing;
+        pacing.Activate();
+        pacing.Watch("scene");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(pacing.Reveal("scene", "A long scene message.", "old") > 0);
+        var post = pacing.Execute(RoomPacing.Effect.Post, () => Task.FromResult("posted"), timeout.Token);
+        Assert.IsFalse(post.IsCompleted);
+
+        var status = new JsonObject { ["status_style"] = "detailed", ["status"] = "Reading",
+            ["status_reveal_ms"] = 60_000, ["status_started_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            ["status_read_until_ms"] = DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeMilliseconds() };
+        world.Chat["_copilot"] = status;
+        var reading = pacing.WaitForRoom(timeout.Token);
+        Assert.IsFalse(reading.IsCompleted);
+        Assert.IsTrue(pacing.ConfigureReading(24, false));
+        Assert.AreEqual("posted", await post);
+        await reading;
+        Assert.IsFalse(pacing.IsPaused);
+        Assert.AreEqual(0, pacing.Reveal("scene", "New message", "new"));
+        Assert.AreEqual(0, pacing.AnimateMessage(new() { ["id"] = "old" }).GetInt32("reveal_ms"));
+        Assert.AreEqual(0, status.GetInt32("status_reveal_ms"));
+        Assert.AreEqual(0, pacing.RevealDuration("New status"));
+
+        var input = new JsonObject { ["question"] = "Which route?", ["options"] = new JsonArray(
+            new JsonObject { ["label"] = "North" }, new JsonObject { ["label"] = "South" }) };
+        var question = pacing.CreateQuestion(RoomDecisionsSkill.MethodAskQuestion.ReadInput(input), "scene");
+        Assert.AreEqual(0, question.GetInt32("reveal_ms"));
+        Assert.AreEqual(0, question.GetArray("options")[0].GetInt32("label_reveal_ms"));
+        world.Chat["_room_question"] = question;
+        var answer = pacing.WaitForRoom(timeout.Token);
+        Assert.IsFalse(answer.IsCompleted, "A question still needs the player to answer it.");
+        world.Chat.Remove("_room_question");
+        pacing.Changed();
+        await answer;
+
+        Assert.IsTrue(pacing.ConfigureReading(24, true));
+        Assert.AreEqual(0, pacing.AnimateMessage(new() { ["id"] = "old" }).GetInt32("reveal_ms"));
+        Assert.IsTrue(pacing.RevealDuration("New status") > 0);
+        Assert.AreEqual(24, pacing.ReadingSpeed);
+    }
+
+    [TestMethod]
     [DataRow("A. 去看灯塔（走北边）\nB. 坐船回去\nC. 原地等候", "A 去灯塔", "B 坐船", "C 等候")]
     [DataRow("1、North\r\n2、East\r\n3、West", "North", "East", "West")]
     [DataRow("Ａ．甲\nＢ．乙\nＣ．丙", "甲", "乙", "丙")]

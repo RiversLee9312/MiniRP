@@ -46,7 +46,9 @@ globalThis.services = {
         async notifyStatus({ text }: {text: string}, api: MiniRPApi) {
             const { room, chat } = api.environment;
             if (!chat || chat !== room) throw new Error("Choose a regular conversation for this notice.");
-            return api.Sessions.insertSystemMessage({ chat, agent: "chat", text });
+            const sessions = await api.Skills.open("Sessions");
+            if (!sessions.insertSystemMessage) throw new Error("Session write access is unavailable.");
+            return sessions.insertSystemMessage({ chat, agent: "chat", text });
         },
     },
 };
@@ -54,7 +56,9 @@ globalThis.services = {
 globalThis.handlers = {
     async statusChanged(event: {previous:{line:string}, value:{line:string}}, api: MiniRPApi) {
         if (api.environment.agent === "env" || !api.environment.chat) return;
-        await api.Sessions.send({
+        const sessions = await api.Skills.open("Sessions");
+        if (!sessions.send) throw new Error("Session write access is unavailable.");
+        await sessions.send({
             agent: "env",
             room: api.environment.room ?? undefined,
             chat: api.environment.chat ?? undefined,

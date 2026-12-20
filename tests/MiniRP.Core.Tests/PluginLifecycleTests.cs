@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
@@ -242,7 +241,7 @@ public sealed class PluginLifecycleTests
     }
 
     [TestMethod]
-    public async Task ExpiredAbandonedAssetsReleaseTheirSlots()
+    public async Task OpenAssetsRemainReadableAfterFiveMinutesAndReleaseTheirSlotsOnClose()
     {
         var clock = new AssetClock();
         await using var fixture = new Fixture(clock);
@@ -252,17 +251,19 @@ public sealed class PluginLifecycleTests
         for (var index = 0; index < 16; index++) handles.Add(await fixture.Open("expiry", "file"));
         var rejected = await fixture.Call(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write(url) });
         StringAssert.Contains(rejected.GetString("message"), "Too many open asset streams");
-        clock.Expire();
-
-        var deadline = Stopwatch.StartNew();
-        while (true)
-        {
-            var opened = await fixture.Call(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write(url) });
-            if (opened.GetString("kind") == "asset_result") break;
-            Assert.IsLessThan(TimeSpan.FromSeconds(5), deadline.Elapsed, opened.GetString("message"));
-        }
+        clock.Advance(TimeSpan.FromMinutes(6));
+        Assert.AreEqual((byte)'c', await fixture.Chunk(handles[0], oneByte: false));
+        Assert.IsTrue((await fixture.Pull(handles[0])).GetObject("result").GetBoolean("done"));
+        handles.RemoveAt(0);
+        handles.Add(await fixture.Open("expiry", "file"));
         foreach (var handle in handles)
+        {
+            Assert.AreEqual("asset_result", (await fixture.Close(handle)).GetString("kind"));
             Assert.AreEqual("error", (await fixture.Pull(handle)).GetString("kind"));
+        }
+        var reopened = await fixture.Open("expiry", "file");
+        Assert.AreEqual((byte)'c', await fixture.Chunk(reopened, oneByte: false));
+        await fixture.Close(reopened);
     }
 
     private sealed class AssetClock : TimeProvider
@@ -276,8 +277,12 @@ public sealed class PluginLifecycleTests
             return timer;
         }
 
-        public void Expire()
+        private DateTimeOffset now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => now;
+
+        public void Advance(TimeSpan elapsed)
         {
+            now += elapsed;
             while (timers.TryDequeue(out var timer)) timer.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
         }
     }

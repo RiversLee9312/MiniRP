@@ -19,6 +19,4 @@
     <string name="core_error_operation">El MiniRP no ha pogut completar aquesta acció.</string>
     <string name="provider_authorization_failed">El proveïdor ha rebutjat la sol·licitud. Comprova la clau d’API i l’accés al model.</string>
     <string name="compaction_failed">No s’ha pogut acabar de compactar el context. S’ha conservat l’historial original.</string>
-    <string name="core_error_title_model">Configura un model per generar un títol.</string>
-    <string name="core_error_world_title_model">Configura el model de món per generar un títol de la sala.</string>
 </resources>

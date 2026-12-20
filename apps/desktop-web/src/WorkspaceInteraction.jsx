@@ -1,9 +1,10 @@
+import { LoadingDialog } from "./LoadingDialog.jsx";
 import { useState } from "react";
 import { request, upload } from "./api.js";
 import { OpenUi } from "./OpenUi.jsx";
-import { DialogFooter, FileChoice, LinearProgress, Modal } from "./ui.jsx";
+import { DialogFooter, FileChoice, Modal } from "./ui.jsx";
 
-export function WorkspaceInteraction({ item, t, run, theme, dark }) {
+export function WorkspaceInteraction({ item, t, run, theme, dark, locale }) {
   const reply = (result) => request("/api/interactions/" + item.id, result);
   const [responding, setResponding] = useState(false);
   if (item.kind === "web_browser_setup") {
@@ -18,18 +19,19 @@ export function WorkspaceInteraction({ item, t, run, theme, dark }) {
     };
     const bytes = item.total || 0;
     const progress = item.phase === "downloading" && bytes > 0;
-    const size = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 0 }).format(bytes / 1048576);
+    const size = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(bytes / 1048576);
     const label = offer ? t("browser_runtime_explanation", size) : t("browser_runtime_" + item.phase);
+    if (!offer) return <LoadingDialog title={label} t={t} locale={locale} progress={progress ? (item.received || 0) / bytes : null}
+      actionLabel={t("cancel")} onAction={() => answer(false)} disabled={responding} />;
     return <Modal title={t("browser_runtime_title")} t={t} close={() => answer(false)}>
       <p>{label}</p>
-      {!offer && <LinearProgress label={label} max={bytes || 1} value={progress ? item.received || 0 : undefined} />}
       <DialogFooter>
         <button className="text-button" type="button" disabled={responding} onClick={() => answer(false)}>
-          {t(offer ? "browser_runtime_later" : "cancel")}
+          {t("browser_runtime_later")}
         </button>
-        {offer && <button className="filled" type="button" disabled={responding} onClick={() => answer(true)}>
+        <button className="filled" type="button" disabled={responding} onClick={() => answer(true)}>
           {t("browser_runtime_continue")}
-        </button>}
+        </button>
       </DialogFooter>
     </Modal>;
   }

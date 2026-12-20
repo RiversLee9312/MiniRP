@@ -7,6 +7,42 @@ namespace MiniRP.Core.Tests;
 public sealed class RipgrepStorageTests
 {
     [TestMethod]
+    public async Task CombinedExternalScopeRejectsWriteAndReleasesStagingOnCommitOrRevocation()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var fs = new ContainerFS(root.FullName);
+            using var session = new StorageSession(fs, "owner", _ => "other");
+            const string url = "minirp://assets/example.external/fixture.library";
+            var bytes = LibraryDb.Document("records", new() { ["body"] = "sample" });
+            var allowed = true;
+            PluginRuntime.AssetContent Resolve(string _) => allowed
+                ? new("application/vnd.sqlite3", bytes.Length, token => PluginRuntime.ReadBytes(bytes, token))
+                : throw new UnauthorizedAccessException();
+            Task<JsonNode?> Open(string mode) => session.Snapshot("open", new() { ["url"] = url, ["scope"] = mode, ["begin"] = true }, Resolve, default);
+            Task<JsonNode?> Call(string method, string scope) => session.Snapshot(method,
+                new() { ["url"] = url, ["scopeId"] = scope, ["close"] = true }, Resolve, default);
+            void Empty() => Assert.IsFalse(Directory.EnumerateFileSystemEntries(fs.TemporaryDirectory).Any());
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Open("readwrite"));
+            Empty();
+            var first = (await Open("readonly")).GetString("scopeId");
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Call("abort", WorkspaceIds.New()));
+            await Call("commit", first);
+            Empty();
+            var second = (await Open("readonly")).GetString("scopeId");
+            allowed = false;
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Call("abort", second));
+            Empty();
+            allowed = true;
+            var third = (await Open("readonly")).GetString("scopeId");
+            await Call("abort", third);
+            Empty();
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void EditingNestedInlineKeyCannotOverwriteAnotherRowAndRollsBackEarlierChanges(bool dryRun)

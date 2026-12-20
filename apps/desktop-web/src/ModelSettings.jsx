@@ -1,8 +1,9 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { send } from "./api.js";
 import { changedCompaction, mergeModelMetadata, modelMetadata, ModelOptionFields, ModelOptionsDialog, reportedEfforts, validCompaction } from "./ModelOptionFields.jsx";
-import { DisclosureChevron, Icon, IconButton, LinearProgress, Modal, SaveBar, Select, SettingToggle, Surface, useScrollEdgeFade } from "./ui.jsx";
+import { DisclosureChevron, Icon, IconButton, Modal, SaveBar, Select, SettingToggle, Surface, useScrollEdgeFade } from "./ui.jsx";
 
 const empty = Object.freeze({});
 const primaryRoles = { default: "system_default", chat: "chat",
@@ -137,7 +138,7 @@ function ModelAssignment({ role, label, choices, current, t, choose, close, mana
       {sheet ? <span className="model-radio" aria-hidden="true" /> : checked && <Icon name="check" />}
     </button>;
   }
-  return <Modal title={label} close={close} className={sheet ? "model-sheet" : "model-dialog"}
+  return <Modal title={label} close={close} className={sheet ? "model-sheet" : "model-assignment-dialog"}
     heading={!sheet} dismissOnBackdrop={sheet} t={t}>
     {sheet && <>
       <div className="model-sheet-handle" aria-hidden="true" onPointerDown={(event) => {
@@ -206,8 +207,7 @@ function ProviderCatalog({ provider, t, saving, setEnabled, edit, searchInput, r
         <Icon name="download" />{t("refresh_models")}
       </button>
     </div>
-    {catalog.loading && <LinearProgress label={t("running")} />}
-    {catalog.error && <p className="setting-error" role="alert">{catalog.error}</p>}
+    {!catalog.loading && catalog.error && <p className="setting-error" role="alert">{catalog.error}</p>}
     <div className="inline-input model-add">
       <label>{t("model_id")}<input dir="ltr" value={id} onChange={(event) => setId(event.target.value)}
         onKeyDown={(event) => {
@@ -219,7 +219,7 @@ function ProviderCatalog({ provider, t, saving, setEnabled, edit, searchInput, r
         <Icon name="add" />{t("add_saved_model")}
       </button>
     </div>
-    {filtered.length ? <div className="model-results setting-group" role="group" aria-label={t("available_models")}>
+    {catalog.loading ? <LoadingStatus title={t("running")} compact className="model-catalog-loading" /> : filtered.length ? <div className="model-results setting-group" role="group" aria-label={t("available_models")}>
       {filtered.map((item) => <div className="model-catalog-row" key={item.id}>
         <SettingToggle label={item.name || item.id} detail={item.name !== item.id ? item.id : undefined} disabled={saving}
           checked={saved.has(item.id)} onChange={(enabled) => setEnabled(item.id, enabled, item.input_modalities)} />

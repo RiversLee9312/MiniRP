@@ -156,7 +156,6 @@
     <string name="reset">പുനഃസജ്ജമാക്കുക</string>
     <string name="search_agent">തിരയൽ</string>
     <string name="fetch_agent">ബ്രൗസർ സബ്‌ഏജന്റ്</string>
-    <string name="title_model">ശീർഷകം സൃഷ്ടിക്കൽ</string>
     <string name="model_help_title">ഇതെന്താണ്?</string>
     <string name="model_help_intro">മോഡൽ ക്രമീകരണങ്ങളെക്കുറിച്ച് ചോദിക്കൂ. ഈ ചാറ്റ് താൽക്കാലികമാണ്.</string>
     <string name="model_help_no_model">ചോദ്യങ്ങൾ ചോദിക്കാൻ ഒരു ഡിഫോൾട്ട് ചാറ്റ് മോഡൽ തിരഞ്ഞെടുക്കുക.</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">മുമ്പത്തെ ശാഖ</string>
     <string name="next_branch">അടുത്ത ശാഖ</string>
     <string name="branch_position">%2$d ശാഖകളിൽ %1$d എണ്ണം</string>
+    <string name="branch_title">%1$sന്റെ ശാഖ</string>
     <string name="branch_chat">ഇവിടെനിന്ന് ശാഖയാക്കുക</string>
-    <string name="generate_title">ശീർഷകം സൃഷ്ടിക്കുക</string>
     <string name="protocol">പ്രോട്ടോക്കോൾ</string>
     <string name="agent_models">ഏജന്റ് മോഡലുകൾ</string>
     <string name="available_models">ലഭ്യമായ മോഡലുകൾ</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">ചാറ്റ് തിരഞ്ഞെടുത്തിട്ടില്ല</string>
     <string name="copilot_no_location">സജീവ ലൊക്കേഷനില്ല</string>
     <string name="copilot_replying">Copilot പ്രതികരിക്കുന്നു…</string>
+    <string name="ensemble_reading_animation">ഗ്രൂപ്പ് മോഡിൽ വായനാ ആനിമേഷൻ</string>
     <string name="room_reading_speed">വായനാവേഗം</string>
     <string name="room_reading_sample">നിശ്ശബ്ദമായ ഒരു ട്രെയിൻ എത്തുമ്പോൾ സ്റ്റേഷനിലെ വിളക്കുകൾ മിന്നുന്നു.</string>
     <string name="copilot_selecting_chat">Copilot ഒരു ചാറ്റ് തിരഞ്ഞെടുക്കുന്നു…</string>

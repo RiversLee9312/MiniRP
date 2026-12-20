@@ -20,3 +20,20 @@ const createSkillClient = (() => {
         return freeze(client);
     };
 })();
+
+// Both guests build the public object from the authorized member projection.
+// A transport supplies implementations; it cannot add undeclared members or
+// substitute an Action for a Hook. Keep the descriptors for local properties.
+function createSkillStub(names, descriptor, hooks, bindHook) {
+    const client = Object.create(null);
+    for (const name of names) {
+        const member = descriptor(name);
+        if (!member || Object.hasOwn(client, name)) throw new Error("Invalid Skill member: " + name);
+        Object.defineProperty(client, name, member);
+    }
+    for (const [name, url] of Object.entries(hooks ?? {})) {
+        if (Object.hasOwn(client, name)) throw new Error("Conflicting Skill Hook: " + name);
+        Object.defineProperty(client, name, { value: bindHook(url), enumerable: true });
+    }
+    return Object.freeze(client);
+}

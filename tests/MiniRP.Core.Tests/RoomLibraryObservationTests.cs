@@ -230,7 +230,12 @@ public sealed class RoomLibraryObservationTests
             offline.Select(preset, room);
             var next = (JsonObject)offline.State.DeepClone();
             next["phase"] = "Dawn";
-            next["canon"] = new JsonArray(new JsonObject { ["id"] = WorkspaceIds.New(), ["title"] = "The gate", ["body"] = "The gate is open." });
+            using (var db = new WorldStateSkill(offline, null).FactsLibrary(new(), default).Open())
+            {
+                db.Begin([RoomFacts.Store], "readwrite");
+                db.Put(RoomFacts.Store, WorkspaceIds.New(), new JsonObject { ["title"] = "The gate", ["body"] = "The gate is open." });
+                db.Commit();
+            }
             next["search_cache"] = new JsonObject { ["fixture query"] = new JsonArray() };
             offline.Chat.GetArray("messages").AddNode(new JsonObject
             {
@@ -239,7 +244,7 @@ public sealed class RoomLibraryObservationTests
             offline.Commit(next);
             var worldCommit = RoomLibrary.ReadChanges(offline.ChatRoot, RoomLibraryView.World).Events.Last();
             var factsCommit = RoomLibrary.ReadChanges(offline.ChatRoot, RoomLibraryView.Facts).Events.Last();
-            Assert.AreEqual(worldCommit.Revision, factsCommit.Revision);
+            Assert.AreNotEqual(worldCommit.Revision, factsCommit.Revision);
             Assert.AreEqual(worldCommit.Revision, RoomLibrary.ReadChanges(offline.ChatRoot, RoomLibraryView.Research).Events.Last().Revision);
             var knowledge = new PresetKnowledge(root.FullName, preset);
             LibraryProjectionFixture.EditKnowledge(knowledge, db => db.Put("entries", WorkspaceIds.New(),
@@ -253,7 +258,8 @@ public sealed class RoomLibraryObservationTests
                 var delivery = await NextModel(reopened, scripts, includeBackground: request => Notifications(request).Length != 0);
                 var events = Notifications(delivery);
                 Assert.HasCount(5, events);
-                Assert.HasCount(4, events.Where(item => item.GetObject("value").GetString("revision") == worldCommit.Revision).ToArray());
+                Assert.HasCount(3, events.Where(item => item.GetObject("value").GetString("revision") == worldCommit.Revision).ToArray());
+                Assert.HasCount(1, events.Where(item => item.GetObject("value").GetString("revision") == factsCommit.Revision).ToArray());
                 Assert.HasCount(1, events.Where(item => item.GetObject("value").GetString("revision") == knowledgeCommit.Revision &&
                     AssetUrlValue.Read(item.GetObject("source")["url"]) == knowledge.Library).ToArray());
                 var addresses = events.Select(item => AssetUrlValue.Read(item.GetObject("source")["url"])).ToArray();

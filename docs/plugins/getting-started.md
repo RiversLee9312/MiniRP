@@ -122,7 +122,7 @@ PresetAgent 通过 `api.Storage.getContainer("preset")` 获取预设容器。读
 ```js
 return await withDraft("format.ts", ["read","write"], async url => {
   const bytes = await api.Text.encode("export const format = (line: string) => line.trim()")
-  await api.Assets.write(url, bytes)
+  await ReadableStream.from([bytes]).pipeTo(await api.Assets.openWrite(url))
   return bytes.length
 }, true)
 ```

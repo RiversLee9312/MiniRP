@@ -138,7 +138,6 @@ public sealed partial class Engine
             "createPreset" => ("create_preset", ["name"]),
             "branchChat" => ("branch", ["block"]),
             "createChat" or "createRoom" => ("select_chat", Array.Empty<string>()),
-            "generateTitle" => ("generate_title", Array.Empty<string>()),
             _ => throw new ArgumentException("Unknown workspace operation.")
         };
         foreach (var field in fields)

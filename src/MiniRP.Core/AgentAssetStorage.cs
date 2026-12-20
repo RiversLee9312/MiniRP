@@ -69,7 +69,7 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
 
     internal const string OwnedAssetInstructions =
         "Use const fs = api.ContainerFS, root = await api.Storage.getContainer('session'), file = await fs.getFile(root,name,{create:true}), " +
-        "url = await fs.open(file,['read','write']); try { await api.Assets.write(url,blob) } finally { await fs.close(url) } Reply with [Download filename](minirp://assets/…).";
+        "url = await fs.open(file,['read','write']); try { await blob.stream().pipeTo(await api.Assets.openWrite(url)) } finally { await fs.close(url) } Reply with [Download filename](minirp://assets/…).";
 
     internal IEnumerable<JsonObject> Entries()
     {

@@ -159,7 +159,8 @@ internal sealed partial class PluginRuntime
             session.LibraryHandle(url, args.GetString("scopeId"));
         var request = (JsonObject)args.DeepClone();
         request["url"] = handle;
-        var keep = !opening && method != "library.close";
+        var closeAfter = method is ("library.commit" or "library.abort") && args.GetBoolean("close");
+        var keep = !opening && method != "library.close" && !closeAfter;
         try
         {
             var result = await session.Call(method, request, token);

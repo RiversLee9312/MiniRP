@@ -158,7 +158,6 @@
     <string name="reset">Reset</string>
     <string name="search_agent">Search</string>
     <string name="fetch_agent">Browser subagent</string>
-    <string name="title_model">Title generation</string>
     <string name="model_help_title">What is this?</string>
     <string name="model_help_intro">Ask about any model setting. This chat is temporary.</string>
     <string name="model_help_no_model">Select a default chat model to ask questions.</string>
@@ -174,8 +173,8 @@
     <string name="previous_branch">Previous branch</string>
     <string name="next_branch">Next branch</string>
     <string name="branch_position">Branch %1$d of %2$d</string>
+    <string name="branch_title">Branch of %1$s</string>
     <string name="branch_chat">Branch from here</string>
-    <string name="generate_title">Generate title</string>
     <string name="protocol">Protocol</string>
     <string name="agent_models">Agent models</string>
     <string name="available_models">Available models</string>
@@ -280,6 +279,7 @@
     <string name="copilot_no_scene">No chat selected</string>
     <string name="copilot_no_location">No active location</string>
     <string name="copilot_replying">Copilot is responding…</string>
+    <string name="ensemble_reading_animation">Ensemble reading animation</string>
     <string name="room_reading_speed">Reading speed</string>
     <string name="room_reading_sample">The station lights flicker as a quiet train pulls in.</string>
     <string name="copilot_selecting_chat">Copilot is choosing a chat…</string>

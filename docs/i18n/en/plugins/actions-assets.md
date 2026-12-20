@@ -135,10 +135,11 @@ After publishing, the project’s PluginAgent activates `Assets`, opens `minirp:
 | API | Arguments and result |
 | --- | --- |
 | `api.Assets.url(id)` | Generate a URL synchronously for a resource in this package. Throws on invalid ID syntax. |
-| `api.Assets.open(url, options?)` | Returns `{mimeType, length, body}`. An unknown length is `null`. `body` is a WHATWG readable byte stream supporting default and BYOB readers, async iteration and cancellation. The caller must consume, release or cancel it. |
-| `api.Assets.read(url, options?)` | Returns `{mimeType, bytes:Uint8Array}`. For small resources, reads up to 8 MiB. Use `open` for larger resources. |
+| `api.Assets.openRead(url, options?)` | Returns `{name, mimeType, length, body, close}`. An unknown length is `null`. `body` is a WHATWG readable byte stream supporting default and BYOB readers, async iteration and cancellation. The caller must consume, release or cancel it. |
+| `api.Assets.openWrite(url)` | Returns a standard `WritableStream<Uint8Array>`. Closing commits an atomic replacement and abort discards it. Supports writer, pipeTo and await using. |
+| `api.Assets.read(url, options?)` | Returns `{mimeType, bytes:Uint8Array}`. For small resources, reads up to 8 MiB. Use `openRead` for larger resources. |
 
-An agent can pass an authorized Asset URL to a Skill tool. In this call, `api.Assets.open` and `api.Assets.read` can open resources passed in the arguments, including workspace attachments and resources from other tools. The host rechecks the original authorization on open. See [Skills](skills-settings.md) for agent tool handoffs.
+An agent can pass an authorized Asset URL to a Skill tool. In this call, `api.Assets.openRead` and `api.Assets.read` can open resources passed in the arguments, including workspace attachments and resources from other tools. The host rechecks the original authorization on open. See [Skills](skills-settings.md) for agent tool handoffs.
 
 Agents can link to authorized Assets in Markdown replies. Following a link opens the system save dialog. OpenUI’s `Link` supports the same downloads. `Image` loads raster images such as PNG, JPEG, GIF, WebP and AVIF. Read access is limited to the corresponding reply or card. Files created by the session and shared file versions are exported with the Room or save.
 
@@ -221,7 +222,7 @@ Transfers across the language boundary carry up to 64 KiB of raw bytes per call 
 | `api.Curl.run` | `http` | One declared HTTP(S) origin per request. No automatic redirects, proxy or local paths. Use Secrets for credentials. |
 | `api.Picker.media` | `picker` | `{type?}`, type `image`, `video` or `both`. Android uses the system Photo Picker. |
 | `api.Picker.file` | `picker` | `{mimeTypes?}` supports specific MIME types and wildcards. Android uses the system document picker and interactive desktop sessions use a file picker. |
-| `api.Attachments.open` | File access granted for the current call | `{id}` → the same stream structure as `api.Assets.open`. Only files authorized by user selection or an attachment event can be opened. Stream MIME metadata comes from the picker or attachment event. |
+| `api.Attachments.open` | File access granted for the current call | `{id}` → the same stream structure as `api.Assets.openRead`. Only files authorized by user selection or an attachment event can be opened. Stream MIME metadata comes from the picker or attachment event. |
 
 Pickers return `{files:[{id,name,mime}]}`. When the user cancels, `files` is empty. File IDs are host references and can only be opened in a call that has received the corresponding authorization.
 

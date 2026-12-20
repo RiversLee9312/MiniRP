@@ -16,6 +16,10 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 Passez l’URL fournie par `api.Skills.list()` dans le tableau `names` de l’outil du modèle. Les gestionnaires d’extension utilisent l’`api` reçue pour leur appel et ouvrent les Skills autorisés directement avec `api.Skills.open(url)`. Dans les deux contextes, `api.Skills.inspect(url)` renvoie les Actions et les Hooks autorisés par nom. Les Actions décrivent les paramètres et résultats. Les Hooks décrivent le type d’état et l’URL d’abonnement. Lisez le champ Hook du Stub lié avec `current()`, `next()` ou un adaptateur Flow. La documentation partagée contient les membres que l’appelant peut lire.
 
+Une propriété directe non ambiguë comme `api.Ripgrep` référence le même Stub que `await api.Skills.open("Ripgrep")` ou la SkillURL. Pour un Skill doté d’un service, `api.Actions.stub(service)` renvoie ce même Stub. Utilisez la SkillURL complète en cas de noms courts identiques.
+
+Le champ de réflexion `kind` indique comment appeler un membre. Les Action RPC ordinaires renvoient une Promise, les Action de flux un AsyncIterable, et les membres déclarés StateFlow ou SharedFlow respectent leur contrat Flow respectif. Les fonctions auxiliaires locales du SDK comme `Actions.stub` sont synchrones. Le SDK déclare comme facultatives les capacités dépendant du rôle, de l’activation, du fournisseur ou des autorisations. Vérifiez-les avec `Skills.open`, `Skills.inspect` ou la présence du membre avant l’appel. `Workspace.watchShell()` renvoie un AsyncIterable et les tâches de fond autorisées restent accessibles par abonnement via `Communications.subscribeFlow`.
+
 Harness et les extensions intégrées passent par le Skill propriétaire pour enregistrer et lier les Actions et les Hooks publics. La découverte, la documentation, la liaison, l’exécution et les abonnements utilisent le même contrat enregistré. Les raccourcis de l’hôte utilisent la même liaison autorisée. Voir [Extensions et Skills](foundations.md).
 
 <a id="skill-description"></a>

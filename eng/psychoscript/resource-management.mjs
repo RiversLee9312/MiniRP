@@ -120,8 +120,9 @@ function disposeResources(stack, completion, error) {
   let pendingAwait = false
   let awaited = false
   function fail(next) {
+    const message = next === error && next instanceof Error ? next.message : "An error was suppressed during disposal."
     error = completion === 1 || failed
-      ? new SuppressedError(next, error, "An error was suppressed during disposal.") : next
+      ? new SuppressedError(next, error, message) : next
     failed = true
   }
   function drain() {

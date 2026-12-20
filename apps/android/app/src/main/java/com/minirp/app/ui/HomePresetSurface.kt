@@ -7,8 +7,9 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -37,6 +38,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 
 internal val LocalHomePresetLaunch = staticCompositionLocalOf<(AppRoute.HomePreset) -> Boolean> { { false } }
+internal val LocalHomePresetAnchor = staticCompositionLocalOf<(AppRoute.HomePreset) -> Unit> { {} }
+internal val LocalHomePresetTitleAlpha = staticCompositionLocalOf<() -> Float> { { 1f } }
+internal val LocalHomePresetTitleStyle = staticCompositionLocalOf<(TextStyle) -> Unit> { {} }
 
 /**
  * The routes above the home screen can leave and return to this surface. The home
@@ -51,6 +56,8 @@ internal val LocalHomePresetLaunch = staticCompositionLocalOf<(AppRoute.HomePres
  */
 internal class HomePresetMotion {
     var anchor by mutableStateOf<AppRoute.HomePreset?>(null)
+        private set
+    var titleStyle by mutableStateOf<TextStyle?>(null)
         private set
     var presented by mutableStateOf(false)
         private set
@@ -78,6 +85,17 @@ internal class HomePresetMotion {
     fun show(anchor: AppRoute.HomePreset) {
         this.anchor = anchor
         presented = true
+    }
+
+    fun updateAnchor(anchor: AppRoute.HomePreset) {
+        if (!presented || progress == 1f && !closing) this.anchor = anchor
+    }
+
+    fun updateTitleStyle(style: TextStyle) { titleStyle = style }
+
+    fun showOpenedEditor(anchor: AppRoute.HomePreset) {
+        editorRequested = true
+        show(anchor)
     }
 
     fun hide() {
@@ -119,9 +137,21 @@ internal class HomePresetMotion {
         settleRequest++
     }
 
-    fun editorAlpha() = editorVisibility.value * surfaceFade(progress, .85f, .98f)
+    fun editorAlpha() = editorVisibility.value * surfaceFade(progress, .5f, .95f)
 
     fun homeAlpha() = 1f - surfaceFade(progress, .66f, .84f)
+
+    fun containerAlpha(): Float {
+        return progress * progress * (3f - 2f * progress)
+    }
+
+    private fun titleBlend() = surfaceFade(progress, 0f, .25f)
+
+    fun homeTitleAlpha() = 1f - titleBlend()
+
+    fun transitionTitleAlpha() = titleBlend() * (1f - editorAlpha())
+
+    fun titleInkBlend() = surfaceFade(progress, .4f, .85f)
 
     fun requestEditor(openEditor: () -> Unit) {
         if (editorRequested) return
@@ -190,6 +220,9 @@ internal fun HomePresetSurface(
     val moving by remember(motion) { derivedStateOf { motion.progress.let { it > 0f && it < 1f } } }
     val anchor = motion.anchor ?: AppRoute.HomePreset(.5f, .5f, 1f, 1f)
     val colors = MaterialTheme.colorScheme
+    val titleStyle = motion.titleStyle ?: MaterialTheme.typography.headlineMedium.copy(
+        color = colors.onSurface, textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline,
+    )
     // The editor stays in a retained layer; only the shell and layer properties change during a gesture.
     val interaction = if (motion.presented) Modifier.pointerInput(Unit) {
         awaitPointerEventScope { while (true) awaitPointerEvent() }
@@ -204,9 +237,11 @@ internal fun HomePresetSurface(
         Box(Modifier.fillMaxSize().graphicsLayer().drawBehind {
             val t = motion.progress
             if (t >= 1f && motion.editorAlpha() >= 1f) return@drawBehind
-            drawRect(colors.scrim, alpha = .20f * surfaceFade(t, 0f, .7f))
+            val alpha = motion.containerAlpha()
+            drawRect(colors.scrim, alpha = .20f * alpha)
             drawRoundRect(
                 color = lerpColor(colors.surfaceContainerHigh, colors.surface, t),
+                alpha = alpha,
                 topLeft = Offset(size.width * (anchor.x - anchor.width / 2) * (1 - t),
                     size.height * (anchor.y - anchor.height / 2) * (1 - t)),
                 size = Size(size.width * lerp(anchor.width, 1f, t), size.height * lerp(anchor.height, 1f, t)),
@@ -236,10 +271,11 @@ internal fun HomePresetSurface(
                 val t = motion.progress
                 translationX = (anchor.width - 1f) * (1 - t) * size.width / 2f
                 translationY = (anchor.height - 1f) * (1 - t) * size.height / 2f
-                alpha = 1f - motion.editorAlpha()
+                alpha = motion.transitionTitleAlpha()
             }, contentAlignment = Alignment.Center) {
-                Text(title, style = MaterialTheme.typography.headlineMedium.copy(textDecoration = TextDecoration.Underline),
-                    textAlign = TextAlign.Center, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(title, Modifier.fillMaxWidth(anchor.width.coerceIn(0f, 1f)), style = titleStyle,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = { lerpColor(titleStyle.color, colors.onSurface, motion.titleInkBlend()) })
             }
         }
     }

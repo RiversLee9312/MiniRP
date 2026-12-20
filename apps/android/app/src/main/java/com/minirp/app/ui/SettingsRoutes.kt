@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation.NavBackStackEntry
@@ -135,11 +137,13 @@ internal fun NavGraphBuilder.settingsRoutes(
         val initial = remember(settingPages, pageKey) {
             settingPages.get(pageKey) ?: state.pluginSettings.findSetting(plugin, key)
         }
+        var pageReady by remember(pageKey, settingPages) { mutableStateOf(false) }
         val setting by
             produceState(
                 initial, pageKey, settingPages,
             ) {
                 value = initial
+                pageReady = false
                 try {
                     value = settingPages.get(pageKey)?.takeIf { plugin == "base" && (key == "notices" || key.startsWith("license-")) }
                         ?: model.plugins.page(plugin, key).also {
@@ -149,10 +153,14 @@ internal fun NavGraphBuilder.settingsRoutes(
                     throw cancelled
                 } catch (failure: Exception) {
                     model.pluginFailure(failure)
+                } finally {
+                    pageReady = true
                 }
             }
         SettingsPage(setting?.let { SettingTitle(it) }.orEmpty(), backFrom(entry), snackbars) {
-            setting?.let { content ->
+            if (!pageReady) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                LoadingStatus(stringResource(R.string.running), Modifier.padding(16.dp))
+            } else setting?.let { content ->
                 DeclaredSettingsScreen(
                     if (content.markdown.isBlank() && content.localizedMarkdown.isBlank() && content.assetUrl == null)
                         content.children
@@ -204,6 +212,7 @@ internal fun SettingsPage(
     PageScaffold(
         topBar = {
             TopAppBar(
+                windowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 title = {
                     Text(title, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         style = if (largeSettingsText()) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)

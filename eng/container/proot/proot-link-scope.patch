@@ -1,0 +1,432 @@
+--- a/src/extension/link2symlink/link2symlink.c
++++ b/src/extension/link2symlink/link2symlink.c
+@@ -59,6 +59,7 @@
+ 	 * went through, that is, the name the tracee reached a file of the
+ 	 * l2s directory by.  Empty when it went through none.  */
+ 	char dereferenced_link[PATH_MAX];
++	char authorized_internal[PATH_MAX];
+ 
+ 	/* Host path of the faked hard link the syscall being processed
+ 	 * was redirected away from, when this syscall is about to return
+@@ -193,48 +194,93 @@
+ 	return l2s_directory_fd;
+ }
+ 
+-/**
+- * Tell how @path has to be named.  On success *@dir_fd is a descriptor
+- * on the l2s directory and *@name is the entry in it, or *@dir_fd is -1
+- * and *@name is @path itself when @path doesn't lie directly in that
+- * directory -- no l2s directory configured, an intermediate created
+- * next to its file, or a chain some older version left elsewhere.
+- *
+- * This function returns -1 with errno set when @path *is* in the l2s
+- * directory but that directory can't be opened.  Falling back to the
+- * plain path there would defeat the whole point, since that is exactly
+- * the state a tracee arranges when it wants the operation to land
+- * somewhere else.
++/* MiniRP uses a fixed backing directory which is the private workspace root.
++ * No extension-owned raw operation may leave it. */
++static bool workspace_path(const char *path)
++{
++	return get_l2s_directory()
++		&& strncmp(path, l2s_directory, l2s_directory_length) == 0
++		&& path[l2s_directory_length] == '/';
++}
++
++static bool reserved_name(const char *path)
++{
++	const char *name = strrchr(path, '/');
++	name = name ? name + 1 : path;
++	return strncmp(name, PREFIX, strlen(PREFIX)) == 0;
++}
++
++static bool backing_path(const char *path)
++{
++	return workspace_path(path) && reserved_name(path)
++		&& strchr(path + l2s_directory_length + 1, '/') == NULL;
++}
++
++/**
++ * Open the parent directory of an authorized workspace path through the
++ * trusted root descriptor. Refuse ancestor symlinks and parent traversal.
++ * The returned descriptor is owned by the caller.
+  */
+ static int l2s_entry(const char *path, int *dir_fd, const char **name)
+ {
+-	const char *base;
+-	int fd;
+-
+-	*dir_fd = -1;
+-	*name = path;
+-
+-	if (!get_l2s_directory())
+-		return 0;
+-
+-	if (strncmp(path, l2s_directory, l2s_directory_length) != 0
+-	    || path[l2s_directory_length] != '/')
+-		return 0;
+-
+-	base = path + l2s_directory_length + 1;
+-	if (base[0] == '\0' || strchr(base, '/') != NULL)
+-		return 0;
+-
+-	fd = open_l2s_directory();
+-	if (fd < 0) {
+-		errno = -fd;
++	const char *cursor, *slash;
++	char component[NAME_MAX + 1];
++	int fd, next, root;
++
++	if (!workspace_path(path)) {
++		errno = EXDEV;
+ 		return -1;
+ 	}
+-
++	root = open_l2s_directory();
++	if (root < 0) {
++		errno = -root;
++		return -1;
++	}
++	fd = fcntl(root, F_DUPFD_CLOEXEC, 3);
++	if (fd < 0)
++		return -1;
++	cursor = path + l2s_directory_length + 1;
++	for (;;) {
++		size_t length;
++		slash = strchr(cursor, '/');
++		length = slash ? (size_t)(slash - cursor) : strlen(cursor);
++		if (slash && (length == 0 || (length == 1 && cursor[0] == '.'))) {
++			cursor = slash + 1;
++			continue;
++		}
++		if (length == 0 || length > NAME_MAX
++		    || (length == 1 && cursor[0] == '.')
++		    || (length == 2 && cursor[0] == '.' && cursor[1] == '.')) {
++			close(fd);
++			errno = EINVAL;
++			return -1;
++		}
++		if (!slash)
++			break;
++		memcpy(component, cursor, length);
++		component[length] = '\0';
++		next = openat(fd, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++		if (next < 0) {
++			int saved = errno;
++			close(fd);
++			errno = saved;
++			return -1;
++		}
++		close(fd);
++		fd = next;
++		cursor = slash + 1;
++	}
+ 	*dir_fd = fd;
+-	*name = base;
+-
++	*name = cursor;
+ 	return 0;
++}
++
++static int close_result(int fd, int result)
++{
++	int saved = errno;
++	close(fd);
++	errno = saved;
++	return result;
+ }
+ 
+ /**
+@@ -251,7 +297,7 @@
+ 	if (l2s_entry(path, &dir_fd, &name) < 0)
+ 		return -1;
+ 
+-	return (dir_fd < 0) ? lstat(path, statl) : fstatat(dir_fd, name, statl, AT_SYMLINK_NOFOLLOW);
++	return close_result(dir_fd, fstatat(dir_fd, name, statl, AT_SYMLINK_NOFOLLOW));
+ }
+ 
+ static int l2s_symlink(const char *target, const char *path)
+@@ -262,7 +308,12 @@
+ 	if (l2s_entry(path, &dir_fd, &name) < 0)
+ 		return -1;
+ 
+-	return (dir_fd < 0) ? symlink(target, path) : symlinkat(target, dir_fd, name);
++	if (!backing_path(target)) {
++		close(dir_fd);
++		errno = EPERM;
++		return -1;
++	}
++	return close_result(dir_fd, symlinkat(target, dir_fd, name));
+ }
+ 
+ static int l2s_unlink(const char *path)
+@@ -273,7 +324,7 @@
+ 	if (l2s_entry(path, &dir_fd, &name) < 0)
+ 		return -1;
+ 
+-	return (dir_fd < 0) ? unlink(path) : unlinkat(dir_fd, name, 0);
++	return close_result(dir_fd, unlinkat(dir_fd, name, 0));
+ }
+ 
+ static int l2s_rename(const char *old_path, const char *new_path)
+@@ -286,15 +337,10 @@
+ 	if (l2s_entry(old_path, &old_dir_fd, &old_name) < 0)
+ 		return -1;
+ 	if (l2s_entry(new_path, &new_dir_fd, &new_name) < 0)
+-		return -1;
+-
+-	if (old_dir_fd < 0 && new_dir_fd < 0)
+-		return rename(old_path, new_path);
+-
+-	/* An absolute path with AT_FDCWD is the side that isn't in the
+-	 * l2s directory -- the file being moved into it, typically.  */
+-	return renameat(old_dir_fd < 0 ? AT_FDCWD : old_dir_fd, old_name,
+-			new_dir_fd < 0 ? AT_FDCWD : new_dir_fd, new_name);
++		return close_result(old_dir_fd, -1);
++	int result = renameat(old_dir_fd, old_name, new_dir_fd, new_name);
++	close_result(new_dir_fd, result);
++	return close_result(old_dir_fd, result);
+ }
+ 
+ /**
+@@ -310,9 +356,8 @@
+ 	if (l2s_entry(symlink, &dir_fd, &name) < 0)
+ 		return -errno;
+ 
+-	size = (dir_fd < 0)
+-		? readlink(symlink, value, PATH_MAX)
+-		: readlinkat(dir_fd, name, value, PATH_MAX);
++	size = readlinkat(dir_fd, name, value, PATH_MAX);
++	close_result(dir_fd, 0);
+ 	if (size < 0)
+ 		return -errno;
+ 	if (size >= PATH_MAX)
+@@ -760,7 +805,8 @@
+ 	if (status < 0)
+ 		return status;
+ 
+-	repair_chain_link(path, target);
++	if (reserved_name(target) && !backing_path(target))
++		return -EPERM;
+ 
+ 	return 0;
+ }
+@@ -784,7 +830,7 @@
+ 		return -EINVAL;
+ 	name++;
+ 
+-	if (strncmp(name, PREFIX, strlen(PREFIX)) != 0)
++	if (strncmp(name, PREFIX, strlen(PREFIX)) != 0 || !backing_path(intermediate))
+ 		return -EINVAL;
+ 
+ 	return 0;
+@@ -802,6 +848,8 @@
+  * -errno if @link is neither a faked hard link nor an intermediate, or
+  * if it is a broken one, otherwise 0.
+  */
++static int read_intermediate(const char intermediate[PATH_MAX], char final[PATH_MAX]);
++
+ static int resolve_faked_hard_link(const char link[PATH_MAX], char final[PATH_MAX])
+ {
+ 	char intermediate[PATH_MAX];
+@@ -811,7 +859,7 @@
+ 	if (status < 0)
+ 		return status;
+ 
+-	status = read_chain_link(intermediate, final);
++	status = read_intermediate(intermediate, final);
+ 	if (status != -EINVAL || !is_intermediate_of(link, intermediate))
+ 		return status;
+ 
+@@ -835,7 +883,10 @@
+ 
+ 	/* Not a chain this extension made: there is no count to read in
+ 	 * this name, and nothing to rename or to delete on its behalf.  */
+-	if (!is_l2s_file(final))
++	struct stat info;
++	if (!backing_path(intermediate) || !backing_path(final)
++	    || !is_intermediate_of(intermediate, final) || get_link_count(final) < 1
++	    || l2s_lstat(final, &info) < 0 || !S_ISREG(info.st_mode))
+ 		return -ENOENT;
+ 
+ 	return 0;
+@@ -1310,8 +1361,13 @@
+ 	if (status < 0)
+ 		return status;
+ 
++	/* Only the current writable workspace has logical hard links. */
++	if (!workspace_path(original) || !workspace_path(link))
++		return -EXDEV;
++	if (reserved_name(link))
++		return -EPERM;
+ 	/* Sanity check: directories can't be linked.  */
+-	status = lstat(original, &statl);
++	status = l2s_lstat(original, &statl);
+ 	if (status < 0)
+ 		return errno > 0 ? -errno : -ENOENT;
+ 	if (S_ISDIR(statl.st_mode))
+@@ -1344,7 +1400,7 @@
+ 			 * by the suffixes: in the directory of PRoot for a
+ 			 * relative content, and anywhere on the host for an
+ 			 * absolute one, out of the guest rootfs.  */
+-			return link_symbolic_link(tracee, intermediate, link_target_sysarg);
++			return -EOPNOTSUPP;
+ 		}
+ 	} else if (is_l2s_file(original) && find_intermediate(original, intermediate) == 0) {
+ 		/* linkat(AT_SYMLINK_FOLLOW) -- what ln(1) does on Termux
+@@ -1459,7 +1515,7 @@
+ 		status = notify_extensions(tracee, LINK2SYMLINK_RENAME, (intptr_t) original, (intptr_t) final);
+ 
+ 		/* Symlink the original path to the intermediate one.  */
+-		if (status >= 0 && symlink(intermediate, original) < 0)
++		if (status >= 0 && l2s_symlink(intermediate, original) < 0)
+ 			status = -errno;
+ 
+ 		/* Otherwise put the file back where it was, unless its name
+@@ -1508,7 +1564,7 @@
+ 
+ 	/* Perform symlink() operation within PRoot.  */
+ 	status = 0;
+-	if (symlink(intermediate, link) < 0)
++	if (l2s_symlink(intermediate, link) < 0)
+ 		status = -errno;
+ 	if (status < 0) {
+ 		(void) decrement_intermediate_count(tracee, original, intermediate);
+@@ -1688,6 +1744,10 @@
+ 	 * file point to: moving one away, or replacing it, left all
+ 	 * these names dangling.  The tracee reaches them only by their
+ 	 * own names, as they are not listed, c.f. is_internal_file().  */
++	if (workspace_path(old_path) != workspace_path(new_path))
++		return -EXDEV;
++	if (!workspace_path(old_path))
++		return 0;
+ 	old_internal = is_internal_file(old_path, DT_UNKNOWN);
+ 	new_internal = is_internal_file(new_path, DT_UNKNOWN);
+ 
+@@ -1763,6 +1823,8 @@
+ 	if (status < 0)
+ 		return status;
+ 
++	if (!workspace_path(path))
++		return 0;
+ 	if (!is_internal_file(path, DT_UNKNOWN))
+ 		return 0;
+ 
+@@ -2238,7 +2300,7 @@
+ 	if (status < 0)
+ 		return;
+ 
+-	status = remove_internal_files(tracee, path);
++	status = -ENOTEMPTY;
+ 	if (status == -ENOTEMPTY)
+ 		return;
+ 
+@@ -2753,6 +2815,8 @@
+ 		static FilteredSysnum filtered_sysnums[] = {
+ 			{ PR_link,		FILTER_SYSEXIT },
+ 			{ PR_linkat,		FILTER_SYSEXIT },
++			{ PR_symlink,		FILTER_SYSEXIT },
++			{ PR_symlinkat,		FILTER_SYSEXIT },
+ 			{ PR_unlink,		FILTER_SYSEXIT },
+ 			{ PR_unlinkat,		FILTER_SYSEXIT },
+ 			{ PR_fstat,		FILTER_SYSEXIT },
+@@ -2869,6 +2933,21 @@
+ 
+ 			break;
+ 
++		case PR_symlink:
++		case PR_symlinkat: {
++			char target[PATH_MAX];
++			ssize_t size = read_string(tracee, target, peek_reg(tracee, ORIGINAL, SYSARG_1), PATH_MAX);
++			if (size < 0)
++				return size;
++			if (size >= PATH_MAX)
++				return -ENAMETOOLONG;
++			/* Reserved names are reachable only through real logical links.
++			 * In particular a new ordinary symlink cannot invent an alias
++			 * to an existing chain without increasing its reference count. */
++			if (reserved_name(target))
++				return -EPERM;
++			break;
++		}
+ 		case PR_link:
+ 			/* Convert:
+ 			 *
+@@ -2889,16 +2968,9 @@
+ 			/*
+ 			 * Handle linkat(..., "/proc/X/fd/Y", ..., AT_SYMLINK_FOLLOW)
+ 			 */
+-			if (peek_reg(tracee, CURRENT, SYSARG_5) & AT_SYMLINK_FOLLOW) {
+-				status = handle_linkat_from_proc_fd(tracee);
+-				if (status < 0)
+-					return status;
+-				if (status == 1) {
+-					set_sysnum(tracee, PR_void);
+-					poke_reg(tracee, SYSARG_RESULT, 0);
+-					return 0;
+-				}
+-			}
++			if (peek_reg(tracee, CURRENT, SYSARG_5) & AT_EMPTY_PATH)
++				return -EOPNOTSUPP;
++
+ 
+ 			/* Convert:
+ 			 *
+@@ -2956,22 +3028,48 @@
+ 	case GUEST_PATH: {
+ 		/* A new path is about to be canonicalized.  */
+ 		Link2SymlinkConfig *config = get_config(extension, false);
+-		if (config != NULL)
++		if (config != NULL) {
+ 			config->dereferenced_link[0] = '\0';
++			config->authorized_internal[0] = '\0';
++		}
+ 
+ 		final_host_path.translating = true;
+ 		final_host_path.known = false;
+ 		return 0;
+ 	}
+ 
+-	case HOST_PATH:
+-		remember_final_host_path((const char *) data1, (const HostPathAccess *) data2);
+-		return 0;
+-
+-	case SYMLINK_DEREFERENCED:
+-		repair_chain_link((const char *) data1, (char *) data2);
+-		remember_dereferenced_link(extension, (const char *) data1, (const char *) data2);
+-		return 0;
++	case HOST_PATH: {
++		const char *path = (const char *) data1;
++		Link2SymlinkConfig *config = get_config(extension, false);
++		if (workspace_path(path) && reserved_name(path)
++		    && (!config || strcmp(config->authorized_internal, path)))
++			return -EACCES;
++		remember_final_host_path(path, (const HostPathAccess *) data2);
++		return 0;
++	}
++
++	case SYMLINK_DEREFERENCED: {
++		const char *path = (const char *) data1;
++		const char *target = (const char *) data2;
++		char final[PATH_MAX];
++		if (reserved_name(target)) {
++			if (!workspace_path(path) || !backing_path(target))
++				return -EPERM;
++			if (backing_path(path)) {
++				if (!is_intermediate_of(path, target)
++				    || read_intermediate(path, final) != 0 || strcmp(final, target))
++					return -EPERM;
++			} else if (read_intermediate(target, final) != 0) {
++				return -EPERM;
++			}
++			Link2SymlinkConfig *config = get_config(extension, true);
++			if (!config)
++				return -ENOMEM;
++			strcpy(config->authorized_internal, target);
++		}
++		remember_dereferenced_link(extension, path, target);
++		return 0;
++	}
+ 
+ 	case TRANSLATED_PATH:
+ 		translated_path(extension, (char *) data1);

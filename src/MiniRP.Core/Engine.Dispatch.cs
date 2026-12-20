@@ -79,11 +79,7 @@ public sealed partial class Engine
                 RequireActiveChat(input);
                 Volatile.Read(ref copilot)?.RetryReadiness();
                 break;
-            case "room_reading_speed":
-                var speed = Math.Clamp(input.GetInt32("characters_per_second", RoomPacing.DefaultReadingSpeed), 4, 80);
-                Volatile.Write(ref readingSpeed, speed);
-                Workspace.Pacing.ReadingSpeed = speed;
-                break;
+            case "room_reading_speed": ChangeRoomReading(input); break;
         }
     }
 

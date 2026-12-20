@@ -132,6 +132,10 @@ internal sealed partial class PluginRuntime
         {
             get { lock (Gate) return disabled.Values.ToArray(); }
         }
+        public KeyValuePair<string, PluginPackage.ArchiveIdentity>[] BlockedArchives
+        {
+            get { lock (Gate) return disabled.ToArray(); }
+        }
         public PluginPackage[] Current => Volatile.Read(ref packages);
 
         public void Load()
@@ -179,7 +183,7 @@ internal sealed partial class PluginRuntime
             foreach (var package in collisions)
             {
                 installed.Remove(package);
-                lock (Gate) disabled[package.ArchivePath] = new(package.Id, package.PackageName, package.Signer, false);
+                lock (Gate) disabled[package.ArchivePath] = new(package.Id, package.PackageName, package.Signer, false, package.PresetId);
                 owner.Fault(package.Id, duplicateNames.Contains(package.PackageName)
                     ? "Multiple archives claim this plugin package." : "Plugin group belongs to multiple signers.");
             }
@@ -192,10 +196,17 @@ internal sealed partial class PluginRuntime
             return PluginPackage.Read(source, path, PlatformVerifier(ct));
         }
 
-        private PluginPackage.ArchiveIdentity? ReadIdentity(string path)
+        public PluginPackage.ArchiveIdentity? ReadIdentity(string path, CancellationToken ct = default)
         {
+            ct.ThrowIfCancellationRequested();
             using var input = File.OpenRead(path);
-            return PluginPackage.ReadArchivedIdentity(input, PlatformVerifier(default));
+            return PluginPackage.ReadArchivedIdentity(input, PlatformVerifier(ct));
+        }
+
+        public void BlockLegacy(string path, PluginPackage.ArchiveIdentity identity)
+        {
+            lock (Gate) disabled[path] = identity;
+            owner.Fault(identity.Id, "Legacy plugin disabled. Ask PresetAgent to upgrade this plugin.", upgrade: true);
         }
 
         private Func<byte[], byte[], string>? PlatformVerifier(CancellationToken ct)

@@ -131,7 +131,6 @@
     <string name="reset">Tilbakestill</string>
     <string name="search_agent">Søk</string>
     <string name="fetch_agent">Nettleserunderagent</string>
-    <string name="title_model">Generering av titler</string>
     <string name="model_help_title">Hva er dette?</string>
     <string name="model_help_intro">Spør om modellinnstillingene. Denne samtalen er midlertidig.</string>
     <string name="model_help_no_model">Velg en standard chatmodell for å stille spørsmål.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Forrige gren</string>
     <string name="next_branch">Neste gren</string>
     <string name="branch_position">Gren %1$d av %2$d</string>
+    <string name="branch_title">Gren av %1$s</string>
     <string name="branch_chat">Forgren herfra</string>
-    <string name="generate_title">Generer tittel</string>
     <string name="protocol">Protokoll</string>
     <string name="agent_models">Agentmodeller</string>
     <string name="available_models">Tilgjengelige modeller</string>
@@ -277,6 +276,7 @@
     <string name="copilot_no_scene">Ingen chat valgt</string>
     <string name="copilot_no_location">Ingen aktiv plassering</string>
     <string name="copilot_replying">Copilot svarer…</string>
+    <string name="ensemble_reading_animation">Leseanimasjon i gruppemodus</string>
     <string name="room_reading_speed">Lesehastighet</string>
     <string name="room_reading_sample">Lysene på stasjonen blafrer mens et stille tog kommer inn.</string>
     <string name="copilot_selecting_chat">Copilot velger en chat…</string>

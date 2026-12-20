@@ -47,6 +47,7 @@ _このプレイでのエージェントの応答とプラグインは、Android
 - **Android ARM64** は `MiniRP.apk` をダウンロードしてください。初回起動時に案内に従ってプロバイダーを追加し、既定のモデルを選びます。既存の版には上書きインストールできます。
 - **Windows x64:** MSI でインストールし、スタートメニューから MiniRP を開きます。既定のワークスペースは `%LOCALAPPDATA%\MiniRP` です。
 - **Linux x86-64** は Debian または Ubuntu で `sudo apt install ./minirp_<版本>_amd64.deb`、RPM 系では `sudo dnf install ./minirp-<版本>-1.x86_64.rpm` を実行します。デスクトップのワークスペースは `$XDG_DATA_HOME/minirp` を使い、既定値は `~/.local/share/minirp` です。
+- **macOS ARM64** はソースから `MiniRP.app` をビルドできます。既定のワークスペースは `~/Library/Application Support/MiniRP` です。[macOS でのビルドと実行](docs/i18n/ja/project/macos.md)をご覧ください。
 
 デスクトップ版には既存のワークスペースのパスを指定でき、以前の会話、プリセット、モデル設定を引き継げます。旧 ZIP と TAR.GZ は展開して実行できます。従来の `MINICHAT_*` 設定キーも読み取れます。新しい設定では `MINIRP_*` を使います。
 
@@ -72,7 +73,7 @@ _このプレイでのエージェントの応答とプラグインは、Android
 
 各エージェントは `AgentSession` のストリーミングイベント、ツールループ、キャンセル、コンテキスト圧縮、記憶ツールを共用します。UI の展開と折りたたみは表示のみを変え、モデルの思考設定には影響しません。
 
-ChatAgent、PresetAgent、PluginAgent は `Workspace` スキルで x86-64 Alpine コマンドを実行し、Asset とゲストファイル間でデータを転送できます。同じプリセットの PresetAgent と PluginAgent は Asset URL とコンテナ作業ディレクトリを共有します。Android と Windows x64 はランタイムとイメージを同梱し、作業ディレクトリは分岐やセーブとともに移行します。ビルド前に共通の[エージェントコンテナイメージと両端のランタイム](docs/i18n/ja/project/agent-container.md)を準備してください。
+ChatAgent、PresetAgent、PluginAgent は `Workspace` スキルで ARM64 Alpine 3.25 コマンドを実行し、Asset とゲストファイル間でデータを転送できます。同じプリセットの PresetAgent と PluginAgent は Asset URL とコンテナ作業ディレクトリを共有します。Android と Windows x64 はランタイムとイメージを同梱し、作業ディレクトリは分岐やセーブとともに移行します。ビルド前に共通の[エージェントコンテナイメージと各プラットフォームのランタイム](docs/i18n/ja/project/agent-container.md)を準備してください。
 
 各エージェントは `FFprobe` と `FFmpeg` を個別に有効化し、メディアのメタデータ読み取り、変換、切り抜きができます。両スキルはホストで実行し、セッションの Asset を直接交換します。[ホストのメディアスキル](docs/i18n/ja/project/agent-container.md#topic-2)
 
@@ -128,7 +129,7 @@ sh eng/build-desktop.sh
 
 Windows と Linux のどちらも `MINIRP_WEB_PREBUILT` でビルド済み静的リソースのディレクトリを指定できます。WebUI の `index.html` とデスクトップ OpenUI の `openui/index.html` を含めてください。
 
-Linux ARM64 の出力は `linux-arm64` です。準備済み Alpine Room イメージと Linux 用スタンドアロン curl を収録します。別の場所は `MINIRP_CONTAINER_IMAGE`、`MINIRP_QEMU_RUNTIME`、`MINIRP_CURL_RUNTIME` で指定します。Linux はシステムの `qemu-system-x86_64` も使用できます。イメージと curl の準備は[エージェントコンテナ](docs/i18n/ja/project/agent-container.md)を参照してください。
+Linux ARM64 の出力は `linux-arm64` です。準備済み Alpine Room イメージと Linux 用スタンドアロン curl を収録します。別の場所は `MINIRP_CONTAINER_IMAGE`、`MINIRP_QEMU_RUNTIME`、`MINIRP_CURL_RUNTIME` で指定します。Linux はシステムの `qemu-system-aarch64` も使用できます。イメージと curl の準備は[エージェントコンテナ](docs/i18n/ja/project/agent-container.md)を参照してください。
 
 WebUI ウィンドウと BrowserAgent は検証済みのブラウザーバイナリを共有しますが、各ウィンドウと取得タスクのプロファイル、Cookie、キャッシュは独立します。Windows は WebView2 Evergreen、システムの Chrome、Edge の順、Linux は Playwright Chromium の完全版、システムの Chromium、Chrome、Edge の順に試し、起動可能な Snap Chromium にも対応します。headless shell 単体ではアプリウィンドウを開けません。Linux は一般ユーザーで実行し、ブラウザーのサンドボックスを有効にしてください。
 
@@ -152,7 +153,7 @@ pwsh -File eng/build-android.ps1 -Install
 
 出力は `artifacts/MiniRP.apk` です。Android Studio で `apps/android` を開く場合は、先に `eng/build-native.ps1 -Runtime linux-bionic-arm64` でネイティブライブラリを生成してください。
 
-Android の世界・プリセットの会話は全画面です。会話はストリーミング Markdown、折りたためるトレース、添付を表示し、検索トレースは字下げします。分岐対応のユーザーメッセージを長押しすると送信前の世界とエージェントの状態で新しい会話を作れます。履歴スナップショットのない旧メッセージは分岐できません。通常のルームと群像劇のルームのタイトルは EnvAgent が世界 Library で更新します。チャット設定から編集や再生成ができます。タイトル用モデルを選択していない場合は EnvAgent のモデルを使います。
+Android の世界・プリセットの会話は全画面です。会話はストリーミング Markdown、折りたためるトレース、添付を表示し、検索トレースは字下げします。分岐対応のユーザーメッセージを長押しすると送信前の世界とエージェントの状態で新しい会話を作れます。履歴スナップショットのない旧メッセージは分岐できません。通常のルームと群像劇のルームのタイトルは EnvAgent が世界 Library で更新します。タイトルのない通常のルームは最初の会話ターンが完了すると EnvAgent が命名します。世界の会話で EnvAgent にタイトル変更を依頼するか、チャット設定で手動で変更できます。
 
 プリセットは ChatAgent に非表示の導入メッセージを設定できます。その場合ホームに「新しい会話」ボタンが表示され、作成後に ChatAgent が歓迎の言葉を生成します。[新しい会話の導入を設定する](docs/i18n/ja/presets/workflows.md#topic-2)を参照してください。
 
@@ -160,7 +161,7 @@ ChatAgent は必要時に `OpenUI` スキルで Markdown にストリーミン�
 
 Android の初回起動時は案内に従ってプロバイダーを追加し、モデル一覧を取得して既定のモデルを選びます。「よくわからない」を押すとモデルサービスや Web 検索・取得について助手に相談するプロンプトをコピーできます。地域で利用可能なサービス、サブスクリプションと API の料金、公式手順に沿った設定を尋ねられます。
 
-「プロバイダー」で名前、プロトコル、アドレス、API キーを設定します。「モデル」で一覧を取得し、よく使うモデルを保存して各エージェントとタイトル用に割り当てます。会話入力欄の下から該当エージェントのモデルを切り替えられます。設定は DataStore、鍵は Android Keystore の AES-GCM で暗号化して保存します。ファイル選択画面では、種類を問わず通常のファイルを添付できます。エージェントは Asset URL からファイルにアクセスします。画像、音声、PDF、動画をメディアとしてモデルに直接渡せるかどうかは、プロトコルとモデルによります。会話ドロワーは Paging 3 でプリセット別に読み込み、既定でチャット一覧を開き、プリセット一覧を閉じます。
+「プロバイダー」で名前、プロトコル、アドレス、API キーを設定します。「モデル」で一覧を取得し、よく使うモデルを保存して各エージェントに割り当てます。会話入力欄の下から該当エージェントのモデルを切り替えられます。設定は DataStore、鍵は Android Keystore の AES-GCM で暗号化して保存します。ファイル選択画面では、種類を問わず通常のファイルを添付できます。エージェントは Asset URL からファイルにアクセスします。画像、音声、PDF、動画をメディアとしてモデルに直接渡せるかどうかは、プロトコルとモデルによります。会話ドロワーは Paging 3 でプリセット別に読み込み、既定でチャット一覧を開き、プリセット一覧を閉じます。
 
 Android は文字列リソースを使い、AGP が言語一覧を自動生成します。システムでアプリごとの言語を設定でき、旧版は AppCompat で対応します。RTL では方向を持つアイコンが反転します。画面のアイコンには Google Fonts Material Symbols の公式サブセットを使います。アプリアイコンの原画とプラットフォーム別の書き出しに使う素材は `assets/branding` にあります。
 
@@ -263,7 +264,7 @@ Android とデスクトップは共通の署名済み `.plugin` パッケージ�
 
 [プロジェクト構成](docs/i18n/ja/project/README.md)に HarnessCore、デスクトップ、Android、テスト、SDK、ビルドの入口を掲載しています。
 
-NativeAOT コアは `LibraryImport` で P/Invoke を生成し、JSON はソースジェネレーター、SSE は .NET 標準のパーサーを使用します。C ABI は `mc_create`、`mc_dispatch`、`mc_poll`、`mc_release`、`mc_destroy` でセッションとイベントを管理し、`mc_binary_take` と `mc_binary_write` で生バイトを転送します。
+NativeAOT コアは `LibraryImport` で P/Invoke を生成し、JSON はソースジェネレーター、SSE は .NET 標準のパーサーを使用します。C ABI は `mc_create`、`mc_dispatch`、`mc_poll`、`mc_release`、`mc_destroy` でセッションとイベントを管理し、`mc_binary_take` と `mc_binary_write` で生バイトを転送します。 イベント通知に対応するホストは、読み取りスレッドで `mc_wait_for_events` によりイベントを待ち、コアを破棄する前に `mc_stop_waiting_for_events` で待機を終了できます。Run 単位の Code Mode VM プロトコルを実装するホストは `mc_enable_code_mode_run_vm` でその機能を登録できます。
 
 ```powershell
 dotnet run --project tests/MiniRP.Core.Tests

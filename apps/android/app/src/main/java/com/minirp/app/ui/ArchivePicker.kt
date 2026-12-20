@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -122,22 +121,11 @@ internal fun ExportProgressDialog(progress: Int?) {
         visible = true
     }
     if (!visible) return
-    AlertDialog(
-        onDismissRequest = { visible = false },
-        title = { Text(stringResource(R.string.export_archive)) },
-        text = {
-            Column {
-                if (percent < 0) {
-                    LinearProgressIndicator()
-                } else {
-                    val label = java.text.NumberFormat.getPercentInstance().format(percent / 100.0)
-                    Text(label)
-                    LinearProgressIndicator(progress = { percent / 100f })
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { visible = false }) { Text(stringResource(R.string.close)) }
-        },
-    )
+    LoadingDialog(actionLabel = stringResource(R.string.close), onAction = { visible = false },
+        dismissOnClickOutside = true) {
+        LoadingStatus(
+            stringResource(R.string.export_archive),
+            progress = percent.takeIf { it >= 0 }?.let { it / 100f },
+        )
+    }
 }

@@ -463,15 +463,15 @@ public sealed class ProviderTests
             var database = Path.Combine(directory.FullName, "session.sqlite");
             var branch = Path.Combine(directory.FullName, "branch.sqlite");
             var model = fixture.Bind(provider);
-            using (var session = TestAgentSession.Open("title", database, model, _ => { }))
+            using (var session = TestAgentSession.Open("model-help", database, model, _ => { }))
             {
                 await session.Run("Fixture", "One", default);
                 await session.Run("Fixture", "Two", default);
                 session.Db.SnapshotSession(branch);
             }
-            using (var session = TestAgentSession.Open("title", database, model, _ => { }))
+            using (var session = TestAgentSession.Open("model-help", database, model, _ => { }))
                 await session.Run("Fixture", "Three", default);
-            using (var session = TestAgentSession.Open("title", branch, model, _ => { }))
+            using (var session = TestAgentSession.Open("model-help", branch, model, _ => { }))
                 await session.Run("Fixture", "Branch", default);
         }
         finally { directory.Delete(recursive: true); }
@@ -641,7 +641,7 @@ public sealed class ProviderTests
         {
             ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject { ["content"] = expected } })
         }), splitBytes: true);
-        using var session = TestAgentSession.Open("title", ":memory:", model, _ => { });
+        using var session = TestAgentSession.Open("model-help", ":memory:", model, _ => { });
         var result = await session.Run("Provider fixture", "test", CancellationToken.None);
         Assert.AreEqual(expected, result.GetString("content"));
     }
@@ -793,7 +793,7 @@ public sealed class ProviderTests
                 completed;
         });
         var trace = new StringBuilder();
-        using var session = TestAgentSession.Open("title", ":memory:", model, item =>
+        using var session = TestAgentSession.Open("model-help", ":memory:", model, item =>
         {
             if (item.GetString("type") == "reasoning") trace.Append(item.GetString("text"));
         });

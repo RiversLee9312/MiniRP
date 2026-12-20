@@ -6,7 +6,9 @@ namespace MiniRP.Core.Tests;
 public sealed class AgentPathTests
 {
     [TestMethod]
-    public async Task DraftPathsInspectAndRenameOnlyWithinTheirOwner()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task DraftPathsInspectAndRenameOnlyWithinTheirOwner(bool legacyWorker)
     {
         var folder = Directory.CreateTempSubdirectory();
         try
@@ -18,12 +20,17 @@ public sealed class AgentPathTests
             var preset = WorkspaceIds.New();
             using var db = new MemoryDb(Path.Combine(root, "drafts.sqlite"));
             var assets = new AgentAssets(runtime, db, Path.Combine(root, "attachments"), () => new() { ["preset"] = preset, ["agent"] = "plugin" });
-            var id = WorkspaceIds.New();
+            var id = legacyWorker ? JsonValues.NewId() : WorkspaceIds.New();
             using var draft = assets.BindProject(Path.Combine(root, id), id, preset, "Fixture");
             var container = await draft.Execute("getContainer", new(), default);
+            var containerUrl = SkillUrlValue.Read(GuestResourceUrls.WriteResult("storage.getContainer", container), "container");
+            Assert.IsTrue(WorkspaceIds.IsValid(PluginUrls.Route(containerUrl, "containers")));
+            if (!legacyWorker) Assert.AreEqual("minirp://containers/" + id, containerUrl);
             var rootPath = await draft.Execute("getDirectory", new() { ["container"] = container!.DeepClone(), ["path"] = "" }, default);
+            Assert.AreEqual(JsonValues.GetText(rootPath), SkillUrlValue.Read(GuestResourceUrls.WriteResult("containerFS.directory", rootPath), "path"));
             Assert.AreEqual("directory", (await draft.Execute("stat", new() { ["file"] = rootPath }, default)).GetString("kind"));
             var file = await draft.Execute("getFile", new() { ["container"] = container.DeepClone(), ["path"] = "src/first.ts", ["create"] = true }, default);
+            Assert.AreEqual(JsonValues.GetText(file), SkillUrlValue.Read(GuestResourceUrls.WriteResult("containerFS.file", file), "path"));
             var parent = await draft.Execute("getDirectory", new() { ["container"] = container.DeepClone(), ["path"] = "src" }, default);
             Assert.AreEqual("directory", (await draft.Execute("stat", new() { ["file"] = parent }, default)).GetString("kind"));
             var opened = await draft.Execute("open", new() { ["file"] = file!.DeepClone() }, default);

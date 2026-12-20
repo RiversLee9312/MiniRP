@@ -131,7 +131,6 @@
     <string name="reset">Redefinir</string>
     <string name="search_agent">Pesquisar</string>
     <string name="fetch_agent">Subagente de navegação</string>
-    <string name="title_model">Geração de títulos</string>
     <string name="model_help_title">O que é isto?</string>
     <string name="model_help_intro">Pergunte sobre qualquer configuração de modelo. Este chat é temporário.</string>
     <string name="model_help_no_model">Escolha um modelo de chat padrão para fazer perguntas.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Ramificação anterior</string>
     <string name="next_branch">Próxima ramificação</string>
     <string name="branch_position">Ramificação %1$d de %2$d</string>
+    <string name="branch_title">Ramificação de %1$s</string>
     <string name="branch_chat">Criar ramificação a partir daqui</string>
-    <string name="generate_title">Gerar título</string>
     <string name="protocol">Protocolo</string>
     <string name="agent_models">Modelos do agente</string>
     <string name="available_models">Modelos disponíveis</string>
@@ -279,6 +278,7 @@
     <string name="copilot_no_scene">Nenhuma conversa selecionada</string>
     <string name="copilot_no_location">Nenhum local ativo</string>
     <string name="copilot_replying">O Copilot está respondendo…</string>
+    <string name="ensemble_reading_animation">Animação de leitura no modo de grupo</string>
     <string name="room_reading_speed">Velocidade de leitura</string>
     <string name="room_reading_sample">As luzes da estação piscam enquanto um trem silencioso chega.</string>
     <string name="copilot_selecting_chat">O Copilot está escolhendo um chat…</string>

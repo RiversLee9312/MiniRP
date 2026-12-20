@@ -1,4 +1,4 @@
-param([switch]$Install, [switch]$Optimized, [string]$Device, [string]$ContainerRuntime, [string]$ContainerImage, [string]$CurlRuntime, [string]$FfmpegRuntime)
+param([switch]$Install, [switch]$Optimized, [string]$Device, [string]$CurlRuntime, [string]$FfmpegRuntime, [string]$ProotRuntime, [string]$LayerfsRuntime)
 $ErrorActionPreference = 'Stop'
 $workspace = Split-Path -Parent $PSScriptRoot
 $stage = $env:MINIRP_MANAGED_BUILD_STAGE
@@ -22,17 +22,22 @@ if (!$stage) {
     if ($LASTEXITCODE -ne 0) { throw 'Android packaging stopped. See the preceding error.' }
     return
 }
+$proot = if ($ProotRuntime) { (Resolve-Path -LiteralPath $ProotRuntime).Path }
+    else { Join-Path $workspace 'artifacts/proot-runtime/android' }
+if (!(Test-Path -LiteralPath (Join-Path $proot 'ARM64_PROOT') -PathType Leaf)) {
+    throw 'Build or select the verified Android ARM64 PRoot runtime first.'
+}
+$layerfs = if ($LayerfsRuntime) { (Resolve-Path -LiteralPath $LayerfsRuntime).Path }
+    else { Join-Path $workspace 'artifacts/layerfs-runtime/android-package' }
+if (!(Test-Path -LiteralPath (Join-Path $layerfs 'ARM64_LAYERFS') -PathType Leaf)) {
+    throw 'Build or select the verified Android ARM64 LayerFS runtime first.'
+}
 & (Join-Path $PSScriptRoot 'build-native.ps1') -Runtime linux-bionic-arm64 `
     -ArtifactsPath (Join-Path $stage 'dotnet') -OutputDirectory (Join-Path $stage 'native')
 if (!$env:ANDROID_HOME) {
     $env:ANDROID_HOME = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 }
-$container = if ($ContainerRuntime) { (Resolve-Path -LiteralPath $ContainerRuntime).Path }
-    elseif (Test-Path (Join-Path $workspace 'artifacts/container-runtime/android/jniLibs/arm64-v8a/libminirp_qemu.so')) {
-        Join-Path $workspace 'artifacts/container-runtime/android'
-    }
-$options = @(if ($container) { "-Pminirp.containerRuntime=$container" })
-if ($ContainerImage) { $options = @($options) + "-Pminirp.containerImage=$((Resolve-Path -LiteralPath $ContainerImage).Path)" }
+$options = @("-Pminirp.prootRuntime=$proot", "-Pminirp.layerfsRuntime=$layerfs")
 if ($CurlRuntime) { $options = @($options) + "-Pminirp.curlRuntime=$((Resolve-Path -LiteralPath $CurlRuntime).Path)" }
 if ($FfmpegRuntime) { $options = @($options) + "-Pminirp.ffmpegRuntime=$((Resolve-Path -LiteralPath $FfmpegRuntime).Path)" }
 if ($Optimized) { $options = @($options) + '-Pminirp.optimizeDebug=true' }

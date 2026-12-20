@@ -56,8 +56,14 @@ public sealed partial class AgentSession
                 var definitions = enabled.ModelDefinitions();
                 var (messages, estimatedInput) = await context.PreparePrompt(system, enabled, definitions, firstRequest);
 
-                var (message, networkError) = await context.ReceiveReply(messages, enabled, definitions, estimatedInput,
+                var modelWait = LabTrace.Begin();
+                var receive = context.ReceiveReply(messages, enabled, definitions, estimatedInput,
                     recovering: retry.Recovering);
+                if (!receive.IsCompleted && definitions.Any(definition =>
+                    definition.GetObject("function").GetString("name") == CodeMode.Name))
+                    run.WarmCodeVm(context.Model.Port, enabled, ct);
+                var (message, networkError) = await receive;
+                LabTrace.Record("core.model_wait", modelWait);
                 if (networkError is not null)
                 {
                     // An unfinished model response has no executed tools. Replay from the same

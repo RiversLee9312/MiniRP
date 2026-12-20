@@ -131,7 +131,6 @@
     <string name="reset">リセット</string>
     <string name="search_agent">検索</string>
     <string name="fetch_agent">ブラウザーサブエージェント</string>
-    <string name="title_model">タイトル生成</string>
     <string name="model_help_title">これは何？</string>
     <string name="model_help_intro">モデル設定について質問できます。このチャットは一時的なものです。</string>
     <string name="model_help_no_model">質問するには既定のチャットモデルを選んでください。</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">前の分岐</string>
     <string name="next_branch">次の分岐</string>
     <string name="branch_position">全 %2$d 件中 %1$d 件目の分岐</string>
+    <string name="branch_title">%1$sからの分岐</string>
     <string name="branch_chat">ここから分岐</string>
-    <string name="generate_title">タイトルを生成</string>
     <string name="protocol">プロトコル</string>
     <string name="agent_models">エージェントモデル</string>
     <string name="available_models">利用可能なモデル</string>
@@ -275,6 +274,7 @@
     <string name="copilot_no_scene">チャットが選択されていません</string>
     <string name="copilot_no_location">滞在先はありません</string>
     <string name="copilot_replying">Copilot が応答中…</string>
+    <string name="ensemble_reading_animation">群像モードの読書アニメーション</string>
     <string name="room_reading_speed">読む速さ</string>
     <string name="room_reading_sample">静かな列車がホームに入ると、駅の照明がちらつく。</string>
     <string name="copilot_selecting_chat">Copilotがチャットを選んでいます…</string>

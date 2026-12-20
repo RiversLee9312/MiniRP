@@ -10,6 +10,11 @@ internal static class SessionNotifications
 
     internal static JsonObject SystemMessage(string id, string text) => new() { ["role"] = "system", ["content"] = text, ["_inbox_id"] = id };
 
+    internal static string ConversationStartedId(string room) => "room-conversation-started-" + room;
+
+    internal static bool Knows(MemoryDb db, string id) =>
+        db.Get(NotificationPrefix + id) is not null || db.Get("_inbox/" + id) is not null;
+
     internal static void Migrate(MemoryDb db)
     {
         foreach (var row in db.Query("SELECT key,content FROM entries WHERE key GLOB ? OR key GLOB ? ORDER BY rowid",

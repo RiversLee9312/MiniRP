@@ -131,7 +131,6 @@
     <string name="reset">Nollaa</string>
     <string name="search_agent">Haku</string>
     <string name="fetch_agent">Selaimen aliagentti</string>
-    <string name="title_model">Otsikoiden luonti</string>
     <string name="model_help_title">Mikä tämä on?</string>
     <string name="model_help_intro">Kysy mallien asetuksista. Tämä keskustelu on väliaikainen.</string>
     <string name="model_help_no_model">Valitse oletuskeskustelumalli, jotta voit esittää kysymyksiä.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Edellinen haara</string>
     <string name="next_branch">Seuraava haara</string>
     <string name="branch_position">Haara %1$d/%2$d</string>
+    <string name="branch_title">Haara kohteesta %1$s</string>
     <string name="branch_chat">Tee tästä haarautuma</string>
-    <string name="generate_title">Luo otsikko</string>
     <string name="protocol">Protokolla</string>
     <string name="agent_models">Agentin mallit</string>
     <string name="available_models">Saatavilla olevat mallit</string>
@@ -277,6 +276,7 @@
     <string name="copilot_no_scene">Ei valittua keskustelua</string>
     <string name="copilot_no_location">Ei aktiivista sijaintia</string>
     <string name="copilot_replying">Copilot vastaa…</string>
+    <string name="ensemble_reading_animation">Lukuanimaatio ryhmätilassa</string>
     <string name="room_reading_speed">Lukunopeus</string>
     <string name="room_reading_sample">Aseman valot välkkyvät, kun hiljainen juna saapuu.</string>
     <string name="copilot_selecting_chat">Copilot valitsee keskustelua…</string>

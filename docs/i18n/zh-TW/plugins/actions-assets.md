@@ -135,10 +135,11 @@ globalThis.handlers = {
 | API | 參數與結果 |
 | --- | --- |
 | `api.Assets.url(id)` | 同步生成本包資源的 URL。ID 語法無效時拋錯。 |
-| `api.Assets.open(url, options?)` | 返回 `{mimeType, length, body}`。長度未知為 `null`，`body` 為 WHATWG 可讀位元組流。支援預設 reader、BYOB reader、非同步迭代和取消。呼叫方負責消費、釋放或取消。 |
+| `api.Assets.openRead(url, options?)` | 返回 `{name, mimeType, length, body, close}`。長度未知為 `null`，`body` 為 WHATWG 可讀位元組流。支援預設 reader、BYOB reader、非同步迭代和取消。呼叫方負責消費、釋放或取消。 |
+| `api.Assets.openWrite(url)` | 返回標準 `WritableStream<Uint8Array>`，關閉時提交原子取代，取消時放棄變更。支援 writer、pipeTo 和 await using。 |
 | `api.Assets.read(url, options?)` | 返回 `{mimeType, bytes:Uint8Array}`。適合小資源，最多讀 8 MiB。更大資源用 `open`。 |
 
-智能體可把已獲授權的 Asset URL 傳給技能工具。對於這種呼叫，`api.Assets.open` 和 `api.Assets.read` 可開啟本次參數中傳入的資源，包括工作區附件和來自其他工具的資源。宿主在開啟時複查原始授權。智能體工具傳遞方式見 [技能文件](skills-settings.md)。
+智能體可把已獲授權的 Asset URL 傳給技能工具。對於這種呼叫，`api.Assets.openRead` 和 `api.Assets.read` 可開啟本次參數中傳入的資源，包括工作區附件和來自其他工具的資源。宿主在開啟時複查原始授權。智能體工具傳遞方式見 [技能文件](skills-settings.md)。
 
 智能體可在 Markdown 回答裡連結到已獲授權的 Asset，點選後開啟系統儲存視窗。OpenUI 的 `Link` 支援相同的下載方式，`Image` 可以載入 PNG、JPEG、GIF、WebP、AVIF 等柵格圖片。讀取範圍限定在對應的回覆或卡片。會話自建檔案和已分享的檔案版本隨 Room 或存檔匯出。
 
@@ -221,7 +222,7 @@ return await installBackgroundFile({type:"asset", href:"REPLACE_WITH_ATTACHMENT_
 | `api.Curl.run` | `http` | 每次請求僅允許一個已宣告的 HTTP(S) 來源。禁止自動重新導向、代理和本機路徑。憑證請使用 Secrets。 |
 | `api.Picker.media` | `picker` | `{type?}`，型別 `image`、`video` 或 `both`。Android 使用系統 Photo Picker。 |
 | `api.Picker.file` | `picker` | `{mimeTypes?}`，支援具體 MIME 或通配型別。Android 使用系統文件選擇器，桌面互動模式使用檔案選擇器。 |
-| `api.Attachments.open` | 目前呼叫的檔案授權 | `{id}` → 和 `api.Assets.open` 相同的流結構。使用者選擇或附件處理事件授權的檔案才能開啟。附件流的 MIME 中繼資料以 picker 或附件事件給出的型別為準。 |
+| `api.Attachments.open` | 目前呼叫的檔案授權 | `{id}` → 和 `api.Assets.openRead` 相同的流結構。使用者選擇或附件處理事件授權的檔案才能開啟。附件流的 MIME 中繼資料以 picker 或附件事件給出的型別為準。 |
 
 Picker 返回 `{files:[{id,name,mime}]}`。使用者取消時 `files` 為空。檔案 ID 是宿主引用，只能在拿到相應授權的呼叫裡開啟。
 

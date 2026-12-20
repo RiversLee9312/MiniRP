@@ -15,6 +15,10 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 - 插件在自己的服务方法中使用宿主传入的 `api`。通过 `await api.Skills.list()` 获取授权列表，再用条目的 `url` 调用 `await api.Skills.open(url)`。插件没有激活步骤。宿主在实际调用时复核权限。两端都可用 `inspect(url)` 查询只读成员记录。Action 包含参数和返回类型，Hook 包含状态类型和地址。实际读值时，从已绑定的服务 Stub 上取得只读字段，再调用 `current()`、`next()` 或 Flow 适配器。共用文档库时，宿主只提供当前调用方有权读取的成员记录。
 - Harness 和内置插件也必须通过所属 Skill 注册并绑定公开 Action 和 Hook。发现、文档、绑定、派发和订阅使用同一份已注册的契约。宿主快捷入口只能指向同一个绑定，禁止用内部地址、手写派发或额外授权绕过它。参见[基础概念](foundations.md#在插件里发现并使用)。
 
+名称唯一的直接属性（例如 `api.Ripgrep`）与 `await api.Skills.open("Ripgrep")` 或通过 SkillURL 打开时指向同一个 Stub。对于具有服务的 Skill，`api.Actions.stub(service)` 也返回该 Stub。短名称重复时使用完整 SkillURL。
+
+反射记录的 `kind` 说明成员的实际调用形式。普通 RPC Action 返回 Promise，流式 Action 返回 AsyncIterable，声明为 StateFlow 或 SharedFlow 的成员遵循对应 Flow 契约。`Actions.stub` 等纯本地 SDK 辅助方法是同步成员。SDK 将依赖角色、激活状态、提供商或权限的能力声明为可选项，使用前通过 `Skills.open`、`Skills.inspect` 或成员存在检查确认。`Workspace.watchShell()` 返回 AsyncIterable，仍可经 `Communications.subscribeFlow` 订阅已授权的后台作业。
+
 ### 导出与说明
 
 <a id="skill-description"></a>

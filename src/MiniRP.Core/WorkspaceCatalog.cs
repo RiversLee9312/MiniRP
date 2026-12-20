@@ -17,6 +17,10 @@ internal sealed partial class WorkspaceCatalog : IDisposable
         db.Execute("CREATE INDEX IF NOT EXISTS chat_order ON chats(preset,updated DESC,id)");
         if (!db.Query("PRAGMA table_info(chats)").Any(column => column["name"] == "avatar"))
             db.Execute("ALTER TABLE chats ADD COLUMN avatar TEXT NOT NULL DEFAULT ''");
+        if (!db.Query("PRAGMA table_info(chats)").Any(column => column["name"] == "untitled_branch"))
+            db.Execute("ALTER TABLE chats ADD COLUMN untitled_branch INTEGER NOT NULL DEFAULT 0");
+        if (!db.Query("PRAGMA table_info(chats)").Any(column => column["name"] == "ensemble"))
+            db.Execute("ALTER TABLE chats ADD COLUMN ensemble INTEGER NOT NULL DEFAULT 0");
         InitializeRetries();
         foreach (var preset in workspace.PresetEntries())
         {
@@ -28,15 +32,25 @@ internal sealed partial class WorkspaceCatalog : IDisposable
     {
         lock (indexGate)
         {
-            if (db.Get("indexed/" + preset) is not null)
+            var marker = "indexed/room-titles-v3/" + preset;
+            if (db.Get(marker) is not null)
             {
                 return;
             }
+            var unseen = db.Query("SELECT id FROM chats WHERE preset=?", preset)
+                .Select(row => row["id"]).ToHashSet(StringComparer.Ordinal);
             foreach (var chat in source.ChatEntries(preset))
             {
-                db.Execute("INSERT OR IGNORE INTO chats(preset,id,name,updated,avatar) VALUES(?,?,?,?,?)", preset, chat.GetString("id"), chat.GetString("name"), chat.GetString("updated_at"), EncodeAvatar(chat["avatar"]));
+                unseen.Remove(chat.GetString("id"));
+                db.Execute("INSERT INTO chats(preset,id,name,updated,avatar,untitled_branch,ensemble) VALUES(?,?,?,?,?,?,?) ON CONFLICT(preset,id) DO UPDATE SET name=excluded.name,untitled_branch=excluded.untitled_branch,ensemble=excluded.ensemble",
+                    preset, chat.GetString("id"), chat.GetString("name"), chat.GetString("updated_at"), EncodeAvatar(chat["avatar"]),
+                    chat.GetBoolean("untitled_branch") ? 1 : 0, chat.GetBoolean("ensemble") ? 1 : 0);
             }
-            db.Write("indexed/" + preset, "1", internalWrite: true);
+            // An unreadable or missing room cannot establish a trusted name.
+            // Keep its index identity and retry discovery if the room is restored.
+            foreach (var id in unseen)
+                db.Execute("UPDATE chats SET name='',untitled_branch=0 WHERE preset=? AND id=?", preset, id);
+            if (unseen.Count == 0) db.Write(marker, "1", internalWrite: true);
         }
     }
 
@@ -48,11 +62,11 @@ internal sealed partial class WorkspaceCatalog : IDisposable
             db.Execute("INSERT INTO presets VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name", id, name);
     }
 
-    public void Chat(string preset, string id, string name, string updated, JsonObject? avatar = null)
+    public void Chat(string preset, string id, string name, string updated, JsonObject? avatar = null, bool untitledBranch = false, bool ensemble = false)
     {
         lock (indexGate)
-            db.Execute("INSERT INTO chats(preset,id,name,updated,avatar) VALUES(?,?,?,?,?) ON CONFLICT(preset,id) DO UPDATE SET name=excluded.name,updated=excluded.updated,avatar=excluded.avatar",
-                preset, id, name, updated, EncodeAvatar(avatar));
+            db.Execute("INSERT INTO chats(preset,id,name,updated,avatar,untitled_branch,ensemble) VALUES(?,?,?,?,?,?,?) ON CONFLICT(preset,id) DO UPDATE SET name=excluded.name,updated=excluded.updated,avatar=excluded.avatar,untitled_branch=excluded.untitled_branch,ensemble=excluded.ensemble",
+                preset, id, name, updated, EncodeAvatar(avatar), untitledBranch ? 1 : 0, ensemble ? 1 : 0);
     }
 
     private static string EncodeAvatar(JsonNode? avatar) => avatar is null ? "" : JsonValues.Serialize(avatar);
@@ -139,22 +153,22 @@ internal sealed partial class WorkspaceCatalog : IDisposable
         {
             var rooms = preset.Length > 0;
             var entries = rooms
-                ? "SELECT id,name,updated FROM chats WHERE preset=?"
-                : "SELECT id,name,'' AS updated FROM presets WHERE ?=''";
+                ? "SELECT id,name,updated,untitled_branch,ensemble FROM chats WHERE preset=?"
+                : "SELECT id,name,'' AS updated,0 AS untitled_branch,0 AS ensemble FROM presets WHERE ?=''";
             var order = rooms ? "latest DESC,id" : "name COLLATE NOCASE,id";
             var rows = db.Query($"""
                 WITH RECURSIVE entries AS ({entries}), {RetryFamilies},
                 ranked AS (
-                    SELECT id,name,MAX(updated) OVER (PARTITION BY COALESCE(family,id)) AS latest,
+                    SELECT id,name,untitled_branch,ensemble,MAX(updated) OVER (PARTITION BY COALESCE(family,id)) AS latest,
                     ROW_NUMBER() OVER (PARTITION BY COALESCE(family,id)
                         ORDER BY (id=?) DESC,visits.opened DESC,visits.retry_order DESC,updated DESC,id) AS rank
                     FROM entries LEFT JOIN families ON entries.id=families.owner LEFT JOIN visits ON entries.id=visits.owner
                 )
-                SELECT id,name FROM ranked WHERE rank=1 ORDER BY {order} LIMIT ? OFFSET ?
+                SELECT id,name,untitled_branch,ensemble FROM ranked WHERE rank=1 ORDER BY {order} LIMIT ? OFFSET ?
                 """, preset, preset, preset, preset, preset, preset, selected, limit, offset);
             return new JsonArray(rows.Select(row => (JsonNode?)new JsonObject
             {
-                ["id"] = row["id"], ["name"] = row["name"]
+                ["id"] = row["id"], ["name"] = row["name"], ["untitled_branch"] = row["untitled_branch"] == "1", ["ensemble"] = row["ensemble"] == "1"
             }).ToArray());
         }
     }

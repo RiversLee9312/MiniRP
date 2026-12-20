@@ -3,7 +3,7 @@ using AssetContent = MiniRP.Core.PluginRuntime.AssetContent;
 
 namespace MiniRP.Core;
 
-internal sealed class AssetReaders(TimeProvider clock) : IAsyncDisposable
+internal sealed class AssetReaders : IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly Dictionary<string, Reader> readers = new(StringComparer.Ordinal);
@@ -19,19 +19,8 @@ internal sealed class AssetReaders(TimeProvider clock) : IAsyncDisposable
             var id = JsonValues.NewId();
             var reader = new Reader(content);
             readers.Add(id, reader);
-            _ = Expire(id, reader.Token);
             return new() { ["handle"] = id, ["mimeType"] = content.MimeType, ["length"] = content.Length, ["name"] = content.Name };
         }
-    }
-
-    private async Task Expire(string id, CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromMinutes(5), clock, token);
-            await Close(id);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     public async Task<byte[]?> Pull(string id, CancellationToken ct)
@@ -93,7 +82,6 @@ internal sealed class AssetReaders(TimeProvider clock) : IAsyncDisposable
         private bool disposed;
         public string Generation => content.Generation;
         public AssetContent Content => content;
-        public CancellationToken Token => lifetime.Token;
 
         public async Task<byte[]?> Pull(CancellationToken token)
         {

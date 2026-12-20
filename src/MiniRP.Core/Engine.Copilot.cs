@@ -90,7 +90,6 @@ public sealed partial class Engine
             session.ModelRequestStarting = StartResponse;
             session.Inbox = new TurnInbox(Room, "copilot", _ => null, keepOpen: true,
                 acceptsSteer: input => input.GetString("_room_chat") is not { Length: > 0 } chat || CanRead(chat));
-            session.ConfigureWorldMode(world.AgenticSearch);
             searchSession = engine.agentSessions.Open(AgentTemplate.BuiltIn("search"), SessionFiles.Conversation(world.ChatRoot, "copilot-search"),
                 () => Volatile.Read(ref engine.routing).For("search"), () => Context("copilot-search"),
                 RecordCopilotTrace, canReadChat: CanRead, conversationWorkspace: world);
@@ -309,6 +308,12 @@ public sealed partial class Engine
         {
             lock (world.RoomGate)
                 if (!closed && Scene == chat) EmitState();
+        }
+
+        public void RefreshReadingAnimation()
+        {
+            lock (world.RoomGate)
+                if (!closed) EmitState();
         }
 
         public bool Mail(string id, JsonObject input)

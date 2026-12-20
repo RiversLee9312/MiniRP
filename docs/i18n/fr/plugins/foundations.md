@@ -163,7 +163,7 @@ await using doc = await api.Library.read(skill.documentation)
 return await doc.get("methods", "report")
 ```
 
-Utilisez `await using` pour gérer une portée Library. Appelez `api.Library.read(url)` pour lire ou `api.Library.transform(url)` pour modifier. Validez les modifications avec `await db.finish()`. Une modification non validée est annulée à la sortie de la portée. Récupérez l’URL via `api.Storage.getLibrary(kind, scope)` ou une référence de documentation. L’hôte revérifie l’accès à chaque utilisation.
+Utilisez `await using` pour gérer une portée Library. Appelez `api.Library.read(url)` pour lire ou `api.Library.transform(url)` pour modifier. À la sortie de la portée, `await using` appelle automatiquement `finish()` et valide les modifications réussies. Une opération Library en échec annule la transaction. Récupérez l’URL via `api.Storage.getLibrary(kind, scope)` ou une référence de documentation. L’hôte revérifie l’accès à chaque utilisation.
 
 Consultez aussi le [répertoire des Skills intégrés](host-skills.md), les [fichiers et Libraries](library.md) et les [instructions d’empaquetage et de vérification](packaging.md).
 

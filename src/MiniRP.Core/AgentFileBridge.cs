@@ -38,7 +38,7 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
     private readonly Dictionary<string, string> paths = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FileStream> uploads = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly AssetReaders readers = new(TimeProvider.System);
+    private readonly AssetReaders readers = new();
     private readonly Dictionary<string, string> streams = new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ResourceAccess> access = enabled.FileAccess;
 
@@ -129,6 +129,7 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
         {
             case "text.encode": return AssetCodecs.EncodeText(args);
             case "text.decode": return AssetCodecs.DecodeText(args);
+            case "assets.openRead":
             case "assets.open":
                 if (url.StartsWith(AgentLibraryBridge.LocatorPrefix, StringComparison.Ordinal))
                     throw new ArgumentException("This Library projection exposes records. Use the Library Skill to read them.");

@@ -47,6 +47,7 @@ Das zweite Signal führt Lan in den Hafen. Der Spieler importiert den Spielstand
 - **Android ARM64:** Lade `MiniRP.apk` herunter. Füge beim ersten Start nach Anleitung einen Modellanbieter hinzu und wähle ein Standardmodell. Zur Aktualisierung installierst du über die vorhandene Version.
 - **Windows x64:** Installiere die MSI und öffne MiniRP über das Startmenü. Der Standardarbeitsbereich ist `%LOCALAPPDATA%\MiniRP`.
 - **Linux x86-64:** Führe auf Debian oder Ubuntu `sudo apt install ./minirp_<版本>_amd64.deb` aus, auf RPM-Distributionen `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`. Der Desktop-Arbeitsbereich liegt unter `$XDG_DATA_HOME/minirp`, standardmäßig `~/.local/share/minirp`.
+- **macOS ARM64:** Erstelle `MiniRP.app` aus dem Quellcode. Der Standard-Arbeitsbereich ist `~/Library/Application Support/MiniRP`. Siehe [Erstellen und Ausführen unter macOS](docs/i18n/de/project/macos.md).
 
 Auf dem Desktop kannst du den Pfad eines bestehenden Arbeitsbereichs übergeben, um Gespräche, Vorlagen und Modelleinstellungen weiterzuverwenden. Ältere ZIP- und TAR.GZ-Versionen lassen sich entpacken und direkt starten. Vorhandene Konfigurationsschlüssel `MINICHAT_*` werden weiterhin gelesen. Neue Einstellungen verwenden `MINIRP_*`.
 
@@ -72,7 +73,7 @@ Auf dem Desktop kannst du den Pfad eines bestehenden Arbeitsbereichs übergeben,
 
 Alle Agenten verwenden Streaming-Ereignisse, Werkzeugschleifen, Abbruch, Kontextkomprimierung und Erinnerungswerkzeuge aus `AgentSession`. Das Auf- oder Zuklappen von Spuren verändert nur ihre Darstellung. Die Denk-Einstellungen in der Modellanfrage bleiben gleich.
 
-ChatAgent, PresetAgent und PluginAgent können `Workspace` aktivieren, um x86-64-Alpine-Befehle auszuführen und Daten zwischen Assets und Gastdateien auszutauschen. PresetAgent und PluginAgent einer Vorlage teilen Asset-URLs und Container-Arbeitsverzeichnis. Android und Windows x64 liefern Laufzeit und Image mit. Das Arbeitsverzeichnis wird bei Verzweigungen und Spielständen mitübernommen. Bereite vor dem Build das gemeinsame [Agentencontainer-Image und die Plattformlaufzeiten](docs/i18n/de/project/agent-container.md) vor.
+ChatAgent, PresetAgent und PluginAgent können `Workspace` aktivieren, um ARM64-Alpine-3.25-Befehle auszuführen und Daten zwischen Assets und Gastdateien auszutauschen. PresetAgent und PluginAgent einer Vorlage teilen Asset-URLs und Container-Arbeitsverzeichnis. Android und Windows x64 liefern Laufzeit und Image mit. Das Arbeitsverzeichnis wird bei Verzweigungen und Spielständen mitübernommen. Bereite vor dem Build das gemeinsame [Agentencontainer-Image und die Plattformlaufzeiten](docs/i18n/de/project/agent-container.md) vor.
 
 Agenten können `FFprobe` und `FFmpeg` getrennt aktivieren, um Medienmetadaten zu lesen oder Medien zu transcodieren und zu schneiden. Beide Skills laufen auf dem Host und tauschen Sitzungs-Assets direkt aus. [Medien-Skills des Hosts](docs/i18n/de/project/agent-container.md#topic-2)
 
@@ -128,7 +129,7 @@ sh eng/build-desktop.sh
 
 Die Buildskripte beider Plattformen akzeptieren `MINIRP_WEB_PREBUILT` für ein Verzeichnis bereits gebauter statischer Ressourcen. Es muss `index.html` der WebUI und `openui/index.html` von Desktop-OpenUI enthalten.
 
-Unter Linux ARM64 liegt die Ausgabe in `linux-arm64`. Der Build übernimmt das vorbereitete Alpine-Room-Image und das eigenständige Linux-curl. Andere Speicherorte kannst du mit `MINIRP_CONTAINER_IMAGE`, `MINIRP_QEMU_RUNTIME` und `MINIRP_CURL_RUNTIME` angeben. Linux kann das systemweite `qemu-system-x86_64` verwenden. Die Vorbereitung von Image und curl beschreibt [Agentencontainer](docs/i18n/de/project/agent-container.md).
+Unter Linux ARM64 liegt die Ausgabe in `linux-arm64`. Der Build übernimmt das vorbereitete Alpine-Room-Image und das eigenständige Linux-curl. Andere Speicherorte kannst du mit `MINIRP_CONTAINER_IMAGE`, `MINIRP_QEMU_RUNTIME` und `MINIRP_CURL_RUNTIME` angeben. Linux kann das systemweite `qemu-system-aarch64` verwenden. Die Vorbereitung von Image und curl beschreibt [Agentencontainer](docs/i18n/de/project/agent-container.md).
 
 WebUI-Fenster und BrowserAgent teilen eine geprüfte Browser-Binärdatei. Jedes Fenster und jede Abrufaufgabe hat eigene Browserprofile, Cookies und Caches. Windows bevorzugt WebView2 Evergreen, danach systemweites Chrome oder Edge. Linux bevorzugt vollständiges Playwright Chromium, danach Chromium, Chrome oder Edge des Systems, einschließlich eines startfähigen Snap-Chromium. Eine reine Headless-Shell kann kein App-Fenster anzeigen. Starte unter Linux als gewöhnlicher Nutzer, damit die Browser-Sandbox aktiv ist.
 
@@ -152,7 +153,7 @@ Liste bei mehreren verbundenen Geräten mit `adb devices` die Seriennummern auf 
 
 Ausgabe: `artifacts/MiniRP.apk`. Du kannst `apps/android` auch in Android Studio öffnen. Erzeuge zuerst mit `eng/build-native.ps1 -Runtime linux-bionic-arm64` die native Bibliothek.
 
-Welt- und Vorlagengespräche öffnen unter Android im Vollbild. Chats unterstützen gestreamtes Markdown, ausklappbare Werkzeugspuren und Anhänge. Suchspuren erscheinen eingerückt. Halte eine verzweigbare Nutzernachricht gedrückt, um mit dem Welt- und Agentenzustand unmittelbar vor ihrem Versand ein neues Gespräch zu beginnen. Ältere Nachrichten ohne Snapshot lassen keine Verzweigung zu. EnvAgent aktualisiert Titel normaler und Ensemble-Räume über die Welt-Library. Über die Chateinstellungen kannst du den Titel bearbeiten oder neu erzeugen. Dafür wird das ausgewählte Titelmodell verwendet, sonst das EnvAgent-Modell.
+Welt- und Vorlagengespräche öffnen unter Android im Vollbild. Chats unterstützen gestreamtes Markdown, ausklappbare Werkzeugspuren und Anhänge. Suchspuren erscheinen eingerückt. Halte eine verzweigbare Nutzernachricht gedrückt, um mit dem Welt- und Agentenzustand unmittelbar vor ihrem Versand ein neues Gespräch zu beginnen. Ältere Nachrichten ohne Snapshot lassen keine Verzweigung zu. EnvAgent aktualisiert Titel normaler und Ensemble-Räume über die Welt-Library. EnvAgent benennt einen unbenannten normalen Raum nach dem ersten abgeschlossenen Gesprächszug. Bitte EnvAgent im Weltgespräch um eine Titeländerung oder ändere den Titel manuell in den Chateinstellungen.
 
 Vorlagen können eine verborgene Systemnachricht als Einstieg für ChatAgent festlegen. Dann zeigt die Startseite „Neues Gespräch“ und ChatAgent begrüßt den Nutzer nach der Erstellung. Siehe [Einen Einstieg für neue Gespräche festlegen](docs/i18n/de/presets/workflows.md#topic-2).
 
@@ -160,7 +161,7 @@ ChatAgent kann `OpenUI` aktivieren und interaktive Oberflächen während der Mar
 
 Beim Android-Erststart führt dich die App durch das Hinzufügen eines Anbieters, das Abrufen der Modelle und die Auswahl des Standardmodells. „Ich verstehe das nicht“ kopiert eine Hilfeanfrage für Modelldienste oder Websuche und -abruf. Damit kannst du einen Assistenten nach regional verfügbaren Diensten, Abo- und API-Kosten sowie der Einrichtung gemäß offizieller Anleitung fragen.
 
-Lege unter Anbieter Namen, Protokoll, Adresse und API-Schlüssel fest. Unter Modelle kannst du verfügbare Modelle abrufen, häufig verwendete speichern und Agenten sowie Titeln Modelle zuordnen. Unter dem Eingabefeld kannst du die jeweils relevanten Agentenmodelle wechseln. Anbieter werden im DataStore gespeichert, Schlüssel mittels Android Keystore und AES-GCM verschlüsselt. Mit der Dateiauswahl kannst du gewöhnliche Dateien jedes Typs anhängen. Agenten greifen über Asset-URLs darauf zu. Ob Bilder, Audio, PDFs und Videos auch direkt als Medieneingabe an das Modell gehen können, hängt von Modell und Protokoll ab. Die Gesprächsleiste lädt mit Paging 3 vorlagenweise. Standardmäßig ist die Chatliste offen und die Vorlagenliste eingeklappt.
+Lege unter Anbieter Namen, Protokoll, Adresse und API-Schlüssel fest. Unter Modelle kannst du verfügbare Modelle abrufen, häufig verwendete speichern und Agenten Modelle zuordnen. Unter dem Eingabefeld kannst du die jeweils relevanten Agentenmodelle wechseln. Anbieter werden im DataStore gespeichert, Schlüssel mittels Android Keystore und AES-GCM verschlüsselt. Mit der Dateiauswahl kannst du gewöhnliche Dateien jedes Typs anhängen. Agenten greifen über Asset-URLs darauf zu. Ob Bilder, Audio, PDFs und Videos auch direkt als Medieneingabe an das Modell gehen können, hängt von Modell und Protokoll ab. Die Gesprächsleiste lädt mit Paging 3 vorlagenweise. Standardmäßig ist die Chatliste offen und die Vorlagenliste eingeklappt.
 
 Android verwendet String-Ressourcen, AGP erzeugt die Sprachliste. Die App-Sprache ist in den Systemeinstellungen einzeln wählbar, auf älteren Systemen über AppCompat. RTL und gespiegelte Richtungssymbole werden unterstützt. Die Symbole der Benutzeroberfläche stammen aus einer offiziellen Teilmenge der Google Fonts Material Symbols. Die Vorlage des App-Symbols und die Ressourcen für den plattformspezifischen Export liegen in `assets/branding`.
 
@@ -263,7 +264,7 @@ Der MiniRP-Kern verwendet .NET 10 und C#. Der Desktop stellt die mitgelieferte R
 
 Der [Projektaufbau](docs/i18n/de/project/README.md) beschreibt HarnessCore, Desktop, Android, Tests, SDK und Build-Einstiege.
 
-Der NativeAOT-Kern erzeugt P/Invoke mit `LibraryImport`, verwendet für JSON einen Quellgenerator und für SSE den integrierten .NET-Parser. Die C-ABI verwaltet Sitzungen und Ereignisse mit `mc_create`, `mc_dispatch`, `mc_poll`, `mc_release` und `mc_destroy` und überträgt Rohbytes mit `mc_binary_take` und `mc_binary_write`.
+Der NativeAOT-Kern erzeugt P/Invoke mit `LibraryImport`, verwendet für JSON einen Quellgenerator und für SSE den integrierten .NET-Parser. Die C-ABI verwaltet Sitzungen und Ereignisse mit `mc_create`, `mc_dispatch`, `mc_poll`, `mc_release` und `mc_destroy` und überträgt Rohbytes mit `mc_binary_take` und `mc_binary_write`. Hosts mit Ereignisbenachrichtigung können im Lesethread mit `mc_wait_for_events` warten und die Warteoperation vor dem Zerstören des Kerns mit `mc_stop_waiting_for_events` beenden. Hosts mit dem Run-bezogenen Code-Mode-VM-Protokoll können diese Fähigkeit mit `mc_enable_code_mode_run_vm` registrieren.
 
 ```powershell
 dotnet run --project tests/MiniRP.Core.Tests

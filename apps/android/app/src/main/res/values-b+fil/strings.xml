@@ -156,7 +156,6 @@
     <string name="reset">I-reset</string>
     <string name="search_agent">Paghahanap</string>
     <string name="fetch_agent">Subahente ng browser</string>
-    <string name="title_model">Pagbuo ng pamagat</string>
     <string name="model_help_title">Ano ito?</string>
     <string name="model_help_intro">Magtanong tungkol sa anumang setting ng modelo. Pansamantala ang chat na ito.</string>
     <string name="model_help_no_model">Pumili ng default na modelo ng chat para makapagtanong.</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">Nakaraang sangay</string>
     <string name="next_branch">Susunod na sangay</string>
     <string name="branch_position">Sangay %1$d sa %2$d</string>
+    <string name="branch_title">Sanga ng %1$s</string>
     <string name="branch_chat">Gumawa ng sangay mula rito</string>
-    <string name="generate_title">Bumuo ng pamagat</string>
     <string name="protocol">Protocol</string>
     <string name="agent_models">Mga modelo ng ahente</string>
     <string name="available_models">Mga available na modelo</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">Walang napiling chat</string>
     <string name="copilot_no_location">Walang aktibong lokasyon</string>
     <string name="copilot_replying">Sumasagot ang Copilot…</string>
+    <string name="ensemble_reading_animation">Animasyon ng pagbabasa sa mode ng grupo</string>
     <string name="room_reading_speed">Bilis ng pagbabasa</string>
     <string name="room_reading_sample">Kumikislap ang mga ilaw sa estasyon habang dumarating ang tahimik na tren.</string>
     <string name="copilot_selecting_chat">Pumipili ng chat ang Copilot…</string>

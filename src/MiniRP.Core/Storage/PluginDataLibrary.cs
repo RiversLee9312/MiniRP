@@ -94,10 +94,23 @@ internal sealed partial class StorageSession
         if (method.StartsWith("library.", StringComparison.Ordinal) && method is not ("library.open" or "library.close") &&
             handles.TryGetValue(url, out var opened) && legacyDataFiles.Contains(opened.File.File))
         {
-            Check(opened, ResourceAccess.Read);
             var database = opened.Database ?? throw new InvalidOperationException("Open the library first.");
-            result = Transaction(method[8..], database, args, ct, opened: null);
-            return true;
+            var operation = method[8..];
+            database.RequireInvocation(args, operation);
+            var closeAfter = operation is ("commit" or "abort") && args.GetBoolean("close");
+            try
+            {
+                Check(opened, ResourceAccess.Read);
+                result = Transaction(operation, database, args, ct, opened: null);
+                if (closeAfter) result = LibraryDb.ClosedInvocationResult(result);
+                return true;
+            }
+            catch
+            {
+                if (closeAfter) try { CloseLibrary(opened); } catch { }
+                throw;
+            }
+            finally { if (closeAfter) CloseLibrary(opened); }
         }
         if (!scopedDataFiles.TryGetValue(url, out var file)) return false;
         if (method == "containerFS.file" && args.GetString("path") == file.Name)

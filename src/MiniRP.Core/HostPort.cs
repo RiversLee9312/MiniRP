@@ -9,6 +9,14 @@ namespace MiniRP.Core;
 public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime = default)
 {
     internal CancellationToken Lifetime { get; } = lifetime;
+    // Only a host that implements the Run-owned script Context protocol may
+    // opt in. Other hosts retain independent Code Mode isolate lifetimes.
+    internal bool SupportsRunVm { get; set; }
+    internal bool SupportsRunVmPreparation { get; set; }
+    internal bool SupportsCodeModeBundleCache { get; set; }
+    private int codeModeBundleCached;
+    internal bool CodeModeBundleCached => Volatile.Read(ref codeModeBundleCached) != 0;
+    internal void MarkCodeModeBundleCached() => Volatile.Write(ref codeModeBundleCached, 1);
     internal Func<TimeSpan, CancellationToken, Task> ModelRetryDelay { get; init; } = Task.Delay;
     internal Action<AgentRun, string>? RunStateChanged { get; init; }
     readonly ConcurrentDictionary<string, Channel<JsonObject>> pending = new();

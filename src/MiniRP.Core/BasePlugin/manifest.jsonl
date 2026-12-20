@@ -6,7 +6,7 @@
 {"path":["apiVersion"],"value":2}
 {"path":["packageName"],"value":"minirp.base"}
 {"path":["entry"],"value":"index.js"}
-{"path":["libraryAccess"],"value":{"preset":{"read":["*"],"write":["preset","env"]},"world-facts":{"read":["*"],"write":["env"]},"research":{"read":["*"],"write":["chat","copilot","env","preset","search","fetch","plugin"]}}}
+{"path":["libraryAccess"],"value":{"preset":{"read":["*"],"write":["preset","env"]},"world-facts":{"read":["env","search","chat","copilot"],"write":["env"]},"research":{"read":["*"],"write":["chat","copilot","env","preset","search","fetch","plugin"]}}}
 {"path":["permissions"],"value":["http"]}
 {"path":["network"],"value":[{"type":"web","href":"https://api.deepseek.com/"}]}
 {"path":["agentTemplates"],"value":[]}
@@ -18,10 +18,9 @@
 {"path":["agentTemplates",5],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-copilot"}}
 {"path":["agentTemplates",6],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-plugin"}}
 {"path":["agentTemplates",7],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-temporary"}}
-{"path":["agentTemplates",8],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-title"}}
-{"path":["agentTemplates",9],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-model-help"}}
-{"path":["agentTemplates",10],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-media-description"}}
-{"path":["agentTemplates",11],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-plugin-generation"}}
+{"path":["agentTemplates",8],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-model-help"}}
+{"path":["agentTemplates",9],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-media-description"}}
+{"path":["agentTemplates",10],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-plugin-generation"}}
 {"path":["assets"],"value":[]}
 {"path":["assets",0],"value":{"id":"agent-chat","type":"file","path":"agents/chat.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
 {"path":["assets",1],"value":{"id":"agent-env","type":"file","path":"agents/env.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
@@ -31,19 +30,18 @@
 {"path":["assets",5],"value":{"id":"agent-copilot","type":"file","path":"agents/copilot.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
 {"path":["assets",6],"value":{"id":"agent-plugin","type":"file","path":"agents/plugin.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
 {"path":["assets",7],"value":{"id":"agent-temporary","type":"file","path":"agents/temporary.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",8],"value":{"id":"agent-title","type":"file","path":"agents/title.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",9],"value":{"id":"agent-model-help","type":"file","path":"agents/model-help.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",10],"value":{"id":"agent-media-description","type":"file","path":"agents/media-description.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",11],"value":{"id":"agent-plugin-generation","type":"file","path":"agents/plugin-generation.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",12],"value":{"id":"app-info","type":"file","path":"app-info.openui","mimeType":"text/plain","accessibility":"public"}}
-{"path":["assets",13],"value":{"id":"dependencies","type":"file","path":"notices.md","mimeType":"text/markdown","accessibility":"public"}}
-{"path":["assets",14],"value":{"id":"project-license","type":"file","path":"LICENSE","mimeType":"text/markdown","accessibility":"public"}}
-{"path":["assets",15],"value":{"id":"codemode-library","type":"file","path":"codemode/index.md","mimeType":"text/markdown","accessibility":"public"}}
-{"path":["assets",16],"value":{"id":"codemode-guide","type":"file","path":"codemode/guide.md","mimeType":"text/markdown","accessibility":"public"}}
-{"path":["assets",17],"value":{"id":"guide-search-full","type":"file","path":"skills/search-full.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",18],"value":{"id":"guide-assets","type":"file","path":"skills/assets.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",19],"value":{"id":"guide-subagents","type":"file","path":"skills/subagents.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",20],"value":{"id":"guide-plugin-dev","type":"file","path":"skills/plugin-dev.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",8],"value":{"id":"agent-model-help","type":"file","path":"agents/model-help.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",9],"value":{"id":"agent-media-description","type":"file","path":"agents/media-description.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",10],"value":{"id":"agent-plugin-generation","type":"file","path":"agents/plugin-generation.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",11],"value":{"id":"app-info","type":"file","path":"app-info.openui","mimeType":"text/plain","accessibility":"public"}}
+{"path":["assets",12],"value":{"id":"dependencies","type":"file","path":"notices.md","mimeType":"text/markdown","accessibility":"public"}}
+{"path":["assets",13],"value":{"id":"project-license","type":"file","path":"LICENSE","mimeType":"text/markdown","accessibility":"public"}}
+{"path":["assets",14],"value":{"id":"codemode-library","type":"file","path":"codemode/index.md","mimeType":"text/markdown","accessibility":"public"}}
+{"path":["assets",15],"value":{"id":"codemode-guide","type":"file","path":"codemode/guide.md","mimeType":"text/markdown","accessibility":"public"}}
+{"path":["assets",16],"value":{"id":"guide-search-full","type":"file","path":"skills/search-full.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",17],"value":{"id":"guide-assets","type":"file","path":"skills/assets.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",18],"value":{"id":"guide-subagents","type":"file","path":"skills/subagents.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",19],"value":{"id":"guide-plugin-dev","type":"file","path":"skills/plugin-dev.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
 {"path":["libraries"],"value":[]}
 {"path":["libraries",0],"value":{}}
 {"path":["libraries",0,"asset"],"value":"codemode-library"}
@@ -6920,7 +6918,7 @@
 {"path":["skills",0,"display","openUrl"],"value":{"title":"Read a web page","presentation":{"arguments":"trace-fetch-request","result":"trace-fetch-page"}}}
 {"path":["skills",1],"value":{}}
 {"path":["skills",1,"name"],"value":"Assets"}
-{"path":["skills",1,"description"],"value":"Inspect, edit, and watch authorized Assets, and manage files in a persistent session."}
+{"path":["skills",1,"description"],"value":"Search authorized text with Ripgrep first. Open byte streams when full content or copying is needed, or use media view Actions."}
 {"path":["skills",1,"access"],"value":{"agents":["chat","env","preset","search","fetch","temporary","plugin","copilot"]}}
 {"path":["skills",1,"service"],"value":{"type":"action","href":"minirp://actions/minirp.base/assets"}}
 {"path":["skills",1,"documentation"],"value":{"type":"asset","href":"minirp://assets/minirp.base/guide-assets"}}
@@ -6989,7 +6987,8 @@
 {"path":["settings",2,"items",2],"value":{"key":"thoughts","type":"boolean","title":"Expand reasoning","label":"expand_thoughts","icon":"visibility","binding":"thoughts"}}
 {"path":["settings",2,"items",3],"value":{"key":"professional-mode","type":"boolean","title":"Professional mode","label":"professional_mode","icon":"tune","binding":"professional_mode"}}
 {"path":["settings",2,"items",4],"value":{"key":"background-turns","type":"link","title":"Background replies","label":"background_turns","icon":"schedule","url":{"type":"hook","href":"minirp://hooks/minirp.app/background-turns"}}}
-{"path":["settings",2,"items",5],"value":{"key":"reading-speed","type":"slider","title":"Reading speed","label":"room_reading_speed","binding":"reading_speed"}}
+{"path":["settings",2,"items",5],"value":{"key":"ensemble-reading-animation","type":"boolean","title":"Ensemble reading animation","label":"ensemble_reading_animation","binding":"ensemble_reading_animation"}}
+{"path":["settings",2,"items",6],"value":{"key":"reading-speed","type":"slider","title":"Reading speed","label":"room_reading_speed","binding":"reading_speed"}}
 {"path":["settings",3],"value":{}}
 {"path":["settings",3,"key"],"value":"research"}
 {"path":["settings",3,"type"],"value":"page"}

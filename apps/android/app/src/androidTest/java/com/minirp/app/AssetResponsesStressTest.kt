@@ -113,7 +113,7 @@ class AssetResponsesStressTest {
                             "url" to providerEndpoint(server.url("/v1").toString()), "protocol" to "responses", "model" to "fixture",
                             "input_modalities" to JSONArray(listOf("text", "image")), "context_window" to 1_000_000,
                             "background_compaction" to false
-                        )))
+                        ), "agents" to json("env" to JSONObject())))
                         val loaded = async(start = CoroutineStart.UNDISPATCHED) {
                             withTimeout(20_000) { core.events.first { it.optString("kind") == "loaded" } }
                         }
@@ -182,7 +182,6 @@ class AssetResponsesStressTest {
             assertTrue(body.getBoolean("stream"))
             val input = body.getJSONArray("input").objects()
             val offered = (body.optJSONArray("tools") ?: JSONArray()).objects().map { it.getString("name") }
-            if (offered.isEmpty()) return responsesFixture("title", "fixture", text = "Asset QA")
             val results = input.filter { it.optString("type") == "function_call_output" }.groupBy { it.getString("call_id") }
             for ((id, call) in pending) {
                 val result = JSONObject(checkNotNull(results[id]) { "Missing function_call_output for ${call.name}." }.single().getString("output"))
@@ -216,11 +215,11 @@ class AssetResponsesStressTest {
                         emptyList()
                     }
                     batch == 4 && jobKey.isEmpty() -> listOf(
-                        Call("startShell", json("command" to "curl -fsS --max-time 105 http://10.0.2.2:$port/guest-gate",
+                        Call("startShell", json("command" to "curl -fsS --max-time 105 http://127.0.0.1:$port/guest-gate",
                             "seconds" to 120, "memoryMiB" to 512)) {
                             jobKey = it.getString("id")
                             output = CodeModeFixture.assetHref(it.getJSONObject("output"))
-                            check(guestArrived.await(45, TimeUnit.SECONDS)) { "The qemu guest did not reach the test gate." }
+                            check(guestArrived.await(45, TimeUnit.SECONDS)) { "The PRoot workspace did not reach the test gate." }
                         }
                     )
                     batch == 4 && !wasRunning -> listOf(jobStatus {

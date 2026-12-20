@@ -21,6 +21,8 @@
 | `eng` | Points d’entrée des builds NativeAOT, bureau et Android. |
 | `assets/branding` | Visuels de marque et sources des icônes. |
 
+Après une modification du contrat d’un Skill intégré, exécutez `npm run generate --prefix sdk/javascript` depuis la racine du dépôt. Cette commande génère les contrats de l’hôte et du client Agent à partir de TypeScript et actualise les déclarations natives et les services intégrés du SDK à partir du registre C#. `npm run check --prefix sdk/javascript` et les tests de régression du Core vérifient les fichiers générés.
+
 Les agents partagent les sessions et outils de HarnessCore. L’interface échange commandes et événements JSON via l’ABI C. Les grandes ressources passent par un canal d’octets distinct. Le noyau analyse les déclarations d’extensions. Android et bureau fournissent V8 et les E/S.
 
 Sous Android, ViewModel détient l’état observé par Compose selon le cycle de vie. Des clés stables de messages et de blocs Markdown ancrent la liste. Paging 3 charge le tiroir par lots depuis SQLite. Navigation Compose utilise des routes typées. AndroidX et Material 3 gèrent le geste de retour.

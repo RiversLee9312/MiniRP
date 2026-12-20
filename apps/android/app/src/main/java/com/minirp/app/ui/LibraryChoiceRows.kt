@@ -20,7 +20,7 @@ internal fun LazyListScope.pagingStatus(rows: LazyPagingItems<Choice>) {
     when {
         rows.loadState.refresh is LoadState.Loading || rows.loadState.append is LoadState.Loading ->
             item {
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp))
+                LoadingStatus(stringResource(R.string.running), Modifier.padding(12.dp), compact = true)
             }
         rows.loadState.refresh is LoadState.Error || rows.loadState.append is LoadState.Error ->
             item {
@@ -38,8 +38,10 @@ internal fun LibraryChoiceRow(
     onDelete: () -> Unit,
     fallback: Int = R.string.new_chat,
     actions: List<Pair<Int, () -> Unit>> = emptyList(),
+    isPreset: Boolean = false,
 ) {
-    val label = choice.name.ifBlank { stringResource(fallback) }
+    val rowFallback = if (isPreset) fallback else choice.ensemble?.let(::conversationFallback) ?: fallback
+    val label = displayConversationTitle(choice.name, choice.untitledBranch, rowFallback)
     var menu by remember { mutableStateOf(false) }
     val delete = stringResource(R.string.delete)
     val longClickLabel = if (actions.isEmpty()) delete else stringResource(R.string.more_options)
@@ -95,15 +97,15 @@ internal fun DeleteLibraryChoice(
     isRoom: Boolean = false,
     onConfirm: () -> Unit,
 ) {
+    val room = !isPreset && (choice.ensemble ?: isRoom)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
                 stringResource(
                     R.string.delete_named,
-                    choice.name.ifBlank {
-                        stringResource(if (isRoom) R.string.new_room else R.string.new_chat)
-                    },
+                    displayConversationTitle(choice.name, choice.untitledBranch,
+                        conversationFallback(room)),
                 )
             )
         },
@@ -117,7 +119,7 @@ internal fun DeleteLibraryChoice(
                     stringResource(
                         when {
                             isPreset -> R.string.delete_preset
-                            isRoom -> R.string.delete
+                            room -> R.string.delete
                             else -> R.string.delete_chat
                         }
                     )

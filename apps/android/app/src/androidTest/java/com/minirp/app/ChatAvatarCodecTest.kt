@@ -7,6 +7,29 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ChatAvatarCodecTest {
+    @Test fun unnamedConversationEntriesDoNotUseIdsOrMessagePreviewsAsNames() {
+        val value = JSONObject().put("id", "scene").put("members", JSONArray())
+            .put("recent_messages", JSONArray().put(JSONObject().put("content", "Message body")))
+        assertEquals("scene", decodeChoice(value).name)
+        for (name in listOf(JSONObject.NULL, "", "Manual name")) {
+            value.put("name", name)
+            val expected = if (name is String) name else ""
+            assertEquals(expected, decodeConversationChoice(value).name)
+            assertEquals(expected, decodeEnsembleChat(value).name)
+        }
+        value.remove("name")
+        assertEquals("", decodeConversationChoice(value).name)
+        assertEquals(false, decodeConversationChoice(value).untitledBranch)
+        assertEquals(null, decodeConversationChoice(value).ensemble)
+        value.put("untitled_branch", true)
+        assertEquals(true, decodeConversationChoice(value).untitledBranch)
+        value.put("ensemble", true)
+        assertEquals(true, decodeConversationChoice(value).ensemble)
+        value.put("ensemble", false)
+        assertEquals(false, decodeConversationChoice(value).ensemble)
+        assertEquals("", decodeEnsembleChat(value).name)
+    }
+
     @Test fun libraryAndSceneSnapshotsUseOnlyTheAttachedAssetIdAndHonorExplicitReset() {
         val value = JSONObject().put("id", "scene").put("name", "Scene").put("members", JSONArray())
         assertEquals("", decodeChoice(value).avatar)

@@ -78,6 +78,9 @@ public sealed class PluginCompilerTests
         var output = Path.Combine(root.Path, "published.plugin");
         File.WriteAllText(output, "previous");
         Assert.ThrowsExactly<ArgumentException>(() => PluginArchive.Pack(dir, Path.Combine(dir, "self.plugin"), cert));
+        var alias = Path.Combine(root.Path, "DRAFT");
+        if (Directory.Exists(alias))
+            Assert.ThrowsExactly<ArgumentException>(() => PluginArchive.Pack(dir, Path.Combine(alias, "self.plugin"), cert));
         Assert.ThrowsExactly<ArgumentException>(() => PluginArchive.Pack(dir, output + ".zip", cert));
         File.WriteAllText(Path.Combine(dir, "manifest.json"), "{}");
         void Publish() => PluginArchive.Pack(dir, output, cert);

@@ -56,7 +56,7 @@ class EdgeToEdgeTest {
         assertTrue("AppModalSheet(" in editor)
         assertTrue("verticalScroll(" in editor)
         assertTrue("imePadding(" !in editor && "navigationBarsPadding(" !in editor)
-        assertTrue("modalWindowInsets.union(appSafeInsets)" in source("ModalSheet"))
+        assertTrue("contentWindowInsets().union(appSafeInsets)" in source("ModalSheet"))
     }
 
     @Test fun everyDestinationUsesAnAuditedWindowOrPageHost() {
@@ -69,7 +69,7 @@ class EdgeToEdgeTest {
             Regex("""(?:page|composable)<AppRoute\.(\w+)>""").findAll(code).map { it.groupValues[1] }.toList()
         }
         assertEquals(routes.sorted(), registered.sorted())
-        assertTrue("enableEdgeToEdge()" in root.resolve("MainActivity.kt").readText())
+        assertTrue("enableEdgeToEdge(" in root.resolve("MainActivity.kt").readText())
         for (file in ui.walkTopDown().filter { it.extension == "kt" }) {
             val code = file.readText()
             val fullScreen = Regex("""usePlatformDefaultWidth\s*=\s*false""").findAll(code).count()

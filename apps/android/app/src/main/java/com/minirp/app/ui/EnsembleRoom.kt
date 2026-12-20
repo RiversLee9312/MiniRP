@@ -90,7 +90,7 @@ internal fun EnsembleRoom(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     items(visible, key = { it.id }, contentType = { "conversation" }) { chat ->
-                        RoomConversationItem(chat.name, sceneColors, { openChat(chat.id) },
+                        RoomConversationItem(chat.name.ifBlank { stringResource(R.string.new_chat) }, sceneColors, { openChat(chat.id) },
                             leading = chatAvatar?.let { render -> { render(chat) } }) {
                             val members = remember(chat.presentMemberIds, chat.presentMembers, participants) {
                                 if (chat.presentMemberIds.isNotEmpty()) chat.presentMemberIds.mapNotNull { id ->
@@ -293,6 +293,7 @@ internal fun EnsembleMemberToolbar(
     details: DetailsActions? = null,
 ) {
     TopAppBar(
+        windowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         colors = chatToolbarColors(onBackground),
         title = {
             Column {
@@ -376,7 +377,9 @@ internal fun EnsembleMemberTrace(
                     TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
                 }
             }
-            snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                LoadingStatus(stringResource(R.string.running), Modifier.padding(16.dp))
+            }
             snapshot.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.ensemble_no_trace), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

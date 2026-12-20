@@ -19,6 +19,4 @@
     <string name="core_error_operation">MiniRP bu işlemi tamamlayamadı.</string>
     <string name="provider_authorization_failed">Sağlayıcı isteği reddetti. API anahtarını ve modele erişiminizi kontrol edin.</string>
     <string name="compaction_failed">Bağlam sıkıştırma tamamlanamadı. Özgün geçmiş korundu.</string>
-    <string name="core_error_title_model">Başlık oluşturmak için bir model yapılandırın.</string>
-    <string name="core_error_world_title_model">Oda başlığı oluşturmak için Dünya modelini yapılandırın.</string>
 </resources>

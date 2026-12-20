@@ -44,12 +44,16 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     internal static bool IsHandle(string url) => url.StartsWith(HandlePrefix, StringComparison.Ordinal) &&
         WorkspaceIds.IsValid(url[HandlePrefix.Length..]);
 
-    private string ContainerUrl => "minirp://containers/" + id;
-    private string FileUrl(string path) => "minirp://files/" + id + "/" + Uri.EscapeDataString(path);
+    // Legacy workers have short IDs that are also part of their draft and package identity.
+    // Only derive the public storage address; keep the existing project and its data keyed by id.
+    private readonly string containerId = WorkspaceIds.IsValid(id) ? id :
+        WorkspaceIds.Named($"container/plugin-draft/{preset}/{id}");
+    private string ContainerUrl => "minirp://containers/" + containerId;
+    private string FileUrl(string path) => "minirp://files/" + containerId + "/" + Uri.EscapeDataString(path);
 
     private string FilePath(string file)
     {
-        var prefix = "minirp://files/" + id + "/";
+        var prefix = "minirp://files/" + containerId + "/";
         if (!file.StartsWith(prefix, StringComparison.Ordinal)) throw new UnauthorizedAccessException("Choose a file in this container.");
         var path = Uri.UnescapeDataString(file[prefix.Length..]);
         ValidatePath(path);

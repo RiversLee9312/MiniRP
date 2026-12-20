@@ -67,14 +67,34 @@ internal sealed partial record BrowserSelection(BrowserFamily Family, string Exe
                 Add("msedge", BrowserFamily.Chromium, Path.Combine(basePath, "Microsoft", "Edge", "Application", "msedge.exe"));
             }
         }
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+        if (OperatingSystem.IsMacOS())
+        {
+            foreach (var folder in new[] { "/Applications", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Applications") })
+            {
+                Add("chrome", BrowserFamily.Chromium, Path.Combine(folder, "Google Chrome.app", "Contents", "MacOS", "Google Chrome"));
+                Add("msedge", BrowserFamily.Chromium, Path.Combine(folder, "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge"));
+                Add("chromium", BrowserFamily.Chromium, Path.Combine(folder, "Chromium.app", "Contents", "MacOS", "Chromium"));
+            }
+        }
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
         {
             try
             {
                 using var lookup = CancellationTokenSource.CreateLinkedTokenSource(token);
                 lookup.CancelAfter(TimeSpan.FromSeconds(8));
+                var playwright = PlaywrightPath(root, "playwright");
+                if (OperatingSystem.IsMacOS())
+                {
+                    var bundledBrowsers = Path.Combine(AppContext.BaseDirectory, "browser", "playwright-browsers");
+                    if (Directory.Exists(bundledBrowsers))
+                    {
+                        var bundled = await BrowserProcess.Read(Node, lookup.Token, "-e",
+                            "process.env.PLAYWRIGHT_BROWSERS_PATH=process.argv[2];console.log(require(process.argv[1]).chromium.executablePath())", playwright, bundledBrowsers);
+                        Add("chromium", BrowserFamily.Chromium, bundled.Trim());
+                    }
+                }
                 var node = await BrowserProcess.Read(Node, lookup.Token, "-e",
-                    "console.log(require(process.argv[1]).chromium.executablePath())", PlaywrightPath(root, "playwright"));
+                    "console.log(require(process.argv[1]).chromium.executablePath())", playwright);
                 Add("chromium", BrowserFamily.Chromium, node.Trim());
             }
             catch (Exception error) when (!token.IsCancellationRequested &&
@@ -125,7 +145,8 @@ internal sealed partial record BrowserSelection(BrowserFamily Family, string Exe
     public static string Helper(string name) =>
         Path.Combine(AppContext.BaseDirectory, "browser", OperatingSystem.IsWindows() ? name + ".exe" : name);
 
-    public static string Node => File.Exists(Helper("node")) ? Helper("node") : "node";
+    public static string Node => File.Exists(Helper("node")) ? Helper("node") :
+        OperatingSystem.IsMacOS() ? DesktopExecutable.Find("node") ?? "node" : "node";
     public static string PlaywrightPath(string root, string path)
     {
         var bundled = Path.Combine(AppContext.BaseDirectory, "node_modules", path);

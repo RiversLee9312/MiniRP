@@ -6,6 +6,18 @@
 {"path":["locales"],"value":{}}
 {"store":"methods","options":{},"indexes":{}}
 {"key":"event:currentChanged","value":{}}
+{"path":["data"],"value":{}}
+{"path":["data","type"],"value":"object"}
+{"path":["data","properties"],"value":{}}
+{"path":["data","properties","name"],"value":{"type":"string","const":"asset.changed"}}
+{"path":["data","properties","url"],"value":{"type":"object","format":"typed-url","kind":"asset"}}
+{"path":["data","properties","source"],"value":{"type":"object","format":"typed-url","kind":"hook"}}
+{"path":["data","properties","sender"],"value":{"type":"string"}}
+{"path":["data","properties","reason"],"value":{"type":"string","enum":["write","invalidate"]}}
+{"path":["data","properties","size"],"value":{"type":"number"}}
+{"path":["data","properties","assets"],"value":{"type":"object","properties":{"asset":{"type":"object","format":"typed-url","kind":"asset"}},"required":["asset"],"additionalProperties":false}}
+{"path":["data","required"],"value":["name","url","source","sender","reason","assets"]}
+{"path":["data","additionalProperties"],"value":false}
 {"path":["signature"],"value":"readonly currentChanged: HookField<AssetChangedEvent>;"}
 {"path":["description"],"value":"The current Asset changed."}
 {"path":["kind"],"value":"event"}

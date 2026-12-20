@@ -12,6 +12,8 @@
 
 Run these commands from the project root. Use a local certificate for development or your own PKCS#12 certificate for release. To share `protected` Assets, set the same groupId in the manifests and sign the packages with the same certificate. Back up the certificate and private key; an installed package must be updated with the same certificate.
 
+On macOS ARM64, the packaging tool loads PFX files in memory. Use a PFX with only the intended signing private key. It can contain the full certificate chain. The tool rejects multiple signing identities to prevent updates from using the wrong certificate.
+
 1. Set `MINIRP_SIGNING_PASSWORD` in the current terminal. The signing tool reads the password from this environment variable. Keep the key outside the package directory. The repository’s `.gitignore` excludes `.keys/` and `.pfx`.
 2. Prepare the directories and generate a certificate with a private key. The following example uses PowerShell.
 
@@ -54,7 +56,7 @@ The optional `handler` in a debug invocation is a HookURL for a handler declared
 
 Ordinary draft debugging provides `preset` and the current call’s `session`. It can access isolated settings and databases, plus this project’s resources and Actions. For cards involving `chat` or `room` state, initialize data with `handler` in one `api.OpenUI.preview` call and render the card there. Verify real networking, file pickers, models, Harness or coordination with other plugins after installation at the relevant entry point.
 
-On a successful capture, `api.OpenUI.preview` can return the PNG’s `assetUrl`. Read it with `api.Assets.open` and close it when done.
+On a successful capture, `api.OpenUI.preview` can return the PNG’s `assetUrl`. Read it with `api.Assets.openRead` and close it when done.
 
 If a database scope is unavailable, the receipt lists the requested scope and those supplied by the event. Verify Actions requiring `chat` or `room` from an entry point that supplies that context. For card tests, the card preview can initialize isolated chat data.
 
@@ -78,6 +80,6 @@ PluginAgent sessions provide built-in plugin skills. Give PresetAgent the deploy
 
 ### Manual troubleshooting
 
-Use the packager first to catch manifest and signature errors. Then test installation, Hooks, resource reads and cancellation separately. Prefer `api.Assets.open` for large resources, consume chunks incrementally and cancel the reader on exit. Persist state across calls or processes through `api.Library` and keep rebuildable caches in module variables. For resource sharing between two plugins, test matching certificates, different certificates and private Assets.
+Use the packager first to catch manifest and signature errors. Then test installation, Hooks, resource reads and cancellation separately. Prefer `api.Assets.openRead` for large resources, consume chunks incrementally and cancel the reader on exit. Persist state across calls or processes through `api.Library` and keep rebuildable caches in module variables. For resource sharing between two plugins, test matching certificates, different certificates and private Assets.
 
 On plugin failure the host reports `plugin_error` with the plugin short ID and error message. Handle rejected host API Promises explicitly in callbacks. A Hook and resource generation in the same plugin can interleave. Consider ordering across `await` when updating shared state. For upgrades and reproduction, record the SDK API version, package name, certificate fingerprint and relevant Hook URLs.

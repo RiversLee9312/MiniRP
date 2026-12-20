@@ -23,8 +23,13 @@ const generatedTitle = "灯塔巡查与夜间航道记录";
 const regeneratedTitle = "مراجعة" + "الملاحظاتالمتتابعة".repeat(3);
 const longManualTitle = "W".repeat(79) + "🧭" + " 航道与潮汐记录".repeat(9);
 const titleRequests = [];
-let nextTitle = null;
-let finishTitle = false;
+const automaticTitleRequests = [];
+const conversationStartRequests = [];
+const firstTurnNotification = "The first conversation turn in this room has completed. Review the current conversation context. No player response is expected for this notification.";
+const titlePrompts = new Map([
+  ["Update the room title to the new Arabic topic.", regeneratedTitle],
+  ["Update the room title from the older transcript.", "Fixture chat"],
+]);
 
 async function verifyTravel(surface, property, edge, rest) {
   const positions = await surface.evaluate((element, { property, edge }) => {
@@ -147,34 +152,38 @@ const service = createServer(async (request, response) => {
     chunk(delta, "tool_calls");
     response.end("data: [DONE]\n\n");
   };
-  if (nextTitle !== null && prompts.includes("Write only a short title")) {
-    const title = nextTitle;
-    nextTitle = null;
-    if (title === generatedTitle || title === regeneratedTitle) {
-      assert.match(prompts, /Hello from the desktop test\./);
-      titleRequests.push(completion);
-    }
-    chunk({ content: title }, "stop");
+  const currentInbox = completion.messages.findLastIndex(item => item.role === "system" && String(item.content).startsWith("Process your inbox."));
+  const notification = completion.messages.findLastIndex(item => item.role === "system" && item.content === firstTurnNotification);
+  const automaticTitle = user?.content === "Apply the preceding system instruction and respond as appropriate." &&
+    currentInbox >= 0 && notification > currentInbox;
+  if (automaticTitle && completion.messages.at(-1)?.role !== "tool") conversationStartRequests.push(completion);
+  const requestedTitle = titlePrompts.get(user?.content) || (automaticTitle && prompts.includes("Hello from the desktop test.") ? generatedTitle : null);
+  if (automaticTitle && !requestedTitle) {
+    chunk({ content: "" }, "stop");
     response.end("data: [DONE]\n\n");
     return;
   }
-  if (prompts.includes("The user chose Generate title.")) {
-    if (nextTitle !== null) {
-      const title = nextTitle;
-      nextTitle = null;
-      finishTitle = true;
-      if (title === generatedTitle || title === regeneratedTitle) {
-        assert.match(prompts, /Hello from the desktop test\./);
-        titleRequests.push(completion);
-      }
-      return library("setTitle", "world", `doc.title = ${JSON.stringify(title)}; doc.replace_manual = true;`);
+  if (requestedTitle) {
+    assert.match(prompts, /You are EnvAgent/);
+    assert.ok(Object.hasOwn(active, "WorldState"));
+    if (completion.messages.at(-1)?.role !== "tool") {
+      if (requestedTitle !== "Fixture chat") assert.match(prompts, /Hello from the desktop test\./);
+      titleRequests.push(completion);
+      if (automaticTitle) automaticTitleRequests.push(completion);
+      return library("setTitle", "world", `doc.title = ${JSON.stringify(requestedTitle)};${automaticTitle ? "" : " doc.replace_manual = true;"}`);
     }
-    if (finishTitle) {
-      finishTitle = false;
-      chunk({ content: "" }, "stop");
-      response.end("data: [DONE]\n\n");
-      return;
-    }
+    chunk({ content: automaticTitle ? "" : "The room title is saved." }, "stop");
+    response.end("data: [DONE]\n\n");
+    return;
+  }
+  const titleFixtureReplies = {
+    "Private words for the new branch draft.": "The untitled fixture turn is complete.",
+    "A first turn in the already named manual fixture.": "The manually named fixture turn is complete.",
+  };
+  if (typeof user?.content === "string" && Object.hasOwn(titleFixtureReplies, user.content)) {
+    chunk({ content: titleFixtureReplies[user.content] }, "stop");
+    response.end("data: [DONE]\n\n");
+    return;
   }
   // The setup prompt remains in prior messages. Resolve a pending edit from the
   // current turn, including its hidden resume instruction, before routing setup.
@@ -385,9 +394,9 @@ await writeFile(join(workspace, ".env"), [
   "DEEPSEEK_THINKING=enabled",
 ].join("\n"));
 await writeFile(join(workspace, ".minirp-desktop.json"), JSON.stringify({
-  agents: { plugin: { provider: "environment", model: "fixture-model", options: { compact_at_percent: 60 } } },
+  agents: { plugin: { provider: "environment", model: "fixture-model", options: { compact_at_percent: 60 } },
+    title: { provider: "environment", model: "obsolete-title-model" } },
 }));
-function planTitle(title) { nextTitle = title; }
 function didRoomStreamClose() { return roomStreamClosed; }
 
 export {
@@ -409,7 +418,8 @@ export {
   regeneratedTitle,
   longManualTitle,
   titleRequests,
-  planTitle,
+  automaticTitleRequests,
+  conversationStartRequests,
   configuredChatRequest,
   quotedModelRequest,
   expectSignal,

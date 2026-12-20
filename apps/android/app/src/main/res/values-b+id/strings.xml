@@ -131,7 +131,6 @@
     <string name="reset">Atur ulang</string>
     <string name="search_agent">Cari</string>
     <string name="fetch_agent">Subagen peramban</string>
-    <string name="title_model">Pembuatan judul</string>
     <string name="model_help_title">Apa ini?</string>
     <string name="model_help_intro">Tanyakan pengaturan model apa pun. Chat ini bersifat sementara.</string>
     <string name="model_help_no_model">Pilih model chat bawaan untuk mengajukan pertanyaan.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Cabang sebelumnya</string>
     <string name="next_branch">Cabang berikutnya</string>
     <string name="branch_position">Cabang %1$d dari %2$d</string>
+    <string name="branch_title">Cabang dari %1$s</string>
     <string name="branch_chat">Buat cabang dari sini</string>
-    <string name="generate_title">Buat judul</string>
     <string name="protocol">Protokol</string>
     <string name="agent_models">Model agen</string>
     <string name="available_models">Model yang tersedia</string>
@@ -275,6 +274,7 @@
     <string name="copilot_no_scene">Tidak ada chat yang dipilih</string>
     <string name="copilot_no_location">Tidak ada lokasi aktif</string>
     <string name="copilot_replying">Copilot sedang merespons…</string>
+    <string name="ensemble_reading_animation">Animasi membaca dalam mode grup</string>
     <string name="room_reading_speed">Kecepatan membaca</string>
     <string name="room_reading_sample">Lampu stasiun berkedip saat kereta tiba dengan tenang.</string>
     <string name="copilot_selecting_chat">Copilot sedang memilih chat…</string>

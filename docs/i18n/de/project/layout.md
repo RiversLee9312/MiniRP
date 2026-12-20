@@ -21,6 +21,8 @@
 | `eng` | Build-Einstiegspunkte für NativeAOT, Desktop und Android. |
 | `assets/branding` | Markenbilder und Herkunftsnachweise für Symbole. |
 
+Führe nach Änderungen am Vertrag eines eingebauten Skills im Repository-Stammverzeichnis `npm run generate --prefix sdk/javascript` aus. Der Befehl erzeugt die Host- und Agent-Client-Verträge aus TypeScript und aktualisiert die Deklarationen nativer und eingebauter SDK-Services aus dem C#-Register. `npm run check --prefix sdk/javascript` und die Core-Regressionstests prüfen die erzeugten Dateien.
+
 Agenten teilen die Sitzungs- und Werkzeuglaufzeit von HarnessCore. Die UI tauscht JSON-Befehle und Ereignisse über die C-ABI aus. Große Ressourcen nutzen einen separaten Bytekanal. Der Kern liest Plugin-Deklarationen. Android und Desktop stellen V8 und Plattform-I/O bereit.
 
 Unter Android hält ein ViewModel den UI-Zustand, den Compose lebenszyklusbewusst beobachtet. Stabile Nachrichten- und Markdown-Blockschlüssel verankern die Liste. Paging 3 lädt den Drawer schrittweise aus SQLite. Navigation Compose nutzt typisierte Routen. AndroidX und Material 3 verarbeiten Zurück-Gesten.

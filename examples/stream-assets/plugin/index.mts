@@ -70,14 +70,14 @@ globalThis.services = {
         },
 
         async sampleChanged(event: Change, api: MiniRPApi) {
-            const { body } = await api.Assets.open(event.assets.asset);
+            const { body } = await api.Assets.openRead(event.assets.asset);
             const bytes = await countBytes(body);
             if (api.environment.preset)
                 await recordSize(api, api.environment.preset, "sample-size", bytes);
         },
 
         async consume(event: {sample: AssetURL}, api: MiniRPApi) {
-            const { body } = await api.Assets.open(event.sample);
+            const { body } = await api.Assets.openRead(event.sample);
             const bytes = await countBytes(body);
             if (api.environment.chat)
                 await recordSize(api, api.environment.chat, "last-size", bytes);
@@ -87,7 +87,7 @@ globalThis.services = {
         async sampleUrl(_, api) { return api.Assets.url("sample"); },
         async aboutUrl(_, api) { return api.Assets.url("about-utf16"); },
         async measure({url}: {url: AssetURL}, api) {
-            const { body } = await api.Assets.open(url);
+            const { body } = await api.Assets.openRead(url);
             return { bytes: await countBytes(body) };
         },
     },

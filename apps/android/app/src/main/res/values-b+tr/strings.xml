@@ -131,7 +131,6 @@
     <string name="reset">Sıfırla</string>
     <string name="search_agent">Ara</string>
     <string name="fetch_agent">Tarayıcı alt ajanı</string>
-    <string name="title_model">Başlık oluşturma</string>
     <string name="model_help_title">Bu nedir?</string>
     <string name="model_help_intro">Herhangi bir model ayarı hakkında soru sorun. Bu sohbet geçicidir.</string>
     <string name="model_help_no_model">Soru sormak için varsayılan bir sohbet modeli seçin.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Önceki dal</string>
     <string name="next_branch">Sonraki dal</string>
     <string name="branch_position">Dal %1$d / %2$d</string>
+    <string name="branch_title">%1$s dalı</string>
     <string name="branch_chat">Buradan dallandır</string>
-    <string name="generate_title">Başlık oluştur</string>
     <string name="protocol">Protokol</string>
     <string name="agent_models">Ajan modelleri</string>
     <string name="available_models">Kullanılabilir modeller</string>
@@ -277,6 +276,7 @@
     <string name="copilot_no_scene">Sohbet seçilmedi</string>
     <string name="copilot_no_location">Etkin konum yok</string>
     <string name="copilot_replying">Copilot yanıtlıyor…</string>
+    <string name="ensemble_reading_animation">Grup modunda okuma animasyonu</string>
     <string name="room_reading_speed">Okuma hızı</string>
     <string name="room_reading_sample">Sessiz bir tren istasyona girerken istasyonun ışıkları titriyor.</string>
     <string name="copilot_selecting_chat">Copilot sohbet seçiyor…</string>

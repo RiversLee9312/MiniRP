@@ -16,6 +16,10 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 모델 도구의 `names` 배열에는 `api.Skills.list()`의 URL을 전달합니다. 플러그인 핸들러는 호출에 전달된 `api`를 사용하여 허가된 Skill을 `api.Skills.open(url)`로 직접 엽니다. 두 경우 모두 `api.Skills.inspect(url)`은 접근 가능한 Action과 Hook을 이름별로 반환합니다. Action은 매개변수와 결과를, Hook은 상태 타입과 구독 URL을 설명합니다. Hook을 읽으려면 바인딩된 Stub의 필드에 `current()`, `next()` 또는 Flow 어댑터를 사용합니다. 공유 문서에는 호출자가 읽을 수 있는 멤버가 포함됩니다.
 
+이름이 고유한 직접 속성(예: `api.Ripgrep`)은 `await api.Skills.open("Ripgrep")` 또는 SkillURL로 연 것과 동일한 Stub을 가리킵니다. 서비스가 있는 Skill은 `api.Actions.stub(service)`에서도 같은 Stub을 반환합니다. 짧은 이름이 겹치면 전체 SkillURL을 사용합니다.
+
+리플렉션의 `kind`는 멤버의 호출 형식을 나타냅니다. 일반 RPC Action은 Promise를, 스트리밍 Action은 AsyncIterable을 반환하며, StateFlow 또는 SharedFlow로 선언된 멤버는 각각의 Flow 계약을 따릅니다. `Actions.stub`과 같은 로컬 SDK 헬퍼는 동기 멤버입니다. 역할, 활성화 상태, 공급자 또는 권한에 의존하는 기능은 SDK에서 선택 항목입니다. 호출 전에 `Skills.open`, `Skills.inspect` 또는 멤버 존재 여부로 확인하세요. `Workspace.watchShell()`은 AsyncIterable을 반환하며 권한이 있는 백그라운드 작업은 `Communications.subscribeFlow`로 구독할 수 있습니다.
+
 Harness와 내장 플러그인도 소유 Skill에 공개 Action과 Hook을 등록하고 바인딩합니다. 탐색, 문서, 바인딩, 실행, 구독은 같은 등록된 계약을 따릅니다. 호스트 바로가기는 같은 권한 확인을 거친 바인딩을 사용합니다. [플러그인과 Skill](foundations.md)을 참고하세요.
 
 <a id="skill-description"></a>

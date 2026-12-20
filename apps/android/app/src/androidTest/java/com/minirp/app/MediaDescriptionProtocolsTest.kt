@@ -165,7 +165,7 @@ class MediaDescriptionProtocolsTest {
             ).also { if (modalities != null) it.put("input_modalities", JSONArray(modalities)) }
             val main = provider("chat", chat, capabilities)
             if (override != null) main.put("describe_images", override).put("describe_audio", override)
-            val agents = json("title" to JSONObject())
+            val agents = json("env" to JSONObject())
             if (configureDescriptions) agents.put("image_description", provider("vision", image, listOf("image")))
                 .put("audio_description", provider("audio", audio, listOf("audio")))
             val app = ApplicationProvider.getApplicationContext<Context>()

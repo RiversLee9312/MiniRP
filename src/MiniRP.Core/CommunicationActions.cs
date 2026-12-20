@@ -13,7 +13,7 @@ internal sealed record OutboxCall(string Id, string Run, string Batch, string To
 internal sealed record CancelReceipt(bool Requested);
 
 [Skill("Communications", "Manage the current session's inbox, outbox, and event subscriptions.", SkillAccess.Private,
-    "chat", "env", "preset", "search", "fetch", "plugin", "temporary", "copilot", "model-help", "title", "media-description", "plugin-generation")]
+    "chat", "env", "preset", "search", "fetch", "plugin", "temporary", "copilot", "model-help", "media-description", "plugin-generation")]
 internal interface ICommunications
 {
     [Action("Inspect the current session and run IDs, pending notification IDs and types, and Flow subscriptions. This reads metadata without consuming notifications.")]
@@ -22,7 +22,7 @@ internal interface ICommunications
     Task<OutboxCall[]> OutboxStatus(OutboxQuery input, CancellationToken token);
     [Action("Request cancellation of an in-flight call by ID. Returns requested indicating whether a running call was found. Cancellation does not undo committed effects.")]
     Task<CancelReceipt> CancelCall(CommunicationId input, CancellationToken token);
-    [Action("Subscribe this session's Inbox to an authorized Flow. The subscription survives reopening the session and requests a wake when new values arrive.")]
+    [Action("Subscribe this session's Inbox to a registered, authorized Flow from the current execution. Ordinary JavaScript iterables and non-restorable Action streams are rejected. The subscription survives reopening the session and requests a wake when new values arrive.")]
     Task<FlowReceipt> SubscribeFlow(FlowSubscriptionRequest input, CancellationToken token);
     [Action("Remove a Flow subscription by its ID. Repeating the request is safe.")]
     Task UnsubscribeFlow(CommunicationId input, CancellationToken token);

@@ -135,10 +135,11 @@ Tras publicar, el PluginAgent responsable activa `Assets`, usa `api.Ripgrep.sear
 | API | Parámetros y resultado |
 | --- | --- |
 | `api.Assets.url(id)` | Genera de forma síncrona la URL de un recurso del paquete. Lanza un error si el identificador tiene sintaxis inválida. |
-| `api.Assets.open(url, options?)` | Devuelve `{mimeType, length, body}`. Una longitud desconocida vale `null`. `body` es un flujo de bytes legible WHATWG que admite lector predeterminado, lector BYOB, iteración asíncrona y cancelación. El llamante debe consumirlo, liberarlo o cancelarlo. |
+| `api.Assets.openRead(url, options?)` | Devuelve `{name, mimeType, length, body, close}`. Una longitud desconocida vale `null`. `body` es un flujo de bytes legible WHATWG que admite lector predeterminado, lector BYOB, iteración asíncrona y cancelación. El llamante debe consumirlo, liberarlo o cancelarlo. |
+| `api.Assets.openWrite(url)` | Devuelve un `WritableStream<Uint8Array>` estándar. Al cerrarlo se confirma la sustitución atómica y al abortarlo se descarta. Admite writer, pipeTo y await using. |
 | `api.Assets.read(url, options?)` | Devuelve `{mimeType, bytes:Uint8Array}`. Para recursos pequeños, lee hasta 8 MiB. Para recursos mayores, use `open`. |
 
-Un agente puede pasar Asset URL autorizadas a herramientas de una Skill. En esa llamada, `api.Assets.open` y `api.Assets.read` pueden abrir recursos pasados como argumentos, incluidos adjuntos del espacio de trabajo y recursos de otras herramientas. Al abrirlos se vuelve a comprobar la autorización original. Véase la [documentación de habilidades](skills-settings.md).
+Un agente puede pasar Asset URL autorizadas a herramientas de una Skill. En esa llamada, `api.Assets.openRead` y `api.Assets.read` pueden abrir recursos pasados como argumentos, incluidos adjuntos del espacio de trabajo y recursos de otras herramientas. Al abrirlos se vuelve a comprobar la autorización original. Véase la [documentación de habilidades](skills-settings.md).
 
 El agente puede enlazar un Asset autorizado en Markdown; al pulsar se abre el diálogo del sistema para guardar. `Link` en OpenUI admite la misma descarga; `Image` puede cargar imágenes ráster PNG, JPEG, GIF, WebP, AVIF y otros formatos. La lectura se limita a la respuesta o tarjeta correspondiente. Los archivos creados en la sesión y sus versiones compartidas se exportan con el Room o la partida.
 
@@ -221,7 +222,7 @@ El anfitrión transfiere hasta 64 KiB de bytes sin procesar por cruce entre leng
 | `api.Curl.run` | `http` | Un origen HTTP(S) declarado por solicitud. Sin redirecciones automáticas, proxies ni rutas locales. Usa Secrets para las credenciales. |
 | `api.Picker.media` | `picker` | `{type?}`, de tipo `image`, `video` o `both`. Android usa el selector de fotos del sistema. |
 | `api.Picker.file` | `picker` | `{mimeTypes?}`, con tipo MIME concreto o comodín. Android usa el selector de documentos del sistema y el escritorio interactivo, el selector de archivos. |
-| `api.Attachments.open` | Permiso de archivo de la llamada actual | `{id}` → misma estructura de flujo que `api.Assets.open`. Solo se pueden abrir archivos autorizados por la selección del usuario o por el evento de adjunto. El tipo MIME del flujo procede del selector o del evento. |
+| `api.Attachments.open` | Permiso de archivo de la llamada actual | `{id}` → misma estructura de flujo que `api.Assets.openRead`. Solo se pueden abrir archivos autorizados por la selección del usuario o por el evento de adjunto. El tipo MIME del flujo procede del selector o del evento. |
 
 El selector devuelve `{files:[{id,name,mime}]}`. Si el usuario cancela, `files` queda vacío. Un identificador de archivo es una referencia del anfitrión y solo se puede abrir en la llamada que cuenta con la autorización correspondiente.
 

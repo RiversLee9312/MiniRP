@@ -142,13 +142,13 @@ public sealed partial class Engine
         var modelInput = PrepareModelInput(role, input, inputRole, attachments, openUiAction, resume);
         if (resume is null) attachments = await PrepareAttachments(attachments, PluginEnvironment(role), token);
         var session = sessions[role];
-        if (role == "chat") session.ConfigureWorldMode(Workspace.AgenticSearch);
         var interaction = resume;
         if (interaction is null && (!hiddenInput || role == "preset") && backgroundMail is null)
         {
             interaction = InteractiveRun.Create(session, input, modelInput, inputRole, attachments, advanceRequested, editorTurn, openUiAction);
             if (upgrade) interaction.Plan["preset_upgrade"] = true;
             if (hiddenInput) interaction.Plan["hidden"] = true;
+            if (onReplayInput is not null) interaction.Plan["retry_branch"] = true;
         }
         var operation = interaction is null ? null : commands.Active;
         var turn = CreateTurnInbox(role, interaction);
@@ -158,6 +158,7 @@ public sealed partial class Engine
         activity?.Report(Workspace, "", EnsembleConversation.EnvironmentAgent, "", running: true);
         var transcript = role == "preset" ? new TurnTranscript(presetConversation!.Blocks, presetTraceGate)
             : new TurnTranscript(Workspace.Chat.GetArray("blocks"), Workspace.RoomGate);
+        var notifyEnvironment = false;
         try
         {
             var delivery = RecordTurnInput(role, input, modelInput, inputRole, attachments, openUiAction, session, interaction, resume is not null,
@@ -177,6 +178,10 @@ public sealed partial class Engine
             RecordAssistantMessage(role, answer, interaction);
             RecordReplyEnd(role, transcript.Start, answer, interaction?.Reply);
             if (interaction is not null) CommitInteractiveTurn(role, interaction, operation);
+            var publicConversation = backgroundMail is null ? !hiddenInput && inputRole == "user"
+                : roomMailTurn.Value?.PublicChatReply == true;
+            notifyEnvironment = role == "chat" && publicConversation &&
+                onReplayInput is null && interaction?.Plan.GetBoolean("retry_branch") != true && !string.IsNullOrWhiteSpace(answer);
             Emit(new() { ["kind"] = "completed", ["agent"] = role, ["text"] = answer }, session.SessionInfo);
             if (role == "preset")
             {
@@ -215,6 +220,14 @@ public sealed partial class Engine
             Workspace.Save();
             await Index(Workspace);
         }
+        if (notifyEnvironment && !token.IsCancellationRequested)
+        {
+            try { NotifyEnvironmentOfConversationStart(); }
+            catch (Exception error) when (error is IOException or InvalidOperationException or System.Text.Json.JsonException)
+            {
+                Emit(new() { ["kind"] = "error", ["agent"] = "env", ["model_turn"] = true, ["message"] = error.Message });
+            }
+        }
     }
 
     private TurnInbox CreateTurnInbox(string role, InteractiveRun? interaction)
@@ -237,6 +250,24 @@ public sealed partial class Engine
         "preset" => presets!.Run(input, token, attachments, inputRole, privateInput: hiddenInput),
         _ => chat!.Run(modelInput, token, attachments, inputRole, privateInput: hiddenInput, inputId: delivery)
     };
+
+    private void NotifyEnvironmentOfConversationStart()
+    {
+        var room = Workspace;
+        lock (room.RoomGate)
+        {
+            if (ensemble is not null || ConversationTitle.Name(room.RoomInfo).Length != 0 ||
+                Volatile.Read(ref routing).For("env") is not { Url.Length: > 0, Model.Length: > 0 } ||
+                !sessions.TryGetValue("env", out var session)) return;
+            var id = SessionNotifications.ConversationStartedId(room.ChatId);
+            if (SessionNotifications.Knows(session.Db, id)) return;
+            QueueRoomAgent("env", id, new()
+            {
+                ["role"] = "system", ["_harness_hidden"] = true, ["_notification_type"] = "conversation_started",
+                ["content"] = "The first conversation turn in this room has completed. Review the current conversation context. No player response is expected for this notification."
+            });
+        }
+    }
 
     private void CommitInteractiveTurn(string role, InteractiveRun interaction, WorkspaceCommandQueue.Operation? operation)
     {

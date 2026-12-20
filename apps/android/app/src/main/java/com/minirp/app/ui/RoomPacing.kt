@@ -28,6 +28,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+internal val LocalReadingAnimationSince = compositionLocalOf<Long?> { 0L }
+
 @Composable
 internal fun NarrationCard(block: TraceBlock, revealed: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -146,10 +148,12 @@ internal fun ReadAtPace(text: String, duration: Int, startedAt: Long,
 internal fun rememberPacedText(text: String, duration: Int, startedAt: Long, onFinished: () -> Unit): String {
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor
     val finish by rememberUpdatedState(onFinished)
-    val finished = duration <= 0 || startedAt > 0 && SystemClock.elapsedRealtime() - startedAt >= duration || scale == 0f
-    val visible by produceState(if (finished) text else "", text, duration, startedAt, scale) {
+    val since = LocalReadingAnimationSince.current
+    val enabled = since != null && (startedAt <= 0 || startedAt >= since)
+    val finished = !enabled || duration <= 0 || startedAt > 0 && SystemClock.elapsedRealtime() - startedAt >= duration || scale == 0f
+    val visible by produceState(if (finished) text else "", text, duration, startedAt, scale, enabled) {
         val start = startedAt.takeIf { it > 0 } ?: SystemClock.elapsedRealtime()
-        if (scale != 0f && duration > 0 && SystemClock.elapsedRealtime() - start < duration) {
+        if (enabled && scale != 0f && duration > 0 && SystemClock.elapsedRealtime() - start < duration) {
             val boundaries = graphemeBoundaries(text)
             while (true) {
                 val elapsed = SystemClock.elapsedRealtime() - start
@@ -162,5 +166,5 @@ internal fun rememberPacedText(text: String, duration: Int, startedAt: Long, onF
         value = text
         finish()
     }
-    return visible
+    return if (enabled) visible else text
 }

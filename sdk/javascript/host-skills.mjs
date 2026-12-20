@@ -38,10 +38,10 @@ const types = new Map(sdk.statements
     .map(node => [node.name.text, node]))
 function collectTypes(node, references) {
     if (ts.isTypeReferenceNode(node) || ts.isExpressionWithTypeArguments(node)) {
-        const name = (node.typeName ?? node.expression).getText(sdk)
+        const name = (node.typeName ?? node.expression).getText()
         const declaration = types.get(name)
         if (declaration && name !== "MiniRPApi" && !Object.hasOwn(references, name)) {
-            references[name] = declaration.getText(sdk)
+            references[name] = declaration.getText()
             collectTypes(declaration, references)
         }
     }
@@ -51,7 +51,7 @@ function collectTypes(node, references) {
 // Only the closed object payloads of invocation-scoped host methods cross this
 // bridge. AssetBody is a reader capability obtained from the isolate's WeakMap.
 function wireType(type) {
-    if (ts.isTypeLiteralNode(type)) {
+    if (ts.isTypeLiteralNode(type) || ts.isInterfaceDeclaration(type)) {
         const properties = {}, required = []
         for (const field of type.members) {
             if (!ts.isPropertySignature(field)) throw new Error("Expected a data field")
@@ -65,17 +65,25 @@ function wireType(type) {
     if (ts.isArrayTypeNode(type)) return { type: "array", items: wireType(type.elementType) }
     if (ts.isUnionTypeNode(type)) {
         const choices = type.types.map(wireType)
+        if (choices.every(item => Object.hasOwn(item, "const") && item.type === choices[0].type))
+            return { type: choices[0].type, enum: choices.map(item => item.const) }
         if (choices.every(item => item.required)) return { oneOf: choices }
         if (choices.every(item => Object.keys(item).length === 1 && item.type)) return { type: choices.map(item => item.type) }
     }
     if (ts.isTypeReferenceNode(type)) {
+        if (type.typeName.getText(sdk) === "AssetBody") return { type: "string" }
+        if (type.typeName.getText(sdk) === "Readonly") return wireType(type.typeArguments[0])
+        const declaration = api(type.typeName.getText(sdk))
+        if (declaration) return wireType(declaration)
         const alias = sdk.statements.find(item => ts.isTypeAliasDeclaration(item) && item.name.text === type.typeName.text)
         if (alias && ts.isTypeLiteralNode(alias.type) && alias.type.members.every(ts.isPropertySignature)) return wireType(alias.type)
+        if (type.typeName.getText(sdk) === "Array") return { type: "array", items: wireType(type.typeArguments[0]) }
     }
     switch (type.getText(sdk)) {
         case "AssetURL": return { type: "object", format: "typed-url", kind: "asset" }
         case "WebURL": return { type: "object", format: "typed-url", kind: "web" }
         case "HookURL": return { type: "object", format: "typed-url", kind: "hook" }
+        case "HookUrl": case "EventUrl": return { type: "object", format: "typed-url", kind: "hook" }
         case "ActionURL": return { type: "object", format: "typed-url", kind: "action" }
         case "SkillURL": return { type: "object", format: "typed-url", kind: "skill" }
         case "PathURL": return { type: "object", format: "typed-url", kind: "path" }
@@ -83,6 +91,7 @@ function wireType(type) {
         case "AssetBody": return { type: "string" }
         case "JsonObject": return { type: "object" }
         case "Json": return {}
+        case "UUID": return { type: "string" }
         case "string": case "number": case "boolean": case "null": return { type: type.getText(sdk) }
         default: throw new Error("Unsupported host wire type " + type.getText(sdk))
     }
@@ -90,7 +99,32 @@ function wireType(type) {
 
 const handlers = [], routes = [], harnessActions = []
 const catalog = {}
-const lifecycleFields = new Set()
+const lifecycleFields = new Map()
+function addMember(method, entry, context) {
+    const references = {}
+    collectTypes(method, references)
+    entry.typeNames = [...new Set([...(entry.typeNames ?? []), ...Object.keys(references)])].sort()
+    if (ts.isMethodSignature(method)) {
+        const overloads = entry.overloads ??= []
+        const returnType = ts.isTypeReferenceNode(method.type) ? method.type.typeName.getText(sdk) : null
+        const streaming = ["AsyncIterable", "globalThis.AsyncIterable", "StateFlow", "SharedFlow"].includes(returnType)
+        const kind = streaming ? "stream" : returnType === "Promise" ? "promise" : "sync"
+        const flow = returnType === "StateFlow" ? "state" : returnType === "SharedFlow" ? "shared" : undefined
+        if (entry.signature && (entry.kind !== kind || entry.flow !== flow))
+            throw new Error("Inconsistent overload return shape for " + context)
+        entry.kind = kind
+        if (flow) entry.flow = flow
+        const output = returnType === "Promise" || streaming ? method.type.typeArguments?.[0] ?? method.type : method.type
+        overloads.push({
+            args: method.parameters.map(parameter => ({
+                name: parameter.name.getText(sdk), type: parameter.type.getText(sdk),
+                ...(parameter.questionToken && { optional: true }), ...(parameter.dotDotDotToken && { rest: true })
+            })), result: output.getText(sdk)
+        })
+    } else entry.property = true
+    if (entry.signature) entry.signature += "\n"
+    entry.signature += method.getText(sdk).replace(/\s+/g, " ").replace(/^(\w+)\?\(/, "$1(")
+}
 const protectedSkills = api("ProtectedHostSkills").members
 for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
     const symbol = group.name.text
@@ -101,6 +135,7 @@ for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
     const [description, ...permissions] = groups[name]
     const agentSkill = ts.getJSDocTags(group).find(tag => tag.tagName.text === "agentSkill")?.comment
     const harness = ts.getJSDocTags(group).some(tag => tag.tagName.text === "harnessActions")
+    const nativeContract = ts.getJSDocTags(group).some(tag => tag.tagName.text === "nativeContract")
     if (harness && !agentSkill) throw new Error("Harness actions require a protected Agent Skill")
     if (agentSkill && !protectedSkills.includes(group)) throw new Error("Agent-bound methods must be protected")
     const methods = {}
@@ -111,7 +146,7 @@ for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
         if (name === "hooks" && ts.isPropertySignature(method) && method.type.typeName?.text === "HookField") {
             if (!method.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ReadonlyKeyword) || lifecycleFields.has(id))
                 throw new Error("Invalid lifecycle Hook field " + id)
-            lifecycleFields.add(id)
+            lifecycleFields.set(id, { data: wireType(method.type.typeArguments[0]), description: method.jsDoc?.[0]?.comment ?? "" })
             continue
         }
         const entry = methods[id] ??= { name: id, signature: "", description: method.jsDoc?.[0]?.comment ?? "" }
@@ -133,29 +168,14 @@ for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
             if (harness) harnessActions.push('            [HostRoute.' + handler + '] = "' + agentSkill + '",')
             else handlers.push('            [HostRoute.' + handler + '] = static (host, args, ct) => host.' + handler + '(args, ct),')
         }
-        if (ts.isMethodSignature(method)) {
-            const overloads = entry.overloads ??= []
-            const returnType = ts.isTypeReferenceNode(method.type) ? method.type.typeName.getText(sdk) : null
-            const streaming = ["AsyncIterable", "globalThis.AsyncIterable", "StateFlow", "SharedFlow"].includes(returnType)
-            if (entry.signature && (entry.kind === "stream") !== streaming)
-                throw new Error("Inconsistent overload return shape for " + name + "." + id)
-            if (streaming) entry.kind = "stream"
-            const output = returnType === "Promise" || streaming
-                ? method.type.typeArguments?.[0] ?? method.type : method.type
-            overloads.push({
-                args: method.parameters.map(parameter => ({
-                    name: parameter.name.getText(sdk),
-                    type: parameter.type.getText(sdk),
-                    ...(parameter.questionToken && { optional: true }),
-                    ...(parameter.dotDotDotToken && { rest: true })
-                })),
-                result: output.getText(sdk)
-            })
-        } else entry.property = true
-        if (entry.signature) entry.signature += "\n"
-        entry.signature += method.getText(sdk).replace(/\s+/g, " ")
+        addMember(method, entry, name + "." + id)
+        if (nativeContract) {
+            if (method.parameters.length !== 1 || !method.type.typeArguments?.length) throw new Error("Invalid native contract " + name + "." + id)
+            entry.parameters = wireType(method.parameters[0].type)
+            entry.returns = wireType(method.type.typeArguments[0])
+        }
     }
-    catalog[name] = { name: symbol, description, permissions, agentSkill,
+    catalog[name] = { name: symbol, description, permissions, agentSkill, ...(nativeContract && {nativeContract: true}),
         visibility: protectedSkills.includes(group) ? "protected" : "public", methods, types: references }
 }
 // Multi-step transports share the public action's visibility and permissions.
@@ -164,8 +184,8 @@ const transports = {
     "storage.getContainer": ["storage.plugin", "storage.workspace"],
     "storage.getLibrary": ["storage.sessions", "storage.state"],
     "actions.stub": ["actions.call", "actions.streamNext", "actions.streamClose"],
-    "assets.open": ["assets.pull", "assets.close"],
-    "assets.write": ["assets.writeStart", "assets.writeChunk", "assets.writeCommit", "assets.writeAbort"],
+    "assets.openRead": ["assets.pull", "assets.close"],
+    "assets.openWrite": ["assets.writeStart", "assets.writeChunk", "assets.writeCommit", "assets.writeAbort"],
     "containerFS.getFile": ["containerFS.file"],
     "containerFS.getDirectory": ["containerFS.directory"],
     "containerFS.entries": ["containerFS.list"],
@@ -200,42 +220,17 @@ catalog.assets.methods.watch.source = "registered"
 catalog.Library.methods.watch.kind = "stream"
 catalog.Library.methods.watch.source = "registered"
 catalog.harness.methods.watchCommand.source = "registered"
+catalog.workspace.methods.watchShell.source = "registered"
 if (Object.keys(groups).length !== Object.keys(catalog).length) throw new Error("Stale host Skill declaration")
 // Lifecycle Hooks retain their signed addresses. The same declarations
 // drive subscription validation, delivery and the generated reference Library.
-const lifecycle = {
-    "app.ready": "The host is ready.",
-    "plugin.enabled": "This plugin became active.",
-    "plugin.command": "The user invoked this plugin's command.",
-    "chat.loaded": "A chat was loaded.",
-    "chat.changed": "The active chat changed.",
-    "chat.title": "The chat title changed.",
-    "room.loaded": "A room was loaded.",
-    "room.title": "The room title changed.",
-    "preset.created": "A preset was created.",
-    "preset.changed": "The preset configuration changed.",
-    "library.changed": "A Library changed.",
-    "message.user": "A user message was added.",
-    "message.system": "A system message was added.",
-    "message.completed": "An assistant message completed.",
-    "turn.started": "An Agent turn started.",
-    "turn.delta": "An Agent produced a streaming update.",
-    "turn.finished": "An Agent turn finished.",
-    "turn.cancelled": "An Agent turn was cancelled.",
-    "tool.started": "An Agent started a call.",
-    "tool.finished": "An Agent finished a call.",
-    "context.compacted": "The session compacted its context.",
-    "world.changed": "World state changed.",
-    "skill.activated": "An Agent activated a Skill.",
-    "settings.changed": "A plugin setting changed."
-}
-catalog.hooks.events = Object.entries(lifecycle).map(([event, description]) => {
+catalog.hooks.events = [...lifecycleFields].map(([field, {data, description}]) => {
+    if (!/^on[A-Z][a-z]+(?:[A-Z][a-z]+)+$/.test(field) || !description.trim())
+        throw new Error("Invalid lifecycle Hook " + field)
+    const event = field.slice(2).replace(/([a-z])([A-Z])/g, "$1.$2").toLowerCase()
     const id = event.replaceAll(".", "-")
-    const field = "on" + event.split(".").map(part => part[0].toUpperCase() + part.slice(1)).join("")
-    if (!lifecycleFields.delete(field)) throw new Error("Missing SDK lifecycle Hook field " + field)
-    return { event, name: "event:" + field, kind: "event", url: "minirp://hooks/minirp.app/" + id, description }
+    return { event, name: "event:" + field, kind: "event", url: "minirp://hooks/minirp.app/" + id, description, data }
 })
-if (lifecycleFields.size) throw new Error("Unknown SDK lifecycle Hook fields")
 const output = JSON.stringify(catalog, null, 2) + "\n"
 function emit(path, content) {
     const destination = file(path)
@@ -245,6 +240,28 @@ function emit(path, content) {
     } else writeFileSync(destination, content)
 }
 emit("host-skills.json", output)
+emit("skill-event-types.json", JSON.stringify({ AssetChangedEvent: wireType(api("AssetChangedEvent")) }, null, 2) + "\n")
+// Agent-specific client member signatures are declared in the SDK projection.
+// Shared members use the host declaration; an override is emitted only where
+// the actual Agent capability differs, including its argument and result types.
+const agentCatalog = {}
+for (const group of api("AgentClientContracts").members) {
+    const symbol = group.name.text
+    const methods = {}, references = {}
+    for (const method of api(group.type.typeName.text).members) {
+        collectTypes(method, references)
+        const name = method.name.text
+        const entry = methods[name] ??= { name, signature: "", description: method.jsDoc?.[0]?.comment ?? "" }
+        if (!entry.description.trim()) throw new Error("Missing Agent member description: " + symbol + "." + name)
+        addMember(method, entry, symbol + "." + name)
+    }
+    agentCatalog[symbol] = { methods, types: references }
+}
+const localReplace = agentCatalog.CheckpointRipgrep.methods.replace.overloads
+const allReplace = catalog.Ripgrep.methods.replace.overloads
+if (localReplace.length !== 2 || localReplace.some(overload => !allReplace.some(original => JSON.stringify(original) === JSON.stringify(overload))))
+    throw new Error("Checkpoint Ripgrep must use the registered local replacement overloads")
+emit("agent-client-skills.json", JSON.stringify(agentCatalog, null, 2) + "\n")
 emit("../../src/MiniRP.Core/PluginRuntime.HostActions.g.cs", `// <auto-generated by sdk/javascript/host-skills.mjs />
 #nullable enable
 using System.Text.Json.Nodes;

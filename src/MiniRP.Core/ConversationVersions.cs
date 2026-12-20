@@ -21,6 +21,7 @@ internal static class ConversationVersions
         }
         lock (workspace.RoomGate)
         {
+            new RoomFacts(workspace).Capture(Path.Combine(root, RoomFacts.FileName));
             ConversationStorage.WriteWorld(Path.Combine(root, "world.json"), JsonValues.Serialize(workspace.State));
             if (ChatAvatars.Entry(workspace.Chat) is { } avatar)
                 ConversationStorage.WriteWorld(Path.Combine(root, "avatar.json"), JsonValues.Serialize(avatar));
@@ -77,7 +78,19 @@ internal static class ConversationVersions
             Restore(snapshot, database);
             stage.Include(database);
         }
-        foreach (var role in roles) RestoreSession(Path.Combine(root, role + ".sqlite"), Path.Combine(target, role + ".sqlite"));
+        foreach (var role in roles)
+        {
+            var database = Path.Combine(target, role + ".sqlite");
+            RestoreSession(Path.Combine(root, role + ".sqlite"), database);
+            if (role == "env")
+            {
+                // This room's first-turn notification must not wake EnvAgent in
+                // a newly opened fork. Preserve unrelated saved notifications.
+                using var session = MemoryDb.OpenScratch(database);
+                if (session.HasEntriesTable() && session.Get(SessionNotifications.NotificationPrefix + SessionNotifications.ConversationStartedId(workspace.ChatId)) is not null)
+                    SessionNotifications.Discard(session, SessionNotifications.ConversationStartedId(workspace.ChatId));
+            }
+        }
 
         var prefix = new JsonArray();
         var sourceMessages = workspace.Chat.GetArray("messages");
@@ -99,6 +112,15 @@ internal static class ConversationVersions
             messages.AddNode(JsonValues.Clone(message));
         }
         var world = Read(Path.Combine(root, "world.json"));
+        var facts = Path.Combine(root, RoomFacts.FileName);
+        if (ConversationStorage.Exists(facts))
+        {
+            var restored = RoomFacts.Location(Path.Combine(parent, id));
+            Restore(facts, restored);
+            using (var database = new LibraryDb(restored, true)) database.ResetObservation();
+            stage.Include(restored);
+            world.Remove("canon");
+        }
         var branch = new JsonObject
         {
             ["id"] = id,
@@ -110,8 +132,11 @@ internal static class ConversationVersions
             ["messages"] = messages,
             ["world"] = world
         };
-        if (name is not null)
-            branch["title_source"] = retry ? workspace.RoomInfo.GetString("title_source", "manual") : "branch";
+        if (retry)
+        {
+            if (workspace.RoomInfo["title_source"] is { } sourceTitle) branch["title_source"] = sourceTitle.DeepClone();
+        }
+        else if (name is not null) branch["title_source"] = "branch";
         var avatar = Path.Combine(root, "avatar.json");
         if (ConversationStorage.Exists(avatar)) branch[ChatAvatars.Key] = Read(avatar);
         if (workspace.Mode == "ensemble")

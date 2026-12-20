@@ -6,7 +6,7 @@ internal sealed partial class WorldStateSkill
 {
     private Task<AgentLibraryBridge.Resource?> DataLibrary(string kind, JsonObject scope, CancellationToken ct)
     {
-        if (kind == "facts" && !titleOnly) return Task.FromResult<AgentLibraryBridge.Resource?>(FactsLibrary(scope, ct));
+        if (kind == "facts") return Task.FromResult<AgentLibraryBridge.Resource?>(FactsLibrary(scope, ct));
         if (kind != "world") return Task.FromResult<AgentLibraryBridge.Resource?>(null);
         if (scope.Count != 0) throw new ArgumentException("World Library is limited to the current room.");
         var preset = world.PresetId; var room = world.ChatId;
@@ -19,8 +19,8 @@ internal sealed partial class WorldStateSkill
             lock (world.RoomGate)
             {
                 Authorize(false);
-                var value = titleOnly ? new JsonObject { ["title"] = world.RoomInfo.GetString("name") } : Inspect(world.State);
-                if (!titleOnly && !world.AgenticSearch) value["chat_search_guidance"] = world.State.GetString("chat_search_guidance");
+                var value = Inspect(world.State);
+                if (!world.AgenticSearch) value["chat_search_guidance"] = world.State.GetString("chat_search_guidance");
                 value["replace_manual"] = false;
                 return value;
             }
@@ -36,8 +36,6 @@ internal sealed partial class WorldStateSkill
             var phaseChanged = value.GetString("phase") != original.GetString("phase");
             var dateChanged = value.GetString("sim_date") != original.GetString("sim_date");
             var guidanceChanged = value.GetString("chat_search_guidance") != original.GetString("chat_search_guidance");
-            if (titleOnly && (phaseChanged || dateChanged || guidanceChanged))
-                throw new UnauthorizedAccessException("Only the room title may be changed during title generation.");
             if (titleChanged && (phaseChanged || dateChanged || guidanceChanged))
                 throw new InvalidOperationException("Save a room title separately from world state changes.");
             Task<JsonNode?>? titleTask = null;

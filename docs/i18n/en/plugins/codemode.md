@@ -59,6 +59,8 @@ Read the compact table of contents first when the topic is unknown. `await manua
 
 For free-text search, pass the URL to `api.Ripgrep.search({asset:url, pattern:"term", stores:["topics"]})`. Choose exactly one of `string`, `blob`, `asset` or `path`. Use `pattern` for the search expression.
 
+When you receive a text, Markdown, log or raw JSON AssetURL, first search for a relevant term with `api.Ripgrep.search({asset:url,pattern:keyword,limit:5,before:2,after:2})`. Expand context or page through matches as needed. For complete reads, copies or streaming transformations, use `Assets.openRead` and `Assets.openWrite`. Both environments support Web Streams, TextEncoderStream, TextDecoderStream, and the Deno helpers toText, toJson, toArrayBuffer and TextLineStream.
+
 ## Keep research across turns
 
 Open the authorized research Library while a search or fetch context is active. The `queries` key is the original query text. The `pages` key is a WebURL object for the full page address. Look it up with `await cache.get("pages", pageUrl)`. Writing to the requested key selects the result for submission. Committed cache edits survive a failed reply. Look up a fresh `ref` each turn.

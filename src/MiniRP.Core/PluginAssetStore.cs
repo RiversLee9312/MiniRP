@@ -7,13 +7,13 @@ using static MiniRP.Core.PluginRuntime;
 
 namespace MiniRP.Core;
 
-internal sealed class PluginAssetStore(string root, string files, HostPort port, TimeProvider clock, object packageGate,
+internal sealed class PluginAssetStore(string root, string files, HostPort port, object packageGate,
     Func<PluginPackage[]> packages, Func<PluginPackage, string, bool> available, Action<PluginPackage, string> requireScope,
     Func<PluginPackage, string, Func<bool>, bool> whileCurrent,
     Func<PluginPackage, PluginAsset, JsonObject, string, long?, int> assetChanged,
     Func<PluginPackage, string, JsonObject, JsonObject, CancellationToken, IAsyncEnumerable<byte[]>> generateAsset) : IAsyncDisposable
 {
-    private readonly AssetReaders hostAssets = new(clock);
+    private readonly AssetReaders hostAssets = new();
 
     public Task Revoke(string generation) => hostAssets.Revoke(generation);
 

@@ -59,6 +59,8 @@ Si vous ignorez la rubrique, lisez la table des matières. `await manual.get("in
 
 Pour rechercher du texte, passez l’URL à `api.Ripgrep.search({asset:url, pattern:"term", stores:["topics"]})`. Choisissez exactement une entrée parmi `string`, `blob`, `asset` et `path`. Indiquez l’expression de recherche dans `pattern`.
 
+À la réception d’une AssetURL de texte, Markdown, journal ou JSON brut, recherchez d’abord un terme pertinent avec `api.Ripgrep.search({asset:url,pattern:keyword,limit:5,before:2,after:2})`. Élargissez le contexte ou parcourez les résultats si nécessaire. Pour une lecture complète, une copie ou une transformation en flux, utilisez `Assets.openRead` et `Assets.openWrite`. Les deux environnements prennent en charge Web Streams, TextEncoderStream, TextDecoderStream et les outils Deno toText, toJson, toArrayBuffer et TextLineStream.
+
 ## Conserver les recherches entre les tours
 
 Ouvrez la Library de recherche autorisée pendant une recherche ou une récupération de page. La clé de `queries` est le texte original de la requête. La clé de `pages` est un objet WebURL représentant l’adresse complète de la page. Consultez-la avec `await cache.get("pages", pageUrl)`. Écrire sous la clé demandée sélectionne le résultat à soumettre. Les modifications validées survivent à un échec de la réponse. Récupérez une nouvelle `ref` à chaque tour.

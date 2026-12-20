@@ -72,6 +72,7 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
     {
         lock (gate)
         {
+            if (data["agents"] is JsonObject assignments) assignments.Remove("title");
             foreach (var provider in data.GetArray("providers").OfType<JsonObject>())
             {
                 if (ProviderEndpoint.Read(provider["url"]) is { } endpoint)
@@ -183,6 +184,7 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             }
             using var reader = new StreamReader(file);
             desktop = JsonValues.ParseObject(reader.ReadToEnd());
+            if (desktop["agents"] is JsonObject assignments) assignments.Remove("title");
         }
         var lines = File.Exists(FileName) ? File.ReadAllLines(FileName) : [];
         foreach (var line in lines)

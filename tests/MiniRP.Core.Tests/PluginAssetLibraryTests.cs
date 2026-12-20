@@ -170,6 +170,8 @@ public sealed class PluginAssetLibraryTests
                 File.WriteAllText(Path.Combine(directory, "notes.txt"), "before");
             });
         var installed = runtime.Install(owner, inspect: false);
+        var installedHook = PluginSkillExports.HookSpec(installed.Manifest, "changed")!;
+        Assert.IsTrue(JsonNode.DeepEquals(PluginRpc.AssetChangedEventSchema, installedHook["data"]));
         var preset = WorkspaceIds.New();
         var excluded = WorkspaceIds.New();
         foreach (var (id, certificate, scope) in new[]

@@ -1,6 +1,6 @@
 if (typeof Blob === "undefined") globalThis.Blob = createBinaryBlob();
 
-function createStorageApi(call) {
+function createStorageApi(call, trackAssets) {
     "use strict";
     const freeze = Object.freeze;
     const containerFS = freeze({
@@ -14,31 +14,105 @@ function createStorageApi(call) {
         open: (url, access = ["read"]) => call("containerFS.open", { url, access }),
         close: url => call("containerFS.close", { url }),
     });
-    const assets = freeze({
-        grant: (url, recipient, access) => call("assets.grant", { url, recipient, access }),
-        revoke: (url, grant) => call("assets.revoke", { url, grant }),
-        async write(url, source) {
-            if (source instanceof Blob) source = typeof ReadableStream === "function" ? source.stream() : await source.bytes();
-            if (source instanceof ArrayBuffer) source = new Uint8Array(source);
-            if (source instanceof Uint8Array) source = [source];
-            await call("assets.writeStart", { url });
-            try {
-                for await (const chunk of source) {
+    const asyncDispose = Symbol.asyncDispose ?? Symbol("Symbol.asyncDispose");
+    if (Symbol.asyncDispose === undefined) Object.defineProperty(Symbol, "asyncDispose", { value: asyncDispose });
+    const activeAssets = new Set();
+    const assetHandles = new WeakMap();
+    async function openContent(method, args) {
+        const { handle, ...metadata } = await call(method, args);
+        let terminal;
+        let closed = false;
+        const release = () => {
+            closed = true;
+            if (!terminal) terminal = call("assets.close", { handle }).finally(() => activeAssets.delete(handle));
+            return terminal;
+        };
+        const body = new ReadableStream({
+            type: "bytes",
+            async pull(controller) {
+                try {
+                    const part = closed ? null : await call("assets.pull", { handle });
+                    if (closed || part == null) {
+                        await release();
+                        controller.close();
+                        controller.byobRequest?.respond(0);
+                    } else controller.enqueue(typeof part === "string" ? Uint8Array.fromBase64(part) : part);
+                } catch (error) {
+                    await release().catch(() => {});
+                    throw error;
+                }
+            },
+            cancel: release,
+        });
+        const close = () => closed || body.locked ? release() : body.cancel();
+        const resource = freeze({ ...metadata, body, close, [asyncDispose]: close });
+        if (!trackAssets) assetHandles.set(resource, handle);
+        if (trackAssets) activeAssets.add(handle);
+        return resource;
+    }
+    const openRead = (url, options = {}) => openContent("assets.openRead", { url, options });
+    async function openWrite(url) {
+        await call("assets.writeStart", { url });
+        const token = {};
+        if (trackAssets) activeAssets.add(token);
+        let terminal;
+        let aborted = false;
+        const abort = () => {
+            if (!terminal) {
+                aborted = true;
+                terminal = call("assets.writeAbort", { url }).finally(() => activeAssets.delete(token));
+            }
+            return terminal;
+        };
+        const commit = () => terminal ??= call("assets.writeCommit", { url }).catch(async error => {
+            await call("assets.writeAbort", { url }).catch(() => {});
+            throw error;
+        }).finally(() => activeAssets.delete(token));
+        const stream = new WritableStream({
+            async write(chunk) {
+                try {
                     if (!(chunk instanceof Uint8Array)) throw new TypeError("Expected bytes.");
                     for (let i = 0; i < chunk.length; i += 65536)
                         await call("assets.writeChunk", { url, base64: chunk.subarray(i, i + 65536).toBase64() });
+                } catch (error) {
+                    await abort().catch(() => {});
+                    throw error;
                 }
-                await call("assets.writeCommit", { url });
+            },
+            close: commit,
+            abort,
+        });
+        const nativeClose = stream.close.bind(stream);
+        let closing;
+        const close = () => aborted ? Promise.reject(new TypeError("The Asset write was aborted."))
+            : terminal ?? (stream.locked ? nativeClose() : closing ??= nativeClose());
+        Object.defineProperty(stream, "close", { value: close });
+        Object.defineProperty(stream, asyncDispose, { value: close });
+        return stream;
+    }
+    const assets = freeze({
+        grant: (url, recipient, access) => call("assets.grant", { url, recipient, access }),
+        revoke: (url, grant) => call("assets.revoke", { url, grant }),
+        openRead,
+        openWrite,
+        open: openRead,
+        async write(url, source) {
+            if (source instanceof Blob) source = source.stream();
+            if (source instanceof ArrayBuffer) source = new Uint8Array(source);
+            if (source instanceof Uint8Array) source = [source];
+            const stream = await openWrite(url);
+            const writer = stream.getWriter();
+            try {
+                for await (const chunk of source) await writer.write(chunk);
+                await writer.close();
             } catch (error) {
-                await call("assets.writeAbort", { url }).catch(() => {});
+                await writer.abort().catch(() => {});
                 throw error;
-            }
+            } finally { writer.releaseLock(); }
         },
     });
 
     const { encode, decode } = createBinaryCodec();
-    const asyncDispose = Symbol.asyncDispose ?? Symbol("Symbol.asyncDispose");
-    if (Symbol.asyncDispose === undefined) Object.defineProperty(Symbol, "asyncDispose", { value: asyncDispose });
 
     const activeScopes = new Set();
     const library = freeze({
@@ -59,9 +133,9 @@ function createStorageApi(call) {
         const request = (method, args = {}) => call("library." + method, { ...args, url, scopeId });
         let schema;
         try {
-            schema = await request("open", { scope: mode });
+            schema = await request("open", { scope: mode, begin: true });
             scopeId = schema.scopeId;
-            await request("begin", { stores: Object.keys(schema.stores), mode });
+            if (schema.begun !== true) await request("begin", { stores: Object.keys(schema.stores), mode });
         }
         catch (error) {
             if (scopeId) await request("close").catch(() => {});
@@ -96,32 +170,29 @@ function createStorageApi(call) {
 
         async function discard() {
             await Promise.allSettled(pending);
-            try { await request("abort"); }
-            finally { await request("close"); }
+            try {
+                const receipt = await request("abort", { close: true });
+                if (receipt?.closed !== true) await request("close");
+            }
+            catch (error) {
+                await request("close").catch(() => {});
+                throw error;
+            }
         }
 
         async function commit() {
             try {
                 await Promise.all(pending);
                 if (failure) throw failure.error;
-                schema = await request("commit");
+                schema = await request("commit", { close: true });
+                if (schema?.closed !== true) await request("close");
             } catch (error) {
                 await discard().catch(() => {});
                 throw error;
             }
-            await request("close");
         }
 
-        const finish = () => {
-            if (terminal?.operation === "discard") return Promise.reject(new Error("The Library scope was disposed."));
-            if (!terminal) terminal = { operation: "finish", result: commit().finally(() => activeScopes.delete(scope)) };
-            return terminal.result;
-        };
-        const dispose = () => {
-            if (terminal?.operation === "finish") return terminal.result.then(() => {}, () => {});
-            if (!terminal) terminal = { operation: "discard", result: discard().finally(() => activeScopes.delete(scope)) };
-            return terminal.result;
-        };
+        const finish = () => terminal ??= commit().finally(() => activeScopes.delete(scope));
 
         function objectStore(store) {
             const execute = (method, args) => invoke(method, typeof args === "function"
@@ -214,15 +285,18 @@ function createStorageApi(call) {
             getAll: (store, query, count) => objectStore(store).getAll(query, count),
             count: (store, query) => objectStore(store).count(query),
             finish,
-            [asyncDispose]: dispose,
+            [asyncDispose]: finish,
             ...editor,
         });
     }
 
     return freeze({
         storage: freeze({ plugin: (scope) => call("storage.plugin", { scope }) }), assets, containerFS, library,
+        openContent,
+        assetHandle: resource => assetHandles.get(resource),
         assertIdle() {
             if (activeScopes.size) throw new Error("Release every Library scope with await using or await finish() before returning.");
+            if (activeAssets.size) throw new Error("Close every Asset stream before returning.");
         },
     });
 }

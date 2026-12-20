@@ -5,7 +5,6 @@ import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -88,35 +87,36 @@ internal fun ConversationDetailsSheet(
             Result.failure(error)
         }
     }
-    AppModalSheet(onDismiss = dismiss) { close ->
+    FullSheetFrame(onDismiss = dismiss, heightLimit = 640.dp) { close ->
         val motion = MaterialTheme.motionScheme
-        Column(Modifier.fillMaxWidth().testTag("details-sheet").semantics { paneTitle = title }
-            .animateContentSize(motion.defaultSpatialSpec())) {
+        Column(Modifier.fillMaxSize().testTag("details-sheet").semantics { paneTitle = title }) {
             SheetHeading(title, null, {}, close, titleMaxLines = 2)
-            if (sentAtMs > 0L) {
-                val locale = LocalConfiguration.current.locales[0]
-                val timestamp = remember(locale, sentAtMs) {
-                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(sentAtMs))
+            Column(
+                Modifier.weight(1f).fillMaxWidth().testTag("details-scroll")
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (sentAtMs > 0L) {
+                    val locale = LocalConfiguration.current.locales[0]
+                    val timestamp = remember(locale, sentAtMs) {
+                        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(sentAtMs))
+                    }
+                    Text(timestamp, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
-                Text(timestamp, Modifier.padding(horizontal = 20.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            }
-            Crossfade(result, Modifier.weight(1f, fill = false).fillMaxWidth(),
-                animationSpec = motion.defaultEffectsSpec(), label = "Conversation details") { loaded ->
-                Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    when {
-                        loaded == null -> CircularProgressIndicator(Modifier.padding(24.dp))
-                        loaded.isFailure -> {
-                            Text(stringResource(R.string.details_load_failed),
-                                Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                            FilledTonalButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
+                Crossfade(result, Modifier.fillMaxWidth(),
+                    animationSpec = motion.defaultEffectsSpec(), label = "Conversation details") { loaded ->
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        when {
+                            loaded == null -> LoadingStatus(stringResource(R.string.running), Modifier.padding(vertical = 24.dp))
+                            loaded.isFailure -> {
+                                Text(stringResource(R.string.details_load_failed),
+                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                                FilledTonalButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
+                            }
+                            else -> DetailsContent(loaded.getOrThrow(), reply)
                         }
-                        else -> DetailsContent(loaded.getOrThrow(), reply)
                     }
                 }
             }

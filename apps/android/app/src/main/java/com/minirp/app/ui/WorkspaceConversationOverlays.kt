@@ -3,7 +3,6 @@ package com.minirp.app.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
-import com.minirp.app.R
 
 @Composable
 internal fun WorkspaceConversationOverlays(
@@ -19,7 +18,7 @@ internal fun WorkspaceConversationOverlays(
     dismissSubagents: () -> Unit,
 ) {
     if (roomShare && state.chatId.isNotBlank()) {
-        val name = state.chatName.ifBlank { stringResource(R.string.new_room) }
+        val name = displayConversationTitle(state.chatName, state.untitledBranch, state.roomTitleFallback)
         RoomShareDialog(onDismiss = { dismissShare() },
             onExportSave = { archives.export(ArchiveType.Room, name, state.preset, state.chatId) },
             onExportTranscript = { archives.exportTranscript(name, TranscriptTarget(state.preset, AgentRole.Chat, state.chatId)) })

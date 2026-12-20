@@ -21,7 +21,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.minirp.app.ui.BranchDraft
+import com.minirp.app.ui.ChatState
+import com.minirp.app.ui.ChatToolbar
+import com.minirp.app.ui.Choice
 import com.minirp.app.ui.Composer
+import com.minirp.app.ui.LibraryChoiceRow
 import com.minirp.app.ui.ReplyEnd
 import com.minirp.app.ui.TraceBlock
 import com.minirp.app.ui.TraceLog
@@ -33,6 +37,63 @@ import org.junit.Test
 
 class BranchActionsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun unnamedConversationToolbarKeepsTheBodyOutOfTheTitle() {
+        val state = mutableStateOf(ChatState(preset = "preset", chatId = "branch", blocks = listOf(
+            TraceBlock("input", user = true, content = "Only in the message body"))))
+        val scene = mutableStateOf<String?>(null)
+        compose.setContent {
+            MaterialExpressiveTheme {
+                ChatToolbar(state.value, onMenu = {}, onSettings = {}, onPanel = {}, conversationTitle = scene.value)
+            }
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val newChat = compose.onNodeWithText(context.getString(R.string.new_chat))
+        val newRoom = compose.onNodeWithText(context.getString(R.string.new_room))
+        newChat.assertIsDisplayed()
+        compose.onNodeWithText("Only in the message body").assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(untitledBranch = true) }
+        compose.onNodeWithText(context.getString(R.string.branch_title, context.getString(R.string.new_chat))).assertIsDisplayed()
+        newChat.assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(chatName = "EnvAgent title") }
+        compose.onNodeWithText("EnvAgent title").assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.copy(chatName = "", ensembleChats = emptyList()) }
+        compose.onNodeWithText(context.getString(R.string.branch_title, context.getString(R.string.new_room))).assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.copy(untitledBranch = false) }
+        newRoom.assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.copy(roomEnsemble = false) }
+        newChat.assertIsDisplayed()
+        newRoom.assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(roomEnsemble = true, ensembleChats = null) }
+        newRoom.assertIsDisplayed()
+        compose.runOnIdle { scene.value = "" }
+        newChat.assertIsDisplayed()
+        newRoom.assertDoesNotExist()
+        compose.runOnIdle { scene.value = "Custom scene" }
+        compose.onNodeWithText("Custom scene").assertIsDisplayed()
+    }
+
+    @Test
+    fun libraryRowsDisplayExplicitBranchesWithoutInventingStoredNames() {
+        val choice = mutableStateOf(Choice("branch-id", "", ensemble = false, untitledBranch = true))
+        compose.setContent {
+            MaterialExpressiveTheme {
+                LibraryChoiceRow(choice.value, selected = false, enabled = true, onOpen = {}, onDelete = {}, fallback = R.string.new_room)
+            }
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.onNodeWithText(context.getString(R.string.branch_title, context.getString(R.string.new_chat))).assertIsDisplayed()
+        compose.onNodeWithText("branch-id").assertDoesNotExist()
+        compose.runOnIdle { choice.value = choice.value.copy(ensemble = true) }
+        compose.onNodeWithText(context.getString(R.string.branch_title, context.getString(R.string.new_room))).assertIsDisplayed()
+        compose.runOnIdle { choice.value = choice.value.copy(ensemble = null) }
+        compose.onNodeWithText(context.getString(R.string.branch_title, context.getString(R.string.new_room))).assertIsDisplayed()
+        compose.runOnIdle { choice.value = choice.value.copy(name = "EnvAgent title") }
+        compose.onNodeWithText("EnvAgent title").assertIsDisplayed()
+        compose.runOnIdle { choice.value = choice.value.copy(name = "", ensemble = false, untitledBranch = false) }
+        compose.onNodeWithText(context.getString(R.string.new_chat)).assertIsDisplayed()
+    }
 
     @Test
     fun loadingAnOlderReplyKeepsCopyWithoutDuplicatingAModernFooter() {

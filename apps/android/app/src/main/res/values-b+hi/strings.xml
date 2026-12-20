@@ -131,7 +131,6 @@
     <string name="reset">रीसेट</string>
     <string name="search_agent">खोजें</string>
     <string name="fetch_agent">ब्राउज़र उप-एजेंट</string>
-    <string name="title_model">शीर्षक बनाना</string>
     <string name="model_help_title">यह क्या है?</string>
     <string name="model_help_intro">मॉडल की किसी भी सेटिंग के बारे में पूछें। यह चैट अस्थायी है।</string>
     <string name="model_help_no_model">सवाल पूछने के लिए कोई डिफ़ॉल्ट चैट मॉडल चुनें।</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">पिछली शाखा</string>
     <string name="next_branch">अगली शाखा</string>
     <string name="branch_position">%2$d में से शाखा %1$d</string>
+    <string name="branch_title">%1$s की शाखा</string>
     <string name="branch_chat">यहाँ से शाखा बनाएँ</string>
-    <string name="generate_title">शीर्षक बनाएँ</string>
     <string name="protocol">प्रोटोकॉल</string>
     <string name="agent_models">एजेंट मॉडल</string>
     <string name="available_models">उपलब्ध मॉडल</string>
@@ -277,6 +276,7 @@
     <string name="copilot_no_scene">कोई चैट नहीं चुनी गई</string>
     <string name="copilot_no_location">कोई सक्रिय स्थान नहीं</string>
     <string name="copilot_replying">Copilot जवाब दे रहा है…</string>
+    <string name="ensemble_reading_animation">समूह मोड में पढ़ने का ऐनिमेशन</string>
     <string name="room_reading_speed">पढ़ने की गति</string>
     <string name="room_reading_sample">एक शांत ट्रेन के आते ही स्टेशन की बत्तियाँ झिलमिलाती हैं।</string>
     <string name="copilot_selecting_chat">Copilot चैट चुन रहा है…</string>

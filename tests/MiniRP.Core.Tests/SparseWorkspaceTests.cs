@@ -29,8 +29,15 @@ public sealed class SparseWorkspaceTests
                 if (index == 1) bytes[0]++;
                 await AgentContainer.WriteChunk(AgentContainer.Blob(root.FullName, workspace.PresetId, hash), bytes, default);
             }
-            var state = new JsonObject { ["version"] = 3, ["image"] = new string('0', 64),
-                ["bytes"] = 512L * 1024 * 1024, ["chunks"] = chunks };
+            var rollbackBytes = new byte[4 * 1024 * 1024];
+            rollbackBytes[0] = 23;
+            var rollbackHash = AgentContainer.Hash(rollbackBytes);
+            await using (var compressed = new GZipStream(File.Create(AgentContainer.Blob(root.FullName, workspace.PresetId, rollbackHash)), CompressionLevel.Fastest))
+                await compressed.WriteAsync(rollbackBytes);
+            var rollback = new JsonObject { ["version"] = 2, ["image"] = new string('1', 64),
+                ["bytes"] = 512L * 1024 * 1024, ["chunks"] = new JsonObject { ["0"] = rollbackHash } };
+            var state = new JsonObject { ["version"] = 4, ["guest_arch"] = "aarch64", ["image"] = new string('0', 64),
+                ["bytes"] = 512L * 1024 * 1024, ["chunks"] = chunks, ["rollback"] = rollback };
             var article = ResearchLibrary.Utf8.GetBytes(new string('a', 16383) + "🌏");
             var digest = ResearchAssets.Hash(article);
             var revision = new JsonObject { ["hash"] = digest, ["metadata"] = new JsonObject { ["title"] = "Article" } };
@@ -63,6 +70,8 @@ public sealed class SparseWorkspaceTests
             Directory.CreateDirectory(priorRoot);
             var legacy = (JsonObject)state.DeepClone();
             legacy["version"] = 2;
+            legacy.Remove("rollback");
+            legacy.Remove("guest_arch");
             using (var old = new MemoryDb(Path.Combine(priorRoot, "preset.sqlite")))
                 old.Write(AgentContainer.StateKey, JsonValues.Serialize(legacy), internalWrite: true);
             blocks.AddNode(new JsonObject { ["version"] = prior });
@@ -92,8 +101,8 @@ public sealed class SparseWorkspaceTests
             Assert.AreEqual("Article", copied.Metadata(revision, default).GetString("title"));
             Assert.IsTrue(JsonNode.DeepEquals(config, PresetLibrary.Read(workspace.Root, target)));
             Assert.AreEqual("retry", JsonValues.ParseObject(AtomicFile.Read(Path.Combine(session, "draft.json"))).GetString("text"));
-            foreach (var hash in AgentContainer.References(state))
-                await AgentContainer.ValidateChunk(AgentContainer.Blob(root.FullName, target, hash), hash, default, bytes.Length);
+            foreach (var (hash, size) in AgentContainer.ChunkReferences(state))
+                await AgentContainer.ValidateChunk(AgentContainer.Blob(root.FullName, target, hash), hash, default, size);
         }
         finally { root.Delete(true); }
     }
@@ -124,6 +133,17 @@ public sealed class SparseWorkspaceTests
                 return file;
             }
             var live = Reference('a', $"conversations/{preset}/agents/chat.sqlite");
+            var rollbackBlob = Blob('9');
+            using (var db = new MemoryDb(Path.Combine(root.FullName, $"conversations/{preset}/agents/chat.sqlite")))
+            {
+                var state = JsonValues.ParseObject(db.Get(AgentContainer.StateKey)!);
+                var rollback = (JsonObject)state.DeepClone();
+                rollback["chunks"] = new JsonObject { ["0"] = Path.GetFileName(rollbackBlob) };
+                state["version"] = 4;
+                state["guest_arch"] = "aarch64";
+                state["rollback"] = rollback;
+                db.WriteInternal((AgentContainer.StateKey, JsonValues.Serialize(state)));
+            }
             var branch = Reference('b', "versions/123456789012/env.sqlite");
             var trash = Reference('c', "trash/123456789012/agent.sqlite");
             var compressed = Reference('f', "trash/123456789012/archive.sqlite");
@@ -152,13 +172,13 @@ public sealed class SparseWorkspaceTests
             Assert.IsFalse(File.Exists(orphan));
             Assert.IsFalse(File.Exists(duplicate));
             Assert.IsTrue(File.Exists(Path.Combine(root.FullName, "trash", "123456789012.zip")));
-            foreach (var file in new[] { live, branch, trash, compressed, reused, other }) Assert.IsTrue(File.Exists(file));
+            foreach (var file in new[] { live, rollbackBlob, branch, trash, compressed, reused, other }) Assert.IsTrue(File.Exists(file));
         }
         finally { root.Delete(true); }
     }
 
     [TestMethod]
-    public async Task LegacyWorkspaceGrowsAndOnlyNonemptyExtentsSurviveTransfer()
+    public async Task LegacyWorkspaceSourceKeepsItsExactDeclaredSizeAndSparseExtents()
     {
         var root = Directory.CreateTempSubdirectory();
         try
@@ -172,7 +192,9 @@ public sealed class SparseWorkspaceTests
             const long offset = 600L * 1024 * 1024;
             using (var stream = File.OpenWrite(disk))
             {
-                Assert.IsGreaterThan(offset, stream.Length);
+                Assert.AreEqual(512L * 1024 * 1024, stream.Length);
+                // Model an actual historical source with a larger declared volume.
+                stream.SetLength(768L * 1024 * 1024);
                 stream.WriteByte(17);
                 stream.Position = offset;
                 stream.WriteByte(123);

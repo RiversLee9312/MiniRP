@@ -99,6 +99,7 @@ public sealed partial class AgentSkill
                 (method, args, ct) => actions[method].Execute(args, ct), Required: hasActions, Instructions: streamInstructions)
             {
                 PublicUrl = OpenUISkill.Contract.SkillUrl,
+                ActionUrl = OpenUISkill.Contract.Service,
                 OpenCatalog = developer?.OpenCatalog,
                 Behavior = name => actions[name].Behavior
             });

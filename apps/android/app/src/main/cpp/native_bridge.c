@@ -12,6 +12,9 @@ static void (*core_release)(void *);
 static void (*core_destroy)(int64_t);
 static void *(*core_binary_take)(int64_t, const char *, int *);
 static int (*core_binary_write)(int64_t, const char *, const void *, int);
+static int (*core_enable_run_vm)(int64_t);
+static int (*core_wait_for_events)(int64_t);
+static void (*core_stop_waiting)(int64_t);
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)vm; (void)reserved;
@@ -24,9 +27,32 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     core_destroy = dlsym(library, "mc_destroy");
     core_binary_take = dlsym(library, "mc_binary_take");
     core_binary_write = dlsym(library, "mc_binary_write");
+    core_enable_run_vm = dlsym(library, "mc_enable_code_mode_run_vm");
+    core_wait_for_events = dlsym(library, "mc_wait_for_events");
+    core_stop_waiting = dlsym(library, "mc_stop_waiting_for_events");
     if (!core_create || !core_dispatch || !core_poll || !core_release || !core_destroy ||
         !core_binary_take || !core_binary_write) return JNI_ERR;
     return JNI_VERSION_1_6;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_minirp_app_core_NativeBridge_enableCodeModeRunVm(JNIEnv *env, jobject self, jlong handle) {
+    (void)env; (void)self;
+    return core_enable_run_vm && core_enable_run_vm(handle) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_minirp_app_core_NativeBridge_supportsEventWait(JNIEnv *env, jobject self) {
+    (void)env; (void)self;
+    return core_wait_for_events && core_stop_waiting ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_minirp_app_core_NativeBridge_waitForEvents(JNIEnv *env, jobject self, jlong handle) {
+    (void)env; (void)self;
+    return core_wait_for_events && core_wait_for_events(handle) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_com_minirp_app_core_NativeBridge_stopWaitingForEvents(JNIEnv *env, jobject self, jlong handle) {
+    (void)env; (void)self;
+    if (core_stop_waiting) core_stop_waiting(handle);
 }
 
 static char *input(JNIEnv *env, jbyteArray bytes) {

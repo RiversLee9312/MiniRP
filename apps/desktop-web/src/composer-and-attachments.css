@@ -156,6 +156,10 @@
 .media-preview-audio > audio { display: none; }
 .media-preview-video { flex: 1; min-block-size: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .media-preview-video > video { inline-size: 100%; block-size: 100%; object-fit: contain; background: var(--surface-lowest); }
+.media-preview-video > :is(video, .media-buffering-status) { grid-area: 1 / 1; }
+.media-preview-video > .audio-preview { grid-area: 2 / 1; }
+.media-preview-video > .media-buffering-status { align-self: center; max-inline-size: min(240px, 100%); padding: 16px; background: var(--surface); border-radius: var(--radius-large); }
+.media-preview-audio > .media-buffering-status { padding: 12px; }
 .media-preview-video:fullscreen { background: var(--surface); }
 .media-video-options { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
 .media-video-options > label { flex: 1; min-inline-size: 0; grid-template-columns: auto minmax(32px, 1fr); align-items: center; }
@@ -314,3 +318,9 @@ option { background: var(--surface-lowest); color: var(--on-surface); }
 ::placeholder { color: var(--variant); opacity: 1; }
 input[type="checkbox"] { accent-color: var(--primary); inline-size: 19px; block-size: 19px; margin: 0; flex: none; }
 .checkbox { display: inline-flex; align-items: center; gap: 9px; min-block-size: 44px; }
+
+.attachment-preview-stage .attachment-loading-overlay { position: absolute; inset: 0; block-size: 100%; padding: 16px; }
+.attachment-preview-pdf { position: relative; }
+.media-preview-video[data-loading] { display: grid; place-items: center; grid-template-rows: 1fr; }
+.media-preview-video[data-loading] > video { position: absolute; visibility: hidden; }
+.media-preview-audio[data-loading] { padding: 20px; }

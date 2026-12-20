@@ -23,8 +23,15 @@ internal sealed partial class PluginRuntime
     }
 
     internal bool HasLegacyProject(string preset, JsonObject config, string workspace) =>
-        catalog.BlockedPackages.Any(item => IsLocalDraft(item.Id, item.PackageName) &&
-            LegacyOwner(workspace, preset, config, item.Id, item.Signer));
+        catalog.BlockedPackages.Any(item => OwnsArchivedPlugin(workspace, preset, config, item));
+
+    internal KeyValuePair<string, PluginPackage.ArchiveIdentity>[] PresetLegacyPlugins(string preset, JsonObject config, string workspace) =>
+        catalog.BlockedArchives.Where(item => item.Value.Legacy && File.Exists(item.Key) &&
+            Path.GetFileNameWithoutExtension(item.Key) == item.Value.Id && OwnsArchivedPlugin(workspace, preset, config, item.Value)).ToArray();
+
+    private static bool OwnsArchivedPlugin(string workspace, string preset, JsonObject config, PluginPackage.ArchiveIdentity identity) =>
+        identity.PresetId == preset || identity.PresetId.Length == 0 && IsLocalDraft(identity.Id, identity.PackageName) &&
+        LegacyOwner(workspace, preset, config, identity.Id, identity.Signer);
 
     internal bool HasLoadedCatalog => catalog.Current.Length > 0;
 
@@ -71,52 +78,83 @@ internal sealed partial class PluginRuntime
     internal void ImportPresetPlugins(string preset, JsonObject config, string stage, string[] archives,
         Action<IReadOnlyDictionary<string, string>> commit, CancellationToken ct)
     {
-        var candidates = new List<PluginPackage>();
+        var candidates = new List<(string Source, PluginPackage.ArchiveIdentity Identity, PluginPackage? Active)>();
         var legacy = config.GetObject(LegacyOwners);
         foreach (var path in archives)
         {
-            using var input = File.OpenRead(path);
-            var package = catalog.ReadPackage(input, path, ct: ct);
-            if (package.Id + ".plugin" != Path.GetFileName(path) ||
-                package.PresetId != preset && !(package.PresetId.Length == 0 && IsLocalDraft(package) &&
-                    legacy.GetString(package.Id) == package.Signer) ||
-                candidates.Any(other => other.Id == package.Id || other.PackageName == package.PackageName))
+            PluginPackage? package = null;
+            PluginPackage.ArchiveIdentity identity;
+            try
+            {
+                using var input = File.OpenRead(path);
+                package = catalog.ReadPackage(input, path, ct: ct);
+                identity = new(package.Id, package.PackageName, package.Signer, false, package.PresetId);
+            }
+            catch (InvalidDataException)
+            {
+                // Only original, cryptographically verified legacy archives can
+                // enter this dormant path. A broken current package still fails.
+                if (catalog.ReadIdentity(path, ct) is not { Legacy: true } archived) throw;
+                identity = archived;
+            }
+            if (identity.Id + ".plugin" != Path.GetFileName(path) ||
+                identity.PresetId != preset && !(identity.PresetId.Length == 0 && IsLocalDraft(identity.Id, identity.PackageName) &&
+                    legacy.GetString(identity.Id) == identity.Signer) ||
+                candidates.Any(other => other.Identity.Id == identity.Id || other.Identity.PackageName == identity.PackageName))
                 throw new InvalidDataException("A bundled plugin does not belong to this preset.");
-            candidates.Add(package);
+            candidates.Add((path, identity, package));
         }
 
         lock (PackageGate)
         {
             var installed = catalog.Current;
             var added = new List<PluginPackage>();
+            var blocked = new Dictionary<string, PluginPackage.ArchiveIdentity>(StringComparer.Ordinal);
+            var reserved = catalog.BlockedArchives;
             var files = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var package in candidates)
+            foreach (var (source, identity, package) in candidates)
             {
-                var target = Path.Combine(root, package.Id + ".plugin");
-                var existing = installed.FirstOrDefault(item => item.Id == package.Id || item.PackageName == package.PackageName);
-                if (existing is not null || File.Exists(target))
+                var target = Path.Combine(root, identity.Id + ".plugin");
+                var existing = installed.FirstOrDefault(item => item.Id == identity.Id || item.PackageName == identity.PackageName);
+                var disabled = reserved.Where(item => File.Exists(item.Key) &&
+                    (item.Value.Id == identity.Id || item.Value.PackageName == identity.PackageName)).ToArray();
+                if (existing is not null)
                 {
-                    if (existing is null || existing.Id != package.Id || existing.PackageName != package.PackageName ||
-                        existing.Signer != package.Signer || !WorkspaceTransfer.SameFile(existing.ArchivePath, package.ArchivePath, ct))
-                        throw new InvalidOperationException($"The installed plugin {package.Name} conflicts with this archive.");
+                    if (package is null || disabled.Length != 0 || existing.Id != identity.Id || existing.PackageName != identity.PackageName ||
+                        existing.Signer != identity.Signer || !WorkspaceTransfer.SameFile(existing.ArchivePath, source, ct))
+                        throw new InvalidOperationException("An installed plugin conflicts with this archive.");
                     continue;
                 }
-                package.CheckGroup(installed.Concat(added));
-                files.Add(target, package.ArchivePath);
-                var settings = SettingsPath(package);
+                if (disabled.Length != 0 || File.Exists(target))
+                {
+                    if (package is not null || disabled.Length != 1 || disabled[0].Key != target || disabled[0].Value != identity ||
+                        !WorkspaceTransfer.SameFile(target, source, ct))
+                        throw new InvalidOperationException("An installed plugin conflicts with this archive.");
+                }
+                else
+                {
+                    files.Add(target, source);
+                    if (package is null) blocked.Add(target, identity);
+                    else
+                    {
+                        package.CheckGroup(installed.Concat(added));
+                        added.Add(package with { ArchivePath = target, Enabled = ReadEnabled(package) });
+                    }
+                }
+                var settings = Path.Combine(root, "data", identity.StorageKey, "settings.sqlite");
                 if (!File.Exists(settings))
                 {
-                    var file = Path.Combine(stage, "scopes", package.Id + ".sqlite");
+                    var file = Path.Combine(stage, "scopes", identity.Id + ".sqlite");
                     using (var db = new MemoryDb(file))
                         db.Write("host/scope", JsonValues.Serialize(PluginScope.Include(preset).Describe()), internalWrite: true);
                     files.Add(settings, file);
                 }
-                added.Add(package with { ArchivePath = target, Enabled = ReadEnabled(package) });
             }
-            if (Directory.EnumerateFiles(root, "*.plugin").Take(MaxInstalledPlugins).Count() + added.Count > MaxInstalledPlugins)
+            if (Directory.EnumerateFiles(root, "*.plugin").Take(MaxInstalledPlugins).Count() + added.Count + blocked.Count > MaxInstalledPlugins)
                 throw new InvalidOperationException($"At most {MaxInstalledPlugins} plugins can be installed.");
 
             commit(files);
+            foreach (var (path, identity) in blocked) catalog.BlockLegacy(path, identity);
             foreach (var package in added) scopes.TryRemove(package.StorageKey, out _);
             if (added.Count == 0) return;
             SetPackages([.. installed, .. added]);

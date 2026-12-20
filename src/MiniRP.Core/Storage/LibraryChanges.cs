@@ -48,7 +48,7 @@ internal static class LibraryChanges
     internal static FlowSession.Binding Watch(string address, string path, Action authorize)
     {
         authorize();
-        path = Path.GetFullPath(path);
+        path = HostFilePath.Key(path);
         FlowTopic topic;
         lock (Gate)
         {
@@ -71,7 +71,7 @@ internal static class LibraryChanges
     {
         if (path is null) return;
         lock (Gate)
-            if (Observers.TryGetValue(Path.GetFullPath(path), out var reference) && reference.TryGetTarget(out var source))
+            if (Observers.TryGetValue(HostFilePath.Key(path), out var reference) && reference.TryGetTarget(out var source))
                 source.Emit(null, null, revision ?? WorkspaceIds.New());
     }
 }

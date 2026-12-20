@@ -156,7 +156,6 @@
     <string name="reset">Weka upya</string>
     <string name="search_agent">Utafutaji</string>
     <string name="fetch_agent">Wakala msaidizi wa kivinjari</string>
-    <string name="title_model">Utengenezaji wa vichwa</string>
     <string name="model_help_title">Hii ni nini?</string>
     <string name="model_help_intro">Uliza kuhusu mpangilio wowote wa modeli. Gumzo hili ni la muda.</string>
     <string name="model_help_no_model">Chagua modeli chaguomsingi ya gumzo ili kuuliza maswali.</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">Tawi lililotangulia</string>
     <string name="next_branch">Tawi linalofuata</string>
     <string name="branch_position">Tawi %1$d kati ya %2$d</string>
+    <string name="branch_title">Tawi la %1$s</string>
     <string name="branch_chat">Unda tawi kuanzia hapa</string>
-    <string name="generate_title">Tengeneza kichwa</string>
     <string name="protocol">Itifaki</string>
     <string name="agent_models">Modeli za mawakala</string>
     <string name="available_models">Modeli zinazopatikana</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">Hakuna gumzo lililochaguliwa</string>
     <string name="copilot_no_location">Hakuna eneo linalotumika</string>
     <string name="copilot_replying">Copilot anajibu…</string>
+    <string name="ensemble_reading_animation">Uhuishaji wa usomaji katika hali ya kikundi</string>
     <string name="room_reading_speed">Kasi ya kusoma</string>
     <string name="room_reading_sample">Taa za stesheni zinamulika treni tulivu inapowasili.</string>
     <string name="copilot_selecting_chat">Copilot inachagua gumzo…</string>

@@ -129,6 +129,7 @@ internal fun FirstRunGuide(state: ChatState, model: ChatViewModel, authorizeBack
             contentWindowInsets = appSafeInsets,
             topBar = {
                 TopAppBar(
+                    windowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     title = {
                         Text(stringResource(title), Modifier.semantics { heading() }.testTag("setup-title"),
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -239,7 +240,15 @@ internal fun FirstRunGuide(state: ChatState, model: ChatViewModel, authorizeBack
                         item {
                             ThinkingEffortField(effortLevels, requestedEffort, effortLoadFailed) { requestedEffort = it }
                         }
-                        item { ReadingSpeedSetting(state.readingSpeed, model::changeReadingSpeed) }
+                        item {
+                            SettingsRow(content = { Text(stringResource(R.string.ensemble_reading_animation)) },
+                                trailingContent = { Switch(state.ensembleReadingAnimation, onCheckedChange = null) },
+                                modifier = Modifier.toggleable(state.ensembleReadingAnimation, role = Role.Switch,
+                                    onValueChange = model::changeEnsembleReadingAnimation))
+                        }
+                        if (state.ensembleReadingAnimation) {
+                            item { ReadingSpeedSetting(state.readingSpeed, model::changeReadingSpeed) }
+                        }
                     }
                     SetupStep.Preferences -> {
                         item {

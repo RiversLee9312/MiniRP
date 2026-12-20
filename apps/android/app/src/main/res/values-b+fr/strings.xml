@@ -131,7 +131,6 @@
     <string name="reset">Réinitialiser</string>
     <string name="search_agent">Rechercher</string>
     <string name="fetch_agent">Sous-agent de navigation</string>
-    <string name="title_model">Génération de titres</string>
     <string name="model_help_title">Qu’est-ce que c’est ?</string>
     <string name="model_help_intro">Posez vos questions sur les réglages des modèles. Cette conversation est temporaire.</string>
     <string name="model_help_no_model">Choisissez un modèle de chat par défaut pour poser des questions.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Branche précédente</string>
     <string name="next_branch">Branche suivante</string>
     <string name="branch_position">Branche %1$d sur %2$d</string>
+    <string name="branch_title">Branche de %1$s</string>
     <string name="branch_chat">Créer une branche à partir d’ici</string>
-    <string name="generate_title">Générer un titre</string>
     <string name="protocol">Protocole</string>
     <string name="agent_models">Modèles de l’agent</string>
     <string name="available_models">Modèles disponibles</string>
@@ -279,6 +278,7 @@
     <string name="copilot_no_scene">Aucun chat sélectionné</string>
     <string name="copilot_no_location">Aucun lieu actif</string>
     <string name="copilot_replying">Copilot répond…</string>
+    <string name="ensemble_reading_animation">Animation de lecture en mode groupe</string>
     <string name="room_reading_speed">Vitesse de lecture</string>
     <string name="room_reading_sample">Les lumières de la gare vacillent tandis qu’un train entre en gare sans bruit.</string>
     <string name="copilot_selecting_chat">Copilot choisit une discussion…</string>

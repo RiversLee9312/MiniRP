@@ -70,12 +70,11 @@
 }
 .chat-profile-name:focus-within label { color: var(--primary); }
 .chat-profile-name input { color: var(--on-surface); }
-.chat-profile-name button { justify-self: start; }
 .chat-profile .actions { margin-block-start: 12px; }
 .chat-profile .destructive { padding: 10px; }
 @container (inline-size < 12rem) {
-  .chat-avatar-controls, .chat-profile-name button { inline-size: 100%; }
-  .chat-avatar-controls button, .chat-profile-name button {
+  .chat-avatar-controls { inline-size: 100%; }
+  .chat-avatar-controls button {
     flex-direction: column;
     text-align: center;
     padding-inline: 6px;

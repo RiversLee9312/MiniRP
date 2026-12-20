@@ -3,6 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "scripts": {
+    "generate": "node host-skills.mjs && dotnet run --project ../MiniRP.Plugin.Tool -- skills generate index.d.ts && node host-skills.mjs",
     "check": "node host-skills.mjs --check && tsc --noEmit --strict --target es2023 --module esnext --moduleResolution bundler --allowJs flows.test.ts code-mode.test.ts patch.test.ts ../../examples/typed-actions/plugin/index.mts ../../examples/room-status/plugin/index.ts ../../examples/stream-assets/plugin/index.mts"
   },
   "type": "module",

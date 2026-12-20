@@ -152,6 +152,7 @@ public sealed class PluginAssetPresentationTests
         var next = await NextModel(engine, scripts);
         var created = JsonValues.ParseObject(JsonValues.ParseObject(next.GetString("body")).GetArray("messages")
             .Last(message => message.GetString("role") == "tool").GetString("content"));
+        Assert.IsNotNull(created["url"], created.ToJsonString());
         var url = AssetUrlValue.Read(created["url"]);
         Assert.IsTrue(AgentAssetStorage.IsUrl(url), created.ToJsonString());
         Reply(engine, next, "[Download report](" + url + ")");

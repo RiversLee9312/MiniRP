@@ -135,10 +135,11 @@ globalThis.handlers = {
 | API | 引数と結果 |
 | --- | --- |
 | `api.Assets.url(id)` | 自パッケージのリソース URL を同期生成します。ID の構文が不正なら例外を送出します。 |
-| `api.Assets.open(url, options?)` | `{mimeType, length, body}` を返します。長さが不明なら `null`、`body` は WHATWG 読み取り可能バイトストリームです。既定 reader、BYOB reader、非同期反復、キャンセルに対応し、消費・解放・キャンセルは呼び出し側が行います。 |
+| `api.Assets.openRead(url, options?)` | `{name, mimeType, length, body, close}` を返します。長さが不明なら `null`、`body` は WHATWG 読み取り可能バイトストリームです。既定 reader、BYOB reader、非同期反復、キャンセルに対応し、消費・解放・キャンセルは呼び出し側が行います。 |
+| `api.Assets.openWrite(url)` | 標準の `WritableStream<Uint8Array>` を返します。閉じるとアトミックに置き換え、abort で変更を破棄します。writer、pipeTo、await using に対応します。 |
 | `api.Assets.read(url, options?)` | `{mimeType, bytes:Uint8Array}` を返します。小さいリソース向けで最大 8 MiB です。それ以上は `open` を使います。 |
 
-エージェントは許可済み Asset URL をスキルのツールに渡せます。この場合 `api.Assets.open` と `api.Assets.read` は今回の引数で渡したワークスペースの添付や他のツールのリソースも開けます。ホストは開く際に元の権限を再確認します。詳細は[スキルの文書](skills-settings.md)にあります。
+エージェントは許可済み Asset URL をスキルのツールに渡せます。この場合 `api.Assets.openRead` と `api.Assets.read` は今回の引数で渡したワークスペースの添付や他のツールのリソースも開けます。ホストは開く際に元の権限を再確認します。詳細は[スキルの文書](skills-settings.md)にあります。
 
 許可済み Asset に Markdown 返信からリンクすると、タップでシステムの保存画面が開きます。OpenUI の `Link` も同様にダウンロードでき、`Image` は PNG、JPEG、GIF、WebP、AVIF などのラスター画像を読み込めます。読み取りは該当返信またはカードに限定されます。セッションで作ったファイルと共有したファイルの版は Room またはセーブと一緒にエクスポートされます。
 
@@ -221,7 +222,7 @@ return await installBackgroundFile({type:"asset", href:"REPLACE_WITH_ATTACHMENT_
 | `api.Curl.run` | `http` | リクエストごとに宣言済みの HTTP(S) オリジンを 1 つ指定します。自動リダイレクト、プロキシ、ローカルパスは使えません。認証情報は Secrets で扱います。 |
 | `api.Picker.media` | `picker` | `{type?}`。型は `image`、`video`、`both`。Android はシステムの Photo Picker を使用します。 |
 | `api.Picker.file` | `picker` | `{mimeTypes?}`。特定 MIME 型またはワイルドカードを指定できます。Android はシステムの文書選択、デスクトップ対話モードはファイル選択を使います。 |
-| `api.Attachments.open` | 現在の呼び出しのファイル権限 | `{id}` → `api.Assets.open` と同じストリーム構造。ユーザー選択または添付処理イベントで許可されたファイルだけを開けます。MIME は Picker や添付イベントが与えた型に従います。 |
+| `api.Attachments.open` | 現在の呼び出しのファイル権限 | `{id}` → `api.Assets.openRead` と同じストリーム構造。ユーザー選択または添付処理イベントで許可されたファイルだけを開けます。MIME は Picker や添付イベントが与えた型に従います。 |
 
 Picker は `{files:[{id,name,mime}]}` を返し、キャンセル時は `files` が空になります。ファイル ID はホストの参照であり、権限を受け取った呼び出し内のみで開けます。
 

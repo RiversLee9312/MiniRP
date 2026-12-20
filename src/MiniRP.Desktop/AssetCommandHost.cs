@@ -48,7 +48,7 @@ internal sealed class AssetCommandHost(string workspace)
         info.Environment.Remove($"{prefix}_URL_{index}");
 
         await using var output = File.Create(Path.Combine(directory, "stdout"), 65536, FileOptions.Asynchronous);
-        using var process = Process.Start(info) ?? throw new IOException($"Could not start {tool}.");
+        using var process = DesktopProcess.Start(info) ?? throw new IOException($"Could not start {tool}.");
         var seconds = request.GetInt32("seconds");
         var started = Stopwatch.GetTimestamp();
         var sendInput = SendInput(process, Path.Combine(directory, "stdin"), ct);

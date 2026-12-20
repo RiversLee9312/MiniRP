@@ -9,6 +9,6 @@ internal interface ISubagentRun
     [Action("Request cancellation of a delegated run. A completed report stays available by ID.")]
     Task<CancelReceipt> CancelRun(SubagentRunRequest input, CancellationToken token);
 
-    [Action("Observe one delegated run through its terminal report.")]
+    [Action("Observe one delegated run through its terminal report.", StateFlow = true)]
     IAsyncEnumerable<SubagentRunUpdate> WatchRun(SubagentRunRequest input, CancellationToken token);
 }

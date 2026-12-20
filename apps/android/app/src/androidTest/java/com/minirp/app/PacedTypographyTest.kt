@@ -2,6 +2,8 @@ package com.minirp.app
 
 import android.os.SystemClock
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.isDisplayed
@@ -12,10 +14,12 @@ import androidx.compose.ui.text.TextLayoutResult
 import com.minirp.app.ui.CopilotChoices
 import com.minirp.app.ui.CopilotState
 import com.minirp.app.ui.CopilotUpdate
+import com.minirp.app.ui.LocalReadingAnimationSince
 import com.minirp.app.ui.MiniRPTheme
 import com.minirp.app.ui.TraceBlock
 import com.minirp.app.ui.TraceLog
 import com.minirp.app.ui.finishMarkdown
+import com.minirp.app.ui.rememberPacedText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,6 +27,25 @@ import org.junit.Test
 
 class PacedTypographyTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun disablingReadingAnimationFinishesTheVisibleMessage() {
+        val text = "A long ensemble message that should appear in full when reading is disabled."
+        val since = mutableStateOf<Long?>(0L)
+        val started = SystemClock.elapsedRealtime() - 10_000
+        compose.setContent {
+            MiniRPTheme {
+                CompositionLocalProvider(LocalReadingAnimationSince provides since.value) {
+                    Text(rememberPacedText(text, 60_000, started) {})
+                }
+            }
+        }
+        assertTrue(layout("A long").layoutInput.text.length < text.length)
+        compose.runOnIdle { since.value = null }
+        compose.waitUntil(5_000) { compose.onNodeWithText(text).isDisplayed() }
+        compose.runOnIdle { since.value = SystemClock.elapsedRealtime() }
+        assertTrue(compose.onNodeWithText(text).isDisplayed())
+    }
 
     private fun layout(prefix: String): TextLayoutResult {
         val node = compose.onNodeWithText(prefix, substring = true, useUnmergedTree = true)

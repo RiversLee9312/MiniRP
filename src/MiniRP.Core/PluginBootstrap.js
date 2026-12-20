@@ -34,8 +34,8 @@
             pending.set(id, { resolve, reject });
             flowRequests.push({ id, source, mode, reader });
         }), wire.decode);
-        const assetHandles = new WeakMap();
         const hostServices = new Map();
+        const serviceClients = new Map();
         const hostFailures = new WeakMap();
         const requests = [];
         let state = { done: false };
@@ -55,24 +55,8 @@
         const storage = createStorageApi(call);
         const streams = createActionStreams(() => closed, args => call("actions.streamNext", args),
             args => call("actions.streamClose", args), wire.encode, wire.decode);
-        async function openContent(method, args) {
-            const { handle, length, mimeType, ...metadata } = await call(method, args);
-            const body = new Stream({
-                type: "bytes",
-                async pull(controller) {
-                    const part = await call("assets.pull", { handle });
-                    if (part === null || part === undefined) {
-                        controller.close();
-                        controller.byobRequest?.respond(0);
-                    } else controller.enqueue(part);
-                },
-                cancel() { return call("assets.close", { handle }); },
-            });
-            const result = freeze({ body, length, mimeType, ...metadata });
-            assetHandles.set(result, handle);
-            return result;
-        }
-        const openAsset = (url, options = {}) => openContent("assets.open", { url, options });
+        const openContent = storage.openContent;
+        const openAsset = storage.assets.openRead;
 
         async function readAsset(url, options) {
             const opened = await openAsset(url, options);
@@ -84,7 +68,7 @@
                     const part = await source.read();
                     if (part.done) break;
                     length += part.value.byteLength;
-                    if (length > 8 * 1024 * 1024) throw new RangeError("Use assets.open() for assets larger than 8 MiB.");
+                    if (length > 8 * 1024 * 1024) throw new RangeError("Use Assets.openRead() for assets larger than 8 MiB.");
                     parts.push(part.value);
                 }
                 const result = new Bytes(length);
@@ -98,6 +82,7 @@
         }
 
         function fail(error) {
+            if (error?.name === "SuppressedError" && error.error === error.suppressed) error = error.error;
             state = { done: true, error: String(error?.message ?? error), diagnostic: hostFailures.get(error) };
         }
         return freeze({
@@ -107,8 +92,8 @@
                     skills: createSkillClient(
                         () => call("skills.list", {}),
                         url => call("skills.inspect", {url}),
-                        info => info.url.href.startsWith("minirp://skills/minirp.api/")
-                            ? surface[info.name] : groups.actions.stub(info.service)
+                        info => groups.actions.stub(info.service),
+                        () => call("skills.list", {})
                     ),
                     storage: freeze({
                         listLibraries: () => call("storage.listLibraries", {}),
@@ -132,19 +117,17 @@
                         startShell: input => call("workspace.startShell", input),
                         waitShell: input => call("workspace.waitShell", input),
                         cancelShell: input => call("workspace.cancelShell", input),
-                        watchShell: flows.watchShell,
                     }),
                     containerFS: storage.containerFS,
                     Library: freeze({
                         embed: storage.library.embed,
                         read: storage.library.read,
                         transform: storage.library.transform,
-                        watch: flows.watchLibrary,
                     }),
                     environment: freeze(info.environment),
                     assetView: freeze({
                         present({ url, resource }) {
-                            const handle = resource === undefined ? undefined : assetHandles.get(resource);
+                            const handle = resource === undefined ? undefined : storage.assetHandle(resource);
                             if (resource !== undefined && !handle) throw new TypeError("Expected an open codec output.");
                             return call("assetView.present", { url, resource: handle });
                         },
@@ -175,20 +158,18 @@
                                 throw new TypeError("Expected an Action URL object.");
                             if (hostServices.has(url.href)) return hostServices.get(url.href);
                             if (!info.services[url.href]?.read) throw new Error("Action unavailable.");
+                            if (serviceClients.has(url.href)) return serviceClients.get(url.href);
                             const service = info.services[url.href];
-                            const target = Object.create(null);
-                            for (const method of service.methods)
-                                target[method] = service.streams?.includes(method)
-                                    ? input => streams.open({url, method}, input)
-                                    : wire.wrap(input => call("actions.call", { url, method, input }));
-                            for (const [name, source] of Object.entries(service.hooks))
-                                target[name] = flows.field(source);
-                            return freeze(target);
+                            const client = createSkillStub(service.methods, method => ({ enumerable: true,
+                                value: service.streams?.includes(method) ? input => streams.open({url, method}, input)
+                                    : wire.wrap(input => call("actions.call", { url, method, input }))
+                            }), service.hooks, flows.field);
+                            serviceClients.set(url.href, client);
+                            return client;
                         },
                     }),
                     assets: freeze({
                         ...storage.assets,
-                        watch: flows.watchAsset,
                         url(id) {
                             if (typeof id !== "string" || !/^[a-z][a-z0-9_-]{0,47}$/.test(id)) throw new TypeError("Invalid asset ID.");
                             return freeze({type:"asset", href:"minirp://assets/" + info.packageName + "/" + id});
@@ -224,11 +205,12 @@
                     }),
                 });
                 const surface = Object.create(null);
-                surface.Ripgrep = createRipgrep(async (method, args) => wire.decode(await call("Ripgrep." + method, await wire.encode(args))));
+                const native = Object.create(null);
+                native.Ripgrep = createRipgrep(async (method, args) => wire.decode(await call("Ripgrep." + method, await wire.encode(args))));
                 surface.environment = groups.environment;
                 const self = freeze(info.executionInfo);
                 const upstream = freeze(info.callerInfo);
-                surface.Harness = freeze({
+                native.Harness = freeze({
                     selfUUID: self.uuid, callerUUID: upstream.uuid,
                     execution: self.execution, callerExecution: upstream.execution,
                     signal,
@@ -239,21 +221,31 @@
                         throw new Error("Execution unavailable.");
                     }
                 });
-                for (const [name, {name: symbol, methods, service, hooks = {}}] of Object.entries(info.hostSkills)) {
+                for (const [name, {name: symbol, methods, service, hooks = {}, registered = []}] of Object.entries(info.hostSkills)) {
                     // Object-argument RPC methods bind directly from the authorized catalog.
                     // Only streams, codecs and local helpers need a custom implementation.
-                    const implementation = name === "harness"
-                        ? {...bind(name, methods), watchCommand: flows.watchCommand}
-                        : surface[name] ?? groups[name] ?? bind(name, methods);
-                    const exported = Object.create(null);
-                    for (const method of methods) {
+                    const implementation = native[name] ?? groups[name] ?? bind(name, methods);
+                    const exported = createSkillStub(methods, method => {
+                        if (registered.includes(method)) return {value: flows.registeredAction(service, method), enumerable: true};
                         if (!Object.hasOwn(implementation, method) || (typeof implementation[method] !== "function" && name !== "Harness"))
                             throw new Error("Missing host Skill method: " + name + "." + method);
-                        exported[method] = implementation[method];
-                    }
-                    for (const [field, url] of Object.entries(hooks)) exported[field] = flows.field(url);
-                    surface[symbol] = freeze(exported);
+                        return Object.getOwnPropertyDescriptor(implementation, method);
+                    }, hooks, flows.field);
+                    surface[symbol] = exported;
                     if (service) hostServices.set(service, surface[symbol]);
+                }
+                const names = new Set(Object.keys(surface));
+                const ambiguous = new Set();
+                for (const [href, service] of Object.entries(info.services)) {
+                    if (!service.read || !service.name) continue;
+                    if (names.has(service.name) || ambiguous.has(service.name)) {
+                        // Keep the management entry points available for qualified lookup.
+                        if (service.name !== "Skills" && service.name !== "Actions") delete surface[service.name];
+                        ambiguous.add(service.name);
+                        continue;
+                    }
+                    surface[service.name] = groups.actions.stub(freeze({type:"action", href}));
+                    names.add(service.name);
                 }
                 const api = freeze(surface);
                 Promise.resolve().then(() => {

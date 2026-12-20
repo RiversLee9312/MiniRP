@@ -40,7 +40,7 @@ internal sealed partial class PluginRuntime
                 if (url.StartsWith(LibraryReferencePrefix, StringComparison.Ordinal)) return WatchLibraryReference(invocation, url);
                 return session.WatchLibrary(url);
             }, resolveCommand: id => WatchCommand(invocation, id));
-        await using var readers = new AssetReaders(TimeProvider.System);
+        await using var readers = new AssetReaders();
         await using var exchange = new PluginScriptExchange(port, loop, isolate);
         await using var streams = new ActionStreams(token);
         var pending = new List<Task<JsonNode?>>();

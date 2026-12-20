@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.minichat.app.qa.prootprobe" android:versionCode="8" android:versionName="1.7">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
+    <application android:label="MiniRP PRoot capability QA" android:debuggable="true" android:allowBackup="false" android:extractNativeLibs="true">
+        <activity android:name=".ProbeActivity" android:exported="true" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name=".CancelActivity" android:exported="true" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name=".ResetProbeActivity" android:exported="true" android:launchMode="singleTop" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <service android:name=".ProbeService" android:exported="false" android:isolatedProcess="true" android:process=":isolated" />
+    </application>
+</manifest>

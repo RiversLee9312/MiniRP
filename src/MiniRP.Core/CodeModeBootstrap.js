@@ -6,11 +6,12 @@
     const makeObject = () => Object.create(null);
     const requests = [];
     const pending = new Map();
-    const lifecycle = new AbortController();
+    let lifecycle;
     const diagnostics = new Map();
     const flowRequests = [];
     const reads = new Map();
     const read = __minirpAsync(([source, mode, reader]) => new Promise((resolve, reject) => {
+        if (key === undefined || done) throw new Error("This execution has ended.");
         const serial = ++id;
         reads.set(serial, {resolve, reject});
         flowRequests.push({id: serial, source, mode, reader});
@@ -22,9 +23,44 @@
     let snapshot;
     let error;
     let failure;
+    let runVm = false;
+    let savedVm;
+    let preparedVm;
+    let reusable = false;
+    let handlers;
+
+    // The host functions installed in a hot guest remain stable by name, but
+    // their implementation always delegates to the current execution table.
+    function hostForward(name) {
+        return args => {
+            if (!handlers || key === undefined || done) throw new Error("This execution has ended.");
+            return handlers[name](args);
+        };
+    }
+
+    function bindHost(name, handler, asynchronous = false) {
+        handlers[name] = handler;
+        return asynchronous ? __minirpAsync(hostForward(name)) : __minirpSync(hostForward(name));
+    }
+
+    function skillFunction(skill, name) {
+        return __minirpAsync(([args = {}]) => call(skill, name, args));
+    }
+
+    function clearExecution() {
+        requests.length = flowRequests.length = 0;
+        pending.clear();
+        reads.clear();
+        diagnostics.clear();
+        handlers = undefined;
+        lifecycle = undefined;
+        key = result = snapshot = error = failure = undefined;
+        done = reusable = false;
+        id = 0;
+    }
 
     async function call(skill, name, args) {
-        if (done) throw new Error("This program has already finished.");
+        if (key === undefined || done) throw new Error("This program has already finished.");
         const request = parse(stringify({ id: ++id, skill, name, args }));
         return await new Promise((resolve, reject) => {
             pending.set(request.id, { resolve, reject });
@@ -32,93 +68,129 @@
         });
     }
 
+    function createEnvironment({skills: docs, liveSkills, previous, executionInfo, callerInfo, flowProof}) {
+        handlers = makeObject();
+        const skills = makeObject();
+        const services = new Map();
+        const clientInfo = [];
+        const skillStreams = new Map();
+        for (const [id, skill] of Object.entries(docs)) {
+            clientInfo.push({id, name:skill.name ?? id, url:skill.url?.href ?? id,
+                binding:skill.binding ?? id, service:skill.service, local:skill.clientMethods ?? [],
+                contracts:skill.methods ?? skill.tools ?? [], hooks:skill.hooks ?? {},
+                hasHooks:Object.keys(skill.hooks ?? {}).length !== 0,
+                shape:stringify([skill.binding ?? id, skill.methods ?? skill.tools, skill.hooks ?? {}, skill.clientMethods ?? [], skill.service])});
+            if (id === "CodeMode") continue;
+            const functions = makeObject();
+            const streams = [];
+            for (const { name, kind } of id === "Skills" ? [] : skill.methods ?? skill.tools ?? []) {
+                functions[name] = id === "Communications" && name === "subscribeFlow"
+                    ? __minirpAsync(() => { throw new TypeError("Use a Flow from the current execution."); })
+                    : skillFunction(id, name);
+                if (kind === "stream") streams.push(name);
+            }
+            const binding = skill.binding ?? id;
+            skills[binding] = freeze(functions);
+            skillStreams.set(id, streams);
+            if (skill.service) {
+                services.set(skill.service.href, skills[binding]);
+            }
+        }
+        const actions = freeze({ stub: bindHost("__stub", ([url]) => {
+            if (url?.type !== "action" || Object.keys(url).length !== 2)
+                throw new TypeError("Expected an Action URL object.");
+            if (!services.has(url.href)) throw new Error("Activate an authorized Skill for this service.");
+            return services.get(url.href);
+        }) });
+        const describe = id => {
+            if (id?.type === "skill") id = Object.keys(docs).find(key => docs[key].url?.href === id.href);
+            if (typeof id !== "string" || !id) throw new TypeError("Choose a Skill from list() or listActive().");
+            if (!Object.hasOwn(docs, id)) throw new Error("Activate the skill before inspecting it: " + id);
+            const info = parse(stringify(docs[id]));
+            info.name ??= id;
+            info.callable = !!info.service || !!info.methods?.length;
+            delete info.binding;
+            delete info.methods;
+            delete info.hooks;
+            return info;
+        };
+        const inspect = bindHost("__inspect", ([url]) => liveSkills ? call("Skills", "inspect", {url}) : describe(url), true);
+        const list = bindHost("__listSkills", async ([onlyActive]) => {
+            if (liveSkills) return call("Skills", "list", {active: onlyActive});
+            return Object.keys(docs).map(id => ({...describe(id), active: true}));
+        }, true);
+        // A closure can retain a host function from an earlier capability set.
+        // Rebind absent functions to a denial stub. Never use saved permissions.
+        const bindings = makeObject();
+        if (previous) for (const [id, methods] of Object.entries(previous.bindings)) {
+            const functions = Object.assign(makeObject(), skills[id]);
+            for (const name of methods)
+                if (!Object.hasOwn(functions, name))
+                    functions[name] = __minirpAsync(() => { throw new Error("Skill access is no longer available."); });
+            skills[id] = freeze(functions);
+        }
+        for (const [id, methods] of Object.entries(skills)) bindings[id] = Object.keys(methods);
+        const fields = new Map(Object.values(docs).filter(s => s.service).map(s => [s.service.href, s.hooks ?? {}]));
+        const surface = { __skills: freeze(skills), __inspect: inspect, require: undefined,
+            __parseURL: bindHost("__parseURL", ([text, type]) => __minirpParseURL(text, type)),
+            __listSkills: list,
+            __clientInfo: bindHost("__clientInfo", () => ({clients:clientInfo, live:!!liveSkills})),
+            __skillStreams: bindHost("__skillStreams", ([id]) => skillStreams.get(id) ?? []),
+            __actionStreamNext: bindHost("__actionStreamNext", ([args]) => call("ActionStreams", "next", args), true),
+            __actionStreamClose: bindHost("__actionStreamClose", ([args]) => call("ActionStreams", "close", args), true),
+            __identity: bindHost("__identity", ([caller]) => caller ? callerInfo : executionInfo),
+            __signalState: bindHost("__signalState", ([execution]) => execution !== executionInfo?.execution
+                ? "Execution ended." : lifecycle.signal.aborted ? "Execution cancelled." : null),
+            __ripgrepSearch: bindHost("__ripgrepSearch", ([args]) => call("Ripgrep", "search", args), true),
+            __ripgrepReplace: bindHost("__ripgrepReplace", ([args]) => call("Ripgrep", "replace", args), true),
+            __filesCall: bindHost("__filesCall", ([args]) => call("HostClient", args.method, args.args ?? {}), true),
+            __libraryCall: bindHost("__libraryCall", ([args]) => call("Library", args.method, args.args ?? {}), true),
+            __storageCall: bindHost("__storageCall", ([args]) => call("Storage", args.method, args.args ?? {}), true),
+            __subscribeFlow: bindHost("__subscribeFlow", ([proof, source, mode]) => {
+                if (!flowProof || proof !== flowProof || !skills.Communications?.subscribeFlow)
+                    throw new Error("Flow subscriptions are unavailable for this execution.");
+                return call("Communications", "subscribeFlow", {proof, source, mode});
+            }, true),
+              __stub: actions.stub, __fields: bindHost("__fields", ([url]) => fields.get(url?.href) ?? {}),
+            __read: read };
+        return {surface, bindings};
+    }
+
+    // Construct or restore the interpreter without running any cell, binding
+    // an execution identity, or allowing a host call. The actual start rebuilds
+    // the forwarding handlers after the core verifies the saved state and catalog.
+    function prepare(run, payload) {
+        if (key !== undefined || savedVm || preparedVm) throw new Error("The Run context is unavailable.");
+        const input = parse(payload);
+        if (["code", "executionInfo", "callerInfo", "flowProof", "reuse", "prepared"].some(name => Object.hasOwn(input, name)))
+            throw new Error("Preparation cannot start an execution.");
+        globalThis.__minirpRunVmGuard = true;
+        try {
+            const {surface} = createEnvironment(input);
+            const runtime = __minirpRuntime(surface);
+            const vm = input.previous ? runtime.experimental.restore(__minirpDecodeSession(input.previous.data))
+                : runtime.experimental.session({runId: run});
+            preparedVm = {run, vm, hadPrevious: !!input.previous};
+            return true;
+        } finally {
+            handlers = undefined;
+        }
+    }
+
     async function main(encoded) {
         try {
-            const { skills: docs, liveSkills, code, persist, previous, executionInfo, callerInfo, flowProof } = parse(encoded);
-            const skills = makeObject();
-            const services = new Map();
-            const publicIds = new Map();
-            const skillStreams = new Map();
-            const serviceStreams = new Map();
-            for (const [id, skill] of Object.entries(docs)) {
-                if (id === "CodeMode" || id === "Skills") continue;
-                const functions = makeObject();
-                const streams = [];
-                for (const { name, kind } of skill.methods ?? skill.tools) {
-                    functions[name] = id === "Communications" && name === "subscribeFlow"
-                        ? __minirpAsync(() => { throw new TypeError("Use a Flow from the current execution."); })
-                        : __minirpAsync(([args = {}]) => call(id, name, args));
-                    if (kind === "stream") streams.push(name);
-                }
-                const binding = skill.binding ?? id;
-                publicIds.set(binding, id);
-                skills[binding] = freeze(functions);
-                skillStreams.set(id, streams);
-                if (skill.service) {
-                    services.set(skill.service.href, skills[binding]);
-                    serviceStreams.set(skill.service.href, {skill:id, methods:streams});
-                }
-            }
-            const actions = freeze({ stub: __minirpSync(([url]) => {
-                if (url?.type !== "action" || Object.keys(url).length !== 2)
-                    throw new TypeError("Expected an Action URL object.");
-                if (!services.has(url.href)) throw new Error("Activate an authorized Skill for this service.");
-                return services.get(url.href);
-            }) });
-            const describe = id => {
-                if (id?.type === "skill") id = Object.keys(docs).find(key => docs[key].url?.href === id.href);
-                if (typeof id !== "string" || !id) throw new TypeError("Choose a Skill from list() or listActive().");
-                if (!Object.hasOwn(docs, id)) throw new Error("Activate the skill before inspecting it: " + id);
-                const info = parse(stringify(docs[id]));
-                info.name ??= id;
-                info.callable = !!info.service || !!info.methods?.length;
-                delete info.binding;
-                delete info.methods;
-                delete info.hooks;
-                return info;
-            };
-            const inspect = __minirpAsync(([url]) => liveSkills ? call("Skills", "inspect", {url}) : describe(url));
-            const list = __minirpAsync(async ([onlyActive]) => {
-                if (liveSkills) return call("Skills", "list", {active: onlyActive});
-                return Object.keys(docs).map(id => ({...describe(id), active: true}));
-            });
-            // A closure can retain a host function from an earlier capability set.
-            // Rebind absent functions to a denial stub. Never use saved permissions.
-            const bindings = makeObject();
-            if (previous) for (const [id, methods] of Object.entries(previous.bindings)) {
-                const functions = Object.assign(makeObject(), skills[id]);
-                for (const name of methods)
-                    if (!Object.hasOwn(functions, name))
-                        functions[name] = __minirpAsync(() => { throw new Error("Skill access is no longer available."); });
-                skills[id] = freeze(functions);
-            }
-            for (const [id, methods] of Object.entries(skills)) bindings[id] = Object.keys(methods);
-            const fields = new Map(Object.values(docs).filter(s => s.service).map(s => [s.service.href, s.hooks ?? {}]));
-            const surface = { __skills: freeze(skills), __inspect: inspect, require: undefined,
-                __parseURL: __minirpSync(([text, type]) => __minirpParseURL(text, type)),
-                __listSkills: list,
-                __publicId: __minirpSync(([binding]) => publicIds.get(binding) ?? null),
-                __skillStreams: __minirpSync(([id]) => skillStreams.get(id) ?? []),
-                __serviceStreams: __minirpSync(([url]) => serviceStreams.get(url?.href) ?? {methods:[]}),
-                __actionStreamNext: __minirpAsync(([args]) => call("ActionStreams", "next", args)),
-                __actionStreamClose: __minirpAsync(([args]) => call("ActionStreams", "close", args)),
-                __identity: __minirpSync(([caller]) => caller ? callerInfo : executionInfo),
-                __signalState: __minirpSync(([execution]) => execution !== executionInfo?.execution
-                    ? "Execution ended." : lifecycle.signal.aborted ? "Execution cancelled." : null),
-                __ripgrepSearch: __minirpAsync(([args]) => call("Ripgrep", "search", args)),
-                __ripgrepReplace: __minirpAsync(([args]) => call("Ripgrep", "replace", args)),
-                __filesCall: __minirpAsync(([args]) => call("ContainerFS", args.method, args.args ?? {})),
-                __libraryCall: __minirpAsync(([args]) => call("Library", args.method, args.args ?? {})),
-                __storageCall: __minirpAsync(([args]) => call("Storage", args.method, args.args ?? {})),
-                __subscribeFlow: __minirpAsync(([proof, source, mode]) => {
-                    if (!flowProof || proof !== flowProof || !skills.Communications?.subscribeFlow)
-                        throw new Error("Flow subscriptions are unavailable for this execution.");
-                    return call("Communications", "subscribeFlow", {proof, source, mode});
-                }),
-                  __stub: actions.stub, __fields: __minirpSync(([url]) => fields.get(url?.href) ?? {}),
-                __read: read };
-            const runtime = __minirpRuntime(surface);
-            const prelude = __minirpPatchSource + `
+            const input = parse(encoded);
+            const { code, persist, previous, flowProof, runVm: hotMode, reuse, prepared } = input;
+            runVm = hotMode === true;
+            if (reuse && (!runVm || !savedVm || !previous)) throw new Error("The Run context is unavailable.");
+            if (prepared === true) {
+                if (!runVm || reuse || preparedVm?.run !== key || preparedVm.hadPrevious !== !!previous)
+                    throw new Error("The prepared Run context is unavailable.");
+            } else if (preparedVm) throw new Error("The prepared Run context must be consumed explicitly.");
+            const {surface, bindings} = createEnvironment(input);
+            globalThis.__minirpRunVmGuard = runVm;
+            const runtime = reuse || prepared ? null : __minirpRuntime(surface);
+            const prelude = previous ? null : __minirpPatchSource + `
                 const parseURL = (text, expectedType) => Object.freeze(__parseURL(text, expectedType));
                 const Blob = createBinaryBlob();
                 const __wire = createBinaryCodec();
@@ -126,7 +198,7 @@
                     __actionStreamNext, __actionStreamClose, __wire.encode, __wire.decode);
                 ${__minirpLibrarySource}
                 const __storageApi = createStorageApi((method, args) => method.startsWith("library.")
-                    ? __libraryCall({method:method.slice("library.".length), args}) : __filesCall({method,args}));
+                    ? __libraryCall({method:method.slice("library.".length), args}) : __filesCall({method,args}), true);
                 const __library = __storageApi.library;
                 let __executionSignal;
                 function __makeExecutionSignal(id) {
@@ -174,67 +246,21 @@
                     __executionSignal?.release(notify);
                     __executionSignal = undefined;
                 }
+                const __openAssetRead = url => __storageApi.assets.openRead(url);
                 const __assets = Object.freeze({
+                    openRead: __openAssetRead,
+                    openWrite: __storageApi.assets.openWrite,
                     write: __storageApi.assets.write,
                     watch: __flows.watchAsset,
-                    async open(url) {
-                        const {handle, ...info} = await __filesCall({method:"assets.open",args:{url}});
-                        const close = () => __filesCall({method:"assets.close",args:{handle}});
-                        async function* chunks() {
-                            try {
-                                for (;;) {
-                                    const data = await __filesCall({method:"assets.pull",args:{handle}});
-                                    if (data == null) return;
-                                    yield Uint8Array.fromBase64(data);
-                                }
-                            } finally { await close(); }
-                        }
-                        const iterator = chunks();
-                        const stream = typeof ReadableStream === "function" ? new ReadableStream({
-                            type:"bytes",
-                            async pull(controller) {
-                                const next = await iterator.next();
-                                if (next.done) controller.close(); else controller.enqueue(next.value);
-                            },
-                            cancel: close
-                        }) : iterator;
-                        return Object.freeze({...info,body:stream,close});
-                    }
+                    open: __openAssetRead,
                 });
-                function __bindSkills() {
-                    const result = Object.create(null);
-                    for (const [binding, methods] of Object.entries(__skills)) {
-                        const id = __publicId(binding);
-                        if (id === null) continue;
-                        const client = Object.create(null);
-                        const streams = __skillStreams(id);
-                        for (const [name, call] of Object.entries(methods)) client[name] = streams.includes(name)
-                            ? input => __actionStreams.open({skill:id, method:name}, input) : __wire.wrap(call);
-                        if (id === "Communications" && client.subscribeFlow) client.subscribeFlow = __flows.subscribe;
-                        if (id === "Workspace" && client.watchShell) client.watchShell = __flows.watchShell;
-                        result[id] = Object.freeze(client);
-                    }
-                    return Object.freeze(result);
-                }
-                let __clients = __bindSkills();
-                const api = Object.freeze({
+                const __localSkills = Object.freeze({
                     Actions: Object.freeze(__flows.actions),
-                    /* native skill bindings */
                     Hooks: Object.freeze(__flows.hooks),
                     Skills: createSkillClient(() => __listSkills(false), __inspect, info => {
-                        if (info.name === "Skills") return api.Skills;
-                        if (info.name === "Library") {
-                            const client = {};
-                            for (const name of Object.keys(info.actions)) client[name] = api.Library[name];
-                            return Object.freeze(client);
-                        }
-                        if (info.service) {
-                            const client = __flows.actions.stub(info.service);
-                            if (info.name === "Assets" && info.actions.watch) return Object.freeze({...client, watch: __assets.watch});
-                            return client;
-                        }
-                        if (!Object.hasOwn(__clients, info.name)) throw new Error("No callable methods.");
-                        return __clients[info.name];
+                        const client = __clients[info.url?.href ?? info.name];
+                        if (!client) throw new Error("Skill access is no longer available.");
+                        return client;
                     }, () => __listSkills(true)),
                     Harness: Object.freeze({
                     get selfUUID() { return __identity(false).uuid; },
@@ -275,11 +301,66 @@
                     }),
                     Ripgrep: createRipgrep((method, args) =>
                     __wire.wrap(method === "search" ? __ripgrepSearch : __ripgrepReplace)(args))});
+                let __clients = Object.create(null);
+                let __clientShapes = Object.create(null);
+                let __serviceClients = Object.create(null);
+                let api;
+                function __resolveService(url) {
+                    __stub(url);
+                    const client = __serviceClients[url.href];
+                    if (!client) throw new Error("Activate an authorized Skill for this service.");
+                    return client;
+                }
+                function __bindSkills() {
+                    const {clients, live} = __clientInfo();
+                    const byUrl = Object.create(null);
+                    const shapes = Object.create(null);
+                    const byService = Object.create(null);
+                    const aliases = Object.create(null);
+                    const ambiguous = new Set();
+                    const management = Object.create(null);
+                    for (const info of clients) {
+                        const {id, name, url, binding, service, local, shape, hasHooks, contracts, hooks} = info;
+                        const methods = id === "Skills" || id === "CodeMode" ? {} : __skills[binding];
+                        const rpc = Object.create(null);
+                        const streams = __skillStreams(id);
+                        for (const {name: member} of id === "Skills" || id === "CodeMode" ? [] : contracts) {
+                            const call = methods[member];
+                            rpc[member] = streams.includes(member)
+                                ? input => __actionStreams.open({skill:id, method:member}, input) : __wire.wrap(call);
+                        }
+                        if (id === "Communications" && rpc.subscribeFlow) rpc.subscribeFlow = __flows.subscribe;
+                        if (service) __flows.bindService(rpc, service, contracts);
+                        const localClient = __localSkills[id];
+                        const names = localClient ? (!live ? Object.keys(localClient) : local) : [];
+                        const stub = !hasHooks && __clientShapes[url] === shape ? __clients[url] :
+                            createSkillStub([...Object.keys(rpc), ...names], member => Object.getOwnPropertyDescriptor(rpc, member) ??
+                                Object.getOwnPropertyDescriptor(localClient, member), hooks, __flows.field);
+                        byUrl[url] = stub;
+                        shapes[url] = shape;
+                        if (service) byService[service.href] = stub;
+                        if (id === "Skills" || id === "Actions") management[id] = stub;
+                        if (Object.hasOwn(aliases, name) || ambiguous.has(name)) {
+                            delete aliases[name];
+                            ambiguous.add(name);
+                        } else aliases[name] = stub;
+                    }
+                    if (!live) for (const [name, client] of Object.entries(__localSkills)) {
+                        if (!Object.hasOwn(aliases, name) && !ambiguous.has(name)) aliases[name] = client;
+                    }
+                    Object.assign(aliases, management);
+                    __clients = Object.freeze(byUrl);
+                    __clientShapes = Object.freeze(shapes);
+                    __serviceClients = Object.freeze(byService);
+                    api = Object.freeze(aliases);
+                }
             `;
-            const vm = previous ? runtime.experimental.restore(__minirpDecodeSession(previous.data))
+            const vm = prepared ? preparedVm.vm : reuse ? savedVm : previous ? runtime.experimental.restore(__minirpDecodeSession(previous.data))
                 : runtime.experimental.session({ runId: key });
-            const setupCode = previous ? `__clients = __bindSkills();` : __minirpProgram(prelude);
-            const setup = await vm.eval(setupCode + '\n__flows.bindSubscriptionProof(' + stringify(flowProof ?? null) + ');',
+            preparedVm = undefined;
+            if (runVm) savedVm = vm;
+            const setupCode = previous ? "" : __minirpProgram(prelude);
+            const setup = await vm.eval(setupCode + '\n__flows.bindSubscriptionProof(' + stringify(flowProof ?? null) + '); __bindSkills();',
                 { runId: key + "-setup", signal: lifecycle.signal });
             if (!setup.ok) throw new Error(setup.error.message);
             const outcome = await vm.eval(code, { runId: key, signal: lifecycle.signal });
@@ -300,7 +381,11 @@
             const idle = await vm.eval("__releaseExecutionSignal(false); __actionStreams.assertIdle(); __storageApi.assertIdle()",
                 { runId: key + "-idle", signal: lifecycle.signal });
             if (!idle.ok) throw new Error(idle.error.message);
-            if (persist) snapshot = { bindings, data: __minirpEncodeSession(vm.save({maxBytes: 4 * 1024 * 1024})) };
+            if (persist) {
+                const {snapshot: saved, bytes} = vm.minirpSave({maxBytes: 4 * 1024 * 1024});
+                snapshot = { bindings, data: bytes.toBase64() };
+                reusable = runVm && vm.minirpCanReuse(saved);
+            }
         } catch (problem) {
             error = String(problem?.message ?? problem);
         } finally { done = true; }
@@ -311,10 +396,18 @@
     }
 
     Object.defineProperty(globalThis, "__minirp", { value: freeze({
+        prepare,
         start(run, payload) {
             if (key !== undefined) throw new Error("The program was already started.");
             key = run;
+            lifecycle = new AbortController();
             void main(payload);
+        },
+        commit(run) {
+            requireRun(run);
+            if (!runVm || !done || !reusable || error || failure || pending.size || reads.size ||
+                requests.length || flowRequests.length) throw new Error("The Run context cannot be reused.");
+            clearExecution();
         },
         finish(run, abort) {
             requireRun(run);
@@ -353,7 +446,7 @@
         poll(run) {
             requireRun(run);
             if (requests.length || flowRequests.length) return stringify({ requests: requests.splice(0), flows: flowRequests.splice(0) });
-            return stringify(done ? { done, result, error, failure, snapshot } : { requests: requests.splice(0), flows: flowRequests.splice(0) });
+            return stringify(done ? { done, result, error, failure, snapshot, ...(runVm ? { hot_eligible: reusable } : {}) } : { requests: requests.splice(0), flows: flowRequests.splice(0) });
         }
     }) });
 })();

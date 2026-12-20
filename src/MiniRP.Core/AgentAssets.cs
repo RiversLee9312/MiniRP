@@ -122,19 +122,12 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal bool CanWatchResearch => ResearchObservation is not null || presetResearch is { CanObserve: true } && CanUseLibrary("research");
 
-    internal RoomFacts? Facts => CurrentRoom() is { } owner ? new(owner.State) : null;
+    internal RoomFacts? Facts => CurrentRoom() is { } owner && RoomFacts.CanAccess(owner, LibraryRole) ? new(owner) : null;
 
-    internal JsonObject EditFacts(Func<RoomFacts, JsonObject> edit)
-    {
-        var room = CurrentRoom() ?? throw MissingGrant();
-        lock (room.RoomGate)
-        {
-            var state = (JsonObject)room.State.DeepClone();
-            var result = edit(new(state));
-            room.Commit(state);
-            return result;
-        }
-    }
+    internal Task<AgentLibraryBridge.Resource?> DirectFactsLibrary(string kind, JsonObject scope, CancellationToken ct) =>
+        Task.FromResult<AgentLibraryBridge.Resource?>(kind == "facts" && LibraryRole is ("chat" or "copilot") &&
+            CurrentRoom() is { } owner && RoomFacts.CanAccess(owner, LibraryRole)
+            ? new WorldStateSkill(owner, null).FactsLibrary(scope, ct, LibraryRole) : null);
 
     internal PluginProjectAssets BindProject(string root, string id, string preset, string name, PluginDevelopmentProject? development = null)
     {

@@ -4,6 +4,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.caoccao.javet.interop.V8Host
 import com.caoccao.javet.interop.V8Runtime
 import com.minirp.app.core.PluginScripts
+import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -22,6 +24,55 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PluginScriptsLifecycleTest {
+    @Test
+    fun codeModeContextResetRetainsRuntimeAndRejectsObsoleteRequests() = runBlocking {
+        val runtimes = mutableListOf<V8Runtime>()
+        val scripts = PluginScripts { V8Host.getV8Instance().createV8Runtime<V8Runtime>().also(runtimes::add) }
+        val isolate = UUID.randomUUID().toString()
+        val first = UUID.randomUUID().toString()
+        val second = UUID.randomUUID().toString()
+        val firstRun = UUID.randomUUID().toString()
+        val nextRun = UUID.randomUUID().toString()
+        val source = """
+            const __minirpPatchSource = "";
+            let count = 0;
+            globalThis.__minirp = Object.freeze({
+                prepare() {return true;}, start() {count++;}, commit() {}, finish() {},
+                poll() {return JSON.stringify({count});}
+            });
+        """.trimIndent()
+        val values = listOf("", source, "", "")
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(buildString {
+            append("MiniRP.CodeMode.bundle.v1\n")
+            values.forEach { append(it.length).append(':').append(it) }
+        }.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        fun step(context: String, epoch: Long, execution: String, action: String) =
+            request(isolate, action).put("run_vm", true).put("run_vm_context", context)
+                .put("run_vm_epoch", epoch).put("run", execution)
+        fun firstLoad() = step(first, 1, firstRun, "load").put("code_mode_bundle", fingerprint)
+        try {
+            assertTrue(scripts.execute(firstLoad()).getBoolean("bundle_missing"))
+            val full = firstLoad().put("bootstrap", "").put("source", source)
+                .put("web_crypto", "").put("web_crypto_provider", "")
+            assertTrue(scripts.execute(full).getBoolean("bundle_cached"))
+            assertTrue(scripts.execute(step(first, 1, firstRun, "prepare")).getBoolean("prepared"))
+            assertEquals(1, scripts.execute(step(first, 1, firstRun, "start")).getInt("count"))
+            scripts.execute(step(first, 1, firstRun, "commit"))
+            assertEquals(2, scripts.execute(step(first, 1, nextRun, "start")).getInt("count"))
+            scripts.execute(step(first, 1, nextRun, "commit"))
+            scripts.execute(step(first, 1, nextRun, "reset_context"))
+            assertTrue(scripts.execute(step(second, 2, nextRun, "load").put("code_mode_bundle", fingerprint)).getBoolean("bundle_cached"))
+            assertEquals(1, scripts.execute(step(second, 2, nextRun, "start")).getInt("count"))
+            assertTrue(runCatching { scripts.execute(firstLoad()) }.isFailure)
+            assertTrue(runCatching { scripts.execute(step(first, 1, firstRun, "commit")) }.isFailure)
+            scripts.execute(step(first, 1, firstRun, "reset_context"))
+            scripts.execute(step(second, 2, nextRun, "commit"))
+            assertEquals(1, runtimes.size)
+            assertTrue(!runtimes.single().isClosed)
+        } finally { scripts.close() }
+        assertTrue(runtimes.single().isClosed)
+    }
+
     @Test
     fun modulesResolveRelativeImportsAndReportMissingFiles() = runBlocking {
         val scripts = PluginScripts()

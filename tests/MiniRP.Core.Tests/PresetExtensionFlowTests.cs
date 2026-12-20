@@ -76,6 +76,14 @@ public sealed class PresetExtensionFlowTests
             }.ToJsonString());
             var original = Path.Combine(project, "session.sqlite");
             File.WriteAllBytes(original, new byte[4096]);
+            var legacySource = Path.Combine(project, "source");
+            var packageName = PluginDevelopmentProject.DraftPackageName(worker, legacy: true);
+            AtomicFile.Write(Path.Combine(legacySource, "manifest.json"), new JsonObject
+            {
+                ["id"] = "draft-" + worker, ["packageName"] = packageName, ["presetId"] = preset,
+                ["name"] = "Upgrade fixture", ["apiVersion"] = 1, ["entry"] = "index.js"
+            }.ToJsonString());
+            AtomicFile.Write(Path.Combine(legacySource, "index.js"), "globalThis.handlers = {};\n");
             engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
             await Until(engine, "preset_opened", scripts);
             engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Check the legacy plugin",
@@ -89,7 +97,33 @@ public sealed class PresetExtensionFlowTests
             var child = running.Single(item => item.GetString("body").Contains("You are PluginAgent working on Upgrade fixture", StringComparison.Ordinal));
             CollectionAssert.AreEqual(new byte[4096], File.ReadAllBytes(original));
             Assert.IsTrue(File.Exists(Path.Combine(project, "repair-v1.sqlite")));
-            Reply(engine, child, "Checked.");
+            ReplyTool(engine, child, "activateSkill", new() { ["names"] = new JsonArray("PluginDev", "Library") });
+            ReplyTool(engine, await NextModel(engine, scripts), "exec", new()
+            {
+                ["code"] = """
+                    const container = await api.Storage.getContainer("pluginDraft");
+                    const file = await api.ContainerFS.getFile(container, "manifest.library");
+                    const url = await api.ContainerFS.open(file, ["read"]);
+                    try {
+                        await using db = await api.Library.read(url);
+                        const manifest = await db.get("manifest", "root");
+                        return { container, file, id: manifest.id, packageName: manifest.packageName };
+                    } finally {
+                        await api.ContainerFS.close(url);
+                    }
+                    """
+            });
+            var checkedDraft = await NextModel(engine, scripts);
+            var draftResult = JsonValues.ParseObject(checkedDraft.GetString("body")).GetArray("messages")
+                .Last(message => message.GetString("role") == "tool").GetString("content");
+            var draft = JsonValues.ParseObject(draftResult);
+            var container = SkillUrlValue.Read(draft["container"], "container");
+            AssertCanonicalUuid(PluginUrls.Route(container, "containers"));
+            Assert.AreEqual("minirp://files/" + PluginUrls.Route(container, "containers") + "/manifest.library",
+                SkillUrlValue.Read(draft["file"], "path"));
+            Assert.AreEqual("draft-" + worker, draft.GetString("id"));
+            Assert.AreEqual(packageName, draft.GetString("packageName"));
+            Reply(engine, checkedDraft, "Checked.");
             Reply(engine, running.Single(item => item != child), "Missing source.");
             await Until(engine, "error", scripts);
             Assert.IsTrue(engine.Workspace.UpgradeRequired);

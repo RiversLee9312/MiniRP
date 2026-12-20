@@ -1,21 +1,11 @@
 package com.minirp.app.ui
 
 import android.icu.text.BreakIterator
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,27 +14,22 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.Constraints
 import com.minirp.app.R
 import kotlinx.coroutines.delay
 
@@ -54,46 +39,17 @@ private const val CaptionInterval = 3_000L
 internal fun RoomLoadingScreen(loading: RoomLoading, stop: () -> Unit) {
     val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
     val animate = (motionScale?.scaleFactor ?: 1f) > 0f
-    Dialog(
-        onDismissRequest = stop,
-        properties = DialogProperties(dismissOnClickOutside = false),
-    ) {
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    stringResource(if (loading.creating) R.string.creating_room else R.string.opening_room),
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                key(loading.id) {
-                    RoomLoadingProgress(loading, animate)
-                    if (loading.messages.isNotEmpty()) RoomLoadingCaption(loading.messages, animate)
-                }
-                TextButton(onClick = stop) { Text(stringResource(R.string.stop)) }
-            }
+    LoadingDialog(actionLabel = stringResource(R.string.stop), onAction = stop) {
+        key(loading.id) {
+            LoadingStatus(
+                stringResource(if (loading.creating) R.string.creating_room else R.string.opening_room),
+                progress = loading.progress,
+                indicatorModifier = Modifier.testTag("room-loading-track"),
+                subtitle = if (loading.messages.isEmpty()) null else ({
+                    RoomLoadingCaption(loading.messages, animate)
+                }),
+            )
         }
-    }
-}
-
-@Composable
-private fun RoomLoadingProgress(loading: RoomLoading, animate: Boolean) {
-    val confirmed = loading.progress.coerceIn(0f, 1f)
-    val visual = remember { Animatable(confirmed) }
-
-    LaunchedEffect(confirmed, animate) {
-        if (animate) visual.animateTo(confirmed, tween(240)) else visual.snapTo(confirmed)
-    }
-
-    Box(Modifier.clearAndSetSemantics { progressBarRangeInfo = ProgressBarRangeInfo(confirmed, 0f..1f) }) {
-        LinearProgressIndicator(
-            progress = { if (animate) visual.value else confirmed },
-            modifier = Modifier.fillMaxWidth().height(6.dp).testTag("room-loading-track"),
-            drawStopIndicator = {},
-        )
     }
 }
 
@@ -129,11 +85,16 @@ private fun RoomLoadingCaption(messages: List<String>, animate: Boolean) {
         }
     }
     val caption = messages[index]
-    Box(Modifier.clearAndSetSemantics {
+    BoxWithConstraints(Modifier.fillMaxWidth().clearAndSetSemantics {
         contentDescription = caption
         liveRegion = LiveRegionMode.Polite
     }) {
-        // Keep line breaks and alignment stable while revealing the caption.
+        val style = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center)
+        val measurer = rememberTextMeasurer(cacheSize = messages.size)
+        val height = messages.maxOf { message ->
+            measurer.measure(message, style = style, constraints = Constraints(maxWidth = constraints.maxWidth)).size.height
+        }
+        // Reserve the tallest actual caption to keep the dialog stable between messages.
         Text(
             buildAnnotatedString {
                 append(caption)
@@ -141,10 +102,8 @@ private fun RoomLoadingCaption(messages: List<String>, animate: Boolean) {
                     addStyle(SpanStyle(color = Color.Transparent), visibleEnd, caption.length)
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 2,
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth().heightIn(min = with(LocalDensity.current) { height.toDp() }),
+            style = style,
         )
     }
 }

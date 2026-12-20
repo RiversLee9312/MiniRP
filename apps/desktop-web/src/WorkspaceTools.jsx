@@ -1,3 +1,4 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { OpenUi } from "./OpenUi.jsx";
 import Markdown from "react-markdown";
@@ -218,7 +219,7 @@ function PluginIdentity({ plugin, t, disabled, work }) {
   return <div className="workspace-plugin-identity">
     <span className="workspace-tool-icon"><Icon name="extension" /></span>
     {plugin.builtIn ? <span className="setting-label"><span>{title}</span><small dir="ltr">{detail}</small></span>
-      : <SettingToggle label={title} detail={detail} checked={plugin.enabled} disabled={disabled}
+      : <SettingToggle label={title} detail={<bdi dir="ltr">{detail}</bdi>} checked={plugin.enabled} disabled={disabled}
         onChange={(enabled) => work(() => send("plugin_enabled", { id: plugin.id, enabled }))} />}
   </div>;
 }
@@ -397,7 +398,7 @@ export function Plugins({ workspace, locale, t, close }) {
           await send("plugin_scope", { id: plugin.id, scope });
           setDirection("back");
           setRoute((current) => current === route ? { ...route, scope: false } : current);
-        })} /> : page ? <>
+        })} /> : page ? page.loadingPage ? (!problem && <LoadingStatus title={t("running")} />) : <>
         <PluginMarkdown item={page} preset={workspace.preset} />
         <div className="setting-group" data-license-index={page.plugin === "base" && page.key === "notices" || undefined}>
           {page.items?.map((item) => <PluginSetting key={item.key} item={item} settings={settings} />)}

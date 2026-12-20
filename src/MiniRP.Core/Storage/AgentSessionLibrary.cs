@@ -12,8 +12,8 @@ internal sealed class AgentSessionLibrary(MemoryDb owner, bool history, bool rea
     private readonly Dictionary<string, NoteChange> changes = new(StringComparer.Ordinal);
     private readonly HashSet<string> ordered = new(StringComparer.Ordinal);
     private readonly HashSet<string> indexed = new(StringComparer.Ordinal);
-    private MemoryDb? reader;
-    private MemoryDb Source => reader ?? owner;
+    private MemoryDb.SessionReaderLease? reader;
+    private MemoryDb Source => reader?.Reader ?? owner;
     internal sealed record NoteChange(string? Original, int Revision, string? Content);
     internal static string? Observation(string path, bool history) =>
         path == ":memory:" ? null : path + (history ? ".history-library" : ".memory-library");
@@ -23,19 +23,15 @@ internal sealed class AgentSessionLibrary(MemoryDb owner, bool history, bool rea
             Connect: () => LibraryDb.Session(new(db, history, readOnly), history),
             LockPath: db.Path == ":memory:" ? null : db.Path, ObservationPath: Observation(db.Path, history), PublishesChanges: true);
 
-    internal void Begin(bool writing, bool upgrading)
+    internal void Begin(bool writing, bool upgrading, CancellationToken ct = default)
     {
         if (upgrading || writing && (history || readOnly)) throw new UnauthorizedAccessException("Read-only session view.");
+        ct.ThrowIfCancellationRequested();
         if (owner.Path == ":memory:") return;
         // A separate WAL reader pins the transaction's snapshot without holding
         // a writer lock while the guest runs. Never hand its connection to guest SQL.
-        reader = MemoryDb.ReadOnly(owner.Path);
-        try
-        {
-            reader.Execute("BEGIN");
-            reader.Query("SELECT 1 FROM entries LIMIT 1");
-        }
-        catch { Dispose(); throw; }
+        if (reader is not null) throw new InvalidOperationException("A session snapshot is already active.");
+        reader = owner.BeginSessionReader(ct);
     }
 
     internal void Commit()
@@ -45,8 +41,7 @@ internal sealed class AgentSessionLibrary(MemoryDb owner, bool history, bool rea
 
     public void Dispose()
     {
-        reader?.Dispose();
-        reader = null;
+        if (Interlocked.Exchange(ref reader, null) is { } current) owner.ReturnSessionReader(current);
         changes.Clear();
         ordered.Clear();
         indexed.Clear();

@@ -59,6 +59,18 @@ internal sealed record AgentTemplate
 
     internal static string PresetUrl(JsonObject config, string role) => Preset + "agent-" + config.GetString("id").Replace("-", "") + "-" + role;
 
+    // Retire the old assignment on import/read without interpreting its value
+    // as an EnvAgent assignment. Existing files retain a migration backup.
+    internal static bool RemoveRetiredTitle(JsonObject config)
+    {
+        var changed = config.Remove("title_agent");
+        changed |= config.GetObject("agentTemplates").Remove("title");
+        var assets = config.GetObject("agentTemplateAssets");
+        foreach (var (key, value) in assets.ToArray())
+            if (value.GetString("role") == "title") changed |= assets.Remove(key);
+        return changed;
+    }
+
     private static string LocalUrl(JsonObject config, AgentTemplate source) =>
         source.Url.StartsWith(Preset, StringComparison.Ordinal) ? source.Url :
         source.Url == BaseUrl(source.Role) ? PresetUrl(config, source.Role) :
@@ -79,6 +91,7 @@ internal sealed record AgentTemplate
     // Persist customizations in the preset document so branches, exports and imports carry their template Assets.
     internal static void Migrate(JsonObject config)
     {
+        RemoveRetiredTitle(config);
         PresetLibrary.NormalizeUrls(config);
         var references = config.GetObject("agentTemplates");
         var assets = config.GetObject("agentTemplateAssets");

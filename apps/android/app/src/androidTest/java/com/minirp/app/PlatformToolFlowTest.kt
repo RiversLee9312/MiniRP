@@ -319,13 +319,14 @@ class PlatformToolFlowTest {
                     )
                 }
                 workerRow.assertTextContains(label(R.string.plugin_run_finished))
-                pageIcon(R.string.back).performClick()
+                val closeWorkers = compose.onNode(hasContentDescription(label(R.string.close)) and hasAnyAncestor(isDialog()))
+                closeWorkers.performClick()
                 try {
-                    compose.waitUntil(5_000) { activity.isDisplayed() }
+                    compose.waitUntil(5_000) { !workerRow.isDisplayed() && activity.isDisplayed() }
                 } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
                     throw AssertionError(
                         "Back from the worker list. Editor open=${model.state.value.presetEditorOpen}, " +
-                            "list visible=${workerRow.isDisplayed()}, close visible=${pageIcon(R.string.back).isDisplayed()}",
+                            "list visible=${workerRow.isDisplayed()}, close visible=${closeWorkers.isDisplayed()}",
                         failure,
                     )
                 }
@@ -379,7 +380,26 @@ class PlatformToolFlowTest {
                         model.state.value.blocks.any { it.pluginStatus == "running" } && !model.state.value.presetExitLocked }
                     // The worker and its subscribed report outlive the current
                     // parent Execution and may finish while the editor is closed.
-                    pageIcon(R.string.back).assertIsDisplayed().performClick()
+                    pageIcon(R.string.back).assertIsDisplayed()
+                    transcript.performScrollToKey("open-ui:${card.id}")
+                    waitFor { cardButton(click = false) }
+                    val editorPage = compose.onNodeWithTag("agent-page")
+                    val fullPage = editorPage.fetchSemanticsNode().boundsInRoot
+                    compose.mainClock.autoAdvance = false
+                    try {
+                        assertTrue(cardButton(click = true))
+                        compose.waitUntil(5_000) {
+                            compose.mainClock.advanceTimeByFrame()
+                            val bounds = editorPage.fetchSemanticsNode().boundsInRoot
+                            bounds.width < fullPage.width && bounds.height < fullPage.height
+                        }
+                        val closingPage = editorPage.fetchSemanticsNode().boundsInRoot
+                        assertTrue("Completing setup should shrink the editor towards the home title",
+                            closingPage.width > 0f && closingPage.height > 0f && closingPage.top > fullPage.top)
+                        assertTrue("The editor must remain open during the closing animation", model.state.value.presetEditorOpen)
+                    } finally {
+                        compose.mainClock.autoAdvance = true
+                    }
                     waitFor { !model.state.value.presetEditorOpen }
                     waitFor { compose.onNodeWithText(label(R.string.preset_home_hint)).isDisplayed() }
                     compose.onNode(

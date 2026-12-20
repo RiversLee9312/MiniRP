@@ -66,12 +66,19 @@ class PresetFrameTimingTest {
         val coldLibrary = longChat && InstrumentationRegistry.getArguments().getString("coldLibrary") == "true"
         val captureMotion = !longChat && InstrumentationRegistry.getArguments().getString("capturePresetMotion") == "true"
         val scrollPreset = !longChat && InstrumentationRegistry.getArguments().getString("profilePresetScroll") == "true"
+        val backgroundFixture = InstrumentationRegistry.getArguments().getString("profilePresetBackgroundFixture")
+            ?.takeIf { !longChat && !bubbles }
         var recording: ParcelFileDescriptor? = null
         val directory = temporary.newFolder()
-        val preset = UUID.randomUUID().toString()
+        val preset = if (backgroundFixture == null) UUID.randomUUID().toString() else "23924493-4bbb-46fa-b373-322eb980ebc1"
         val name = "Motion fixture"
-        directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json")
-            .writeText("""{"name":"$name"}""")
+        val config = org.json.JSONObject().put("name", name)
+        val workspace = directory.resolve("workspace").apply { mkdirs() }
+        if (backgroundFixture != null) {
+            config.put("appearance", org.json.JSONObject().put("background_url", "minirp://assets/test.appearance/still"))
+            workspace.writePresetLibrary(preset, config.toString())
+            File(backgroundFixture).copyTo(workspace.resolve("plugins").apply { mkdirs() }.resolve("background-fixture.plugin"))
+        } else workspace.resolve("presets").apply { mkdirs() }.resolve("$preset.json").writeText(config.toString())
         val chat = UUID.randomUUID().toString()
         if (scrollPreset) {
             val editorRows = org.json.JSONArray()
@@ -279,6 +286,19 @@ class PresetFrameTimingTest {
 
                 } else {
                     scenario.onActivity { model.chooseChat(preset) }
+                    if (backgroundFixture != null) {
+                        fun hasBackground(node: SemanticsNode): Boolean =
+                            node.config.getOrNull(SemanticsProperties.TestTag) == "preset-background" ||
+                                node.children.any(::hasBackground)
+                        until {
+                            var displayed = false
+                            scenario.onActivity { activity ->
+                                displayed = activity.window.decorView.allViews.filterIsInstance<ViewRootForTest>()
+                                    .any { hasBackground(it.semanticsOwner.rootSemanticsNode) }
+                            }
+                            displayed
+                        }
+                    }
                     val back = DirectNavigationEventInput()
                     scenario.onActivity { it.navigationEventDispatcher.addInput(back) }
                     fun drag() {

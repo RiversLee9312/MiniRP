@@ -4,7 +4,7 @@ Use `api.Storage.listLibraries()` to list available Libraries and parameterized 
 
 Use `api.Storage.listLibraries()` to discover authorized Libraries and their query scopes. Pass the AssetURL from `api.Storage.getLibrary(kind, scope)` to `api.Library.read(url)`. A Library is a SQLite file. Documentation and templates in signed packages use `application/vnd.sqlite3`. Read package templates from `template/root`. Prefer `await using` (Explicit Resource Management) to release each scope.
 
-Use `api.Library.transform(url)` for editing and `upgrade(version)` for authorized schema changes. Call `finish()` to commit. Disposing an unfinished edit rolls it back. The example stores a record in the plugin's private directory.
+Use `api.Library.transform(url)` for editing and `upgrade(version)` for authorized schema changes. Leaving an `await using` scope calls `finish()` and commits successful edits. A failed Library operation rolls back the transaction. The example stores a record in the plugin's private directory.
 
 In the manual, the `root` record in the `index` store lists each topic's `key`, `title`, `sections` and `assetUrl: AssetURL`. The `topics` store uses text topic keys and holds `text` and `assetUrl: AssetURL`.
 
@@ -32,7 +32,7 @@ async function remember(api: MiniRPApi) {
 - A `ContainerURL` identifies a storage container and a `PathURL` identifies a file or directory. Both remain with the original owner. The package name and signing certificate together identify a plugin.
 - `getDirectory(container, "")` returns the root PathURL; `stat(path)` inspects a file or directory. `rename(path, newName)` renames within the same parent and follows the locking and conflict rules of `move`. Roots and managed files cannot be renamed.
 - `api.ContainerFS.open` defaults to read access. While a write handle is open, no other read or write handle can open the same file. At the end of the call, the host releases remaining handles and aborts uncommitted transactions.
-- `api.Assets.open` provides a byte stream. `api.Assets.write` accepts a Blob, ArrayBuffer, Uint8Array or byte stream and replaces the file atomically on completion. Do not write the file directly while a database connection is open.
+- `api.Assets.openRead` provides a readable byte stream and `api.Assets.openWrite` returns a writable byte stream that commits an atomic replacement on close. Do not write a file directly while a database connection is open.
 - To share an Asset with another plugin, use the URL returned by `api.Assets.grant(asset, packageName, ["read"])`. A grant is valid only in the preset in which it was issued. For each access, the host verifies the signing identities, enabled status and preset scopes of the original owner, intermediate grantors and recipient. To delegate access you need `ownership` and each right you grant. Revoking a grant also revokes downstream grants. Close a write handle before notifying the recipient.
 - `store.iterate(range, direction)` returns an async iterator. Indexes support `unique` and `multiEntry`. String fields are automatically indexed with FTS5. Queries shorter than three characters use short-text matching. Declare `dimensions` explicitly for a vector index and use `index.nearest(vector, limit)` for exact cosine search.
 - `LibraryKey` supports strings, numbers, standard `TypedURL<URLType>` objects and compound array keys containing these values, such as `["entry", assetUrl]`. Reads, writes, range bounds (`only`, `lower`, `upper`) and cursors use the same key types. Pass URL keys as objects and reuse the `key` and `primaryKey` returned by a cursor in later lookups. Individual Libraries can restrict key types.
@@ -73,6 +73,8 @@ Create the index in an upgrade transaction using `schema.createIndex("notes", "s
 
 ## Linux workspace container
 
+The workspace runs Alpine Linux 3.25 ARM64 (`aarch64`). The upgrade preserves existing files, checkpoints and branches. Rebuild legacy x86-64 ELF binaries, Python native extensions and npm native dependencies for Linux ARM64 as needed.
+
 A signed plugin declaring `workspace.execute` can access a Linux workspace during an Action invocation from an agent with a workspace. That access covers the entire workspace and command execution. Grant it only to trusted plugins. Previews, ordinary background notifications and sessions without a workspace cannot execute commands. A plugin's private storage ContainerURL cannot be used to execute commands.
 
 `Workspace.shell(input)` waits within the current execution. `Workspace.startShell(input)` starts a background job and returns its `id`. Observe it with `watchShell({id})` or await its terminal result with `waitShell({id})`. An agent can subscribe to the job Flow with `Communications.subscribeFlow({flow})` for delivery to the session Inbox. Ending collection releases the reader. Call `cancelShell({id})` to cancel the job. Output AssetURLs remain subject to resource permissions.
@@ -85,7 +87,7 @@ const file = await api.ContainerFS.getFile(workspace, "status")
 const asset = await api.ContainerFS.open(file, ["read", "write"])
 try {
     const {text} = await api.Text.read(asset)
-    if (text === "ready") await api.Assets.write(asset, await api.Text.encode("done"))
+    if (text === "ready") await ReadableStream.from([await api.Text.encode("done")]).pipeTo(await api.Assets.openWrite(asset))
 } finally {
     await api.ContainerFS.close(asset)
 }

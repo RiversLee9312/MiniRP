@@ -140,7 +140,7 @@ internal sealed partial class PluginRuntime
                 }
                 var projection = new AgentProjection(key, functions, assetSkill ? PresentAsset : null, research);
                 var instructions = basicSearch
-                    ? "Use const web = await api.Skills.open('SearchFull') then await web.search({query}) or await web.openUrl({url}). Use Assets to read full Markdown through its authorized Asset URL. Cached material may be stale."
+                    ? "Use const web = await api.Skills.open('SearchFull') then await web.search({query}) or await web.openUrl({url}). Locate relevant Markdown excerpts first using api.Ripgrep.search({asset:page.assetUrl,pattern:relevantKeyword,limit:5,before:2,after:2}). Use Assets.openRead for complete or sequential content. Cached material may be stale."
                     : guide.Instructions;
                 if (assetSkill && manageAssets) instructions += "\n" + AgentAssetStorage.OwnedAssetInstructions;
                 if (draft is not null) instructions += "\n" + PluginProjectAssets.Instructions;

@@ -1,0 +1,57 @@
+{
+  "AssetChangedEvent": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "const": "asset.changed"
+      },
+      "url": {
+        "type": "object",
+        "format": "typed-url",
+        "kind": "asset"
+      },
+      "source": {
+        "type": "object",
+        "format": "typed-url",
+        "kind": "hook"
+      },
+      "sender": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "write",
+          "invalidate"
+        ]
+      },
+      "size": {
+        "type": "number"
+      },
+      "assets": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "type": "object",
+            "format": "typed-url",
+            "kind": "asset"
+          }
+        },
+        "required": [
+          "asset"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "name",
+      "url",
+      "source",
+      "sender",
+      "reason",
+      "assets"
+    ],
+    "additionalProperties": false
+  }
+}

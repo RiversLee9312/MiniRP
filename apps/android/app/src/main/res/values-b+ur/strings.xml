@@ -156,7 +156,6 @@
     <string name="reset">ابتدائی حالت میں لائیں</string>
     <string name="search_agent">تلاش</string>
     <string name="fetch_agent">براؤزر کا ذیلی ایجنٹ</string>
-    <string name="title_model">عنوان بنانا</string>
     <string name="model_help_title">یہ کیا ہے؟</string>
     <string name="model_help_intro">ماڈل کی کسی بھی ترتیب کے بارے میں پوچھیں۔ یہ چیٹ عارضی ہے۔</string>
     <string name="model_help_no_model">سوال پوچھنے کے لیے ڈیفالٹ چیٹ ماڈل منتخب کریں۔</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">پچھلی شاخ</string>
     <string name="next_branch">اگلی شاخ</string>
     <string name="branch_position">%2$d میں سے شاخ %1$d</string>
+    <string name="branch_title">%1$s کی شاخ</string>
     <string name="branch_chat">یہاں سے شاخ بنائیں</string>
-    <string name="generate_title">عنوان بنائیں</string>
     <string name="protocol">پروٹوکول</string>
     <string name="agent_models">ایجنٹ ماڈلز</string>
     <string name="available_models">دستیاب ماڈلز</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">کوئی چیٹ منتخب نہیں</string>
     <string name="copilot_no_location">کوئی فعال مقام نہیں</string>
     <string name="copilot_replying">Copilot جواب دے رہا ہے…</string>
+    <string name="ensemble_reading_animation">گروپ موڈ میں پڑھنے کی اینیمیشن</string>
     <string name="room_reading_speed">پڑھنے کی رفتار</string>
     <string name="room_reading_sample">ایک خاموش ریل گاڑی آتی ہے تو اسٹیشن کی بتیاں جھلملاتی ہیں۔</string>
     <string name="copilot_selecting_chat">Copilot چیٹ منتخب کر رہا ہے…</string>

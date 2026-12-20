@@ -145,9 +145,7 @@ internal class WorkspaceEvents(
             }
             "title" ->
                 mutableState.update {
-                    if (it.chatId == event.optString("id"))
-                        it.copy(chatName = event.optString("name"))
-                    else it
+                    it.withConversationTitle(event.optString("preset"), event.optString("id"), event.conversationName())
                 }
             "preset_config" ->
                 mutableState.update {
@@ -222,7 +220,9 @@ internal class WorkspaceEvents(
                 presetSetupPending = config.presetSetupPending(),
                 presetName = config?.optString("name", preset) ?: preset,
                 appearance = config.presetAppearance(),
-                chatName = chat.optString("name"),
+                chatName = chat.conversationName(),
+                untitledBranch = chat.optBoolean("untitled_branch"),
+                roomEnsemble = chat.opt("ensemble") as? Boolean,
                 chatAvatar = event.chatAvatarUrl(),
                 chatId = chat.optString("id"),
                 openingChat = it.openingChat?.takeUnless { pending ->

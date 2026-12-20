@@ -2,7 +2,7 @@
 
 `api.Storage.listLibraries()` で利用できるライブラリとパラメーター付きクエリを確認します。`kind` と `scope` を `getLibrary` に渡すと AssetURL を取得できます。提供元が監視に対応する場合、`Library.watch(url)` は確定済みの変更を通知します。`read` で読み直します。復元可能な Flow は `Communications.subscribeFlow({flow})` で Inbox に配信できます。
 
-Library のスコープは `await using` で管理します。読み取りに `api.Library.read(url)`、編集に `api.Library.transform(url)` を使います。編集内容を確定するには `await db.finish()` を呼びます。確定せずにスコープを抜けると変更が取り消されます。URL は `api.Storage.getLibrary(kind, scope)` またはドキュメントの参照から取得し、ホストが使用時に権限を再確認します。
+Library のスコープは `await using` で管理します。読み取りに `api.Library.read(url)`、編集に `api.Library.transform(url)` を使います。スコープを抜けると `await using` が自動的に `finish()` を呼び、成功した編集を確定します。Library 操作が失敗した場合はトランザクションを取り消します。URL は `api.Storage.getLibrary(kind, scope)` またはドキュメントの参照から取得し、ホストが使用時に権限を再確認します。
 
 マニュアルの `index` ストアの `root` レコードには各トピックの `key`、`title`、`sections`、`assetUrl: AssetURL` が含まれます。`topics` ストアはトピックのテキストキーを使い、`text` と `assetUrl: AssetURL` を保持します。
 
@@ -30,7 +30,7 @@ async function remember(api: MiniRPApi) {
 - `ContainerURL` はストレージコンテナーを、`PathURL` はファイルまたはディレクトリを識別します。どちらも元の所有者に属します。プラグインの識別にはパッケージ名と署名証明書を使います。
 - `getDirectory(container, "")` はルートの PathURL を返し、`stat(path)` はファイルまたはディレクトリを調べます。`rename(path, newName)` は同じ親内で名前を変更し、`move` と同じロック・競合規則に従います。ルートと管理対象ファイルは名前を変更できません。
 - `api.ContainerFS.open` は既定で読み取り専用です。書き込みハンドルが開いている間、同じファイルの別の読み取り、書き込みハンドルは開けません。呼び出しの終了時にホストは残りのハンドルを解放し、未コミットのトランザクションを中止します。
-- `api.Assets.open` はバイトストリームを返します。`api.Assets.write` は Blob、ArrayBuffer、Uint8Array、バイトストリームを受け取り、完了時にファイルをアトミックに置き換えます。データベースを開いている間はファイルに直接書き込まないでください。
+- `api.Assets.openRead` は読み取り可能なバイトストリーム、`api.Assets.openWrite` は書き込み可能なバイトストリームを返します。閉じるとアトミックに置き換えます。データベースを開いている間は直接ファイルに書き込まないでください。
 - 別のプラグインにリソースを共有するには、`api.Assets.grant(asset, packageName, ["read"])` が返す URL を使います。付与した権限は発行時のプリセットでのみ有効です。アクセスのたびに、元の所有者、中間の再委譲者、受信者の署名による識別情報、有効状態、プリセットのスコープを確認します。権限の再委譲には `ownership` と渡す権限のそれぞれが必要です。付与を取り消すと下流の付与も取り消されます。受信者への通知前に書き込みハンドルを閉じてください。
 - `store.iterate(range, direction)` は非同期反復子を返します。インデックスには `unique` と `multiEntry` を指定できます。文字列フィールドは FTS5 に自動で登録され、3 文字未満の検索は短い文字列の照合になります。ベクトルインデックスでは `dimensions` を明示し、`index.nearest(vector, limit)` で厳密なコサイン類似度検索をします。
 - `LibraryKey` には文字列、数値、標準の `TypedURL<URLType>` オブジェクト、および `["entry", assetUrl]` のような複合配列キーを使用できます。読み取り、書き込み、範囲境界（`only`、`lower`、`upper`）、カーソルで共通のキー型を使います。URL キーにはオブジェクトを渡し、カーソルが返す `key` と `primaryKey` はその後の検索にも使えます。個別の Library でキー型を制限できます。
@@ -69,6 +69,8 @@ return await db.store("notes").index("similarity").nearest(vector, 5)
 
 ## Linux 作業コンテナー
 
+作業コンテナーは Alpine Linux 3.25 ARM64（`aarch64`）を使用します。更新時に既存のファイル、チェックポイント、分岐は保持されます。旧 x86-64 ELF、Python のネイティブ拡張、npm のネイティブ依存関係は必要に応じて Linux ARM64 向けに再ビルドしてください。
+
 `workspace.execute` を宣言した署名付きプラグインは、作業コンテナーを持つ Agent が Action を呼び出している間、そのコンテナーにアクセスできます。権限は Linux 作業ディレクトリ全体とコマンド実行に及びます。信頼できるプラグインにのみ付与してください。プレビュー、通常のバックグラウンド通知、作業コンテナーがないセッションはコマンドを実行できません。プラグインの非公開ストレージの ContainerURL も実行には使えません。
 
 `Workspace.shell(input)` は現在の実行内で結果を待ちます。バックグラウンドで実行するには `Workspace.startShell(input)` を使い、戻り値の `id` を `watchShell({id})` または `waitShell({id})` に渡します。Agent は `Communications.subscribeFlow({flow})` でセッションの Inbox に Flow を購読できます。読み取りを終えるとリーダーが解放されます。ジョブ自体の取り消しには `cancelShell({id})` を使います。出力の AssetURL にも権限が適用されます。
@@ -81,7 +83,7 @@ const file = await api.ContainerFS.getFile(workspace, "status")
 const asset = await api.ContainerFS.open(file, ["read", "write"])
 try {
     const {text} = await api.Text.read(asset)
-    if (text === "ready") await api.Assets.write(asset, await api.Text.encode("done"))
+    if (text === "ready") await ReadableStream.from([await api.Text.encode("done")]).pipeTo(await api.Assets.openWrite(asset))
 } finally {
     await api.ContainerFS.close(asset)
 }

@@ -159,7 +159,7 @@ private fun ActivityRosterContent(
             }
             items(participants, key = Choice::id, contentType = { "member" }) { person ->
                 val current = active[person.id]
-                val scene = names[current?.conversation]
+                val scene = names[current?.conversation]?.ifBlank { stringResource(R.string.new_chat) }
                 ActivityRosterRow(person.id, person.name, if (current != null) scene ?: stringResource(R.string.running) else null,
                     avatars[person.id], images, current != null, debug.takeIf { person.id in direct })
             }
@@ -190,7 +190,7 @@ private fun ActivityRosterRow(id: String, name: String, detail: String?, avatar:
                         enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = .65f),
                         exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = .65f),
                     ) {
-                        CircularProgressIndicator(Modifier.size(16.dp).testTag("room-active:$id"), strokeWidth = 2.dp)
+                        LoadingGlyph(Modifier.size(20.dp).testTag("room-active:$id"))
                     }
                 }
             }

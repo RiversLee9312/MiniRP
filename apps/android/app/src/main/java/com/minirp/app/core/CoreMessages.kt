@@ -50,8 +50,6 @@ private fun messageResource(key: String): Int? = when (key) {
     "core_error_attachment_limit" -> R.string.core_error_attachment_limit
     "core_error_request_expired" -> R.string.core_error_request_expired
     "core_error_language" -> R.string.core_error_language
-    "core_error_title_model" -> R.string.core_error_title_model
-    "core_error_world_title_model" -> R.string.core_error_world_title_model
     "provider_authorization_failed" -> R.string.provider_authorization_failed
     "core_error_operation" -> R.string.core_error_operation
     else -> null

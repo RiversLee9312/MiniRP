@@ -131,7 +131,6 @@
     <string name="reset">Resetuj</string>
     <string name="search_agent">Szukaj</string>
     <string name="fetch_agent">Subagent przeglądarki</string>
-    <string name="title_model">Generowanie tytułów</string>
     <string name="model_help_title">Co to jest?</string>
     <string name="model_help_intro">Zapytaj o dowolne ustawienie modeli. Ten czat jest tymczasowy.</string>
     <string name="model_help_no_model">Wybierz domyślny model czatu, aby zadawać pytania.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Poprzednia gałąź</string>
     <string name="next_branch">Następna gałąź</string>
     <string name="branch_position">Gałąź %1$d z %2$d</string>
+    <string name="branch_title">Gałąź od %1$s</string>
     <string name="branch_chat">Utwórz odgałęzienie w tym miejscu</string>
-    <string name="generate_title">Wygeneruj tytuł</string>
     <string name="protocol">Protokół</string>
     <string name="agent_models">Modele agenta</string>
     <string name="available_models">Dostępne modele</string>
@@ -281,6 +280,7 @@
     <string name="copilot_no_scene">Nie wybrano czatu</string>
     <string name="copilot_no_location">Brak aktywnej lokalizacji</string>
     <string name="copilot_replying">Copilot odpowiada…</string>
+    <string name="ensemble_reading_animation">Animacja czytania w trybie grupowym</string>
     <string name="room_reading_speed">Tempo czytania</string>
     <string name="room_reading_sample">Światła stacji migoczą, gdy cichy pociąg wjeżdża na peron.</string>
     <string name="copilot_selecting_chat">Copilot wybiera czat…</string>

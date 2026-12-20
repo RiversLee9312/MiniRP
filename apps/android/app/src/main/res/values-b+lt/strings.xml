@@ -156,7 +156,6 @@
     <string name="reset">Atkurti</string>
     <string name="search_agent">Paieška</string>
     <string name="fetch_agent">Naršyklės pagalbinis agentas</string>
-    <string name="title_model">Pavadinimų generavimas</string>
     <string name="model_help_title">Kas tai?</string>
     <string name="model_help_intro">Klauskite apie modelių nustatymus. Šis pokalbis laikinas.</string>
     <string name="model_help_no_model">Pasirinkite numatytąjį pokalbių modelį, kad galėtumėte užduoti klausimus.</string>
@@ -172,8 +171,8 @@
     <string name="previous_branch">Ankstesnė šaka</string>
     <string name="next_branch">Kita šaka</string>
     <string name="branch_position">Šaka %1$d iš %2$d</string>
+    <string name="branch_title">%1$s atšaka</string>
     <string name="branch_chat">Sukurti atšaką nuo čia</string>
-    <string name="generate_title">Sugeneruoti pavadinimą</string>
     <string name="protocol">Protokolas</string>
     <string name="agent_models">Agentų modeliai</string>
     <string name="available_models">Galimi modeliai</string>
@@ -269,6 +268,7 @@
     <string name="copilot_no_scene">Nepasirinktas pokalbis</string>
     <string name="copilot_no_location">Nėra aktyvios vietos</string>
     <string name="copilot_replying">„Copilot“ atsako…</string>
+    <string name="ensemble_reading_animation">Skaitymo animacija grupės režimu</string>
     <string name="room_reading_speed">Skaitymo greitis</string>
     <string name="room_reading_sample">Stoties šviesos mirga, kai tyliai atvyksta traukinys.</string>
     <string name="copilot_selecting_chat">„Copilot“ renkasi pokalbį…</string>

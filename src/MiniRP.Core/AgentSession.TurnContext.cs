@@ -28,6 +28,7 @@ public sealed partial class AgentSession
         private bool inputProcessed;
         private int acceptedCheckpoint;
         private int describedSteers;
+        private (JsonArray Messages, JsonArray Tools, int Tokens)? measuredPrompt;
 
         public TurnContext(AgentSession session, JsonObject messageInput, string? inputId, InteractiveRun? interaction,
             string locale, string? reference, bool checkpointBranch, string? historyInput, Func<string?>? historySubmission,
@@ -129,7 +130,7 @@ public sealed partial class AgentSession
                 else Working.AddNode(update);
             }
             var messages = Prompt(Working, summary);
-            var estimatedInput = Model.EstimateInput(messages, definitions);
+            var estimatedInput = EstimatePreparedPrompt(messages, definitions);
             var used = session.usage.Forecast(Model, messages, definitions, estimatedInput);
             JsonArray? promptBeforeFrameFold = null;
             if (!checkpointBranch && Working.Any(SessionInstructions.IsFrame) &&
@@ -241,7 +242,23 @@ public sealed partial class AgentSession
         public void MeasureSessionInfo(JsonArray definitions)
         {
             var messages = Prompt(Working, summary);
-            UpdateSessionInfo(session.usage.Forecast(Model, messages, definitions, Model.EstimateInput(messages, definitions)));
+            var estimate = EstimatePreparedPrompt(messages, definitions);
+            // This prompt belongs only to the measurement. The next dispatch
+            // still builds its current catalog and history, then compares them.
+            measuredPrompt = messages.All(message => message.GetArray("attachments").Count == 0) ?
+                (messages, (JsonArray)definitions.DeepClone(), estimate) : null;
+            UpdateSessionInfo(session.usage.Forecast(Model, messages, definitions, estimate));
+        }
+
+        private int EstimatePreparedPrompt(JsonArray messages, JsonArray definitions)
+        {
+            if (measuredPrompt is { } measured && JsonNode.DeepEquals(messages, measured.Messages) &&
+                JsonNode.DeepEquals(definitions, measured.Tools))
+            {
+                LabTrace.Record("core.prompt_estimate_hit", LabTrace.Begin());
+                return measured.Tokens;
+            }
+            return Model.EstimateInput(messages, definitions);
         }
         private void RecordAccepted()
         {

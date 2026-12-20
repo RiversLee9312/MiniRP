@@ -90,7 +90,10 @@ public sealed class Workspace
     }
     public bool AgenticSearch => Config.GetBoolean("agentic_search", true);
     internal bool CopilotEnabled => Config.GetObject("copilot").GetBoolean("enabled");
-    public string Mode => RoomInfo.GetString("mode", Config.GetString("chat_mode", "character"));
+    public string Mode => RoomMode(RoomInfo, Config.GetString("chat_mode", "character"));
+
+    private static string RoomMode(JsonObject room, string presetMode) =>
+        room.GetString("mode", room["ensemble"] is JsonObject ? "ensemble" : presetMode);
     internal string EnvironmentChatIdentity =>
         Config.GetObject("env_agent")["chat_identity"] is JsonValue value && value.TryGetValue<string>(out var identity) &&
         identity.Trim() is { Length: > 0 and <= 120 } name && !name.Any(char.IsControl) ? name : "";
@@ -157,6 +160,7 @@ public sealed class Workspace
             yield break;
         }
 
+        string? presetMode = null;
         foreach (var file in RoomLibrary.Files(path))
         {
             ct.ThrowIfCancellationRequested();
@@ -167,17 +171,22 @@ public sealed class Workspace
             {
                 chat = RoomLibrary.Project(file, (room, messages) =>
                 {
-                    ConversationTitle.ClearLegacyTitle(room);
+                    RepairLegacyBranchTitle(preset, room, ct);
                     return query is null || MatchesChat(room, messages, query) ? room : null;
                 }, ct);
             }
             catch (Exception error) when (PresetLibrary.IsUnreadable(error)) { }
             if (chat is not null)
             {
-                yield return new JsonObject { ["id"] = id, ["name"] = ConversationTitle.Display(chat),
+                if (!chat.ContainsKey("mode") && chat["ensemble"] is not JsonObject && presetMode is null)
+                {
+                    try { presetMode = ReadPreset(preset).GetString("chat_mode", "character"); }
+                    catch (Exception error) when (PresetLibrary.IsUnreadable(error)) { presetMode = "character"; }
+                }
+                yield return new JsonObject { ["id"] = id, ["name"] = ConversationTitle.Name(chat),
                     ["avatar"] = ChatAvatars.Entry(chat),
-                    ["ensemble"] = chat.GetString("mode") == "ensemble" || chat["ensemble"] is JsonObject,
-                    ["untitled_branch"] = chat.GetString("name").Length == 0 && chat.GetString("parent_chat").Length > 0,
+                    ["ensemble"] = RoomMode(chat, presetMode ?? "character") == "ensemble",
+                    ["untitled_branch"] = ConversationTitle.IsUntitledBranch(chat),
                     ["updated_at"] = chat.GetString("updated_at", File.GetLastWriteTimeUtc(file).ToString("O")) };
             }
         }
@@ -186,11 +195,20 @@ public sealed class Workspace
     {
         bool Contains(string value) => value.Contains(query, StringComparison.OrdinalIgnoreCase);
         bool MatchesMessage(JsonNode? item) => Contains(item.GetString("content")) || Contains(item.GetString("reply"));
-        if (Contains(ConversationTitle.Display(chat)) || messages.Any(MatchesMessage)) return true;
+        if (Contains(ConversationTitle.Name(chat)) || messages.Any(MatchesMessage)) return true;
         var room = chat.GetObject("ensemble");
         return new[] { "chats", "private_chats", "archived_chats" }.SelectMany(room.GetArray)
             .Any(scene => Contains(scene.GetString("name")) || scene.GetArray("messages").Any(MatchesMessage));
     }
+
+    private bool RepairLegacyBranchTitle(string preset, JsonObject room, CancellationToken ct) =>
+        ConversationTitle.RepairLegacyBranch(room, parent =>
+        {
+            var path = Path.Combine(Root, "conversations", preset, parent + ".json");
+            if (!RoomLibrary.Exists(path)) return null;
+            try { return RoomLibrary.Project(path, (head, _) => head, ct); }
+            catch (Exception error) when (PresetLibrary.IsUnreadable(error)) { return null; }
+        }, (parent, child, block) => WorkspaceCatalog.IsRetryFork(Root, preset, parent, child, block));
 
     // Storage-only conversion. Trace recovery belongs to the selected room, never to startup.
     internal static void MigrateRoom(string root, string preset, string room, CancellationToken token)
@@ -252,7 +270,11 @@ public sealed class Workspace
         TraceJournal = new(journal, Root);
         if (File.Exists(journal)) TraceJournal.Restore(Chat);
         State = RoomInfo["world"] as JsonObject is { } world ? (JsonObject)world.DeepClone() : InitialWorld();
+        if (File.Exists(RoomFacts.Location(ChatRoot))) State.Remove("canon");
         Directory.CreateDirectory(ChatRoot);
+        var repaired = RepairLegacyBranchTitle(preset, RoomInfo, CancellationToken.None);
+        RoomInfo["name"] ??= ConversationTitle.Name(RoomInfo);
+        if (repaired) Save(touch: false);
     }
 
     public void UsePreset(string preset)
@@ -297,14 +319,15 @@ public sealed class Workspace
             MoveDirectory(Path.Combine(parent, chat), "session");
         }
     }
-    public void Save()
+    public void Save(bool touch = true)
     {
         lock (RoomGate)
         {
             if (ChatId.Length == 0) return;
+            if (File.Exists(RoomFacts.Location(ChatRoot))) State.Remove("canon");
             Chat["world"] = State.DeepClone();
             Chat["preset"] = PresetId;
-            Chat["updated_at"] = DateTimeOffset.UtcNow.ToString("O");
+            if (touch) Chat["updated_at"] = DateTimeOffset.UtcNow.ToString("O");
             var (revision, changes, chatChanges) = RoomLibrary.Write(ChatRoot + ".json", Chat);
             foreach (var view in changes) LibraryChanges.Publish(RoomLibrary.Observation(ChatRoot, view), revision);
             foreach (var observation in chatChanges) LibraryChanges.Publish(RoomLibrary.ChatObservationPath(ChatRoot, observation), revision);
@@ -358,13 +381,13 @@ public sealed class Workspace
     {
         ["preset"] = Config.GetString("name"),
         ["world"] = JsonValues.Clone(Config["world"]),
-        ["instruction"] = "The timeline and phase describe the current room. Look up established facts with the library skill. Cached web documents are historical material.",
+        ["instruction"] = "The timeline and phase describe the current room. Use api.Storage.getLibrary('facts') and api.Library.read to consult established facts. The brief introduction is only an index. Cached web documents are historical material.",
         ["current_state"] = new JsonObject
         {
             ["sim_date"] = WorldDate,
             ["date_mode"] = WorldCalendar.Mode(Config),
             ["phase"] = State.GetString("phase"),
-            ["facts_library"] = RoomFacts.Library
+            ["facts_library_brief_intro"] = RoomFacts.Library
         }
     });
     public string Conversation

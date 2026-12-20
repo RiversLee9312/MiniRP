@@ -15,7 +15,7 @@ Queued operations return `request`. Use `api.Sessions.watchCommand({request})` t
 
 헬퍼를 사용하는 플러그인은 `sdk-runtime` Asset을 열고, 권한이 부여된 `ContainerFS`와 `Assets` API로 바이트를 `lib/minirp-sdk.mjs`에 복사하세요. 진입점이 `.mjs`이면 `./lib/minirp-sdk.mjs`에서 헬퍼를 가져옵니다. 기본 제공 모듈에 외부 의존성은 없습니다.
 
-필요하면 TypeScript 타입을 로컬에서 검사할 수 있습니다. `api.Storage.getContainer('workspace')`에서 `api.Assets.write`를 사용해 프로젝트 안의 같은 SDK 디렉터리에 `index.d.ts`, `index.js`, `manifest.schema.json`, `package.json`을 저장하세요. 타입 검사 파일은 플러그인 초안 밖에 둡니다.
+필요하면 TypeScript 타입을 로컬에서 검사할 수 있습니다. `api.Storage.getContainer('workspace')`에서 `api.Assets.openWrite`를 사용해 프로젝트 안의 같은 SDK 디렉터리에 `index.d.ts`, `index.js`, `manifest.schema.json`, `package.json`을 저장하세요. 타입 검사 파일은 플러그인 초안 밖에 둡니다.
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/sdk.md) · [繁體中文](../../zh-TW/plugins/sdk.md) · [English](../../en/plugins/sdk.md) · [日本語](../../ja/plugins/sdk.md) · **한국어** · [Español](../../es/plugins/sdk.md) · [Français](../../fr/plugins/sdk.md) · [Deutsch](../../de/plugins/sdk.md)

@@ -64,13 +64,20 @@ internal fun decodeChoice(value: JSONObject) =
         sequenceOf(value.optInt("outputTokenLimit"), value.optInt("max_output_tokens"),
             value.optInt("max_tokens"), value.optJSONObject("top_provider")?.optInt("max_completion_tokens") ?: 0)
             .firstOrNull { it > 0 } ?: 0,
-        ensemble = value.optBoolean("ensemble"),
+        ensemble = value.opt("ensemble") as? Boolean,
         avatar = value.chatAvatarUrl(),
         inputModalities =
             (value.optJSONArray("input_modalities") ?: value.optJSONObject("architecture")?.optJSONArray("input_modalities"))
                 ?.let { (0 until it.length()).map(it::getString) },
         effortLevels = value.advertisedEffortLevels(),
     )
+
+internal fun JSONObject.conversationName(): String = (opt("name") as? String).orEmpty()
+
+internal fun decodeConversationChoice(value: JSONObject) = decodeChoice(value).copy(
+    name = value.conversationName(),
+    untitledBranch = value.optBoolean("untitled_branch"),
+)
 
 internal fun JSONObject.advertisedEffortLevels(): List<String>? {
     val levels = optJSONArray("effort_levels")
@@ -227,7 +234,7 @@ internal fun decodeEnsembleChat(value: JSONObject): EnsembleChat {
     val present = value.optJSONArray("present_members") ?: members
     return EnsembleChat(
         value.getString("id"),
-        value.getString("name"),
+        value.conversationName(),
         List(members.length()) { members.getString(it) },
         group = value.optString("group"),
         singleThreaded = value.optBoolean("singleThreaded"),

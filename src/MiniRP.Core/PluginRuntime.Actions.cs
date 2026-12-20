@@ -26,13 +26,10 @@ internal sealed partial class PluginRuntime
             throw new UnauthorizedAccessException("Use assets.notifyChanged for an Asset change event.");
         var spec = PluginSkillExports.HookSpec(caller.Manifest, address.Id)
             ?? throw new UnauthorizedAccessException("Only a Skill can export a state source.");
-        if (spec["data"] is JsonObject schema)
-        {
-            if (!args.ContainsKey("data")) throw new ArgumentException("Missing flow value.");
-            ToolArguments.ValidateResult(args["data"], schema);
-            payload["data"] = args["data"]?.DeepClone();
-        }
-        else throw new UnauthorizedAccessException("Only assets.notifyChanged may produce Asset changes.");
+        if (JsonNode.DeepEquals(PluginRpc.HookData(spec), PluginRpc.AssetChangedEventSchema))
+            throw new UnauthorizedAccessException("Only the Asset change provider may publish this Hook.");
+        if (!args.ContainsKey("data")) throw new ArgumentException("Missing flow value.");
+        payload["data"] = args["data"]?.DeepClone();
         var count = PublishHook(caller, address, environment, payload);
         return new() { ["accepted"] = true, ["subscribers"] = count };
     }

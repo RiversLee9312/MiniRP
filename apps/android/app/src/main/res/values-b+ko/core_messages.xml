@@ -19,6 +19,4 @@
     <string name="core_error_operation">MiniRP가 이 작업을 완료하지 못했습니다.</string>
     <string name="provider_authorization_failed">제공업체가 요청을 거부했습니다. API 키와 모델 접근 권한을 확인하세요.</string>
     <string name="compaction_failed">컨텍스트 압축을 완료하지 못했습니다. 원래 기록은 유지됩니다.</string>
-    <string name="core_error_title_model">제목을 생성하려면 모델을 설정하세요.</string>
-    <string name="core_error_world_title_model">방 제목을 생성하려면 월드 모델을 설정하세요.</string>
 </resources>

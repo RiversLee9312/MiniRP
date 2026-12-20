@@ -8,6 +8,24 @@ namespace MiniRP.Core.Tests;
 public sealed class StorageSessionTests
 {
     [TestMethod]
+    public void FileLeasesRespectVolumeNameCase()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var original = Path.Combine(directory.FullName, "entry.library");
+            var alternate = Path.Combine(directory.FullName, "ENTRY.library");
+            File.WriteAllText(original, "test");
+            var aliases = OperatingSystem.IsWindows() || File.Exists(alternate);
+            using var first = new FileLease(original, writable: true);
+            using var second = FileLease.TryAcquire(alternate, writable: true);
+            Assert.AreEqual(aliases, first.Conflicts(alternate, write: true));
+            Assert.AreEqual(aliases, second is null);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [TestMethod]
     public async Task WorkspaceAssetsShareLocksAndRejectStaleLibraryWrites()
     {
         var dir = Directory.CreateTempSubdirectory();
@@ -168,16 +186,20 @@ public sealed class StorageSessionTests
                     const file = await fs.getFile(root, "notes.library", {create:true});
                     const url = await fs.open(file, event.write ? ["read", "write"] : ["read"]);
                     if (event.write) {
-                        await using write = await Library.transform(url);
-                        const schema = await write.upgrade(1);
-                        await schema.createStore("notes", {keyPath:"id"});
-                        await schema.createIndex("notes", "title", "title", {unique:true});
-                        await write.put("notes", {id:"n", title:"星空物語", data:new Blob(["世界"]), bytes:new Uint8Array([0,255])});
-                        await write.finish();
                         {
+                            await using write = await Library.transform(url);
+                            const schema = await write.upgrade(1);
+                            await schema.createStore("notes", {keyPath:"id"});
+                            await schema.createIndex("notes", "title", "title", {unique:true});
+                            await write.put("notes", {id:"n", title:"星空物語", data:new Blob(["世界"]), bytes:new Uint8Array([0,255])});
+                        }
+                        let rolledBack = false;
+                        try {
                             await using discarded = await Library.transform(url);
                             await discarded.delete("notes", "n");
-                        }
+                            await discarded.put("notes", {id:null, title:"invalid"});
+                        } catch { rolledBack = true; }
+                        if (!rolledBack) throw new Error("A failed scoped write must roll back");
                         await fs.close(url);
                         const raw = await fs.open(await fs.getFile(root, "data", {create:true}), ["read","write"]);
                         await assets.write(raw, new Uint8Array([1,2,255]));

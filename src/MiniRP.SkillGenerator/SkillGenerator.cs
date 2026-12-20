@@ -31,7 +31,7 @@ public sealed class SkillGenerator : IIncrementalGenerator
                         throw new InvalidDataException($"The {id} host namespace is already registered.");
                     output.AddSource(id + "Skill.g.cs", Emit(type, skill, id!));
                     var generated = $"global::{type.ContainingNamespace}.{id}Skill";
-                    entries.Add($"({Quote(id!)}, {generated}.ActionNames, {generated}.Contract, {generated}.DescribeActions, {generated}.DescribeHooks)");
+                    entries.Add($"({Quote(id!)}, {generated}.ActionNames, {generated}.CommunicationActionNames, {generated}.Contract, {generated}.DescribeActions, {generated}.DescribeHooks)");
                 }
                 catch (InvalidDataException problem)
                 {
@@ -48,7 +48,7 @@ public sealed class SkillGenerator : IIncrementalGenerator
 
                     internal static class NativeSkillDirectory
                     {
-                        internal static readonly (string Id, string[] Actions, NativeSkillContract Contract,
+                        internal static readonly (string Id, string[] Actions, string[] CommunicationActions, NativeSkillContract Contract,
                             global::System.Func<global::System.Text.Json.Nodes.JsonObject[]> Describe,
                             global::System.Func<global::System.Text.Json.Nodes.JsonObject[]> DescribeHooks)[] Entries = [{{string.Join(", ", entries)}}];
                     }
@@ -85,6 +85,7 @@ public sealed class SkillGenerator : IIncrementalGenerator
         var methods = new List<string>();
         var streams = new List<string>();
         var actionNames = new List<string>();
+        var communicationNames = new List<string>();
         var definitions = new List<string>();
         var hooks = new List<string>();
         var hookDefinitions = new List<string>();
@@ -114,15 +115,19 @@ public sealed class SkillGenerator : IIncrementalGenerator
                 var outputType = isVoid ? "SkillVoid" : TypeName(result!.TypeArguments[0]);
                 var settings = action.NamedArguments.ToDictionary(arg => arg.Key, arg => arg.Value.Value);
                 actionNames.Add(Quote(name));
+                if (settings.GetValueOrDefault("Communication") is true) communicationNames.Add(Quote(name));
                 definitions.Add($"Method{member.Name}.Definition()");
                 if (stream)
                 {
-                    if (settings.Count != 0) throw new InvalidDataException("A stream Action cannot declare finite Action effects.");
-                    metadata.AppendLine($"    internal static readonly SkillStreamMethod<{TypeName(input)}, {outputType}> Method{member.Name} = new({Quote(name)}, {Description(action)}, {inputValue.Codec()}, {outputValue.Codec()});");
+                    if (settings.Keys.Any(key => key is not ("StateFlow" or "RegisteredFlow"))) throw new InvalidDataException("A stream Action cannot declare finite Action effects.");
+                    var stateFlow = settings.GetValueOrDefault("StateFlow") is true ? "true" : "false";
+                    var registeredFlow = settings.GetValueOrDefault("RegisteredFlow") is true ? "true" : "false";
+                    metadata.AppendLine($"    internal static readonly SkillStreamMethod<{TypeName(input)}, {outputType}> Method{member.Name} = new({Quote(name)}, {Description(action)}, {inputValue.Codec()}, {outputValue.Codec()}, {stateFlow}, {registeredFlow});");
                     streams.Add($"Method{member.Name}.Bind(service.@{member.Name})");
                     stub.AppendLine($"        public System.Collections.Generic.IAsyncEnumerable<{outputType}> @{member.Name}({TypeName(input)} input, CancellationToken token) => Method{member.Name}.Call(turn, Contract.Id, input, token);");
                     continue;
                 }
+                if (settings.ContainsKey("StateFlow") || settings.ContainsKey("RegisteredFlow")) throw new InvalidDataException("Only a streaming Action may expose a Flow.");
                 var effect = settings.GetValueOrDefault("Effect") is int value ? value : 0;
                 var terminal = settings.GetValueOrDefault("Terminal") is true ? "true" : "false";
                 var session = settings.GetValueOrDefault("SessionState") is true ? "true" : "false";
@@ -168,6 +173,7 @@ public sealed class SkillGenerator : IIncrementalGenerator
             internal static class {{id}}Skill
             {
                 internal static string[] ActionNames => [{{string.Join(", ", actionNames)}}];
+                internal static string[] CommunicationActionNames => [{{string.Join(", ", communicationNames)}}];
                 internal const string Visibility = "{{access}}";
                 internal static JsonObject[] DescribeActions() => [{{string.Join(", ", definitions)}}];
                 internal static JsonObject[] DescribeHooks() => [{{string.Join(", ", hookDefinitions)}}];

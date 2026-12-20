@@ -65,9 +65,8 @@ internal fun CopilotChoices(
                 CopilotOptions(question, answer)
             }
             pending -> Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
-                LoadingHighlight(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .testTag("copilot-response-placeholder"))
+                LoadingStatus(stringResource(R.string.copilot_replying),
+                    Modifier.testTag("copilot-response-placeholder"), compact = true)
             }
             update != null -> CopilotExpandedPanel(
                 title = stringResource(R.string.copilot_response),
@@ -209,7 +208,7 @@ internal fun CopilotActivity(info: CopilotState, modifier: Modifier = Modifier) 
             val busy = state == R.string.running || state == R.string.copilot_replying
             Row(Modifier.then(if (state == R.string.copilot_replying) Modifier.testTag("copilot-status-pending") else Modifier),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (busy) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                if (busy) LoadingGlyph(Modifier.size(16.dp))
                 Text(stringResource(state), Modifier.testTag("copilot-activity-label"), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center)

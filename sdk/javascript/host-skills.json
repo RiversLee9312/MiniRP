@@ -9,47 +9,59 @@
         "name": "selfUUID",
         "signature": "readonly selfUUID: string;",
         "description": "Stable identifier of the current principal.",
+        "typeNames": [],
         "property": true
       },
       "callerUUID": {
         "name": "callerUUID",
         "signature": "readonly callerUUID: string;",
         "description": "Stable identifier of the immediate caller.",
+        "typeNames": [],
         "property": true
       },
       "execution": {
         "name": "execution",
         "signature": "readonly execution: string;",
         "description": "Unique identifier for this execution.",
+        "typeNames": [],
         "property": true
       },
       "callerExecution": {
         "name": "callerExecution",
         "signature": "readonly callerExecution: string;",
         "description": "Unique identifier for the direct upstream execution.",
+        "typeNames": [],
         "property": true
       },
       "signal": {
         "name": "signal",
         "signature": "readonly signal: AbortSignal;",
         "description": "Host-owned cancellation signal for this execution.",
+        "typeNames": [],
         "property": true
       },
       "getCaller": {
         "name": "getCaller",
         "signature": "getCaller(): Promise<ExecutionInfo>;",
         "description": "Describe the direct caller's UUID, execution, kind and name. Caller permissions are never inherited.",
+        "typeNames": [
+          "ExecutionInfo"
+        ],
         "overloads": [
           {
             "args": [],
             "result": "ExecutionInfo"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "getExecution": {
         "name": "getExecution",
         "signature": "getExecution(id?: string): Promise<ExecutionInfo>;",
         "description": "Describe the current or direct upstream execution. Omit id for the current execution.\nOther execution IDs are rejected.",
+        "typeNames": [
+          "ExecutionInfo"
+        ],
         "overloads": [
           {
             "args": [
@@ -61,7 +73,8 @@
             ],
             "result": "ExecutionInfo"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -78,6 +91,16 @@
         "name": "search",
         "signature": "search(options: RipgrepSource & {pattern:string | RipgrepBytes; regex?:boolean; caseSensitive?:boolean; before?:number; after?:number; include?:string[]; exclude?:string[]; limit?:number; offset?:number; mode?:'matches' | 'files' | 'count'; stores?:string[]; pointers?:string[]; version?:string; encoding?:string}): Promise<{ matches:RipgrepMatch[]; total:number; nextOffset?:number; files?:Array<{path?:PathURL;asset?:AssetURL;count:number}>; fileCount?:number}>;",
         "description": "Search exactly one string, blob, AssetURL or PathURL. Set regex for a regular expression\nand caseSensitive to control matching. before and after add context. Directory paths\nare searched recursively, with include/exclude filters. Use limit and offset with\nnextOffset to page results. mode selects matches, files or counts.\nLibraries are searched as authorized records; restrict stores and JSON pointers as needed.\nMatch offsets are UTF-16 for text and byte offsets for binary input.",
+        "typeNames": [
+          "AssetURL",
+          "LibraryKey",
+          "PathURL",
+          "RipgrepBytes",
+          "RipgrepMatch",
+          "RipgrepSource",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -88,12 +111,24 @@
             ],
             "result": "{\n            matches:RipgrepMatch[]; total:number; nextOffset?:number; files?:Array<{path?:PathURL;asset?:AssetURL;count:number}>; fileCount?:number}"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "replace": {
         "name": "replace",
         "signature": "replace(options: {string:string;blob?:never;asset?:never;path?:never} & RipgrepReplaceOptions<string>): Promise<{value?:string;changes:number}>;\nreplace<T extends RipgrepBytes>(options: {blob:T;string?:never;asset?:never;path?:never} & RipgrepReplaceOptions<RipgrepBytes>): Promise<{value?:T;changes:number}>;\nreplace(options: ({asset:AssetURL;path?:never}|{path:PathURL;asset?:never}) & {string?:never;blob?:never} & RipgrepReplaceOptions<string | RipgrepBytes>): Promise<{value?:string | RipgrepBytes;changes:number}>;",
         "description": "Apply edits to the original input. A find must match once unless all is true.\nRange edits use start-inclusive, end-exclusive offsets and can check expect.\nOverlaps, mismatches and stale versions reject the batch. Use dryRun to validate\nwithout writing. Strings and blobs return a new value; authorized files and Library\nrecords are updated in place. File commits are atomic per file.",
+        "typeNames": [
+          "AssetURL",
+          "LibraryKey",
+          "PathURL",
+          "RipgrepBytes",
+          "RipgrepEdit",
+          "RipgrepRangeEdit",
+          "RipgrepReplaceOptions",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -122,7 +157,8 @@
             ],
             "result": "{value?:string | RipgrepBytes;changes:number}"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -147,35 +183,105 @@
     "methods": {
       "list": {
         "name": "list",
-        "signature": "list(): Promise<AvailableSkill[]>;",
+        "signature": "list(): Promise<readonly AvailableSkill[]>;",
         "description": "List Skills visible in this preset, with their URLs and documentation references.\nVisibility can change with the preset or permissions.",
+        "typeNames": [
+          "ActionURL",
+          "AssetURL",
+          "AvailableSkill",
+          "SkillSummary",
+          "SkillURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [],
-            "result": "AvailableSkill[]"
+            "result": "readonly AvailableSkill[]"
           }
-        ]
+        ],
+        "kind": "promise"
+      },
+      "listActive": {
+        "name": "listActive",
+        "signature": "listActive(): Promise<readonly AvailableSkill[]>;",
+        "description": "List Skills currently available to this plugin invocation.",
+        "typeNames": [
+          "ActionURL",
+          "AssetURL",
+          "AvailableSkill",
+          "SkillSummary",
+          "SkillURL",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [],
+            "result": "readonly AvailableSkill[]"
+          }
+        ],
+        "kind": "promise"
       },
       "inspect": {
         "name": "inspect",
-        "signature": "inspect(url: SkillURL | keyof HostSkillMap): Promise<SkillInfo>;",
+        "signature": "inspect(url: SkillURL | Capitalize<string>): Promise<SkillInfo>;",
         "description": "Reflect the members currently available to this caller. Rejects for an unavailable Skill.",
+        "typeNames": [
+          "ActionInfo",
+          "ActionURL",
+          "AssetURL",
+          "AvailableSkill",
+          "HookInfo",
+          "HookURL",
+          "HookUrl",
+          "Json",
+          "JsonObject",
+          "SkillInfo",
+          "SkillSummary",
+          "SkillURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
               {
                 "name": "url",
-                "type": "SkillURL | keyof HostSkillMap"
+                "type": "SkillURL | Capitalize<string>"
               }
             ],
             "result": "SkillInfo"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "open": {
         "name": "open",
-        "signature": "open<K extends keyof HostSkillMap>(target: K | HostSkillURL<K>): Promise<HostSkillMap[K]>;\nopen<T>(url: SkillURL): Promise<ActionStub<T>>;",
+        "signature": "open<K extends keyof HostSkillMap>(target: K | HostSkillURL<K>): Promise<HostSkillMap[K]>;\nopen<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: SkillURL | Capitalize<string>): Promise<ActionStub<T>>;",
         "description": "Resolve a visible Skill URL to its bound API. The host checks access again on each call.\nAwait methods as Promises and consume Hook fields with stateFlow or sharedFlow.",
+        "typeNames": [
+          "ActionStub",
+          "ActionVariant",
+          "AssetBody",
+          "AssetURL",
+          "HookURL",
+          "HostSkillMap",
+          "HostSkillURL",
+          "Json",
+          "JsonObject",
+          "PluginCheck",
+          "ProtectedHostSkills",
+          "SharedFlow",
+          "SkillURL",
+          "StateFlow",
+          "StubMember",
+          "StubResult",
+          "TypedURL",
+          "URLType",
+          "VariantKeys",
+          "WebURL"
+        ],
         "overloads": [
           {
             "args": [
@@ -190,12 +296,13 @@
             "args": [
               {
                 "name": "url",
-                "type": "SkillURL"
+                "type": "SkillURL | Capitalize<string>"
               }
             ],
             "result": "ActionStub<T>"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -206,19 +313,26 @@
       "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "ActionURL": "export type ActionURL = TypedURL<\"action\">;",
       "SkillURL": "export type SkillURL = TypedURL<\"skill\">;",
-      "HostSkillMap": "type HostSkillMap = Omit<MiniRPApi, \"environment\">;",
-      "SkillInfo": "export interface SkillInfo extends AvailableSkill {\n    readonly actions: Readonly<Record<string, ActionInfo>>;\n    readonly hooks: Readonly<Record<string, HookInfo>>;\n    readonly stateLibrary?: AssetURL;\n    readonly catalog?: AssetURL;\n    readonly cards?: readonly string[];\n    /** SDK types referenced by signatures that use JavaScript handles or streams. */\n    readonly types?: Readonly<Record<string, string>>;\n}",
-      "ActionInfo": "export interface ActionInfo {\n    readonly name: string;\n    readonly description: string;\n    readonly kind: \"promise\" | \"stream\";\n    readonly source?: \"registered\" | \"execution\";\n    /** The RPC input record, including required fields and variant schemas. */\n    readonly argTypes?: Readonly<JsonObject>;\n    readonly resultType?: Readonly<JsonObject>;\n    readonly signature?: string;\n}",
+      "SkillInfo": "export interface SkillInfo extends AvailableSkill {\n    readonly actions: Readonly<Record<string, ActionInfo>>;\n    readonly hooks: Readonly<Record<string, HookInfo>>;\n    readonly properties?: Readonly<Record<string, { name: string; description: string; signature: string }>>;\n    readonly stateLibrary?: AssetURL;\n    readonly catalog?: AssetURL;\n    readonly cards?: readonly string[];\n    /** SDK types referenced by signatures that use JavaScript handles or streams. */\n    readonly types?: Readonly<Record<string, string>>;\n}",
+      "ActionInfo": "export interface ActionInfo {\n    readonly name: string;\n    readonly description: string;\n    readonly kind: \"sync\" | \"promise\" | \"stream\";\n    readonly flow?: \"state\" | \"shared\";\n    readonly source?: \"registered\" | \"execution\";\n    /** The RPC input record, including required fields and variant schemas. */\n    readonly argTypes?: Readonly<JsonObject>;\n    readonly resultType?: Readonly<JsonObject>;\n    readonly signature?: string;\n}",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "HookInfo": "export interface HookInfo {\n    readonly name: string;\n    readonly description: string;\n    readonly stateType?: Readonly<JsonObject>;\n    readonly url?: HookUrl;\n}",
       "HookUrl": "export type HookUrl = HookURL;",
       "HookURL": "export type HookURL = TypedURL<\"hook\">;",
+      "HostSkillMap": "type HostSkillMap = Required<Omit<MiniRPApi, \"environment\">> & ProtectedHostSkills;",
+      "ProtectedHostSkills": "export interface ProtectedHostSkills {\n    /**\n     * @agentSkill plugin-dev\n     * @harnessActions\n     */\n    readonly Development: {\n        /** Run checks on the current project without publishing. Supply a handler and event\n         * to test a specific invocation, or expectedResult to compare its output.\n         */\n        pluginDebug(input: PluginCheck): Promise<Json>;\n        /** Sign and publish the verified project. Inspect the returned diagnostics before retrying. */\n        pluginPublish(input: PluginCheck): Promise<Json>;\n        /** Verify the installed deployment using the supplied test event. Returns the check result. */\n        pluginVerify(input: PluginCheck): Promise<Json>;\n        /** Remove the current deployment. The project draft remains available for repair. */\n        pluginUninstall(): Promise<Json>;\n        /** Render a project card using the active preview context. Supply its ID and optional\n         * viewport, theme and interaction steps. A requested screenshot may return an AssetURL.\n         */\n        openUiPreview(input: {\n            id: string; handler?: HookURL; event?: JsonObject; ensemble?: boolean; width?: number;\n            dark?: boolean; screenshot?: boolean;\n            viewport?: { x: number; y: number; width: number; height: number };\n            steps?: { control: string; value?: string }[];\n        }): Promise<Json>;\n    };\n    /**\n     * @agentSkill subagents\n     * @harnessActions\n     */\n    readonly Subagents: {\n        /** Start a worker from an authorized template. The receipt includes the ID of its run. */\n        subagentSpawn(input: { template: AssetURL; name: string; message: string }): Promise<{\n            id: string; run: string; name: string; status: string; task: string;\n            template: AssetURL; role: string; templateName: string;\n        }>;\n        /** List the current preset's workers and their latest statuses. */\n        subagentList(): Promise<Json>;\n        /** Archive a worker by ID. An active run is cancelled before the result is returned. */\n        subagentArchive(input: { id: string }): Promise<Json>;\n        /** Restore an archived worker by ID so it can be used again. */\n        subagentResume(input: { id: string }): Promise<Json>;\n    };\n    /** @agentSkill search-full */\n    readonly Research: {\n        /** Request a search with query, count and browserFallback, or fetch a page by URL.\n         * The active research context controls access. Returns the resulting document data.\n         */\n        request(input:\n            | { operation: \"fetch\"; input: { url: WebURL } }\n            | { operation: \"search\"; input: { query: string; count: number; browserFallback: boolean } }\n        ): Promise<JsonObject>;\n        /** Fetch a URL with the local browser and return the page document. */\n        local(input: { url: WebURL }): Promise<JsonObject>;\n        /** Normalize a page document for the supplied URL. Returns the normalized document. */\n        normalize(input: { url: WebURL; document: JsonObject }): Promise<JsonObject>;\n        /** Read the selected research backend name. */\n        backend(): Promise<string>;\n        /** Register a document in the current research context. Set page for page content. */\n        register(input: { document: JsonObject; page: boolean }): Promise<JsonObject>;\n        /** Register the supplied search documents in order and return their references. */\n        registerAll(input: { documents: JsonObject[] }): Promise<JsonObject[]>;\n        /** Look up a cached page by URL or search by query. Returns null when unavailable. */\n        cached(input: { url: WebURL } | { query: string }): Promise<JsonObject | null>;\n        /** Keep the selected URLs under the supplied key. Set page for a page entry. */\n        retain(input: { page: WebURL; asset: AssetURL } | { query: string; urls: AssetURL[] }): Promise<JsonObject>;\n    };\n    /** @agentSkill assets */\n    readonly AssetView: {\n        /** Present an authorized resource to the current Agent. Supply an AssetURL or a\n         * codec-produced resource from this invocation. Returns presentation metadata.\n         */\n        present(input: { url: AssetURL; resource?: AssetBody }): Promise<JsonObject>;\n    };\n    readonly Image: {\n        /** Inspect an authorized image URL and return its metadata. */\n        metadata(url: AssetURL): Promise<Json>;\n        /** Render an image preview from an authorized URL. Read or cancel the returned byte stream. */\n        preview(url: AssetURL, options?: JsonObject): Promise<AssetBody>;\n    };\n    readonly Viewer: {\n        /** Inspect an authorized video URL and return its metadata. */\n        videoMetadata(url: AssetURL): Promise<Json>;\n        /** Extract a video frame from an authorized URL using the supplied options.\n         * Read or cancel the returned image stream.\n         */\n        decodeFrame(url: AssetURL, options?: JsonObject): Promise<AssetBody>;\n        /** Decode an audio sample from an authorized video URL using the supplied options.\n         * Read or cancel the returned audio stream.\n         */\n        decodeAudio(url: AssetURL, options?: JsonObject): Promise<AssetBody>;\n    };\n}",
+      "PluginCheck": "type PluginCheck = { handler?: HookURL; event?: JsonObject; expectedResultJson?: string; expectedResult?: Json };",
+      "WebURL": "export type WebURL = TypedURL<\"web\">;",
+      "AssetBody": "export interface AssetBody extends AsyncDisposable {\n    readonly name?: string | null;\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n    close(): Promise<void>;\n}",
       "HostSkillURL": "type HostSkillURL<K extends string> = SkillURL & { readonly href: `minirp://skills/minirp.api/${K}` };",
-      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends HookField<infer S>\n    ? HookField<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>>\n    : T[M] extends (...args: infer P) => globalThis.AsyncIterable<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => globalThis.AsyncIterable<ActionVariant<R>> : never };",
-      "HookField": "export interface HookField<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
-      "ActionVariant": "export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
-      "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;"
+      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: StubMember<T[M]> };",
+      "StubMember": "type StubMember<T> = T extends (...args: infer P) => infer R\n    ? ((...args: P) => R) extends T\n        ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => StubResult<R>\n        : T // Preserve overloads and generic call signatures.\n    : T;",
+      "ActionVariant": "export type ActionVariant<T, All = T> = [Json] extends [T] ? T : T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? string extends keyof T ? T : { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
+      "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;",
+      "StubResult": "type StubResult<T> = T extends Promise<infer R> ? Promise<ActionVariant<R>> :\n    T extends StateFlow<infer R> ? StateFlow<ActionVariant<R>> :\n    T extends SharedFlow<infer R> ? T extends AsyncIterableIterator<R> ? T : SharedFlow<ActionVariant<R>> : T;",
+      "StateFlow": "export interface StateFlow<T> extends SharedFlow<T> {\n    /** Read the latest value without starting a collector. */\n    current(): Promise<T | undefined>\n}",
+      "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }"
     }
   },
   "storage": {
@@ -231,17 +345,32 @@
         "name": "listLibraries",
         "signature": "listLibraries(): Promise<LibraryDirectory>;",
         "description": "List available Library references and the parameters for authorized Library queries.",
+        "typeNames": [
+          "CodeModeLibraryKind",
+          "Json",
+          "JsonObject",
+          "LibraryAvailability",
+          "LibraryDirectory",
+          "Scope"
+        ],
         "overloads": [
           {
             "args": [],
             "result": "LibraryDirectory"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "getContainer": {
         "name": "getContainer",
         "signature": "getContainer(kind: \"plugin\", scope?: Scope): Promise<ContainerURL>;\ngetContainer(kind: \"workspace\"): Promise<ContainerURL>;",
         "description": "Locate this signed plugin's private container or the workspace. A plugin scope\nselects session, chat, room or preset storage. The workspace requires workspace.execute\nand an active Linux workspace. Returns a ContainerURL.",
+        "typeNames": [
+          "ContainerURL",
+          "Scope",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -266,12 +395,25 @@
             ],
             "result": "ContainerURL"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "getLibrary": {
         "name": "getLibrary",
         "signature": "getLibrary(kind: \"state\", scope: Scope): Promise<AssetURL>;\ngetLibrary(kind: \"sessions\", scope: Page & ReadTarget & {view: \"presets\" | \"rooms\" | \"chats\" | \"room\" | \"chat\" | \"worldDate\" | \"session\"; agent?: SessionAgent; id?: string; participant?: string; writeOnly?: boolean}): Promise<AssetURL>;",
         "description": "Open the declared state Library or a permission-filtered sessions view. For state,\nsupply a scope. For sessions, select a view and optional target and paging bounds.\nUse the returned AssetURL with Library.read or Library.transform. Release any separately opened file handle with ContainerFS.",
+        "typeNames": [
+          "AssetURL",
+          "ConversationAgent",
+          "Page",
+          "ReadTarget",
+          "RoomTarget",
+          "Scope",
+          "SessionAgent",
+          "TypedURL",
+          "URLType",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -299,7 +441,8 @@
             ],
             "result": "AssetURL"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -327,12 +470,21 @@
     "permissions": [
       "workspace.execute"
     ],
+    "nativeContract": true,
     "visibility": "public",
     "methods": {
       "shell": {
         "name": "shell",
         "signature": "shell(input: ShellInput): Promise<ShellResult>;",
         "description": "Run a Bash command in the current Agent's Linux workspace. Requires workspace.execute.\nseconds and memoryMiB limit the command; output may be truncated.",
+        "typeNames": [
+          "AssetURL",
+          "ShellInput",
+          "ShellResult",
+          "TypedURL",
+          "URLType",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -343,12 +495,81 @@
             ],
             "result": "ShellResult"
           }
-        ]
+        ],
+        "kind": "promise",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "seconds": {
+              "type": "number"
+            },
+            "memoryMiB": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "exitCode": {
+              "type": "number"
+            },
+            "output": {
+              "type": "string"
+            },
+            "outputTruncated": {
+              "type": "boolean"
+            },
+            "outputBytes": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "assetUrl": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "error": {
+              "type": "string"
+            },
+            "timedOut": {
+              "type": "boolean"
+            },
+            "size": {
+              "type": "number"
+            },
+            "instruction": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
       },
       "startShell": {
         "name": "startShell",
         "signature": "startShell(input: ShellInput): Promise<ShellJob>;",
         "description": "Start a background job that can outlive the current execution.",
+        "typeNames": [
+          "AssetURL",
+          "ShellInput",
+          "ShellJob",
+          "TypedURL",
+          "URLType",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -359,28 +580,56 @@
             ],
             "result": "ShellJob"
           }
-        ]
+        ],
+        "kind": "promise",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "seconds": {
+              "type": "number"
+            },
+            "memoryMiB": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "output": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            }
+          },
+          "required": [
+            "id",
+            "output"
+          ],
+          "additionalProperties": false
+        }
       },
       "waitShell": {
         "name": "waitShell",
         "signature": "waitShell(input: {id: UUID}): Promise<ShellResult>;",
         "description": "Wait for the saved result. Cancelling the wait leaves the job running.",
-        "overloads": [
-          {
-            "args": [
-              {
-                "name": "input",
-                "type": "{id: UUID}"
-              }
-            ],
-            "result": "ShellResult"
-          }
-        ]
-      },
-      "watchShell": {
-        "name": "watchShell",
-        "signature": "watchShell(input: {id: UUID}): AsyncIterable<ShellResult>;",
-        "description": "Observe the current state through completion. Each iterator ends after the terminal result.",
+        "typeNames": [
+          "AssetURL",
+          "ShellResult",
+          "TypedURL",
+          "URLType",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -392,12 +641,148 @@
             "result": "ShellResult"
           }
         ],
-        "kind": "stream"
+        "kind": "promise",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "exitCode": {
+              "type": "number"
+            },
+            "output": {
+              "type": "string"
+            },
+            "outputTruncated": {
+              "type": "boolean"
+            },
+            "outputBytes": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "assetUrl": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "error": {
+              "type": "string"
+            },
+            "timedOut": {
+              "type": "boolean"
+            },
+            "size": {
+              "type": "number"
+            },
+            "instruction": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "watchShell": {
+        "name": "watchShell",
+        "signature": "watchShell(input: {id: UUID}): AsyncIterable<ShellResult>;",
+        "description": "Observe the current state through completion. Each iterator ends after the terminal result.",
+        "typeNames": [
+          "AssetURL",
+          "ShellResult",
+          "TypedURL",
+          "URLType",
+          "UUID"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{id: UUID}"
+              }
+            ],
+            "result": "ShellResult"
+          }
+        ],
+        "kind": "stream",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "exitCode": {
+              "type": "number"
+            },
+            "output": {
+              "type": "string"
+            },
+            "outputTruncated": {
+              "type": "boolean"
+            },
+            "outputBytes": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "assetUrl": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "error": {
+              "type": "string"
+            },
+            "timedOut": {
+              "type": "boolean"
+            },
+            "size": {
+              "type": "number"
+            },
+            "instruction": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "source": "registered"
       },
       "cancelShell": {
         "name": "cancelShell",
         "signature": "cancelShell(input: {id: UUID}): Promise<{requested: boolean}>;",
         "description": "Request cancellation of a running job you own.",
+        "typeNames": [
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -408,7 +793,32 @@
             ],
             "result": "{requested: boolean}"
           }
-        ]
+        ],
+        "kind": "promise",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "requested": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "requested"
+          ],
+          "additionalProperties": false
+        }
       }
     },
     "types": {
@@ -431,6 +841,12 @@
         "name": "getFile",
         "signature": "getFile(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;",
         "description": "Resolve a file relative to the container root. Set create to create a missing file.\nReturns a PathURL for stat, open or rename. Invalid paths and denied access reject.",
+        "typeNames": [
+          "ContainerURL",
+          "PathURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -450,12 +866,19 @@
             ],
             "result": "PathURL"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "getDirectory": {
         "name": "getDirectory",
         "signature": "getDirectory(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;",
         "description": "Resolve a directory relative to the container root. Set create to create it if missing.\nReturns a PathURL that can be passed to stat or used in file operations.",
+        "typeNames": [
+          "ContainerURL",
+          "PathURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -475,12 +898,19 @@
             ],
             "result": "PathURL"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "entries": {
         "name": "entries",
         "signature": "entries(root: ContainerURL, path?: string): Promise<{url: PathURL; name: string; kind: \"file\" | \"directory\"}[]>;",
         "description": "List immediate children of the selected directory. Omit path to list the container root.\nEach entry includes its PathURL, name and file/directory kind.",
+        "typeNames": [
+          "ContainerURL",
+          "PathURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -496,12 +926,18 @@
             ],
             "result": "{url: PathURL; name: string; kind: \"file\" | \"directory\"}[]"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "stat": {
         "name": "stat",
         "signature": "stat(file: PathURL): Promise<{path: string; size: number; kind: \"file\" | \"directory\"}>;",
         "description": "Inspect a file or directory without opening its contents. Returns its path, size and kind.",
+        "typeNames": [
+          "PathURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -512,12 +948,18 @@
             ],
             "result": "{path: string; size: number; kind: \"file\" | \"directory\"}"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "move": {
         "name": "move",
         "signature": "move(file: PathURL, path: string): Promise<void>;",
         "description": "Move an entry to a path relative to the same container root. Existing locks or conflicting paths can reject the move.",
+        "typeNames": [
+          "PathURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -532,12 +974,18 @@
             ],
             "result": "void"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "rename": {
         "name": "rename",
         "signature": "rename(file: PathURL, newName: string): Promise<void>;",
         "description": "Rename an entry within its current parent directory. newName is a single name, without path separators.",
+        "typeNames": [
+          "PathURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -552,12 +1000,18 @@
             ],
             "result": "void"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "remove": {
         "name": "remove",
         "signature": "remove(file: PathURL): Promise<void>;",
         "description": "Remove an entry from its container. Requires write access and can fail while the entry is open.",
+        "typeNames": [
+          "PathURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -568,12 +1022,20 @@
             ],
             "result": "void"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "open": {
         "name": "open",
         "signature": "open(file: PathURL, access?: readonly AssetRight[]): Promise<AssetURL>;",
         "description": "Open a file as a scoped Asset handle. Access defaults to read.\nUse Assets for bytes or Library for transactions. Requested rights must be authorized.",
+        "typeNames": [
+          "AssetRight",
+          "AssetURL",
+          "PathURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -589,12 +1051,18 @@
             ],
             "result": "AssetURL"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "close": {
         "name": "close",
         "signature": "close(url: AssetURL): Promise<void>;",
         "description": "Release the handle after closing readers and Library connections.",
+        "typeNames": [
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -605,7 +1073,8 @@
             ],
             "result": "void"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -627,6 +1096,17 @@
         "name": "read",
         "signature": "read(url: AssetURL): Promise<LibraryRead>;",
         "description": "Read authorized records in this Execution. Prefer await using to release the scope.",
+        "typeNames": [
+          "AssetURL",
+          "LibraryIndex",
+          "LibraryKey",
+          "LibraryRange",
+          "LibraryRead",
+          "LibraryRow",
+          "LibraryStoreRead",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -637,12 +1117,27 @@
             ],
             "result": "LibraryRead"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "transform": {
         "name": "transform",
         "signature": "transform(url: AssetURL): Promise<LibraryModification>;",
-        "description": "Edit an authorized Library. Prefer await using and call finish() to commit. Disposal rolls back pending edits.",
+        "description": "Edit an authorized Library. Prefer await using to finish automatically. Successful operations commit when the scope finishes.",
+        "typeNames": [
+          "AssetURL",
+          "LibraryIndex",
+          "LibraryKey",
+          "LibraryModification",
+          "LibraryRange",
+          "LibraryRead",
+          "LibraryRow",
+          "LibrarySchemaModification",
+          "LibraryStoreRead",
+          "LibraryStoreWrite",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -653,12 +1148,19 @@
             ],
             "result": "LibraryModification"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "watch": {
         "name": "watch",
         "signature": "watch(url: TypedURL<\"asset\">): SharedFlow<LibraryChange>;",
         "description": "Collect committed change notifications for a Library whose provider supports observation.",
+        "typeNames": [
+          "LibraryChange",
+          "SharedFlow",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -671,6 +1173,7 @@
           }
         ],
         "kind": "stream",
+        "flow": "shared",
         "source": "registered"
       },
       "embed": {
@@ -678,6 +1181,11 @@
         "signature": "embed(text: string): Promise<number[]>;\nembed(asset: TypedURL<\"asset\">, modality: EmbedMedia): Promise<number[]>;",
         "description": "Requires model permission. Send text to the user-selected embedding provider and return its vector.",
         "permission": "model",
+        "typeNames": [
+          "EmbedMedia",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -701,7 +1209,8 @@
             ],
             "result": "number[]"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -732,6 +1241,12 @@
         "name": "watch",
         "signature": "watch(url: TypedURL<\"asset\">): SharedFlow<AssetChange>;",
         "description": "Collect new changes for this authorized Asset through its declared change Hook.",
+        "typeNames": [
+          "AssetChange",
+          "SharedFlow",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -744,12 +1259,18 @@
           }
         ],
         "kind": "stream",
+        "flow": "shared",
         "source": "registered"
       },
       "url": {
         "name": "url",
         "signature": "url(id: string): AssetURL;",
         "description": "Resolve an Asset declared in this package by its manifest id. Returns an AssetURL;\nopening it still requires the appropriate access.",
+        "typeNames": [
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -760,12 +1281,41 @@
             ],
             "result": "AssetURL"
           }
-        ]
+        ],
+        "kind": "sync"
+      },
+      "openWrite": {
+        "name": "openWrite",
+        "signature": "openWrite(url: AssetURL): Promise<AssetWriter>;",
+        "description": "Open a writable Asset byte stream. Closing commits the replacement. Aborting discards it.",
+        "typeNames": [
+          "AssetURL",
+          "AssetWriter",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "AssetWriter"
+          }
+        ],
+        "kind": "promise"
       },
       "write": {
         "name": "write",
         "signature": "write(url: AssetURL, source: Blob | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>): Promise<void>;",
-        "description": "Replace the content of a writable Asset from a Blob, bytes or byte stream.\nAwait completion before reading the new content. A failed write is aborted.",
+        "description": "Replace the content of a writable Asset from a Blob, bytes or byte stream.",
+        "typeNames": [
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -780,12 +1330,19 @@
             ],
             "result": "void"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "grant": {
         "name": "grant",
         "signature": "grant(url: AssetURL, recipient: string, access: readonly AssetRight[]): Promise<AssetURL>;",
         "description": "Grant a subset of held rights to the recipient. Requires ownership and each\nrequested right. Returns the granted AssetURL.",
+        "typeNames": [
+          "AssetRight",
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -804,12 +1361,18 @@
             ],
             "result": "AssetURL"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "revoke": {
         "name": "revoke",
         "signature": "revoke(url: AssetURL, grant: AssetURL): Promise<void>;",
         "description": "Withdraw a previously issued grant using the owner URL and the granted URL.",
+        "typeNames": [
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -824,12 +1387,21 @@
             ],
             "result": "void"
           }
-        ]
+        ],
+        "kind": "promise"
       },
-      "open": {
-        "name": "open",
-        "signature": "open(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
-        "description": "Open an authorized Asset, including URLs supplied as Agent RPC arguments for this\ninvocation. Read the returned body stream and cancel it when done early.",
+      "openRead": {
+        "name": "openRead",
+        "signature": "openRead(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
+        "description": "Open an authorized Asset as a readable byte stream. Use await using or close when finished.",
+        "typeNames": [
+          "AssetBody",
+          "AssetURL",
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -845,12 +1417,51 @@
             ],
             "result": "AssetBody"
           }
-        ]
+        ],
+        "kind": "promise"
+      },
+      "open": {
+        "name": "open",
+        "signature": "open(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
+        "description": "Open an authorized Asset as a readable byte stream.",
+        "typeNames": [
+          "AssetBody",
+          "AssetURL",
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType"
+        ],
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "options",
+                "type": "JsonObject",
+                "optional": true
+              }
+            ],
+            "result": "AssetBody"
+          }
+        ],
+        "kind": "promise"
       },
       "read": {
         "name": "read",
         "signature": "read(url: AssetURL, options?: JsonObject): Promise<AssetBytes>;",
-        "description": "Read an Asset into memory as bytes and MIME type. The read is limited to 8 MiB;\nuse open for larger resources.",
+        "description": "Read an Asset into memory as bytes and MIME type. The read is limited to 8 MiB;\nuse openRead for larger resources.",
+        "typeNames": [
+          "AssetBytes",
+          "AssetURL",
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -866,12 +1477,22 @@
             ],
             "result": "AssetBytes"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "describe": {
         "name": "describe",
         "signature": "describe(url: AssetURL): Promise<AssetMetadata>;",
         "description": "Inspect content type, size, write access and available change notifications.",
+        "typeNames": [
+          "AssetMetadata",
+          "AssetURL",
+          "EventUrl",
+          "HookURL",
+          "HookUrl",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -882,12 +1503,19 @@
             ],
             "result": "AssetMetadata"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "notifyChanged": {
         "name": "notifyChanged",
         "signature": "notifyChanged(url: AssetURL): Promise<Accepted & { subscribers: number }>;",
         "description": "Notify subscribers of a change to a listenable dynamic Asset owned by this plugin.\nReturns the number of subscribers reached.",
+        "typeNames": [
+          "Accepted",
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -898,7 +1526,8 @@
             ],
             "result": "Accepted & { subscribers: number }"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -907,10 +1536,11 @@
       "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }",
       "AssetChange": "export interface AssetChange {\n    readonly url: TypedURL<\"asset\">;\n    readonly source: TypedURL<\"hook\">;\n    readonly revision: string;\n    readonly reason: string;\n    readonly size?: number;\n}",
       "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "AssetWriter": "export interface AssetWriter extends WritableStream<Uint8Array>, AsyncDisposable {}",
       "AssetRight": "export type AssetRight = \"read\" | \"write\" | \"ownership\";",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
-      "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}",
+      "AssetBody": "export interface AssetBody extends AsyncDisposable {\n    readonly name?: string | null;\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n    close(): Promise<void>;\n}",
       "AssetBytes": "export interface AssetBytes { readonly mimeType: string; readonly bytes: Uint8Array }",
       "AssetMetadata": "export interface AssetMetadata {\n    readonly url: AssetURL;\n    readonly package: string;\n    readonly id: string;\n    readonly source: \"workspace_file\" | \"plugin\" | \"agent_file\";\n    readonly mime: string;\n    readonly length: number | null;\n    readonly name: string | null;\n    readonly writable: boolean;\n    readonly listenable: boolean;\n    readonly changeEvent?: EventUrl;\n}",
       "EventUrl": "export type EventUrl = HookUrl;",
@@ -929,6 +1559,9 @@
         "name": "encode",
         "signature": "encode(text: string, options?: { encoding?: TextEncoding }): Promise<Uint8Array>;",
         "description": "Encode text as bytes. Defaults to UTF-8 and rejects output over 64 KiB.",
+        "typeNames": [
+          "TextEncoding"
+        ],
         "overloads": [
           {
             "args": [
@@ -944,12 +1577,16 @@
             ],
             "result": "Uint8Array"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "decode": {
         "name": "decode",
         "signature": "decode(bytes: Uint8Array, options?: { encoding?: TextEncoding }): Promise<string>;",
         "description": "Decode bytes to text using the specified encoding, or UTF-8 by default.",
+        "typeNames": [
+          "TextEncoding"
+        ],
         "overloads": [
           {
             "args": [
@@ -965,12 +1602,20 @@
             ],
             "result": "string"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "read": {
         "name": "read",
         "signature": "read(url: AssetURL, options?: { encoding?: TextEncoding; offset?: number; length?: number }): Promise<TextPage>;",
         "description": "Read text regardless of MIME. Detect encoding unless explicitly supplied.\nUse offset and nextOffset to page through text; nextOffset is null at the end.",
+        "typeNames": [
+          "AssetURL",
+          "TextEncoding",
+          "TextPage",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -986,7 +1631,8 @@
             ],
             "result": "TextPage"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -1001,12 +1647,20 @@
     "name": "FFmpeg",
     "description": "Convert, trim and combine media with host FFmpeg.",
     "permissions": [],
+    "nativeContract": true,
     "visibility": "public",
     "methods": {
       "run": {
         "name": "run",
         "signature": "run(command: NativeCommand): Promise<CommandResult>;",
         "description": "Run host FFmpeg with argument tokens. List authorized inputs in readAssets and\ndestinations in writeAssets. Await the exit code and written Asset URLs.",
+        "typeNames": [
+          "AssetURL",
+          "CommandResult",
+          "NativeCommand",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -1017,7 +1671,91 @@
             ],
             "result": "CommandResult"
           }
-        ]
+        ],
+        "kind": "promise",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "readAssets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "format": "typed-url",
+                "kind": "asset"
+              }
+            },
+            "writeAssets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "format": "typed-url",
+                "kind": "asset"
+              }
+            },
+            "stdinAsset": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "assetUrl": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "seconds": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "exitCode": {
+              "type": "number"
+            },
+            "stderr": {
+              "type": "string"
+            },
+            "assetUrl": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "writtenAssets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "format": "typed-url",
+                "kind": "asset"
+              }
+            },
+            "bytes": {
+              "type": "number"
+            },
+            "timedOut": {
+              "type": "boolean"
+            },
+            "output": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "exitCode",
+            "writtenAssets",
+            "bytes"
+          ],
+          "additionalProperties": false
+        }
       }
     },
     "types": {
@@ -1032,12 +1770,20 @@
     "name": "FFprobe",
     "description": "Inspect media streams, codecs and duration with host ffprobe.",
     "permissions": [],
+    "nativeContract": true,
     "visibility": "public",
     "methods": {
       "run": {
         "name": "run",
         "signature": "run(command: NativeCommand): Promise<CommandResult>;",
         "description": "Inspect media with host ffprobe. Include the input URL in readAssets.\nReturns the exit code and probe output when small enough.",
+        "typeNames": [
+          "AssetURL",
+          "CommandResult",
+          "NativeCommand",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -1048,7 +1794,91 @@
             ],
             "result": "CommandResult"
           }
-        ]
+        ],
+        "kind": "promise",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "readAssets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "format": "typed-url",
+                "kind": "asset"
+              }
+            },
+            "writeAssets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "format": "typed-url",
+                "kind": "asset"
+              }
+            },
+            "stdinAsset": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "assetUrl": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "seconds": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "exitCode": {
+              "type": "number"
+            },
+            "stderr": {
+              "type": "string"
+            },
+            "assetUrl": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "writtenAssets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "format": "typed-url",
+                "kind": "asset"
+              }
+            },
+            "bytes": {
+              "type": "number"
+            },
+            "timedOut": {
+              "type": "boolean"
+            },
+            "output": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "exitCode",
+            "writtenAssets",
+            "bytes"
+          ],
+          "additionalProperties": false
+        }
       }
     },
     "types": {
@@ -1065,12 +1895,20 @@
     "permissions": [
       "http"
     ],
+    "nativeContract": true,
     "visibility": "public",
     "methods": {
       "run": {
         "name": "run",
         "signature": "run(command: NativeCommand): Promise<CommandResult>;",
         "description": "Run host cURL with argument tokens. Requires http and one declared origin.\nUse Secrets for authenticated requests. Inspect the exit code and stderr on failure.",
+        "typeNames": [
+          "AssetURL",
+          "CommandResult",
+          "NativeCommand",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -1081,7 +1919,91 @@
             ],
             "result": "CommandResult"
           }
-        ]
+        ],
+        "kind": "promise",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "readAssets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "format": "typed-url",
+                "kind": "asset"
+              }
+            },
+            "writeAssets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "format": "typed-url",
+                "kind": "asset"
+              }
+            },
+            "stdinAsset": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "assetUrl": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "seconds": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "exitCode": {
+              "type": "number"
+            },
+            "stderr": {
+              "type": "string"
+            },
+            "assetUrl": {
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
+            },
+            "writtenAssets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "format": "typed-url",
+                "kind": "asset"
+              }
+            },
+            "bytes": {
+              "type": "number"
+            },
+            "timedOut": {
+              "type": "boolean"
+            },
+            "output": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "exitCode",
+            "writtenAssets",
+            "bytes"
+          ],
+          "additionalProperties": false
+        }
       }
     },
     "types": {
@@ -1102,6 +2024,13 @@
         "name": "metadata",
         "signature": "metadata(url: AssetURL): Promise<JsonObject>;",
         "description": "Read PDF document metadata from an authorized Asset.",
+        "typeNames": [
+          "AssetURL",
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -1112,12 +2041,21 @@
             ],
             "result": "JsonObject"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "renderPage": {
         "name": "renderPage",
         "signature": "renderPage(url: AssetURL, options?: { page?: number; viewport?: ImageViewport }): Promise<RenderedImage>;",
         "description": "Render a page at the requested viewport in PDF points. Returns image dimensions\nand a byte stream. Cancel the stream if you stop reading early.",
+        "typeNames": [
+          "AssetBody",
+          "AssetURL",
+          "ImageViewport",
+          "RenderedImage",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -1133,12 +2071,19 @@
             ],
             "result": "RenderedImage"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "createPage": {
         "name": "createPage",
         "signature": "createPage(url: AssetURL): Promise<AssetBody>;",
         "description": "Create a single-page PDF from an image Asset. Read the returned byte stream.",
+        "typeNames": [
+          "AssetBody",
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -1149,7 +2094,8 @@
             ],
             "result": "AssetBody"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -1160,7 +2106,7 @@
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "ImageViewport": "export type ImageViewport = { x: number; y: number; width: number; height: number };",
       "RenderedImage": "export interface RenderedImage extends AssetBody {\n    readonly width: number;\n    readonly height: number;\n    readonly sourceWidth: number;\n    readonly sourceHeight: number;\n}",
-      "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}"
+      "AssetBody": "export interface AssetBody extends AsyncDisposable {\n    readonly name?: string | null;\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n    close(): Promise<void>;\n}"
     }
   },
   "hooks": {
@@ -1173,6 +2119,14 @@
         "name": "source",
         "signature": "source<T>(service: ActionURL): StateSources<T>;",
         "description": "Open the write-only Hook fields of a Skill service owned by this plugin.\nEmit typed values through the returned fields. Other plugins cannot emit to them.",
+        "typeNames": [
+          "ActionURL",
+          "HookField",
+          "StateSource",
+          "StateSources",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -1183,12 +2137,18 @@
             ],
             "result": "StateSources<T>"
           }
-        ]
+        ],
+        "kind": "sync"
       },
       "stateFlow": {
         "name": "stateFlow",
         "signature": "stateFlow<T>(field: HookField<T>): StateFlow<T>;",
         "description": "Replay the latest value, conflate equal updates and skip superseded states.\nIterate the returned flow with for await and break when enough data has arrived.",
+        "typeNames": [
+          "HookField",
+          "SharedFlow",
+          "StateFlow"
+        ],
         "overloads": [
           {
             "args": [
@@ -1200,12 +2160,17 @@
             "result": "T"
           }
         ],
-        "kind": "stream"
+        "kind": "stream",
+        "flow": "state"
       },
       "sharedFlow": {
         "name": "sharedFlow",
         "signature": "sharedFlow<T>(field: HookField<T>): SharedFlow<T>;",
         "description": "Collect only new emissions with an independent bounded buffer.\nIterate with for await. Breaking the loop releases the collector.",
+        "typeNames": [
+          "HookField",
+          "SharedFlow"
+        ],
         "overloads": [
           {
             "args": [
@@ -1217,7 +2182,8 @@
             "result": "T"
           }
         ],
-        "kind": "stream"
+        "kind": "stream",
+        "flow": "shared"
       }
     },
     "types": {
@@ -1238,168 +2204,240 @@
         "name": "event:onAppReady",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/app-ready",
-        "description": "The host is ready."
+        "description": "The host is ready.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "plugin.enabled",
         "name": "event:onPluginEnabled",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/plugin-enabled",
-        "description": "This plugin became active."
+        "description": "This plugin became active.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "plugin.command",
         "name": "event:onPluginCommand",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/plugin-command",
-        "description": "The user invoked this plugin's command."
+        "description": "The user invoked this plugin's command.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "chat.loaded",
         "name": "event:onChatLoaded",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/chat-loaded",
-        "description": "A chat was loaded."
+        "description": "A chat was loaded.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "chat.changed",
         "name": "event:onChatChanged",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/chat-changed",
-        "description": "The active chat changed."
+        "description": "The active chat changed.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "chat.title",
         "name": "event:onChatTitle",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/chat-title",
-        "description": "The chat title changed."
+        "description": "The chat title changed.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "room.loaded",
         "name": "event:onRoomLoaded",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/room-loaded",
-        "description": "A room was loaded."
+        "description": "A room was loaded.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "room.title",
         "name": "event:onRoomTitle",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/room-title",
-        "description": "The room title changed."
+        "description": "The room title changed.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "preset.created",
         "name": "event:onPresetCreated",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/preset-created",
-        "description": "A preset was created."
+        "description": "A preset was created.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "preset.changed",
         "name": "event:onPresetChanged",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/preset-changed",
-        "description": "The preset configuration changed."
+        "description": "The preset configuration changed.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "library.changed",
         "name": "event:onLibraryChanged",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/library-changed",
-        "description": "A Library changed."
+        "description": "A Library changed.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "message.user",
         "name": "event:onMessageUser",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/message-user",
-        "description": "A user message was added."
+        "description": "A user message was added.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "message.system",
         "name": "event:onMessageSystem",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/message-system",
-        "description": "A system message was added."
+        "description": "A system message was added.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "message.completed",
         "name": "event:onMessageCompleted",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/message-completed",
-        "description": "An assistant message completed."
+        "description": "An assistant message completed.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "turn.started",
         "name": "event:onTurnStarted",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/turn-started",
-        "description": "An Agent turn started."
+        "description": "An Agent turn started.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "turn.delta",
         "name": "event:onTurnDelta",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/turn-delta",
-        "description": "An Agent produced a streaming update."
+        "description": "An Agent produced a streaming update.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "turn.finished",
         "name": "event:onTurnFinished",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/turn-finished",
-        "description": "An Agent turn finished."
+        "description": "An Agent turn finished.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "turn.cancelled",
         "name": "event:onTurnCancelled",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/turn-cancelled",
-        "description": "An Agent turn was cancelled."
+        "description": "An Agent turn was cancelled.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "tool.started",
         "name": "event:onToolStarted",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/tool-started",
-        "description": "An Agent started a call."
+        "description": "An Agent started a call.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "tool.finished",
         "name": "event:onToolFinished",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/tool-finished",
-        "description": "An Agent finished a call."
+        "description": "An Agent finished a call.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "context.compacted",
         "name": "event:onContextCompacted",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/context-compacted",
-        "description": "The session compacted its context."
+        "description": "The session compacted its context.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "world.changed",
         "name": "event:onWorldChanged",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/world-changed",
-        "description": "World state changed."
+        "description": "World state changed.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "skill.activated",
         "name": "event:onSkillActivated",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/skill-activated",
-        "description": "An Agent activated a Skill."
+        "description": "An Agent activated a Skill.",
+        "data": {
+          "type": "object"
+        }
       },
       {
         "event": "settings.changed",
         "name": "event:onSettingsChanged",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/settings-changed",
-        "description": "A plugin setting changed."
+        "description": "A plugin setting changed.",
+        "data": {
+          "type": "object"
+        }
       }
     ]
   },
@@ -1411,17 +2449,38 @@
     "methods": {
       "stub": {
         "name": "stub",
-        "signature": "stub(url: ActionURL & { readonly href: \"minirp://actions/minirp.app/sessions\" }): MiniRPApi[\"Sessions\"];\nstub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;",
+        "signature": "stub<K extends keyof GeneratedHostServices>(url: ActionURL & { readonly href: K }): NonNullable<GeneratedHostServices[K]>;\nstub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;",
         "description": "Bind a Skill service to its authorized Actions and read-only Hook fields.",
+        "typeNames": [
+          "ActionStub",
+          "ActionURL",
+          "ActionVariant",
+          "AssetBody",
+          "AssetURL",
+          "GeneratedHostServices",
+          "HookURL",
+          "Json",
+          "JsonObject",
+          "PluginCheck",
+          "ProtectedHostSkills",
+          "SharedFlow",
+          "StateFlow",
+          "StubMember",
+          "StubResult",
+          "TypedURL",
+          "URLType",
+          "VariantKeys",
+          "WebURL"
+        ],
         "overloads": [
           {
             "args": [
               {
                 "name": "url",
-                "type": "ActionURL & { readonly href: \"minirp://actions/minirp.app/sessions\" }"
+                "type": "ActionURL & { readonly href: K }"
               }
             ],
-            "result": "MiniRPApi[\"Sessions\"]"
+            "result": "NonNullable<GeneratedHostServices[K]>"
           },
           {
             "args": [
@@ -1432,12 +2491,18 @@
             ],
             "result": "ActionStub<T>"
           }
-        ]
+        ],
+        "kind": "sync"
       },
       "publishOutput": {
         "name": "publishOutput",
         "signature": "publishOutput(args: { text: string; name?: string; mime?: string }): Promise< { output: string } | { assetUrl: AssetURL; size: number; instruction: string } >;",
         "description": "Return short text inline or store large output as an Asset for the Agent.\nSupply name and MIME type for the stored output. Requires an active Agent Skill Action.",
+        "typeNames": [
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -1448,20 +2513,30 @@
             ],
             "result": "{ output: string } | { assetUrl: AssetURL; size: number; instruction: string }"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
-      "ActionURL": "export type ActionURL = TypedURL<\"action\">;",
+      "GeneratedHostServices": "export interface GeneratedHostServices {\n    \"minirp://actions/minirp.app/actions\": NonNullable<MiniRPApi[\"Actions\"]>;\n    \"minirp://actions/minirp.app/asset-view\": NonNullable<ProtectedHostSkills[\"AssetView\"]>;\n    \"minirp://actions/minirp.app/assets\": NonNullable<MiniRPApi[\"Assets\"]>;\n    \"minirp://actions/minirp.app/attachments\": NonNullable<MiniRPApi[\"Attachments\"]>;\n    \"minirp://actions/minirp.app/container-f-s\": NonNullable<MiniRPApi[\"ContainerFS\"]>;\n    \"minirp://actions/minirp.app/curl\": NonNullable<MiniRPApi[\"Curl\"]>;\n    \"minirp://actions/minirp.app/development\": NonNullable<ProtectedHostSkills[\"Development\"]>;\n    \"minirp://actions/minirp.app/f-fmpeg\": NonNullable<MiniRPApi[\"FFmpeg\"]>;\n    \"minirp://actions/minirp.app/f-fprobe\": NonNullable<MiniRPApi[\"FFprobe\"]>;\n    \"minirp://actions/minirp.app/harness\": NonNullable<MiniRPApi[\"Harness\"]>;\n    \"minirp://actions/minirp.app/hooks\": NonNullable<MiniRPApi[\"Hooks\"]>;\n    \"minirp://actions/minirp.app/image\": NonNullable<ProtectedHostSkills[\"Image\"]>;\n    \"minirp://actions/minirp.app/library\": NonNullable<MiniRPApi[\"Library\"]>;\n    \"minirp://actions/minirp.app/pdf\": NonNullable<MiniRPApi[\"Pdf\"]>;\n    \"minirp://actions/minirp.app/picker\": NonNullable<MiniRPApi[\"Picker\"]>;\n    \"minirp://actions/minirp.app/research\": NonNullable<ProtectedHostSkills[\"Research\"]>;\n    \"minirp://actions/minirp.app/ripgrep\": NonNullable<MiniRPApi[\"Ripgrep\"]>;\n    \"minirp://actions/minirp.app/secrets\": NonNullable<MiniRPApi[\"Secrets\"]>;\n    \"minirp://actions/minirp.app/sessions\": NonNullable<MiniRPApi[\"Sessions\"]>;\n    \"minirp://actions/minirp.app/skills\": NonNullable<MiniRPApi[\"Skills\"]>;\n    \"minirp://actions/minirp.app/storage\": NonNullable<MiniRPApi[\"Storage\"]>;\n    \"minirp://actions/minirp.app/subagents\": NonNullable<ProtectedHostSkills[\"Subagents\"]>;\n    \"minirp://actions/minirp.app/text\": NonNullable<MiniRPApi[\"Text\"]>;\n    \"minirp://actions/minirp.app/viewer\": NonNullable<ProtectedHostSkills[\"Viewer\"]>;\n    \"minirp://actions/minirp.app/workspace\": NonNullable<MiniRPApi[\"Workspace\"]>;\n}",
+      "ProtectedHostSkills": "export interface ProtectedHostSkills {\n    /**\n     * @agentSkill plugin-dev\n     * @harnessActions\n     */\n    readonly Development: {\n        /** Run checks on the current project without publishing. Supply a handler and event\n         * to test a specific invocation, or expectedResult to compare its output.\n         */\n        pluginDebug(input: PluginCheck): Promise<Json>;\n        /** Sign and publish the verified project. Inspect the returned diagnostics before retrying. */\n        pluginPublish(input: PluginCheck): Promise<Json>;\n        /** Verify the installed deployment using the supplied test event. Returns the check result. */\n        pluginVerify(input: PluginCheck): Promise<Json>;\n        /** Remove the current deployment. The project draft remains available for repair. */\n        pluginUninstall(): Promise<Json>;\n        /** Render a project card using the active preview context. Supply its ID and optional\n         * viewport, theme and interaction steps. A requested screenshot may return an AssetURL.\n         */\n        openUiPreview(input: {\n            id: string; handler?: HookURL; event?: JsonObject; ensemble?: boolean; width?: number;\n            dark?: boolean; screenshot?: boolean;\n            viewport?: { x: number; y: number; width: number; height: number };\n            steps?: { control: string; value?: string }[];\n        }): Promise<Json>;\n    };\n    /**\n     * @agentSkill subagents\n     * @harnessActions\n     */\n    readonly Subagents: {\n        /** Start a worker from an authorized template. The receipt includes the ID of its run. */\n        subagentSpawn(input: { template: AssetURL; name: string; message: string }): Promise<{\n            id: string; run: string; name: string; status: string; task: string;\n            template: AssetURL; role: string; templateName: string;\n        }>;\n        /** List the current preset's workers and their latest statuses. */\n        subagentList(): Promise<Json>;\n        /** Archive a worker by ID. An active run is cancelled before the result is returned. */\n        subagentArchive(input: { id: string }): Promise<Json>;\n        /** Restore an archived worker by ID so it can be used again. */\n        subagentResume(input: { id: string }): Promise<Json>;\n    };\n    /** @agentSkill search-full */\n    readonly Research: {\n        /** Request a search with query, count and browserFallback, or fetch a page by URL.\n         * The active research context controls access. Returns the resulting document data.\n         */\n        request(input:\n            | { operation: \"fetch\"; input: { url: WebURL } }\n            | { operation: \"search\"; input: { query: string; count: number; browserFallback: boolean } }\n        ): Promise<JsonObject>;\n        /** Fetch a URL with the local browser and return the page document. */\n        local(input: { url: WebURL }): Promise<JsonObject>;\n        /** Normalize a page document for the supplied URL. Returns the normalized document. */\n        normalize(input: { url: WebURL; document: JsonObject }): Promise<JsonObject>;\n        /** Read the selected research backend name. */\n        backend(): Promise<string>;\n        /** Register a document in the current research context. Set page for page content. */\n        register(input: { document: JsonObject; page: boolean }): Promise<JsonObject>;\n        /** Register the supplied search documents in order and return their references. */\n        registerAll(input: { documents: JsonObject[] }): Promise<JsonObject[]>;\n        /** Look up a cached page by URL or search by query. Returns null when unavailable. */\n        cached(input: { url: WebURL } | { query: string }): Promise<JsonObject | null>;\n        /** Keep the selected URLs under the supplied key. Set page for a page entry. */\n        retain(input: { page: WebURL; asset: AssetURL } | { query: string; urls: AssetURL[] }): Promise<JsonObject>;\n    };\n    /** @agentSkill assets */\n    readonly AssetView: {\n        /** Present an authorized resource to the current Agent. Supply an AssetURL or a\n         * codec-produced resource from this invocation. Returns presentation metadata.\n         */\n        present(input: { url: AssetURL; resource?: AssetBody }): Promise<JsonObject>;\n    };\n    readonly Image: {\n        /** Inspect an authorized image URL and return its metadata. */\n        metadata(url: AssetURL): Promise<Json>;\n        /** Render an image preview from an authorized URL. Read or cancel the returned byte stream. */\n        preview(url: AssetURL, options?: JsonObject): Promise<AssetBody>;\n    };\n    readonly Viewer: {\n        /** Inspect an authorized video URL and return its metadata. */\n        videoMetadata(url: AssetURL): Promise<Json>;\n        /** Extract a video frame from an authorized URL using the supplied options.\n         * Read or cancel the returned image stream.\n         */\n        decodeFrame(url: AssetURL, options?: JsonObject): Promise<AssetBody>;\n        /** Decode an audio sample from an authorized video URL using the supplied options.\n         * Read or cancel the returned audio stream.\n         */\n        decodeAudio(url: AssetURL, options?: JsonObject): Promise<AssetBody>;\n    };\n}",
+      "PluginCheck": "type PluginCheck = { handler?: HookURL; event?: JsonObject; expectedResultJson?: string; expectedResult?: Json };",
+      "HookURL": "export type HookURL = TypedURL<\"hook\">;",
       "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
       "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
-      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends HookField<infer S>\n    ? HookField<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>>\n    : T[M] extends (...args: infer P) => globalThis.AsyncIterable<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => globalThis.AsyncIterable<ActionVariant<R>> : never };",
-      "HookField": "export interface HookField<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
-      "ActionVariant": "export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "WebURL": "export type WebURL = TypedURL<\"web\">;",
+      "AssetBody": "export interface AssetBody extends AsyncDisposable {\n    readonly name?: string | null;\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n    close(): Promise<void>;\n}",
+      "ActionURL": "export type ActionURL = TypedURL<\"action\">;",
+      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: StubMember<T[M]> };",
+      "StubMember": "type StubMember<T> = T extends (...args: infer P) => infer R\n    ? ((...args: P) => R) extends T\n        ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => StubResult<R>\n        : T // Preserve overloads and generic call signatures.\n    : T;",
+      "ActionVariant": "export type ActionVariant<T, All = T> = [Json] extends [T] ? T : T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? string extends keyof T ? T : { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
       "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;",
-      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;"
+      "StubResult": "type StubResult<T> = T extends Promise<infer R> ? Promise<ActionVariant<R>> :\n    T extends StateFlow<infer R> ? StateFlow<ActionVariant<R>> :\n    T extends SharedFlow<infer R> ? T extends AsyncIterableIterator<R> ? T : SharedFlow<ActionVariant<R>> : T;",
+      "StateFlow": "export interface StateFlow<T> extends SharedFlow<T> {\n    /** Read the latest value without starting a collector. */\n    current(): Promise<T | undefined>\n}",
+      "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }"
     }
   },
   "attachments": {
@@ -1474,6 +2549,9 @@
         "name": "open",
         "signature": "open(args: { id: string }): Promise<AssetBody>;",
         "description": "Open the attachment supplied to the current invocation by id. Other IDs are rejected.\nRead the returned body stream or cancel it when no longer needed.",
+        "typeNames": [
+          "AssetBody"
+        ],
         "overloads": [
           {
             "args": [
@@ -1484,11 +2562,12 @@
             ],
             "result": "AssetBody"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
-      "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}"
+      "AssetBody": "export interface AssetBody extends AsyncDisposable {\n    readonly name?: string | null;\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n    close(): Promise<void>;\n}"
     }
   },
   "picker": {
@@ -1503,6 +2582,9 @@
         "name": "media",
         "signature": "media(args?: { type?: \"image\" | \"video\" | \"both\" }): Promise<{ files: SelectedFile[] }>;",
         "description": "Ask the user to select images or videos with the system picker. Choose a type to\nrestrict the selection. Returns files granted to this invocation.",
+        "typeNames": [
+          "SelectedFile"
+        ],
         "overloads": [
           {
             "args": [
@@ -1514,12 +2596,16 @@
             ],
             "result": "{ files: SelectedFile[] }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "file": {
         "name": "file",
         "signature": "file(args?: { mimeTypes?: string[] }): Promise<{ files: SelectedFile[] }>;",
         "description": "Ask the user to choose files matching the requested MIME types. Returns selected file IDs.",
+        "typeNames": [
+          "SelectedFile"
+        ],
         "overloads": [
           {
             "args": [
@@ -1531,7 +2617,8 @@
             ],
             "result": "{ files: SelectedFile[] }"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -1550,6 +2637,7 @@
         "name": "status",
         "signature": "status(args: { id: string }): Promise<{ configured: boolean; authorized: boolean }>;",
         "description": "Check whether the named credential is configured and authorized. Returns flags only.",
+        "typeNames": [],
         "overloads": [
           {
             "args": [
@@ -1560,12 +2648,18 @@
             ],
             "result": "{ configured: boolean; authorized: boolean }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "authorize": {
         "name": "authorize",
         "signature": "authorize(args: { id: string }): Promise<{ verificationUri: WebURL; userCode: string; interval: number; expiresIn: number }>;",
         "description": "Start OAuth device authorization. Show the verification URI and user code to the user,\nthen await waitForAuthorization or poll at the returned interval.",
+        "typeNames": [
+          "TypedURL",
+          "URLType",
+          "WebURL"
+        ],
         "overloads": [
           {
             "args": [
@@ -1576,12 +2670,14 @@
             ],
             "result": "{ verificationUri: WebURL; userCode: string; interval: number; expiresIn: number }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "poll": {
         "name": "poll",
         "signature": "poll(args: { id: string }): Promise<{ authorized: boolean; interval?: number }>;",
         "description": "Check device authorization after the indicated polling interval. Returns whether it succeeded\nand the next interval when authorization is still pending.",
+        "typeNames": [],
         "overloads": [
           {
             "args": [
@@ -1592,12 +2688,14 @@
             ],
             "result": "{ authorized: boolean; interval?: number }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "waitForAuthorization": {
         "name": "waitForAuthorization",
         "signature": "waitForAuthorization(args: { id: string }): Promise<{ authorized: true }>;",
         "description": "Await device authorization. The host observes provider intervals and stops on cancellation, expiry or replacement.",
+        "typeNames": [],
         "overloads": [
           {
             "args": [
@@ -1608,12 +2706,14 @@
             ],
             "result": "{ authorized: true }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "refresh": {
         "name": "refresh",
         "signature": "refresh(args: { id: string }): Promise<{ authorized: true }>;",
         "description": "Renew authorization using the host-held refresh token. Rejects if renewal fails.",
+        "typeNames": [],
         "overloads": [
           {
             "args": [
@@ -1624,12 +2724,14 @@
             ],
             "result": "{ authorized: true }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "request": {
         "name": "request",
         "signature": "request(args: { id: string; body?: string }): Promise<{ status: number; body: string }>;",
         "description": "Send a request to the configured endpoint with credentials attached by the host.\nSupply an optional body. Returns the response status and body without exposing credentials.",
+        "typeNames": [],
         "overloads": [
           {
             "args": [
@@ -1640,12 +2742,14 @@
             ],
             "result": "{ status: number; body: string }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "revoke": {
         "name": "revoke",
         "signature": "revoke(args: { id: string }): Promise<void>;",
         "description": "Revoke authorization and clear stored credentials for the given ID.",
+        "typeNames": [],
         "overloads": [
           {
             "args": [
@@ -1656,7 +2760,8 @@
             ],
             "result": "void"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -1683,18 +2788,24 @@
         "signature": "getSessionInfo(): Promise<{ model: string; provider: string; contextWindow: number; usedTokens: number; remainingTokens: number; } | null>;",
         "description": "Read the model context budget for this invocation. Returns null without a calculated\nmodel context. The remaining token count excludes current usage.",
         "permission": "harness.read",
+        "typeNames": [],
         "overloads": [
           {
             "args": [],
             "result": "{\n            model: string;\n            provider: string;\n            contextWindow: number;\n            usedTokens: number;\n            remainingTokens: number;\n        } | null"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "createChat": {
         "name": "createChat",
         "signature": "createChat(args?: { preset?: UUID }): Promise<Queued>;",
         "description": "Queue creation and selection of a chat in the selected regular preset.\nUse the returned request ID to observe this command.",
         "permission": "harness.write",
+        "typeNames": [
+          "Queued",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -1706,13 +2817,18 @@
             ],
             "result": "Queued"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "createRoom": {
         "name": "createRoom",
         "signature": "createRoom(args?: { preset?: UUID }): Promise<Queued>;",
         "description": "Queue creation of a room in the selected ensemble preset.\nUse the returned request ID to observe this command.",
         "permission": "harness.write",
+        "typeNames": [
+          "Queued",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -1724,13 +2840,18 @@
             ],
             "result": "Queued"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "createPreset": {
         "name": "createPreset",
         "signature": "createPreset(args?: { name?: string }): Promise<Queued>;",
         "description": "Queue creation of a named preset draft. Omit name for the default.",
         "permission": "harness.write",
+        "typeNames": [
+          "Queued",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -1742,13 +2863,23 @@
             ],
             "result": "Queued"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "send": {
         "name": "send",
         "signature": "send(args: ChatTarget & { text?: string; stage?: boolean; role?: \"user\" | \"system\"; attachments?: Array<SelectedFile & { type?: string }>; }): Promise<Queued>;",
         "description": "Queue a message to the selected chat and Agent, requesting a model reply.\nSupply text or authorized attachments. In ensembles, select the room and chat.\nWait for the command from an independent invocation.",
         "permission": "harness.write",
+        "typeNames": [
+          "ChatTarget",
+          "ConversationAgent",
+          "Queued",
+          "ReadTarget",
+          "RoomTarget",
+          "SelectedFile",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -1759,13 +2890,20 @@
             ],
             "result": "Queued"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "watchCommand": {
         "name": "watchCommand",
         "signature": "watchCommand(input: { request: UUID }): StateFlow<WorkspaceCommandUpdate>;",
         "description": "Observe one authorized command by its request ID.",
         "permission": "harness.write",
+        "typeNames": [
+          "SharedFlow",
+          "StateFlow",
+          "UUID",
+          "WorkspaceCommandUpdate"
+        ],
         "overloads": [
           {
             "args": [
@@ -1778,6 +2916,7 @@
           }
         ],
         "kind": "stream",
+        "flow": "state",
         "source": "registered"
       },
       "waitCommand": {
@@ -1785,6 +2924,10 @@
         "signature": "waitCommand(input: { request: UUID }): Promise<WorkspaceCommandUpdate>;",
         "description": "Wait for a terminal command receipt from outside its owning workspace queue.",
         "permission": "harness.write",
+        "typeNames": [
+          "UUID",
+          "WorkspaceCommandUpdate"
+        ],
         "overloads": [
           {
             "args": [
@@ -1795,13 +2938,17 @@
             ],
             "result": "WorkspaceCommandUpdate"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "cancelCommand": {
         "name": "cancelCommand",
         "signature": "cancelCommand(input: { request: UUID }): Promise<{ requested: boolean }>;",
         "description": "Request cancellation of a queued or running command.",
         "permission": "harness.write",
+        "typeNames": [
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -1812,13 +2959,22 @@
             ],
             "result": "{ requested: boolean }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "steer": {
         "name": "steer",
         "signature": "steer(args: ChatTarget & { text: string; system?: boolean }): Promise<Accepted>;",
         "description": "Steer an active room through its durable inbox. Set system for a system message.\nReturns accepted when queued. Preset sessions must already be generating.",
         "permission": "harness.write",
+        "typeNames": [
+          "Accepted",
+          "ChatTarget",
+          "ConversationAgent",
+          "ReadTarget",
+          "RoomTarget",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -1829,13 +2985,23 @@
             ],
             "result": "Accepted"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "insertSystemMessage": {
         "name": "insertSystemMessage",
         "signature": "insertSystemMessage(args: ChatTarget & { text: string; participant?: string }): Promise<Accepted | Queued>;",
         "description": "Insert a system message into a conversation. In an ensemble, participant targets\none character. Returns accepted for immediate inbox delivery or a queued request.",
         "permission": "harness.write",
+        "typeNames": [
+          "Accepted",
+          "ChatTarget",
+          "ConversationAgent",
+          "Queued",
+          "ReadTarget",
+          "RoomTarget",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -1846,31 +3012,20 @@
             ],
             "result": "Accepted | Queued"
           }
-        ]
-      },
-      "generateTitle": {
-        "name": "generateTitle",
-        "signature": "generateTitle(args?: ReadTarget): Promise<Queued>;",
-        "description": "Queue a title request for the selected chat. In ensembles, use the world Library\nto update the room title through EnvAgent.",
-        "permission": "harness.write",
-        "overloads": [
-          {
-            "args": [
-              {
-                "name": "args",
-                "type": "ReadTarget",
-                "optional": true
-              }
-            ],
-            "result": "Queued"
-          }
-        ]
+        ],
+        "kind": "promise"
       },
       "branchChat": {
         "name": "branchChat",
         "signature": "branchChat(args: ReadTarget & { block: string }): Promise<Queued>;",
         "description": "Queue a branch from a checkpointed user block and replay that input.\nReturns a request ID. An unavailable checkpoint rejects the command.",
         "permission": "harness.write",
+        "typeNames": [
+          "Queued",
+          "ReadTarget",
+          "RoomTarget",
+          "UUID"
+        ],
         "overloads": [
           {
             "args": [
@@ -1881,13 +3036,15 @@
             ],
             "result": "Queued"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "createTemporarySession": {
         "name": "createTemporarySession",
         "signature": "createTemporarySession(args?: Record<string, never>): Promise<{ id: string }>;",
         "description": "Create a plugin-owned in-memory model session. Returns its ID.\nClose it when finished. The host limits the number of open sessions.",
         "permission": "harness.write",
+        "typeNames": [],
         "overloads": [
           {
             "args": [
@@ -1899,13 +3056,15 @@
             ],
             "result": "{ id: string }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "runTemporary": {
         "name": "runTemporary",
         "signature": "runTemporary(args: { id: string; text: string; system?: string }): Promise<{ text: string }>;",
         "description": "Run a turn in this plugin's temporary session. Supply text and optional system\ninstructions. Returns the generated text and retains the session's prior context.",
         "permission": "harness.write",
+        "typeNames": [],
         "overloads": [
           {
             "args": [
@@ -1916,13 +3075,15 @@
             ],
             "result": "{ text: string }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "closeTemporary": {
         "name": "closeTemporary",
         "signature": "closeTemporary(args: { id: string }): Promise<{ closed: true }>;",
         "description": "Release the selected temporary session. The ID cannot be used after closing.",
         "permission": "harness.write",
+        "typeNames": [],
         "overloads": [
           {
             "args": [
@@ -1933,13 +3094,15 @@
             ],
             "result": "{ closed: true }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "generate": {
         "name": "generate",
         "signature": "generate(args: { text: string; system?: string }): Promise<{ text: string }>;",
         "description": "Generate a one-off response with the configured model. Supply text and optional\nsystem instructions. Returns text without retaining a session. Requires model permission.",
         "permission": "model",
+        "typeNames": [],
         "overloads": [
           {
             "args": [
@@ -1950,7 +3113,8 @@
             ],
             "result": "{ text: string }"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -1998,6 +3162,14 @@
           "additionalProperties": false
         },
         "returns": {},
+        "typeNames": [
+          "HookURL",
+          "Json",
+          "JsonObject",
+          "PluginCheck",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2008,7 +3180,8 @@
             ],
             "result": "Json"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "pluginPublish": {
         "name": "pluginPublish",
@@ -2034,6 +3207,14 @@
           "additionalProperties": false
         },
         "returns": {},
+        "typeNames": [
+          "HookURL",
+          "Json",
+          "JsonObject",
+          "PluginCheck",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2044,7 +3225,8 @@
             ],
             "result": "Json"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "pluginVerify": {
         "name": "pluginVerify",
@@ -2070,6 +3252,14 @@
           "additionalProperties": false
         },
         "returns": {},
+        "typeNames": [
+          "HookURL",
+          "Json",
+          "JsonObject",
+          "PluginCheck",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2080,7 +3270,8 @@
             ],
             "result": "Json"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "pluginUninstall": {
         "name": "pluginUninstall",
@@ -2093,12 +3284,16 @@
           "additionalProperties": false
         },
         "returns": {},
+        "typeNames": [
+          "Json"
+        ],
         "overloads": [
           {
             "args": [],
             "result": "Json"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "openUiPreview": {
         "name": "openUiPreview",
@@ -2179,6 +3374,13 @@
           "additionalProperties": false
         },
         "returns": {},
+        "typeNames": [
+          "HookURL",
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2189,7 +3391,8 @@
             ],
             "result": "Json"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -2276,6 +3479,11 @@
           ],
           "additionalProperties": false
         },
+        "typeNames": [
+          "AssetURL",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2286,7 +3494,8 @@
             ],
             "result": "{\n            id: string; run: string; name: string; status: string; task: string;\n            template: AssetURL; role: string; templateName: string;\n        }"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "subagentList": {
         "name": "subagentList",
@@ -2299,12 +3508,16 @@
           "additionalProperties": false
         },
         "returns": {},
+        "typeNames": [
+          "Json"
+        ],
         "overloads": [
           {
             "args": [],
             "result": "Json"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "subagentArchive": {
         "name": "subagentArchive",
@@ -2323,6 +3536,9 @@
           "additionalProperties": false
         },
         "returns": {},
+        "typeNames": [
+          "Json"
+        ],
         "overloads": [
           {
             "args": [
@@ -2333,7 +3549,8 @@
             ],
             "result": "Json"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "subagentResume": {
         "name": "subagentResume",
@@ -2352,6 +3569,9 @@
           "additionalProperties": false
         },
         "returns": {},
+        "typeNames": [
+          "Json"
+        ],
         "overloads": [
           {
             "args": [
@@ -2362,7 +3582,8 @@
             ],
             "result": "Json"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -2452,6 +3673,13 @@
         "returns": {
           "type": "object"
         },
+        "typeNames": [
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType",
+          "WebURL"
+        ],
         "overloads": [
           {
             "args": [
@@ -2462,7 +3690,8 @@
             ],
             "result": "JsonObject"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "local": {
         "name": "local",
@@ -2485,6 +3714,13 @@
         "returns": {
           "type": "object"
         },
+        "typeNames": [
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType",
+          "WebURL"
+        ],
         "overloads": [
           {
             "args": [
@@ -2495,7 +3731,8 @@
             ],
             "result": "JsonObject"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "normalize": {
         "name": "normalize",
@@ -2522,6 +3759,13 @@
         "returns": {
           "type": "object"
         },
+        "typeNames": [
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType",
+          "WebURL"
+        ],
         "overloads": [
           {
             "args": [
@@ -2532,7 +3776,8 @@
             ],
             "result": "JsonObject"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "backend": {
         "name": "backend",
@@ -2547,12 +3792,14 @@
         "returns": {
           "type": "string"
         },
+        "typeNames": [],
         "overloads": [
           {
             "args": [],
             "result": "string"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "register": {
         "name": "register",
@@ -2577,6 +3824,10 @@
         "returns": {
           "type": "object"
         },
+        "typeNames": [
+          "Json",
+          "JsonObject"
+        ],
         "overloads": [
           {
             "args": [
@@ -2587,7 +3838,8 @@
             ],
             "result": "JsonObject"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "registerAll": {
         "name": "registerAll",
@@ -2614,6 +3866,10 @@
             "type": "object"
           }
         },
+        "typeNames": [
+          "Json",
+          "JsonObject"
+        ],
         "overloads": [
           {
             "args": [
@@ -2624,7 +3880,8 @@
             ],
             "result": "JsonObject[]"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "cached": {
         "name": "cached",
@@ -2666,6 +3923,13 @@
             "null"
           ]
         },
+        "typeNames": [
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType",
+          "WebURL"
+        ],
         "overloads": [
           {
             "args": [
@@ -2676,7 +3940,8 @@
             ],
             "result": "JsonObject | null"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "retain": {
         "name": "retain",
@@ -2730,6 +3995,14 @@
         "returns": {
           "type": "object"
         },
+        "typeNames": [
+          "AssetURL",
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType",
+          "WebURL"
+        ],
         "overloads": [
           {
             "args": [
@@ -2740,7 +4013,8 @@
             ],
             "result": "JsonObject"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -2783,6 +4057,14 @@
         "returns": {
           "type": "object"
         },
+        "typeNames": [
+          "AssetBody",
+          "AssetURL",
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2793,14 +4075,15 @@
             ],
             "result": "JsonObject"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
       "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
       "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
       "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
-      "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}",
+      "AssetBody": "export interface AssetBody extends AsyncDisposable {\n    readonly name?: string | null;\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n    close(): Promise<void>;\n}",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
     }
@@ -2815,6 +4098,12 @@
         "name": "metadata",
         "signature": "metadata(url: AssetURL): Promise<Json>;",
         "description": "Inspect an authorized image URL and return its metadata.",
+        "typeNames": [
+          "AssetURL",
+          "Json",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2825,12 +4114,21 @@
             ],
             "result": "Json"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "preview": {
         "name": "preview",
         "signature": "preview(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
         "description": "Render an image preview from an authorized URL. Read or cancel the returned byte stream.",
+        "typeNames": [
+          "AssetBody",
+          "AssetURL",
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2846,7 +4144,8 @@
             ],
             "result": "AssetBody"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -2855,7 +4154,7 @@
       "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
-      "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}"
+      "AssetBody": "export interface AssetBody extends AsyncDisposable {\n    readonly name?: string | null;\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n    close(): Promise<void>;\n}"
     }
   },
   "viewer": {
@@ -2868,6 +4167,12 @@
         "name": "videoMetadata",
         "signature": "videoMetadata(url: AssetURL): Promise<Json>;",
         "description": "Inspect an authorized video URL and return its metadata.",
+        "typeNames": [
+          "AssetURL",
+          "Json",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2878,12 +4183,21 @@
             ],
             "result": "Json"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "decodeFrame": {
         "name": "decodeFrame",
         "signature": "decodeFrame(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
         "description": "Extract a video frame from an authorized URL using the supplied options.\nRead or cancel the returned image stream.",
+        "typeNames": [
+          "AssetBody",
+          "AssetURL",
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2899,12 +4213,21 @@
             ],
             "result": "AssetBody"
           }
-        ]
+        ],
+        "kind": "promise"
       },
       "decodeAudio": {
         "name": "decodeAudio",
         "signature": "decodeAudio(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
         "description": "Decode an audio sample from an authorized video URL using the supplied options.\nRead or cancel the returned audio stream.",
+        "typeNames": [
+          "AssetBody",
+          "AssetURL",
+          "Json",
+          "JsonObject",
+          "TypedURL",
+          "URLType"
+        ],
         "overloads": [
           {
             "args": [
@@ -2920,7 +4243,8 @@
             ],
             "result": "AssetBody"
           }
-        ]
+        ],
+        "kind": "promise"
       }
     },
     "types": {
@@ -2929,7 +4253,7 @@
       "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
-      "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}"
+      "AssetBody": "export interface AssetBody extends AsyncDisposable {\n    readonly name?: string | null;\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n    close(): Promise<void>;\n}"
     }
   }
 }

@@ -63,6 +63,8 @@ return text.split("\n").filter(line => line.startsWith("## "))
 
 全文檢索使用 `api.Ripgrep.search({asset:url, pattern:"term", stores:["topics"]})`。輸入只能選擇 `string`、`blob`、`asset`、`path` 之一，搜尋表示式寫在 `pattern`。
 
+收到文字、Markdown、日誌或原始 JSON 的 AssetURL 時，先使用 `api.Ripgrep.search({asset:url,pattern:keyword,limit:5,before:2,after:2})` 搜尋相關詞語。視需要擴大上下文或分頁取得符合項目。完整讀取、複製或串流轉換使用 `Assets.openRead` 和 `Assets.openWrite`。兩端支援 Web Streams、TextEncoderStream、TextDecoderStream，以及 Deno 的 toText、toJson、toArrayBuffer 和 TextLineStream。
+
 ## 跨回合保留研究結果
 
 在搜尋或擷取情境中開啟已授權的研究庫。`queries` 的索引鍵是原始查詢文字，`pages` 的索引鍵是完整位址的 WebURL 物件，查找時直接使用 `await cache.get("pages", pageUrl)`。寫入所請求的索引鍵也會選取待提交的結果。已提交的快取會保留。每回合重新取得本輪的 `ref`。

@@ -3,8 +3,8 @@
 {"key":"root","value":{}}
 {"path":["context"],"value":"assets"}
 {"path":["name"],"value":"Assets"}
-{"path":["description"],"value":"Inspect, edit, and watch authorized Assets, and manage files in a persistent session."}
-{"path":["instructions"],"value":"Open with const viewer = await api.Skills.open(\"Assets\"). Viewers take an authorized AssetURL. Inspect metadata before attaching large media and choose a page, frame, crop, or clip when possible. Use api.Assets for streaming bytes, api.Library.read for Library records, and api.Ripgrep for targeted searches and edits. Read the method record for supported coordinates and output details."}
+{"path":["description"],"value":"Search authorized text with Ripgrep first. Use standard byte streams for complete reads, copies and transformations, or view media with the relevant Action."}
+{"path":["instructions"],"value":"For text, Markdown, logs and raw JSON, begin with api.Ripgrep.search({asset:url,pattern:relevantKeyword,limit:5,before:2,after:2}). Use match context and start/end (UTF-16 code units for text, bytes for binary), line/column, and offset/nextOffset to page through matches. Only open a byte stream for complete reads, copying, transformation or sequential processing. Use await using source = await api.Assets.openRead(url); source.body is a ReadableStream<Uint8Array>. Use await api.Assets.openWrite(url) for a WritableStream<Uint8Array>; pipeTo closes and commits the destination, abort discards it. For media, use the authorized view methods. For SQLite Libraries, use Library.read and Ripgrep limited to stores/pointers."}
 {"store":"methods","options":{},"indexes":{}}
 {"key":"viewAudio","value":{}}
 {"path":["name"],"value":"viewAudio"}
@@ -130,3 +130,13 @@
 {"path":["parameters","properties"],"value":{"url":{"type":"object","description":"An Asset URL from this session.","format":"typed-url","kind":"asset"},"mime":{"type":"string","description":"Legacy compatibility parameter. Media inspection uses the authorized Asset's resolved MIME type."}}}
 {"path":["parameters","required"],"value":["url"]}
 {"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"object","format":"typed-url","kind":"asset"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"object","format":"typed-url","kind":"hook"},"metadata":{"type":"object"}},"required":["url","package","id","source","length","mime","name","writable","listenable","metadata"]}}
+{"key":"openRead","value":{}}
+{"path":["name"],"value":"openRead"}
+{"path":["description"],"value":"Open an authorized byte stream."}
+{"path":["signature"],"value":"(url: AssetURL) => Promise<AssetBody>"}
+{"path":["usage"],"value":"Use await using source = await api.Assets.openRead(url). The wrapper has name, MIME type, length, body and close(), which is the automatic disposal method. The byte stream supports standard readers, BYOB and pipeTo. Use toText, toJson or toArrayBuffer only when the complete content is required. To read line by line use source.body.pipeThrough(new TextDecoderStream()).pipeThrough(new TextLineStream())."}
+{"key":"openWrite","value":{}}
+{"path":["name"],"value":"openWrite"}
+{"path":["description"],"value":"Open a writable byte stream."}
+{"path":["signature"],"value":"(url: AssetURL) => Promise<AssetWriter>"}
+{"path":["usage"],"value":"Closing the WritableStream commits an atomic replacement. Aborting discards it. Use await using source = await api.Assets.openRead(src); await source.body.pipeTo(await api.Assets.openWrite(dst)); or ReadableStream.from([\"你好\"]).pipeThrough(new TextEncoderStream()).pipeTo(await api.Assets.openWrite(dst))."}

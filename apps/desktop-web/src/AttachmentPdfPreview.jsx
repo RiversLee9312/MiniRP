@@ -1,3 +1,4 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useEffect, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -10,6 +11,7 @@ export default function AttachmentPdfPreview({ src, t }) {
   const [document, setDocument] = useState(null);
   const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [paintedIndex, setPaintedIndex] = useState(null);
   const canvas = useRef(null);
   const render = useRef(null);
 
@@ -47,6 +49,7 @@ export default function AttachmentPdfPreview({ src, t }) {
         target.height = Math.ceil(viewport.height);
         render.current = page.render({ canvasContext: target.getContext("2d"), viewport });
         await render.current.promise;
+        if (active) setPaintedIndex(index);
       } catch {
         if (active) setFailed(true);
       }
@@ -59,10 +62,11 @@ export default function AttachmentPdfPreview({ src, t }) {
   }, [document, index]);
 
   if (failed) return <p role="status">{t("attachment_read_failed")}</p>;
-  if (!document) return <p role="status">{t("attachment_loading")}</p>;
+  if (!document) return <LoadingStatus title={t("attachment_loading")} />;
   return <>
     <div className="attachment-preview-scroll attachment-preview-pdf" tabIndex={0} aria-label={t("preview_attachment_label")}>
-      <canvas ref={canvas} role="img" aria-label={t("preview_pdf_page", index + 1, document.numPages)} />
+      {paintedIndex !== index && <LoadingStatus title={t("attachment_loading")} className="attachment-loading-overlay" />}
+      <canvas ref={canvas} style={{ visibility: paintedIndex === index ? "visible" : "hidden" }} role="img" aria-label={t("preview_pdf_page", index + 1, document.numPages)} />
     </div>
     <PreviewPager index={index} total={document.numPages} select={setIndex} t={t} />
   </>;

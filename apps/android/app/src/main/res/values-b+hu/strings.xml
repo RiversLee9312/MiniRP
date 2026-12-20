@@ -131,7 +131,6 @@
     <string name="reset">Visszaállítás</string>
     <string name="search_agent">Keresés</string>
     <string name="fetch_agent">Böngészési segédügynök</string>
-    <string name="title_model">Címek létrehozása</string>
     <string name="model_help_title">Mi ez?</string>
     <string name="model_help_intro">Kérdezzen a modellek beállításairól. Ez a beszélgetés ideiglenes.</string>
     <string name="model_help_no_model">A kérdezéshez válasszon alapértelmezett csevegőmodellt.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Előző ág</string>
     <string name="next_branch">Következő ág</string>
     <string name="branch_position">%1$d. ág, összesen %2$d</string>
+    <string name="branch_title">%1$s elágazása</string>
     <string name="branch_chat">Elágazás innen</string>
-    <string name="generate_title">Cím létrehozása</string>
     <string name="protocol">Protokoll</string>
     <string name="agent_models">Ügynökmodellek</string>
     <string name="available_models">Elérhető modellek</string>
@@ -277,6 +276,7 @@
     <string name="copilot_no_scene">Nincs kiválasztott csevegés</string>
     <string name="copilot_no_location">Nincs aktív helyszín</string>
     <string name="copilot_replying">A Copilot válaszol…</string>
+    <string name="ensemble_reading_animation">Olvasási animáció csoportos módban</string>
     <string name="room_reading_speed">Olvasási sebesség</string>
     <string name="room_reading_sample">Az állomás fényei pislákolnak, miközben csendben befut egy vonat.</string>
     <string name="copilot_selecting_chat">A Copilot csevegést választ…</string>

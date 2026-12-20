@@ -48,7 +48,7 @@ internal sealed class EngineCommand(JsonObject input)
         ("home" or "select_chat" or "start_chat" or "create_preset" or "open_preset" or "branch" or "archive_import" or
          "message" or "system_message" or "resume_run" or "select_ensemble_chat" or "open_ensemble_dm" or
          "show_copilot" or "copilot_input" or "copilot_history" or "answer_room_question" or "set_room_paused" or
-         "retry_room_network" or "retry_copilot_readiness" or "rename" or "set_chat_avatar" or "rename_ensemble_chat" or "generate_title" or
+         "retry_room_network" or "retry_copilot_readiness" or "rename" or "set_chat_avatar" or "rename_ensemble_chat" or
          "set_ensemble_presence" or "resume_preset_interview");
 
     internal bool ActivatesWebScope => Name is not ("home" or "select_chat" or "start_chat" or "create_preset" or "archive_import");

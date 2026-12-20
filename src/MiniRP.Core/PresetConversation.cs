@@ -106,7 +106,7 @@ internal sealed class PresetConversation(Workspace workspace)
     }
 
     public async Task<(string Id, string Name)> Fork(Workspace workspace, string blockId, bool reply, object traceGate, CancellationToken ct,
-        string? nameOverride = null, Action<string>? registerRetry = null)
+        string? nameOverride = null, Action<string>? registerRetry = null, HostPort? port = null)
     {
         string version;
         JsonArray prefix;
@@ -131,7 +131,7 @@ internal sealed class PresetConversation(Workspace workspace)
         if (config["appearance"] is JsonObject appearance) appearance.Remove("background_url");
 
         registerRetry?.Invoke(id);
-        await WorkspaceTransfer.PublishPresetFork(workspace, source, config, prefix, draft, ct);
+        await WorkspaceTransfer.PublishPresetFork(workspace, source, config, prefix, draft, ct, port);
         return (id, name);
     }
 

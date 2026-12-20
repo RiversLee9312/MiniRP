@@ -59,12 +59,16 @@ internal static partial class WebDesktop
             var locale = input.GetString("locale");
             if (locale.Length > 20 || locale.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))
                 throw new ArgumentException("Choose a display language.");
-            session.Settings.SavePreferences(new()
+            var preferences = new JsonObject
             {
                 ["locale"] = locale, ["theme"] = theme, ["thoughts"] = input.GetBoolean("thoughts"),
                 ["professionalMode"] = input.GetBoolean("professionalMode"),
                 ["readingSpeed"] = Math.Clamp(input.GetInt32("readingSpeed", 16), 4, 80)
-            });
+            };
+            if (input.ContainsKey("ensembleReadingAnimation"))
+                preferences["ensembleReadingAnimation"] = input.GetBoolean("ensembleReadingAnimation", true);
+            session.Settings.SavePreferences(preferences);
+            session.ApplyReadingSettings();
             await WriteJson(context, new() { ["ok"] = true });
         });
         app.MapPost("/api/preferences/copilot-minimize-hint", (HttpContext context) =>

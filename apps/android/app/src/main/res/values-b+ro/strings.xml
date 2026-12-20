@@ -131,7 +131,6 @@
     <string name="reset">Resetează</string>
     <string name="search_agent">Caută</string>
     <string name="fetch_agent">Subagent de navigare</string>
-    <string name="title_model">Generarea titlurilor</string>
     <string name="model_help_title">Ce este asta?</string>
     <string name="model_help_intro">Întreabă despre orice setare a modelelor. Această conversație este temporară.</string>
     <string name="model_help_no_model">Alege un model de chat implicit ca să pui întrebări.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Ramura anterioară</string>
     <string name="next_branch">Ramura următoare</string>
     <string name="branch_position">Ramura %1$d din %2$d</string>
+    <string name="branch_title">Ramură din %1$s</string>
     <string name="branch_chat">Ramifică de aici</string>
-    <string name="generate_title">Generează titlul</string>
     <string name="protocol">Protocol</string>
     <string name="agent_models">Modele agent</string>
     <string name="available_models">Modele disponibile</string>
@@ -279,6 +278,7 @@
     <string name="copilot_no_scene">Niciun chat selectat</string>
     <string name="copilot_no_location">Nicio locație activă</string>
     <string name="copilot_replying">Copilot răspunde…</string>
+    <string name="ensemble_reading_animation">Animație de citire în modul de grup</string>
     <string name="room_reading_speed">Viteză de citire</string>
     <string name="room_reading_sample">Luminile gării pâlpâie când un tren intră în liniște.</string>
     <string name="copilot_selecting_chat">Copilot alege o conversație…</string>

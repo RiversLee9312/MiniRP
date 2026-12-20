@@ -109,7 +109,7 @@ internal fun CopilotWindow(
                         Text(stringResource(R.string.copilot), style = MaterialTheme.typography.labelLarge)
                         AnimatedContent((info.showingWork || info.replying) && info.question == null && !info.waitingForHandoff,
                             label = "Copilot preview activity") { working ->
-                            if (working) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                            if (working) LoadingGlyph(Modifier.size(16.dp))
                         }
                     }
                     CopilotTextTransition(info.sceneName, label = "Copilot preview scene") { scene ->

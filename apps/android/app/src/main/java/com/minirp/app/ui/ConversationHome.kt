@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
@@ -20,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.minirp.app.R
 import kotlinx.coroutines.flow.first
@@ -36,7 +38,10 @@ internal fun HomeGreeting(
 ) {
     val hasPreset = presetName.isNotBlank()
     val recordLaunch = LocalHomePresetLaunch.current
-    var titleCoordinates by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    val recordAnchor = LocalHomePresetAnchor.current
+    val titleAlpha = LocalHomePresetTitleAlpha.current
+    val titleStyle = LocalHomePresetTitleStyle.current
+    var titleAnchor by remember { mutableStateOf<AppRoute.HomePreset?>(null) }
     var showHint by remember(presetName) { mutableStateOf(false) }
     var dismissed by remember(presetName) { mutableStateOf(false) }
     val seen by rememberUpdatedState(onHintSeen)
@@ -58,7 +63,7 @@ internal fun HomeGreeting(
                     if (hasPreset) R.string.welcome_to_preset else R.string.no_presets_yet
                 ),
                 contrast = contrast,
-                style = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center),
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal, textAlign = TextAlign.Center),
             )
             HomePresetHint(showHint && !dismissed) {
                 HomeWallpaperText(
@@ -67,6 +72,7 @@ internal fun HomeGreeting(
                     name = true,
                     modifier =
                         Modifier.semantics { heading() }
+                            .graphicsLayer { alpha = if (hasPreset) titleAlpha() else 1f }
                             .then(
                                 if (onPresetAction == null) Modifier
                                 else
@@ -79,27 +85,29 @@ internal fun HomeGreeting(
                                         ) {
                                             dismissed = true
                                             showHint = false
-                                            val coordinates = titleCoordinates?.takeIf { it.isAttached }
-                                            if (coordinates != null) {
-                                                val bounds = coordinates.boundsInRoot()
-                                                val root = coordinates.findRootCoordinates().size
-                                                if (hasPreset && !bounds.isEmpty && root.width > 0 && root.height > 0 &&
-                                                    recordLaunch(AppRoute.HomePreset(bounds.center.x / root.width, bounds.center.y / root.height,
-                                                        bounds.width / root.width, bounds.height / root.height))
-                                                ) return@clickable
-                                            }
+                                            if (hasPreset && titleAnchor?.let(recordLaunch) == true) return@clickable
                                             onHintSeen?.invoke()
                                             onPresetAction()
                                         }
                                         .heightIn(min = 48.dp)
                                         .wrapContentHeight(Alignment.CenterVertically)
-                                        .onGloballyPositioned { titleCoordinates = it }
+                                        .onGloballyPositioned { coordinates ->
+                                            val bounds = coordinates.boundsInRoot()
+                                            val root = coordinates.findRootCoordinates().size
+                                            if (!bounds.isEmpty && root.width > 0 && root.height > 0) {
+                                                val anchor = AppRoute.HomePreset(bounds.center.x / root.width, bounds.center.y / root.height,
+                                                    bounds.width / root.width, bounds.height / root.height)
+                                                titleAnchor = anchor
+                                                if (hasPreset) recordAnchor(anchor)
+                                            }
+                                        }
                             ),
                     style = MaterialTheme.typography.headlineMedium.copy(
                         textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    reportStyle = titleStyle.takeIf { hasPreset },
                 )
             }
         }

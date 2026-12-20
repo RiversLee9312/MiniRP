@@ -30,8 +30,13 @@ public sealed class CodeModeLibraryTests
                 const reader = api.Library.watch(url)[Symbol.asyncIterator]();
                 const change = reader.next();
                 {
-                    await using rollback = await api.Library.transform(url);
-                    await rollback.put("notes", {content:"discarded"}, "fixture");
+                    await using edit = await api.Library.transform(url);
+                    await edit.put("notes", {content:"automatically committed"}, "automatic");
+                }
+                {
+                    await using check = await api.Library.read(url);
+                    if ((await check.get("notes", "automatic")).content !== "automatically committed")
+                        throw new Error("Disposal did not commit the successful write.");
                 }
                 await using write = await api.Library.transform(url);
                 await write.put("notes", {content:"fixture memory"}, "fixture"); await write.finish();
@@ -283,7 +288,7 @@ public sealed class CodeModeLibraryTests
     }
 
     [TestMethod]
-    public async Task LibraryScopesRequireExplicitCommitAndReleaseUnfinishedEdits()
+    public async Task LibraryScopesCommitOnDisposalAndReleaseAbandonedEdits()
     {
         using var scripts = new PluginScripts();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -314,7 +319,7 @@ public sealed class CodeModeLibraryTests
             }
             {
                 await using edit = await api.Library.transform("fixture");
-                if ((await edit.get("notes", "root")).value !== "before") throw new Error("Unexpected commit");
+                if ((await edit.get("notes", "root")).value !== "discarded") throw new Error("Missing automatic commit");
                 await edit.put("notes", {value:"committed"}, "root");
                 await edit.finish();
                 await edit.finish();
@@ -324,23 +329,19 @@ public sealed class CodeModeLibraryTests
             return (await read.get("notes", "root")).value;
             """))!.GetValue<string>());
         Assert.AreEqual("committed", LibraryDb.ReadDocument("notes", image).GetString("value"));
-        Assert.AreEqual("queued", (await Execute("""
+        Assert.AreEqual("discarded", (await Execute("""
             const edit = await api.Library.transform("fixture");
             const write = edit.put("notes", {value:"queued"}, "root");
             await Promise.all([write, edit.finish()]);
             const discarded = await api.Library.transform("fixture");
             const pending = discarded.put("notes", {value:"discarded"}, "root");
             await Promise.all([pending, discarded[Symbol.asyncDispose]()]);
-            try {
-                await discarded.finish();
-                throw new Error("Discard reported a successful commit");
-            } catch (error) {
-                if (!error.message.includes("disposed")) throw error;
-            }
+            if (discarded.finish !== discarded[Symbol.asyncDispose]) throw new Error("Different terminal methods");
+            await discarded.finish();
             await using read = await api.Library.read("fixture");
             return (await read.get("notes", "root")).value;
             """))!.GetValue<string>());
-        Assert.AreEqual("queued", LibraryDb.ReadDocument("notes", image).GetString("value"));
+        Assert.AreEqual("discarded", LibraryDb.ReadDocument("notes", image).GetString("value"));
     }
 
     [TestMethod]
@@ -480,7 +481,7 @@ public sealed class CodeModeLibraryTests
     }
 
     [TestMethod]
-    public async Task GuestAbortBeforeFailureDoesNotCommit()
+    public async Task GuestExceptionAfterSuccessfulLibraryOperationCommitsOnScopeExit()
     {
         using var scripts = new PluginScripts();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -494,7 +495,7 @@ public sealed class CodeModeLibraryTests
             throw new Error("Fixture failure");
             """, new JsonObject(), async (_, name, args, _, ct) =>
                 await bridge.Call(name, args, ct), timeout.Token));
-        Assert.AreEqual("before", LibraryDb.ReadDocument("notes", image).GetString("value"));
+        Assert.AreEqual("after", LibraryDb.ReadDocument("notes", image).GetString("value"));
     }
 
     [TestMethod]

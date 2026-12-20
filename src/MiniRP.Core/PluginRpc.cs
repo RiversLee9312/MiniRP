@@ -43,10 +43,7 @@ internal static class PluginRpc
                     hook.GetString("signature").Length is 0 or > 4096 ||
                     !SkillNaming.Member(name) || methods.ContainsKey(name))
                     throw new InvalidDataException("Expected a readonly Hook event source.");
-                if (hook.ContainsKey("data"))
-                {
-                    Schema(hook.GetObject("data"), 0);
-                }
+                Schema(HookData(hook), 0);
             }
             foreach (var (name, method) in methods)
             {
@@ -65,6 +62,19 @@ internal static class PluginRpc
         PluginSkillExports.Validate(manifest);
     }
 
+    private static readonly Lazy<JsonObject> EventTypes = new(() => JsonValues.ParseObject(PluginRuntime.Resource("MiniRP.SkillEventTypes.json")));
+    internal static JsonObject AssetChangedEventSchema => EventTypes.Value.GetObject("AssetChangedEvent");
+
+    internal static JsonObject HookData(JsonObject hook)
+    {
+        if (hook["data"] is JsonObject data) return data;
+        // The prior compiler omitted the schema specifically for the SDK Asset
+        // change event. Resolve that signed legacy declaration to its contract.
+        if (!hook.ContainsKey("data") && string.Concat(hook.GetString("signature").Where(character => !char.IsWhiteSpace(character)))
+            .Contains("HookField<AssetChangedEvent>", StringComparison.Ordinal)) return AssetChangedEventSchema;
+        throw new InvalidDataException("A Hook needs a registered state schema.");
+    }
+
     internal static void ValidateAccess(JsonObject access)
     {
         if ((!access.ContainsKey("agents") && !access.ContainsKey("plugins")) ||
@@ -76,7 +86,9 @@ internal static class PluginRpc
             }))
             throw new InvalidDataException("Each Skill requires an explicit caller policy.");
         foreach (var role in access.GetArray("agents"))
-            if (!AgentTemplate.Roles.Contains(JsonValues.GetText(role)))
+            // Previously signed plugins may declare the retired title role. No
+            // live Agent uses it, so that historical grant cannot match a caller.
+            if (JsonValues.GetText(role) != "title" && !AgentTemplate.Roles.Contains(JsonValues.GetText(role)))
                 throw new InvalidDataException("Unsupported Agent role.");
         foreach (var plugin in access.GetArray("plugins"))
         {
@@ -119,6 +131,14 @@ internal static class PluginRpc
         }
         if (schema.ContainsKey("const") && (type is not ("string" or "number" or "boolean") ||
             !ToolArguments.Matches(schema["const"], type))) throw new InvalidDataException("Invalid RPC literal.");
+        if (schema.ContainsKey("enum"))
+        {
+            if (type is not ("string" or "number" or "boolean") || schema.Count != 2 ||
+                schema["enum"] is not JsonArray { Count: >= 2 and <= 32 } literals || literals.Any(value => !ToolArguments.Matches(value, type)) ||
+                literals.Select(JsonValues.Serialize).Distinct(StringComparer.Ordinal).Count() != literals.Count)
+                throw new InvalidDataException("Invalid RPC literal union.");
+            return;
+        }
         if (schema.GetString("format") is "blob" or "bytes" or "buffer")
         {
             if (type != "object" || schema.Count != 2) throw new InvalidDataException("Invalid RPC binary format.");

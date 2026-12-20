@@ -67,6 +67,8 @@ public sealed partial class AgentSession
                     var callIndex = index;
                     reply = await RunCode(enabled, call, id, index == calls.Count - 1,
                         () => roomPost(name, id, callIndex));
+                    if (ct.IsCancellationRequested) await run.ResetCodeVm();
+                    else await run.CommitCodeVm();
                 }
                 else if (name == CodeMode.Reset)
                 {
@@ -78,6 +80,7 @@ public sealed partial class AgentSession
                         var arguments = ToolDiagnostics.ReadArguments(call.GetObject("function").GetString("arguments"), allowNull: false);
                         ToolArguments.Validate(arguments, CodeMode.ResetDefinition().GetObject("function").GetObject("parameters"));
                         tools.Database.WriteInternal((CodeMode.SessionKey, null));
+                        await run.ResetCodeVm();
                         reply = """{"reset":true}""";
                         run.Finish(journal, AgentRun.TerminalStatus.Completed, reply);
                     }
@@ -124,17 +127,19 @@ public sealed partial class AgentSession
                 if (args["code"] is not JsonValue code || !code.TryGetValue<string>(out var source))
                     throw ToolArguments.Invalid("code", args.ContainsKey("code") ? "string" : null);
                 result = await CodeMode.Run(tools.Port, source, enabled.CodeSkills(), Call, lifetime.Token,
-                    enabled, tools.Database, () => failed = true, execution, libraries.Watch);
+                    enabled, tools.Database, () => failed = true, execution, libraries.Watch, run.CodeVm(tools.Port), deferVmCommit: true);
                 reply = await tools.FormatCodeResult(result, lifetime.Token);
             }
             catch (OperationCanceledException error)
             {
+                await run.ResetCodeVm();
                 run.Finish(journal, AgentRun.TerminalStatus.Cancelled, "Code Mode execution cancelled.");
                 if (toolLifetime.IsCancellationRequested) throw;
                 return JsonValues.Serialize(ToolDiagnostics.FromException(CodeMode.Name, null, error));
             }
             catch (Exception error)
             {
+                await run.ResetCodeVm();
                 failed = true;
                 result = ToolDiagnostics.FromException(CodeMode.Name, null, error);
                 reply = JsonValues.Serialize(result);
@@ -144,25 +149,29 @@ public sealed partial class AgentSession
 
             async Task<JsonNode?> Call(string skill, string name, JsonObject arguments, bool last, CancellationToken token)
             {
-                if (skill == "ContainerFS")
+                if (skill is "HostClient" or "ContainerFS")
                 {
+                    var binding = PluginRuntime.ResolveHostOperation(name);
+                    var owner = PluginRuntime.HostSkillSymbol(binding.Skill);
+                    enabled.RequireClientMember(owner, binding.Method);
                     GuestResourceUrls.ReadArguments(name, arguments);
                     // Trace public calls once. Stream chunks and codec operations are transport details.
                     if (!name.StartsWith("containerFS.", StringComparison.Ordinal))
                         return GuestResourceUrls.WriteResult(name, await Dispatch(false, () => files.Call(name, arguments, token)));
-                    var method = PluginRuntime.ResolveHostOperation(name).Method;
+                    var method = binding.Method;
                     return await Dispatch(false, async () =>
                     {
                         var call = new JsonObject { ["function"] = new JsonObject { ["arguments"] = JsonValues.Serialize(arguments) } };
                         var completed = await RunTool(enabled, call, method, WorkspaceIds.New(), false, null, token,
-                            "containerFS", id, ct => files.Call(name, arguments, ct));
+                            owner, id, ct => files.Call(name, arguments, ct));
                         return GuestResourceUrls.WriteResult(name, completed.Unwrap());
                     });
                 }
-                if (skill == "Storage" && name == "getContainer" && arguments.GetString("kind") is "session" or "workspace")
-                    return SkillUrlValue.Write(files.Root(arguments.GetString("kind")), "container");
                 if (skill == "Storage")
                 {
+                    enabled.RequireClientMember("Storage", name);
+                    if (name == "getContainer" && arguments.GetString("kind") is "session" or "workspace")
+                        return SkillUrlValue.Write(files.Root(arguments.GetString("kind")), "container");
                     if (name == "listLibraries") return await tools.ListLibraries(enabled, token);
                     if (name == "getLibrary")
                     {
@@ -181,7 +190,10 @@ public sealed partial class AgentSession
                 }
                 if (skill == "Library")
                 {
-                    if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
+                    var binding = PluginRuntime.ResolveHostOperation("library." + name);
+                    enabled.RequireClientMember(AgentLibrary.Name, binding.Method);
+                    if (name == "open" && arguments.GetString("scope") == "readwrite" || name == "begin" && arguments.GetString("mode") != "readonly")
+                        enabled.RequireClientMember(AgentLibrary.Name, "transform");
                     if (name == "embed") return await enabled.EmbedText(ct => files.ReadEmbeddingText(arguments, ct), token);
                     GuestResourceUrls.ReadArguments("library." + name, arguments);
                     AgentLibraryBridge.RequireGuestScope(name, arguments);
@@ -190,6 +202,7 @@ public sealed partial class AgentSession
                 }
                 if (skill == "Ripgrep" && name is "search" or "replace")
                 {
+                    enabled.RequireClientMember("Ripgrep", name);
                     GuestResourceUrls.ReadArguments("Ripgrep." + name, arguments);
                     var replace = name == "replace";
                     if (!replace)

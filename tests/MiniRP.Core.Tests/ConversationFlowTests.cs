@@ -112,7 +112,7 @@ public sealed class ConversationFlowTests
         Assert.IsFalse(branch.GetArray("blocks").Any(item => item.GetString("content") == "Continue the story"));
         Assert.IsTrue(branch.GetArray("blocks").Any(item => item.GetString("content") == "Shared preset edit"));
         Assert.IsFalse(branch.GetArray("blocks").Any(item => item.GetString("content") == "Update the world"));
-        Assert.AreEqual(0, engine.Workspace.State.GetArray("canon").Count);
+        Assert.IsFalse(new RoomFacts(engine.Workspace).Entries().Any());
         Assert.AreEqual("before", await Read(engine, "env", "fact"));
         Assert.AreEqual("before", await Read(engine, "search", "query"));
         Assert.AreEqual("same preset", await Read(engine, "preset", "shared"));
@@ -136,7 +136,7 @@ public sealed class ConversationFlowTests
         Assert.AreEqual("after", await Read(engine, "env", "fact"));
         Assert.AreEqual("after", await Read(engine, "search", "query"));
         StringAssert.Contains(ReadHistory(engine, "search"), "after checkpoint");
-        Assert.AreEqual("new fact", engine.Workspace.State.GetArray("canon").Single().GetString("body"));
+        Assert.AreEqual("new fact", new RoomFacts(engine.Workspace).Entries().Single().Body);
         Assert.AreEqual("same preset", await Read(engine, "preset", "shared"));
     }
 
@@ -165,7 +165,7 @@ public sealed class ConversationFlowTests
         Assert.IsNull(loaded["draft"]);
         Assert.IsFalse(events.Any(item => item.GetString("kind") is "http_request" or "generating"));
         Assert.AreNotEqual(original, engine.Workspace.ChatId);
-        Assert.AreEqual(0, engine.Workspace.State.GetArray("canon").Count);
+        Assert.IsFalse(new RoomFacts(engine.Workspace).Entries().Any());
         Assert.AreEqual("first", await Read(engine, "chat", "result"));
         var history = ReadHistory(engine, "chat");
         StringAssert.Contains(history, "**First result**");
@@ -192,14 +192,14 @@ public sealed class ConversationFlowTests
         Assert.AreEqual(preset, engine.Workspace.PresetId);
         Assert.AreEqual("env", edit.GetObject("draft").GetString("agent"));
         Assert.AreEqual("Add a fact", edit.GetObject("draft").GetString("text"));
-        Assert.AreEqual(0, engine.Workspace.State.GetArray("canon").Count);
+        Assert.IsFalse(new RoomFacts(engine.Workspace).Entries().Any());
         await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Leave the world alone" }, "No changes.");
         Assert.IsFalse(engine.Workspace.Chat.ContainsKey("draft"));
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = original });
         var after = (await Run(engine, new() { ["op"] = "branch", ["chat"] = original, ["agent"] = "env",
             ["block"] = reply, ["mode"] = "reply" })).Single(IsLoaded);
         Assert.IsNull(after["draft"]);
-        Assert.AreEqual("new fact", engine.Workspace.State.GetArray("canon").Single().GetString("body"));
+        Assert.AreEqual("new fact", new RoomFacts(engine.Workspace).Entries().Single().Body);
         StringAssert.Contains(ReadHistory(engine, "env"), "Fact added.");
     }
 
@@ -263,88 +263,168 @@ public sealed class ConversationFlowTests
     }
 
     [TestMethod]
-    public async Task EnvAgentCanNameTheCurrentRoomAndRespectsManualTitles()
+    public async Task FirstConversationUpdateLetsTheExistingEnvAgentNameTheRoomAndRespectsManualTitles()
     {
         await using var engine = new Engine(NewRoot());
         Configure(engine);
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
-        await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "ENV_SECRET" }, "World reply");
-        await Run(engine, new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "PRESET_SECRET" }, "Preset reply");
+        await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Earlier world context" }, "World reply");
+        await Run(engine, new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Private preset fixture" }, "Preset reply");
         Assert.AreEqual("", engine.Workspace.Chat.GetString("name"));
-        await Run(engine, new() { ["op"] = "message", ["text"] = "Chat subject" }, "Chat answer");
-        var requests = await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Name the room" }, "env_title", "Named it.");
+        var requests = await Run(engine, new() { ["op"] = "message", ["text"] = "Chat subject" }, "Chat answer", "env_title", "");
         var titleRequest = requests.Where(item => item.GetString("kind") == "http_request")
             .Select(item => JsonValues.ParseObject(item.GetString("body"))).First(body => body.GetString("model") == "env-fixture");
-        StringAssert.Contains(JsonValues.Serialize(titleRequest.GetArray("messages")), "Chat subject");
-        StringAssert.Contains(JsonValues.Serialize(titleRequest.GetArray("messages")), "Chat answer");
+        var transcript = JsonValues.Serialize(titleRequest.GetArray("messages"));
+        StringAssert.Contains(transcript, "Chat subject");
+        StringAssert.Contains(transcript, "Chat answer");
+        StringAssert.Contains(transcript, "Earlier world context");
+        Assert.DoesNotContain("Private preset fixture", transcript);
         Assert.IsTrue(ExtensionTestFixtures.HasSkillInBody(titleRequest, "WorldState"));
         Assert.AreEqual("A good title", engine.Workspace.Chat.GetString("name"));
+        Assert.AreEqual("generated", engine.Workspace.RoomInfo.GetString("title_source"));
+        var subsequent = await Run(engine, new() { ["op"] = "message", ["text"] = "More discussion" }, "Another reply");
+        Assert.AreEqual(1, subsequent.Count(item => item.GetString("kind") == "http_request"));
+        var room = engine.Workspace.ChatId;
+        await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId, ["id"] = room });
+        Assert.AreEqual("A good title", engine.Workspace.RoomInfo.GetString("name"));
         await Run(engine, new() { ["op"] = "rename", ["name"] = "Manual title" });
         await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Follow-up" }, "env_title", "Preserved the title.");
         Assert.AreEqual("Manual title", engine.Workspace.Chat.GetString("name"));
-        var generated = await Run(engine, new() { ["op"] = "generate_title" }, "requested_title", "Named it.");
-        var request = JsonValues.ParseObject(generated.First(item => item.GetString("kind") == "http_request").GetString("body"));
-        Assert.AreEqual("env-fixture", request.GetString("model"));
-        var transcript = JsonValues.Serialize(request.GetArray("messages"));
-        StringAssert.Contains(transcript, "Chat subject");
-        StringAssert.Contains(transcript, "Chat answer");
-        Assert.DoesNotContain("ENV_SECRET", transcript);
-        Assert.DoesNotContain("PRESET_SECRET", transcript);
-        StringAssert.Contains(transcript, "short words in space-separated languages");
-        Assert.IsTrue(ExtensionTestFixtures.HasSkillInBody(request, "WorldState"));
+        await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Please rename this room." }, "requested_title", "Named it.");
         Assert.AreEqual("New requested title", engine.Workspace.Chat.GetString("name"));
     }
 
     [TestMethod]
-    public async Task SwitchingChatCancelsAnUnansweredTitleRequest()
+    public async Task SwitchingChatCancelsAnUnansweredEnvironmentConversationUpdate()
     {
         await using var engine = new Engine(NewRoot());
         Configure(engine);
+        using var scripts = new MiniRP.Desktop.PluginScripts();
         var preset = engine.Workspace.PresetId;
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = preset });
-        await Run(engine, new() { ["op"] = "message", ["text"] = "Ferry crossing" }, "Chat answer");
         var first = engine.Workspace.ChatId;
+        engine.Dispatch(new() { ["op"] = "message", ["text"] = "Ferry crossing" });
+        var chatRequest = await ExtensionTestFixtures.NextModel(engine, scripts);
+        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = chatRequest.GetString("id"), ["done"] = true,
+            ["data"] = "data: {\"choices\":[{\"delta\":{\"content\":\"Chat answer\"}}]}\n\n" });
+        var environmentRequest = await ExtensionTestFixtures.NextModel(engine, scripts, includeBackground: _ => true);
+        Assert.AreEqual("env-fixture", JsonValues.ParseObject(environmentRequest.GetString("body")).GetString("model"));
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        async Task<string> WaitFor(string kind, string? id = null)
+        var cancelled = false;
+        var switched = false;
+        while (!cancelled || !switched)
         {
-            while (true)
+            foreach (var item in engine.Poll())
             {
-                foreach (var item in engine.Poll())
-                    if (item.GetString("kind") == kind && (id is null || item.GetString("id") == id))
-                        return item.GetString("id");
-                await Task.Delay(10, timeout.Token);
+                cancelled |= item.GetString("kind") == "cancel_io" && item.GetString("id") == environmentRequest.GetString("id");
+                switched |= item.GetString("kind") == "loaded" && item.GetObject("chat").GetString("id") != first;
             }
+            await Task.Delay(10, timeout.Token);
         }
-        engine.Dispatch(new() { ["op"] = "generate_title" });
-        var request = await WaitFor("http_request");
-        engine.Dispatch(new() { ["op"] = "cancel" });
-        await WaitFor("cancel_io", request);
-        engine.Dispatch(new() { ["op"] = "generate_title" });
-        await WaitFor("http_request");
-        await Run(engine, new() { ["op"] = "select_chat", ["preset"] = preset });
         Assert.AreNotEqual(first, engine.Workspace.ChatId);
         Assert.AreEqual("", engine.Workspace.Chat.GetString("name"));
     }
 
     [TestMethod]
-    public async Task ExplicitTitleModelUsesEnvAgentTitleToolsWithoutAWorldModel()
+    public async Task RetiredTitleModelCannotReplaceDisabledEnvironmentRouting()
+    {
+        await using var engine = new Engine(NewRoot());
+        engine.Dispatch(new() { ["op"] = "configure", ["provider"] = new JsonObject
+            { ["model"] = "chat-fixture", ["protocol"] = "openai", ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson() },
+            ["agents"] = new JsonObject { ["env"] = new JsonObject(), ["title"] = new JsonObject
+            { ["model"] = "retired-title-model", ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson() } } });
+        await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
+        var events = await Run(engine, new() { ["op"] = "message", ["text"] = "A private fixture message" }, "Chat answer");
+        Assert.AreEqual(1, events.Count(item => item.GetString("kind") == "http_request"));
+        Assert.AreEqual("", engine.Workspace.RoomInfo.GetString("name"));
+        using var db = MemoryDb.ReadOnly(SessionFiles.Conversation(engine.Workspace.ChatRoot, "env"));
+        Assert.IsFalse(SessionNotifications.Knows(db, SessionNotifications.ConversationStartedId(engine.Workspace.ChatId)));
+        Assert.AreEqual("", (await Page(engine, 0)).Single().GetString("name"));
+    }
+
+    [TestMethod]
+    public async Task UntitledBranchesAndRetriesDoNotUseTheInputAsARoomName()
+    {
+        await using var engine = new Engine(NewRoot());
+        Configure(engine, environment: false);
+        var preset = engine.Workspace.PresetId;
+        await Run(engine, new() { ["op"] = "select_chat", ["preset"] = preset });
+        var original = engine.Workspace.ChatId;
+        const string userText = "Private synthetic conversation material that must never become the stored or displayed title.";
+        var events = await Run(engine, new() { ["op"] = "message", ["text"] = userText }, "A fixture reply.");
+        var user = events.Single(item => item.GetString("kind") == "user").GetString("block");
+        var reply = events.Single(item => item.GetString("kind") == "reply_end").GetString("id");
+        Assert.AreEqual("", (await Page(engine, 0)).Single().GetString("name"));
+
+        foreach (var (mode, block) in new[] { ("edit", user), ("reply", reply), ("replay", user) })
+        {
+            if (engine.Workspace.ChatId != original)
+                await Run(engine, new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = original });
+            var branchEvents = await Run(engine, new() { ["op"] = "branch", ["chat"] = original, ["block"] = block, ["mode"] = mode },
+                mode == "replay" ? ["A retried fixture reply."] : []);
+            var loaded = branchEvents.Single(IsLoaded);
+            Assert.AreEqual("", loaded.GetObject("chat").GetString("name"), mode);
+            Assert.AreEqual(mode != "replay", loaded.GetObject("chat").GetBoolean("untitled_branch"), mode);
+            Assert.AreEqual("", engine.Workspace.RoomInfo.GetString("name"));
+            if (mode == "edit") Assert.AreEqual(userText, loaded.GetObject("draft").GetString("text"));
+            if (mode == "reply") Assert.AreEqual("", loaded.GetObject("draft").GetString("text"));
+        }
+        Assert.IsTrue((await Page(engine, 0)).All(item => item.GetString("name").Length == 0));
+    }
+
+    [TestMethod]
+    public async Task UnnamedEnvironmentUpdateCompletesOnceEvenWithoutATitle()
     {
         await using var engine = new Engine(NewRoot());
         Configure(engine);
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
-        await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Private world fixture" }, "World reply");
-        await Run(engine, new() { ["op"] = "message", ["text"] = "Ferry crossing" }, "Chat answer");
-        engine.Dispatch(new() { ["op"] = "configure", ["provider"] = new JsonObject(),
-            ["agents"] = new JsonObject { ["title"] = new JsonObject { ["model"] = "title-fixture",
-                ["protocol"] = "openai", ["url"] = WebUrl.Parse("https://fixture.invalid/v1")!.ToJson() } } });
-        var events = await Run(engine, new() { ["op"] = "generate_title" }, "river_title", "Named it.");
-        var body = JsonValues.ParseObject(events.First(item => item.GetString("kind") == "http_request").GetString("body"));
-        Assert.AreEqual("title-fixture", body.GetString("model"));
-        var messages = JsonValues.Serialize(body.GetArray("messages"));
-        StringAssert.Contains(messages, "Ferry crossing");
-        Assert.DoesNotContain("Private world fixture", messages);
-        Assert.IsTrue(ExtensionTestFixtures.HasSkillInBody(body, "WorldState"));
-        Assert.AreEqual("Crossing the river", engine.Workspace.Chat.GetString("name"));
+        await Run(engine, new() { ["op"] = "message", ["text"] = "A private fixture" }, "First answer", "quiet_env");
+        Assert.AreEqual("", engine.Workspace.RoomInfo.GetString("name"));
+        var events = await Run(engine, new() { ["op"] = "message", ["text"] = "More fixture material" }, "Second answer");
+        Assert.AreEqual(1, events.Count(item => item.GetString("kind") == "http_request"));
+        Assert.AreEqual("", engine.Workspace.RoomInfo.GetString("name"));
+    }
+
+    [TestMethod]
+    public async Task EnvironmentUpdateCannotReplaceAConcurrentManualName()
+    {
+        await using var engine = new Engine(NewRoot());
+        Configure(engine);
+        using var scripts = new MiniRP.Desktop.PluginScripts();
+        await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
+        engine.Dispatch(new() { ["op"] = "message", ["text"] = "Synthetic subject" });
+        ExtensionTestFixtures.Reply(engine, await ExtensionTestFixtures.NextModel(engine, scripts), "A fixture answer.");
+        var request = await ExtensionTestFixtures.NextModel(engine, scripts, includeBackground: _ => true);
+        Assert.IsTrue(ExtensionTestFixtures.HasSkill(request, "WorldState"));
+        await Run(engine, new() { ["op"] = "rename", ["name"] = "Manually chosen name" });
+        var body = JsonValues.ParseObject(request.GetString("body"));
+        var call = ExtensionTestFixtures.CodeCall("set_room_title", new JsonObject { ["title"] = "Automatic name", ["replace_manual"] = true }, body, "fixture-title");
+        var frame = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject { ["tool_calls"] = new JsonArray(call) } }) };
+        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["done"] = true,
+            ["data"] = "data: " + JsonValues.Serialize(frame) + "\n\n" });
+        ExtensionTestFixtures.Reply(engine, await ExtensionTestFixtures.NextModel(engine, scripts, includeBackground: _ => true), "");
+        await ExtensionTestFixtures.Until(engine, "completed", scripts, match: item => item.GetString("agent") == "env");
+        Assert.AreEqual("Manually chosen name", engine.Workspace.RoomInfo.GetString("name"));
+        Assert.AreEqual("manual", engine.Workspace.RoomInfo.GetString("title_source"));
+    }
+
+    [TestMethod]
+    public async Task FailedEnvironmentUpdateLeavesTheNameEmptyWithoutStartingAnotherModel()
+    {
+        await using var engine = new Engine(NewRoot());
+        Configure(engine);
+        using var scripts = new MiniRP.Desktop.PluginScripts();
+        await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
+        engine.Dispatch(new() { ["op"] = "message", ["text"] = "Private failure fixture" });
+        ExtensionTestFixtures.Reply(engine, await ExtensionTestFixtures.NextModel(engine, scripts), "A fixture answer.");
+        var request = await ExtensionTestFixtures.NextModel(engine, scripts, includeBackground: _ => true);
+        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["error"] = "Fixture EnvAgent is unavailable." });
+        await ExtensionTestFixtures.Until(engine, "error", scripts, match: item => item.GetString("agent") == "env");
+        Assert.AreEqual("", engine.Workspace.RoomInfo.GetString("name"));
+        var next = await Run(engine, new() { ["op"] = "message", ["text"] = "A later fixture" }, "Next answer");
+        Assert.AreEqual(1, next.Count(item => item.GetString("kind") == "http_request"));
+        Assert.AreEqual("", engine.Workspace.RoomInfo.GetString("name"));
     }
 
     [TestMethod]
@@ -521,21 +601,32 @@ public sealed class ConversationFlowTests
             ["input_modalities"] = new JsonArray("text"), ["reasoning_effort"] = "max"
         };
         engine.Dispatch(new() { ["op"] = "configure", ["provider"] = provider.DeepClone(),
-            ["agents"] = new JsonObject { ["preset"] = provider.DeepClone(), ["env"] = provider.DeepClone() } });
+            ["agents"] = new JsonObject { ["preset"] = provider.DeepClone(),
+                ["env"] = provider.DeepClone() } });
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
         var directory = Directory.CreateDirectory(Path.Combine(root, "attachments"));
         var id = WorkspaceIds.New();
         File.WriteAllBytes(Path.Combine(directory.FullName, id), [0xff, 0xd8, 0xff, 0xd9]);
         var events = await Run(engine, new() { ["op"] = "message", ["agent"] = agent, ["text"] = "Read this picture",
             ["attachments"] = new JsonArray(new JsonObject { ["id"] = id, ["name"] = "fixture.jpg", ["mime"] = "image/jpeg" }) },
-            "Picture referenced.");
-        var outbound = events.Single(item => item.GetString("kind") == "http_request" && SkillUrlValue.Read(item["url"], "web") == endpoint + "/responses");
+            agent == "chat" ? ["Picture referenced.", "quiet_env"] : ["Picture referenced."]);
+        var outbound = events.Single(item => item.GetString("kind") == "http_request" && SkillUrlValue.Read(item["url"], "web") == endpoint + "/responses" &&
+            !ExtensionTestFixtures.IsBackgroundEnvRequest(item));
         var body = JsonValues.ParseObject(outbound.GetString("body"));
         var user = body.GetArray("input").Last(item => item.GetString("role") == "user").GetString("content");
         StringAssert.Contains(user, "Read this picture");
         StringAssert.Contains(user, MessageAttachments.AssetPrefix + id);
         StringAssert.Contains(user, "fixture.jpg");
         Assert.IsFalse(outbound.GetString("body").Contains("data:image/", StringComparison.Ordinal));
+        if (agent == "chat")
+        {
+            var notification = events.Single(ExtensionTestFixtures.IsFirstConversationUpdate);
+            var environmentBody = notification.GetString("body");
+            StringAssert.Contains(environmentBody, "Read this picture");
+            Assert.IsFalse(environmentBody.Contains("data:image/", StringComparison.Ordinal));
+            Assert.IsFalse(environmentBody.Contains("\"input_image\"", StringComparison.Ordinal));
+            Assert.IsFalse(environmentBody.Contains(Convert.ToBase64String([0xff, 0xd8, 0xff, 0xd9]), StringComparison.Ordinal));
+        }
         Assert.IsTrue(events.Any(item => item.GetString("kind") == "completed" && item.GetString("text") == "Picture referenced."));
     }
 
@@ -739,12 +830,12 @@ public sealed class ConversationFlowTests
     }
 
     private static bool IsLoaded(JsonNode? item) => item.GetString("kind") == "loaded";
-    private static void Configure(Engine engine, string protocol = "openai")
+    private static void Configure(Engine engine, string protocol = "openai", bool environment = true)
     {
         static JsonObject Model(string name, string protocol) => new() { ["model"] = name, ["protocol"] = protocol, ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson() };
         engine.Dispatch(new() { ["op"] = "configure", ["provider"] = Model("chat-fixture", protocol), ["agents"] = new JsonObject
         {
-            ["env"] = Model("env-fixture", "openai"), ["search"] = Model("search-fixture", "openai")
+            ["env"] = environment ? Model("env-fixture", "openai") : new JsonObject(), ["search"] = Model("search-fixture", "openai")
         } });
     }
 
@@ -781,6 +872,11 @@ public sealed class ConversationFlowTests
             foreach (var item in engine.Poll().OfType<JsonObject>())
             {
                 if (scripts is not null && ExtensionTestFixtures.Script(engine.Port, scripts, item, timeout.Token)) continue;
+                if (kind != "http_request" && item.GetString("kind") == "http_request" && ExtensionTestFixtures.IsFirstConversationUpdate(item))
+                {
+                    ExtensionTestFixtures.Reply(engine, item, "");
+                    continue;
+                }
                 Assert.AreNotEqual("error", item.GetString("kind"), item.GetString("message"));
                 if (item.GetString("kind") == kind)
                 {
@@ -802,13 +898,23 @@ public sealed class ConversationFlowTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var events = new List<JsonObject>();
         var busyFinished = false;
-        var receivedTitle = false;
+        var expectsEnvironment = command.GetString("op") == "message" && command.GetString("agent", "chat") == "chat" &&
+            responses.Any(text => text is "env_title" or "quiet_env");
+        var environmentFinished = false;
+        var observedIncidentalEnvironment = false;
+        var hadPendingEnvironment = PendingConversationStart(engine);
         var response = 0;
         engine.Dispatch(command);
         do
         {
             foreach (var item in engine.Poll().OfType<JsonObject>())
             {
+                if (!expectsEnvironment && item.GetString("kind") == "http_request" && ExtensionTestFixtures.IsFirstConversationUpdate(item))
+                {
+                    observedIncidentalEnvironment = true;
+                    ExtensionTestFixtures.Reply(engine, item, "");
+                    continue;
+                }
                 events.Add(item);
                 var kind = item.GetString("kind");
                 Assert.AreNotEqual("error", kind, item.GetString("message"));
@@ -835,56 +941,44 @@ public sealed class ConversationFlowTests
                         "preset_default_room_name" => ("exec", PresetScript.Edit("doc.default_room_name = 'The orchard';").ToJsonString()),
                         "read_cache" => ("exec", new JsonObject { ["code"] = "await using d=await api.Library.read(await api.Storage.getLibrary('research')); return await d.count('queries');" }.ToJsonString()),
                         "env_title" => ("set_room_title", """{"title":"A good title"}"""),
-                        "requested_title" => ("exec", new JsonObject { ["code"] = """
-                            {
-                                for (const kind of ['knowledge','facts','research','catalog']) {
-                                    let denied = false;
-                                    try { await api.Storage.getLibrary(kind); } catch { denied = true; }
-                                    if (!denied) throw new Error('Unexpected library: ' + kind);
-                                }
-                                const url = await api.Storage.getLibrary('world');
-                                let denied = false;
-                                try {
-                                    await using db = await api.Library.transform(url);
-                                    const value = await db.get('world','root');
-                                    value.phase = 'Unexpected edit';
-                                    await db.put('world',value,'root');
-                                    await db.finish();
-                                } catch { denied = true; }
-                                if (!denied) throw new Error('Unexpected phase edit');
-                                await using db = await api.Library.transform(url);
-                                const value = await db.get('world','root');
-                                value.title = 'New requested title'; value.replace_manual = true;
-                                await db.put('world',value,'root'); await db.finish();
-                            }
-                            """ }.ToJsonString()),
-                        "river_title" => ("set_room_title", """{"title":"Crossing the river","replace_manual":true}"""),
+                        "requested_title" => ("set_room_title", """{"title":"New requested title","replace_manual":true}"""),
                         _ => ("", "")
                     };
                     response++;
                     var delta = tool.Item1.Length > 0
                         ? new JsonObject { ["tool_calls"] = new JsonArray(ExtensionTestFixtures.CodeCall(tool.Item1,
                             JsonValues.ParseObject(tool.Item2), body, $"tool-{response}")) }
-                        : new JsonObject { ["content"] = text };
+                        : new JsonObject { ["content"] = text == "quiet_env" ? "" : text };
                     if (text == "checkpoint_note") delta["content"] = "Checking the result.";
+                    var responseText = text == "quiet_env" ? "" : text;
                     var stream = body switch
                     {
                         _ when body.ContainsKey("input") => new JsonObject { ["type"] = "response.completed", ["response"] = new JsonObject
                         { ["status"] = "completed", ["output"] = new JsonArray(new JsonObject { ["type"] = "message", ["role"] = "assistant",
-                            ["content"] = new JsonArray(new JsonObject { ["type"] = "output_text", ["text"] = text }) }) } },
-                        _ when body.ContainsKey("contents") => new JsonObject { ["candidates"] = new JsonArray(new JsonObject { ["content"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = text }) } }) },
+                            ["content"] = new JsonArray(new JsonObject { ["type"] = "output_text", ["text"] = responseText }) }) } },
+                        _ when body.ContainsKey("contents") => new JsonObject { ["candidates"] = new JsonArray(new JsonObject { ["content"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = responseText }) } }) },
                         _ => new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) }
                     };
                     engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = item.GetString("id"), ["done"] = true, ["data"] = "data: " + JsonValues.Serialize(stream) + "\n\n" });
                 }
                 busyFinished |= kind == "busy" && !item.GetBoolean("value");
-                receivedTitle |= kind == "title";
+                environmentFinished |= kind == "completed" && item.GetString("agent") == "env";
             }
-            if (response == responses.Length && (command.GetString("op") == "generate_title" ? receivedTitle : busyFinished))
+            if (response == responses.Length && busyFinished && (!(expectsEnvironment || observedIncidentalEnvironment) || environmentFinished) &&
+                (hadPendingEnvironment || !PendingConversationStart(engine)))
             {
                 return events;
             }
             await Task.Delay(10, timeout.Token);
         } while (true);
+    }
+
+    private static bool PendingConversationStart(Engine engine)
+    {
+        if (engine.Workspace.ChatId.Length == 0) return false;
+        var path = SessionFiles.Conversation(engine.Workspace.ChatRoot, "env");
+        if (!File.Exists(path)) return false;
+        using var db = MemoryDb.ReadOnly(path);
+        return db.Get(SessionNotifications.NotificationPrefix + SessionNotifications.ConversationStartedId(engine.Workspace.ChatId)) is not null;
     }
 }

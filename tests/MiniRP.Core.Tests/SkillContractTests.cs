@@ -232,6 +232,8 @@ public sealed class SkillContractTests
                 info.hooks.changed.description !== "Report the last echo result." || info.hooks.changed.stateType.oneOf.length !== 2)
                 throw new Error("Missing generated contract metadata");
             const service = api.Actions.stub(info.service);
+            if (service !== api.Probe || service !== await api.Skills.open(summary.url) || service.changed !== api.Probe.changed)
+                throw new Error("Generated Skill paths returned different clients or Hook fields");
             const changed = service.changed.next();
             const result = await service.echo({text:"ready"});
             const event = await changed;
@@ -348,6 +350,34 @@ public sealed class SkillContractTests
         var collision = Sdk();
         collision["fake"] = new JsonObject { ["name"] = "Communications", ["visibility"] = "public" };
         Assert.ThrowsExactly<InvalidDataException>(() => PluginRuntime.BindHostContracts(collision));
+        var wrongType = Sdk();
+        wrongType.GetObject("curl").GetObject("methods").GetObject("run").GetObject("returns").GetObject("properties")["exitCode"] = new JsonObject { ["type"] = "string" };
+        Assert.ThrowsExactly<InvalidDataException>(() => PluginRuntime.BindHostContracts(wrongType));
+    }
+
+    [TestMethod]
+    public void GeneratedSdkMatchesTheRegisteredBuiltInCatalog()
+    {
+        var path = Path.Combine(TestWorkspace.Root, "sdk", "javascript", "index.d.ts");
+        var source = File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal);
+        var start = source.IndexOf("// <generated-skill-contracts>", StringComparison.Ordinal);
+        var end = source.IndexOf("// </generated-skill-contracts>", StringComparison.Ordinal);
+        Assert.IsTrue(start >= 0 && end > start);
+        Assert.AreEqual(source[start..(end + "// </generated-skill-contracts>".Length)].TrimEnd(), PluginRuntime.GenerateSkillSdk().TrimEnd(),
+            "Regenerate the SDK with npm run generate in sdk/javascript.");
+    }
+
+    [TestMethod]
+    public void LegacyAssetHookResolvesTheSameTypedStateContract()
+    {
+        var legacy = new JsonObject { ["signature"] = "readonly changed: HookField<AssetChangedEvent>" };
+        var schema = PluginRpc.HookData(legacy);
+        Assert.IsTrue(JsonNode.DeepEquals(PluginRpc.AssetChangedEventSchema, schema));
+        PluginRpc.Schema(schema, 0);
+        Assert.ThrowsExactly<InvalidDataException>(() => PluginRpc.HookData(new() { ["signature"] = "readonly changed: HookField<string>" }));
+        var reason = schema.GetObject("properties").GetObject("reason");
+        ToolArguments.ValidateResult(JsonValue.Create("write"), reason);
+        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.ValidateResult(JsonValue.Create("unexpected"), reason));
     }
 
     [TestMethod]

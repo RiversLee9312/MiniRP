@@ -9,6 +9,8 @@ public sealed partial class MemoryDb : IDisposable
     private nint _db;
     private readonly object _gate = new();
     private readonly bool _fts;
+    private Dictionary<string, nint>? prepared;
+    private bool sessionReaderHealthy = true;
     private const string EntrySchema = "entries(key TEXT PRIMARY KEY,content TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)";
     private const string HistoryMessages = "_history/messages/";
     private const string NoteWithContent = "substr(key,1,1)<>'_' AND length(trim(content,?))>0";
@@ -97,16 +99,22 @@ public sealed partial class MemoryDb : IDisposable
     {
         lock (_gate)
         {
-            var statement = Prepare(sql, values);
             try
             {
-                var result = Step(statement);
-                if (result is not (100 or 101))
+                if (ChangesSchema(sql))
                 {
-                    Check(result);
+                    InvalidateIdleSessionReaders();
+                    FinalizeCachedStatements();
                 }
+                var statement = Prepare(sql, values);
+                try
+                {
+                    var result = Step(statement);
+                    if (result is not (100 or 101)) Check(result);
+                }
+                finally { ReleaseStatement(sql, statement); }
             }
-            finally { FinalizeStatement(statement); }
+            catch { sessionReaderHealthy = false; throw; }
         }
     }
 
@@ -124,36 +132,35 @@ public sealed partial class MemoryDb : IDisposable
     {
         lock (_gate)
         {
-            ct.ThrowIfCancellationRequested();
-            var statement = Prepare(sql, values);
             try
             {
-                using var registration = InterruptOnCancel(ct);
                 ct.ThrowIfCancellationRequested();
-                var result = new List<Dictionary<string, string>>();
-                int step;
-                while ((step = Step(statement)) == 100)
+                var statement = Prepare(sql, values);
+                try
                 {
+                    using var registration = InterruptOnCancel(ct);
                     ct.ThrowIfCancellationRequested();
-                    var row = new Dictionary<string, string>(StringComparer.Ordinal);
-                    for (var i = 0; i < ColumnCount(statement); i++)
+                    var result = new List<Dictionary<string, string>>();
+                    int step;
+                    while ((step = Step(statement)) == 100)
                     {
-                        var text = ColumnText(statement, i);
-                        row[Marshal.PtrToStringUTF8(ColumnName(statement, i))!] =
-                            text == 0 ? "" : Marshal.PtrToStringUTF8(text, ColumnBytes(statement, i));
+                        ct.ThrowIfCancellationRequested();
+                        var row = new Dictionary<string, string>(StringComparer.Ordinal);
+                        for (var i = 0; i < ColumnCount(statement); i++)
+                        {
+                            var text = ColumnText(statement, i);
+                            row[Marshal.PtrToStringUTF8(ColumnName(statement, i))!] =
+                                text == 0 ? "" : Marshal.PtrToStringUTF8(text, ColumnBytes(statement, i));
+                        }
+                        result.Add(row);
                     }
-
-                    result.Add(row);
+                    ct.ThrowIfCancellationRequested();
+                    if (step != 101) Check(step);
+                    return result;
                 }
-                ct.ThrowIfCancellationRequested();
-                if (step != 101)
-                {
-                    Check(step);
-                }
-
-                return result;
+                finally { ReleaseStatement(sql, statement); }
             }
-            finally { FinalizeStatement(statement); }
+            catch { sessionReaderHealthy = false; throw; }
         }
     }
 
@@ -269,8 +276,13 @@ public sealed partial class MemoryDb : IDisposable
                         Execute("DELETE FROM entries WHERE key=?", key);
                         continue;
                     }
-                    var old = Query("SELECT revision FROM entries WHERE key=?", key).FirstOrDefault();
-                    Upsert(key, content, old is null ? 0 : int.Parse(old["revision"]));
+                    if (!_fts || !ShouldIndex(key))
+                        UpsertUnindexed(key, content);
+                    else
+                    {
+                        var old = Query("SELECT revision FROM entries WHERE key=?", key).FirstOrDefault();
+                        Upsert(key, content, old is null ? 0 : int.Parse(old["revision"]));
+                    }
                 }
                 var memoryRevision = entries.Any(entry => !entry.Key.StartsWith('_')) ? WorkspaceIds.New() : null;
                 if (memoryRevision is not null) AgentHookJournal.QueueSessionLibraryChanges(this, SessionLibraryView.Memory, memoryRevision);
@@ -320,6 +332,29 @@ public sealed partial class MemoryDb : IDisposable
         if (!_fts || !ShouldIndex(key)) return;
         if (current != 0) Execute("DELETE FROM entry_search WHERE key=?", key);
         Execute("INSERT INTO entry_search(key,content) VALUES(?,?)", key, content);
+    }
+
+    // Internal, unindexed entries do not expose a CAS revision or require an
+    // FTS update. Increment their revision in the existing durable transaction.
+    // Retain the previous Int32 revision domain, including its wraparound, and
+    // reject corrupt revisions instead of allowing SQLite's numeric coercion.
+    private const string UpsertUnindexedSql = """
+        INSERT INTO entries(key,content,revision,updated_at) VALUES(?,?,1,?)
+        ON CONFLICT(key) DO UPDATE SET content=excluded.content,
+            revision=CASE WHEN entries.revision=2147483647 THEN -2147483648 ELSE entries.revision+1 END,
+            updated_at=excluded.updated_at
+        WHERE typeof(entries.revision)='integer' AND entries.revision BETWEEN -2147483648 AND 2147483647
+        """;
+
+    private void UpsertUnindexed(string key, string content)
+    {
+        Execute(UpsertUnindexedSql, key, content, DateTimeOffset.UtcNow.ToString("O"));
+        if (Changes(_db) == 1) return;
+        // Only the failure path reads the value to preserve the existing
+        // conversion error for malformed or out-of-range revision data.
+        if (Query("SELECT revision FROM entries WHERE key=?", key).FirstOrDefault() is { } old)
+            _ = int.Parse(old["revision"]);
+        throw new InvalidDataException("Invalid memory entry revision.");
     }
 
     private static bool ShouldIndex(string key) => key.StartsWith(HistoryMessages, StringComparison.Ordinal) ||
@@ -378,7 +413,9 @@ public sealed partial class MemoryDb : IDisposable
     }
     private nint Prepare(string sql, object?[] args)
     {
-        Check(PrepareStatement(_db, sql, -1, out var statement, 0));
+        ObjectDisposedException.ThrowIf(_db == 0, this);
+        if (prepared is null || !prepared.Remove(sql, out var statement))
+            Check(PrepareStatement(_db, sql, -1, out statement, 0));
         try
         {
             for (var i = 0; i < args.Length; i++)
@@ -389,13 +426,59 @@ public sealed partial class MemoryDb : IDisposable
                     int value => BindInt64(statement, i + 1, value),
                     long value => BindInt64(statement, i + 1, value),
                     null => BindNull(statement, i + 1),
-                    _ => BindText(statement, i + 1, args[i]!.ToString()!, Encoding.UTF8.GetByteCount(args[i]!.ToString()!), -1)
+                    string text => BindTextValue(statement, i + 1, text),
+                    _ => BindTextValue(statement, i + 1, args[i]!.ToString()!)
                 });
             }
 
             return statement;
         }
         catch { FinalizeStatement(statement); throw; }
+    }
+
+    private static int BindTextValue(nint statement, int index, string value) =>
+        BindText(statement, index, value, Encoding.UTF8.GetByteCount(value), -1);
+
+    // Only fixed, frequently executed SQL is retained on the owning connection.
+    // Checkout removes the statement from the cache, so even a reentrant host
+    // operation never steps the same statement concurrently.
+    private static bool CacheStatement(string sql) => sql is
+        "BEGIN" or "BEGIN IMMEDIATE" or "COMMIT" or "ROLLBACK" or
+        "SELECT 1 FROM entries LIMIT 1" or
+        "SELECT content FROM entries WHERE key=?" or
+        "SELECT revision FROM entries WHERE key=?" or
+        "SELECT content,revision FROM entries WHERE key=?" or
+        "SELECT content, revision FROM entries WHERE key=?" or
+        "DELETE FROM entries WHERE key=?" or
+        "DELETE FROM entry_search WHERE key=?" or
+        "INSERT INTO entry_search(key,content) VALUES(?,?)" or
+        "INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET content=excluded.content,revision=excluded.revision,updated_at=excluded.updated_at" or
+        UpsertUnindexedSql;
+
+    private void ReleaseStatement(string sql, nint statement)
+    {
+        if (_db == 0 || !CacheStatement(sql) || ResetStatement(statement) != 0 ||
+            ClearBindings(statement) != 0 || !(prepared ??= new(StringComparer.Ordinal)).TryAdd(sql, statement))
+            FinalizeStatement(statement);
+    }
+
+    private void FinalizeCachedStatements()
+    {
+        if (prepared is null) return;
+        foreach (var statement in prepared.Values) FinalizeStatement(statement);
+        prepared.Clear();
+    }
+
+    private static bool ChangesSchema(string sql)
+    {
+        var command = sql.AsSpan().TrimStart();
+        return command.StartsWith("CREATE ", StringComparison.OrdinalIgnoreCase) ||
+            command.StartsWith("ALTER ", StringComparison.OrdinalIgnoreCase) ||
+            command.StartsWith("DROP ", StringComparison.OrdinalIgnoreCase) ||
+            command.StartsWith("ATTACH ", StringComparison.OrdinalIgnoreCase) ||
+            command.StartsWith("DETACH ", StringComparison.OrdinalIgnoreCase) ||
+            command.StartsWith("VACUUM", StringComparison.OrdinalIgnoreCase) ||
+            command.StartsWith("PRAGMA ", StringComparison.OrdinalIgnoreCase);
     }
     private void Check(int result)
     {
@@ -410,6 +493,8 @@ public sealed partial class MemoryDb : IDisposable
         {
             if (_db != 0)
             {
+                DisposeSessionReaders();
+                FinalizeCachedStatements();
                 Close(_db);
                 _db = 0;
             }
@@ -423,6 +508,9 @@ public sealed partial class MemoryDb : IDisposable
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_interrupt")] private static partial void Interrupt(nint db);
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_step")] private static partial int Step(nint statement);
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_finalize")] private static partial int FinalizeStatement(nint statement);
+    [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_reset")] private static partial int ResetStatement(nint statement);
+    [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_clear_bindings")] private static partial int ClearBindings(nint statement);
+    [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_changes")] private static partial int Changes(nint db);
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_bind_text", StringMarshalling = StringMarshalling.Utf8)] private static partial int BindText(nint statement, int index, string text, int length, nint destructor);
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_bind_int64")] private static partial int BindInt64(nint statement, int index, long value);
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_bind_null")] private static partial int BindNull(nint statement, int index);

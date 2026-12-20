@@ -1,3 +1,4 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useEffect, useState } from "react";
 import { Transcript } from "./Conversation.jsx";
 import { interfaceMessage } from "./interfaceMessages.js";
@@ -26,8 +27,8 @@ function OpeningStatus({ t }) {
     const timer = setTimeout(() => setVisible(true), 120);
     return () => clearTimeout(timer);
   }, []);
-  return visible && <div className="agent-session-opening" role="status">
-    <span aria-hidden="true" /><span aria-hidden="true" /><p>{t("agent_session_loading")}</p>
+  return visible && <div className="agent-session-opening">
+    <LoadingStatus title={t("agent_session_loading")} />
   </div>;
 }
 

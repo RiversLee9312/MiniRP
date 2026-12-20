@@ -23,6 +23,11 @@ internal static partial class RoomLibrary
     internal static LibraryChangeFeed ReadChanges(string roomRoot, RoomLibraryView view)
     {
         if (view == RoomLibraryView.Chats) throw new ArgumentException("A chats observation requires an authorized scope.", nameof(view));
+        if (view == RoomLibraryView.Facts && File.Exists(RoomFacts.Location(roomRoot)))
+        {
+            using var facts = new LibraryDb(RoomFacts.Location(roomRoot), false);
+            return facts.ReadObservation() ?? throw new InvalidDataException("Missing facts Library observation journal.");
+        }
         using var db = new LibraryDb(roomRoot + ".library", false);
         Begin(db);
         return ReadChanges(db, view);
@@ -70,7 +75,7 @@ internal static partial class RoomLibrary
 
     // Keep observation revisions in the same transaction as the room head.
     // The portable room document and its branches do not copy this journal.
-    private static RoomLibraryView[] CommitChanges(LibraryDb db, JsonObject before, JsonObject after, string revision)
+    private static RoomLibraryView[] CommitChanges(LibraryDb db, JsonObject before, JsonObject after, string revision, bool persistentFacts)
     {
         if (db.Get("head", "changeEpoch") is null)
         {
@@ -81,6 +86,7 @@ internal static partial class RoomLibrary
         var changed = new List<RoomLibraryView>(ObservedViews.Length);
         foreach (var view in ObservedViews)
         {
+            if (view == RoomLibraryView.Facts && persistentFacts) continue;
             if (!Changed(view, before, after)) continue;
             var feed = ReadChanges(db, view);
             db.Put("head", ViewName(view) + "Changes", feed.Append(revision));

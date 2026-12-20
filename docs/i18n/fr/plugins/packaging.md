@@ -12,6 +12,8 @@
 
 Exécutez les commandes à la racine du projet. Utilisez un certificat local pour le développement ou votre certificat PKCS#12 pour la publication. Pour partager des Assets `protected`, définissez le même groupId dans les manifestes et signez avec le même certificat. Sauvegardez le certificat et la clé privée : la mise à jour exige le même certificat.
 
+Sur macOS ARM64, l’outil de création de paquets charge les fichiers PFX en mémoire. Utilisez un PFX contenant uniquement la clé privée de signature prévue. La chaîne de certificats complète peut être conservée. L’outil refuse les identités de signature multiples pour éviter l’utilisation du mauvais certificat lors d’une mise à jour.
+
 1. Définissez `MINIRP_SIGNING_PASSWORD` dans le terminal courant ; l’outil de signature lit le mot de passe dans l’environnement. Gardez les clés hors du répertoire du paquet. Le `.gitignore` du dépôt ignore `.keys/` et `.pfx`.
 2. Préparez le répertoire et générez le certificat avec sa clé privée. Exemple PowerShell :
 
@@ -52,7 +54,7 @@ Le paramètre facultatif `handler` d’un appel de débogage est une HookURL d�
 
 Le débogage ordinaire d’un brouillon fournit `preset` et le `session` de l’appel courant. Il donne accès aux réglages et bases isolés ainsi qu’aux ressources et Actions du projet. Pour une carte utilisant l’état `chat` ou `room`, utilisez un seul appel `api.OpenUI.preview` avec `handler` pour initialiser les données avant le rendu. Les fonctionnalités nécessitant le réseau réel, le sélecteur de fichiers, un modèle, le Harness ou une autre extension se vérifient après installation depuis leur point d’entrée réel.
 
-Si la capture réussit, `api.OpenUI.preview` peut renvoyer l’`assetUrl` du PNG. Lisez le fichier avec `api.Assets.open` et fermez-le ensuite.
+Si la capture réussit, `api.OpenUI.preview` peut renvoyer l’`assetUrl` du PNG. Lisez le fichier avec `api.Assets.openRead` et fermez-le ensuite.
 
 Si une portée de base est indisponible, l’accusé mentionne la portée demandée et celle fournie par l’événement. Testez les Actions exigeant `chat` ou `room` depuis un point d’entrée offrant ce contexte. L’aperçu de carte permet d’initialiser des données de chat isolées.
 
@@ -76,6 +78,6 @@ La session de PluginAgent fournit les compétences d’extension intégrées. Co
 
 ### Diagnostic manuel
 
-Commencez par détecter les erreurs de manifeste et de signature avec l’outil d’empaquetage, puis vérifiez séparément installation, Hooks, lecture et annulation. Pour les ressources volumineuses, préférez `api.Assets.open`, traitez par blocs et annulez le lecteur en quittant. Conservez les données entre appels ou processus avec `api.Library` et les caches reconstructibles dans des variables de module. Pour le partage entre deux extensions, testez même certificat, certificats différents et Asset privé.
+Commencez par détecter les erreurs de manifeste et de signature avec l’outil d’empaquetage, puis vérifiez séparément installation, Hooks, lecture et annulation. Pour les ressources volumineuses, préférez `api.Assets.openRead`, traitez par blocs et annulez le lecteur en quittant. Conservez les données entre appels ou processus avec `api.Library` et les caches reconstructibles dans des variables de module. Pour le partage entre deux extensions, testez même certificat, certificats différents et Asset privé.
 
 L’hôte signale les échecs par `plugin_error`, avec l’identifiant court de l’extension et le message d’erreur. Traitez explicitement les rejets de Promise des API hôte dans les rappels. Un Hook et la génération de ressources d’une même extension peuvent s’entrelacer. Tenez compte de l’ordre entre les `await` lors des mises à jour d’état partagé. Pour les mises à niveau et les reproductions, notez la version d’API du SDK, le nom du paquet, l’empreinte du certificat et les Hook URL concernées.

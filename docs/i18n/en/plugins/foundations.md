@@ -167,7 +167,7 @@ await using doc = await api.Library.read(skill.documentation)
 return await doc.get("methods", "report")
 ```
 
-Use `await using` for a Library scope. Call `api.Library.read(url)` to read or `api.Library.transform(url)` to edit. Call `await db.finish()` to commit a successful edit. Leaving an unfinished edit scope rolls it back. Get the URL from `api.Storage.getLibrary(kind, scope)` or a documentation reference. The host rechecks access on use.
+Use `await using` for a Library scope. Call `api.Library.read(url)` to read or `api.Library.transform(url)` to edit. Leaving the scope calls `finish()` automatically and commits successful edits. A failed Library operation rolls back the transaction. Get the URL from `api.Storage.getLibrary(kind, scope)` or a documentation reference. The host rechecks access on use.
 
 See the [built-in Skill index](host-skills.md), [Files and Libraries](library.md), and [Packaging and signature verification](packaging.md).
 

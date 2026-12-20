@@ -59,6 +59,8 @@ return text.split("\n").filter(line => line.startsWith("## "))
 
 全文検索は `api.Ripgrep.search({asset:url, pattern:"term", stores:["topics"]})` に URL を渡します。`string`、`blob`、`asset`、`path` から一つだけ指定し、検索式は `pattern` に書きます。
 
+テキスト、Markdown、ログ、生の JSON の AssetURL を受け取ったら、最初に `api.Ripgrep.search({asset:url,pattern:keyword,limit:5,before:2,after:2})` で関連する語句を探します。必要に応じて周辺の文脈を広げ、マッチをページングします。全体の読み取り、コピー、ストリーム変換には `Assets.openRead` と `Assets.openWrite` を使います。両環境は Web Streams、TextEncoderStream、TextDecoderStream と Deno の toText、toJson、toArrayBuffer、TextLineStream に対応します。
+
 ## 検索結果をターン間で保持する
 
 検索または取得のコンテキストで、許可された調査用 Library を開きます。`queries` のキーは元の検索語です。`pages` のキーはページの完全なアドレスを表す WebURL オブジェクトです。`await cache.get("pages", pageUrl)` で検索できます。依頼されたキーへの書き込みで提出対象を選択します。確定済みのキャッシュは応答に失敗しても保持されます。`ref` はターンごとに取得し直します。

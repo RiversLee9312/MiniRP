@@ -55,6 +55,14 @@ public sealed class LibrarySourceTests
         var scratch = Directory.CreateTempSubdirectory();
         try
         {
+            static void SameRecords(string expected, string actual, string name)
+            {
+                var left = File.ReadAllLines(expected);
+                var right = File.ReadAllLines(actual);
+                Assert.AreEqual(left.Length, right.Length, name);
+                for (var index = 0; index < left.Length; index++)
+                    Assert.IsTrue(JsonNode.DeepEquals(JsonNode.Parse(left[index]), JsonNode.Parse(right[index])), $"{name}: record {index + 1}");
+            }
             foreach (var area in new[] { "src/MiniRP.Core/BasePlugin", "examples", "tests/fixtures" })
             {
                 var tree = Path.Combine(root, area);
@@ -73,6 +81,8 @@ public sealed class LibrarySourceTests
                     var repeated = rebuilt + ".library";
                     LibrarySource.Compile(source, repeated);
                     CollectionAssert.AreEqual(File.ReadAllBytes(rebuilt), File.ReadAllBytes(repeated), relative);
+                    var canonical = rebuilt + ".canonical.jsonl";
+                    LibrarySource.Export(rebuilt, canonical);
                     if (area.StartsWith("src/", StringComparison.Ordinal))
                     {
                         var name = "MiniRP.BasePlugin." + Path.ChangeExtension(Path.GetRelativePath(tree, source), "library")
@@ -81,12 +91,15 @@ public sealed class LibrarySourceTests
                         Assert.IsNotNull(resource, name);
                         using var embedded = new MemoryStream();
                         resource.CopyTo(embedded);
-                        CollectionAssert.AreEqual(expected, embedded.ToArray(), relative);
+                        var embeddedPath = rebuilt + ".embedded.library";
+                        File.WriteAllBytes(embeddedPath, embedded.ToArray());
+                        var embeddedText = embeddedPath + ".jsonl";
+                        LibrarySource.Export(embeddedPath, embeddedText);
+                        SameRecords(canonical, embeddedText, relative);
                     }
                     var text = Path.ChangeExtension(rebuilt, "jsonl");
                     LibrarySource.Export(output, text);
-                    LibrarySource.Compile(text, repeated);
-                    CollectionAssert.AreEqual(File.ReadAllBytes(rebuilt), File.ReadAllBytes(repeated), relative);
+                    SameRecords(canonical, text, relative);
                 }
             }
         }

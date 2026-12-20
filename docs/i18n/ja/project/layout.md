@@ -21,6 +21,8 @@
 | `eng` | NativeAOT、デスクトップ、Android のビルド入口。 |
 | `assets/branding` | ブランド画像とアイコンの出典。 |
 
+組み込み Skill 契約を変更したメンテナーは、リポジトリのルートで `npm run generate --prefix sdk/javascript` を実行します。TypeScript から宿主と Agent のクライアント契約を生成し、C# の登録カタログから SDK のネイティブおよび組み込みサービス宣言を更新します。`npm run check --prefix sdk/javascript` と Core の回帰テストで生成物を検証します。
+
 エージェントは HarnessCore のセッションとツール実行機構を共有する。UI は C ABI で JSON コマンドとイベントを送受信し、大容量リソースは専用のバイト転送経路を使う。プラグイン宣言はコアが解析し、Android とデスクトップは V8 とプラットフォーム I/O を提供する。
 
 Android では ViewModel が UI 状態を保持し、Compose がライフサイクルに合わせて購読する。メッセージと Markdown ブロックの安定キーで一覧を位置付け、ドロワーは Paging 3 で SQLite から分割取得する。Navigation Compose は型付きルートを使い、戻るジェスチャーは AndroidX と Material 3 が扱う。

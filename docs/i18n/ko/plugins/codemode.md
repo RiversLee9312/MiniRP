@@ -59,6 +59,8 @@ return text.split("\n").filter(line => line.startsWith("## "))
 
 텍스트 검색은 `api.Ripgrep.search({asset:url, pattern:"term", stores:["topics"]})`에 URL을 넘깁니다. `string`, `blob`, `asset`, `path` 중 하나만 선택하고 검색 표현식은 `pattern`에 넣습니다.
 
+텍스트, Markdown, 로그 또는 원시 JSON의 AssetURL을 받으면 먼저 `api.Ripgrep.search({asset:url,pattern:keyword,limit:5,before:2,after:2})`로 관련 단어를 검색합니다. 필요한 경우 문맥을 확장하거나 일치 결과를 페이지 단위로 가져옵니다. 전체 읽기, 복사 또는 스트리밍 변환에는 `Assets.openRead`와 `Assets.openWrite`를 사용합니다. 두 환경 모두 Web Streams, TextEncoderStream, TextDecoderStream 및 Deno의 toText, toJson, toArrayBuffer, TextLineStream을 지원합니다.
+
 ## 검색 결과를 턴 사이에 유지하기
 
 검색이나 페이지 가져오기 컨텍스트에서 허용된 조사 Library를 엽니다. `queries` 키는 원래 검색어 텍스트입니다. `pages` 키는 페이지 전체 주소를 나타내는 WebURL 객체입니다. `await cache.get("pages", pageUrl)`로 조회합니다. 요청된 키에 쓰면 제출할 결과가 선택됩니다. 확정한 캐시 편집은 응답에 실패해도 유지됩니다. `ref`는 매 턴 새로 조회하세요.

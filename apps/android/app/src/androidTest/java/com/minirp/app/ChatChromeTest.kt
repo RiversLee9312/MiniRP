@@ -14,8 +14,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,6 +28,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -39,6 +44,7 @@ import com.minirp.app.ui.RoomLoading
 import com.minirp.app.ui.RoomLoadingScreen
 import com.minirp.app.ui.ToolbarAction
 import com.minirp.app.ui.ToolbarActions
+import java.text.NumberFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -105,6 +111,10 @@ class ChatChromeTest {
         menu.assertDoesNotExist()
         compose.onNodeWithText(label(R.string.new_chat)).assertDoesNotExist()
         greeting.assertIsDisplayed()
+        val greetingLayouts = mutableListOf<TextLayoutResult>()
+        greeting.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(greetingLayouts) }
+        assertEquals(FontWeight.Normal, greetingLayouts.single().layoutInput.style.fontWeight)
+        assertEquals(16.sp, greetingLayouts.single().layoutInput.style.fontSize)
         assertEllipsized(preset)
         compose.runOnIdle { state.value = state.value.copy(chatId = "fixture", chatName = title) }
         greeting.assertDoesNotExist()
@@ -205,17 +215,33 @@ class ChatChromeTest {
     @Test
     fun roomPreparationUsesConfirmedProgressAndWholeCaptionsWithAnimationsDisabled() {
         val caption = "The next shift checks the gate."
+        val loading = mutableStateOf(RoomLoading("fixture", ready = 1, total = 2, progress = 0.65f, messages = listOf(caption)))
+        val percent = NumberFormat.getPercentInstance(compose.activity.resources.configuration.locales[0]).format(0.65f)
         motionScale.scaleFactor = 0f
         compose.setContent {
             MaterialExpressiveTheme {
-                RoomLoadingScreen(RoomLoading("fixture", ready = 1, total = 2, progress = 0.65f, messages = listOf(caption))) {}
+                RoomLoadingScreen(loading.value) {}
             }
         }
         compose.onNodeWithContentDescription(caption).assertIsDisplayed()
+        compose.onNodeWithText(percent).assertDoesNotExist()
+        compose.onNodeWithTag("room-loading-track", useUnmergedTree = true)
+            .assertWidthIsEqualTo(96.dp).assertHeightIsEqualTo(96.dp)
+        val titleBounds = compose.onNodeWithText(compose.activity.getString(R.string.opening_room)).fetchSemanticsNode().boundsInRoot
+        val captionBounds = compose.onNodeWithContentDescription(caption).fetchSemanticsNode().boundsInRoot
+        val actionBounds = compose.onNodeWithText(compose.activity.getString(R.string.stop)).fetchSemanticsNode().boundsInRoot
+        assertEquals(titleBounds.center.x, actionBounds.center.x, 2f)
+        assertEquals(with(compose.density) { 8.dp.toPx() }, captionBounds.top - titleBounds.bottom, 2f)
+        assertTrue(actionBounds.height >= with(compose.density) { 48.dp.toPx() } - 1f)
+        assertTrue(actionBounds.width >= with(compose.density) { 112.dp.toPx() } - 1f)
         assertEquals(null, hiddenCaptionStart(caption))
         compose.mainClock.advanceTimeBy(5_000)
         assertRoomProgressForTalkBack(0.65f)
         assertEquals(0.65f, displayedRoomProgress(), 0.0001f)
+        compose.runOnIdle { loading.value = loading.value.copy(messages = emptyList()) }
+        compose.onNodeWithContentDescription(caption).assertDoesNotExist()
+        compose.onNodeWithText(percent).assertIsDisplayed()
+        assertRoomProgressForTalkBack(0.65f)
     }
 
     private fun assertRoomProgressForTalkBack(progress: Float) {

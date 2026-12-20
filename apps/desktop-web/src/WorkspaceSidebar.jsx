@@ -1,8 +1,10 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useScrollPagination } from "./useScrollPagination.js";
 import { ActionMenu } from "./ActionMenu.jsx";
 import { send } from "./api.js";
 import { ArchiveImport } from "./ArchiveImport.jsx";
+import { roomDisplayTitle } from "./workspaceRoom.js";
 import { DisclosureChevron, Icon, IconButton } from "./ui.jsx";
 
 function PresetLabel({ name, suffix }) {
@@ -130,12 +132,11 @@ export function Sidebar({ workspace, t, visible, compact, close, select, createP
           <Icon name="search" />
           <input placeholder={t("search_chats")} aria-label={t("search_chats")} type="search" maxLength={256} value={filter} onChange={(event) => setFilter(event.target.value)} />
         </div>
-        {query && !currentMatches && <p role="status">{t("running")}</p>}
+        {query && !currentMatches && <LoadingStatus title={t("running")} compact />}
         {currentMatches?.failed && <p role="alert">{t("chat_search_failed")}</p>}
         <nav className="room-list" aria-label={t("conversations")} ref={content}>
           {rooms.slice(0, limit).map((item) => {
-            const name = item.name || t(item.ensemble ? "new_room" : "new_chat");
-            const title = item.untitled_branch ? t("branch_title", name) : name;
+            const title = roomDisplayTitle(item.name, item.ensemble, item.untitled_branch, t);
             return <div key={item.id} className="room-row" data-current={item.id === workspace.chat}>
               <button className="room-select" type="button" title={title}
                 aria-current={item.id === workspace.chat ? "page" : undefined} disabled={busy} onClick={() => roomOp(item)}>

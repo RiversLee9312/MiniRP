@@ -59,6 +59,8 @@ Lies bei unbekanntem Thema zuerst das kurze Inhaltsverzeichnis. `await manual.ge
 
 Für eine Volltextsuche übergib die URL an `api.Ripgrep.search({asset:url, pattern:"term", stores:["topics"]})`. Wähle genau eines von `string`, `blob`, `asset` oder `path`. `pattern` enthält den Suchausdruck.
 
+Bei einer AssetURL für Text, Markdown, Protokolle oder rohes JSON suche zuerst mit `api.Ripgrep.search({asset:url,pattern:keyword,limit:5,before:2,after:2})` nach relevanten Begriffen. Erweitere bei Bedarf den Kontext oder blättere durch Treffer. Für vollständiges Lesen, Kopieren oder Streaming-Transformationen verwende `Assets.openRead` und `Assets.openWrite`. Beide Umgebungen unterstützen Web Streams, TextEncoderStream, TextDecoderStream sowie die Deno-Helfer toText, toJson, toArrayBuffer und TextLineStream.
+
 ## Recherche über mehrere Runden behalten
 
 Öffne die berechtigte Recherche-Library während einer Suche oder eines Seitenabrufs. Der Schlüssel in `queries` ist der ursprüngliche Suchtext. Der Schlüssel in `pages` ist ein WebURL-Objekt für die vollständige Seitenadresse. Lies sie mit `await cache.get("pages", pageUrl)`. Das Schreiben in den angeforderten Schlüssel wählt das einzureichende Ergebnis aus. Bestätigte Cache-Änderungen bleiben bei fehlgeschlagener Antwort bestehen. Ermittle `ref` in jeder Runde neu.

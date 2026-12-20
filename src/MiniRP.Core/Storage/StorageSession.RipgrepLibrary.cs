@@ -69,7 +69,13 @@ internal sealed partial class StorageSession
                             if (keyPath.Length > 0) LibraryDb.RequireInlineKey(record, keyPath, key);
                             if (mount is not null && !mount.Keys.Contains(JsonValues.GetText(key)))
                                 throw new UnauthorizedAccessException("This state key is read-only.");
-                            validate?.Invoke("put", new() { ["store"] = store, ["key"] = key.DeepClone(), ["value"] = record?.DeepClone() });
+                            if (validate is not null)
+                            {
+                                var update = new JsonObject { ["store"] = store, ["key"] = key.DeepClone(), ["value"] = record?.DeepClone() };
+                                validate("put", update);
+                                record = update["value"];
+                                if (keyPath.Length > 0) LibraryDb.RequireInlineKey(record, keyPath, key);
+                            }
                             db.Put(store, keyPath.Length == 0 ? key : null, record);
                         }
                         options["afterKey"] = key.DeepClone();

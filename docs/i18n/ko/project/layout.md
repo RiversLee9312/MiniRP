@@ -21,6 +21,8 @@
 | `eng` | NativeAOT, 데스크톱, Android 빌드 진입점. |
 | `assets/branding` | 브랜드 이미지와 아이콘 출처. |
 
+유지보수 담당자가 내장 Skill 계약을 수정하면 저장소 루트에서 `npm run generate --prefix sdk/javascript`를 실행합니다. TypeScript에서 호스트 및 Agent 클라이언트 계약을 생성하고 C# 등록 카탈로그에서 SDK의 네이티브 및 내장 서비스 선언을 갱신합니다. `npm run check --prefix sdk/javascript`와 Core 회귀 테스트로 생성 파일을 검증합니다.
+
 에이전트는 HarnessCore의 세션 및 도구 런타임을 공유한다. UI는 C ABI로 JSON 명령과 이벤트를 교환하고 대용량 리소스는 별도 바이트 채널로 전달한다. 코어가 플러그인 선언을 해석하며 Android와 데스크톱은 V8과 플랫폼 I/O를 제공한다.
 
 Android는 ViewModel이 UI 상태를 보유하고 Compose가 수명 주기에 맞춰 구독한다. 메시지와 Markdown 블록의 안정 키로 목록 위치를 잡고 서랍은 Paging 3로 SQLite에서 나눠 읽는다. Navigation Compose의 타입 경로와 AndroidX 및 Material 3의 뒤로 가기 제스처를 사용한다.

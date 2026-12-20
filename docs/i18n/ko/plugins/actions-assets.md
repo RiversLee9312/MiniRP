@@ -135,10 +135,11 @@ globalThis.handlers = {
 | API | 인수 및 결과 |
 | --- | --- |
 | `api.Assets.url(id)` | 자기 패키지 리소스의 URL을 동기 생성합니다. ID 구문이 잘못되면 예외를 던집니다. |
-| `api.Assets.open(url, options?)` | `{mimeType, length, body}`를 반환합니다. 길이를 모르면 `null` 이고 `body`는 WHATWG 읽기 가능 바이트 스트림입니다. 기본 reader, BYOB reader, 비동기 반복, 취소를 지원하며 소비·해제·취소는 호출자가 담당합니다. |
+| `api.Assets.openRead(url, options?)` | `{name, mimeType, length, body, close}`를 반환합니다. 길이를 모르면 `null` 이고 `body`는 WHATWG 읽기 가능 바이트 스트림입니다. 기본 reader, BYOB reader, 비동기 반복, 취소를 지원하며 소비·해제·취소는 호출자가 담당합니다. |
+| `api.Assets.openWrite(url)` | 표준 `WritableStream<Uint8Array>`를 반환합니다. 닫으면 원자적 교체를 확정하고 중단하면 변경을 취소합니다. writer, pipeTo, await using을 지원합니다. |
 | `api.Assets.read(url, options?)` | `{mimeType, bytes:Uint8Array}`를 반환합니다. 작은 리소스용으로 최대 8 MiB를 읽습니다. 더 큰 리소스는 `open`를 사용하세요. |
 
-에이전트는 허가된 Asset URL을 스킬 도구에 전달할 수 있습니다. 이때 `api.Assets.open`와 `api.Assets.read`는 이번 호출 인수에 전달된 워크스페이스 첨부와 다른 도구의 리소스도 열 수 있습니다. 호스트가 열 때 원래 권한을 다시 확인합니다. 전달 방식은 [스킬 문서](skills-settings.md)를 참고하세요.
+에이전트는 허가된 Asset URL을 스킬 도구에 전달할 수 있습니다. 이때 `api.Assets.openRead`와 `api.Assets.read`는 이번 호출 인수에 전달된 워크스페이스 첨부와 다른 도구의 리소스도 열 수 있습니다. 호스트가 열 때 원래 권한을 다시 확인합니다. 전달 방식은 [스킬 문서](skills-settings.md)를 참고하세요.
 
 Markdown 답변에 허가된 Asset 링크를 넣으면 누를 때 시스템 저장 창이 열립니다. OpenUI의 `Link`도 같은 방식으로 다운로드를 지원하고 `Image`는 PNG, JPEG, GIF, WebP, AVIF 등의 래스터 이미지를 로드합니다. 읽기 범위는 해당 답변 또는 카드로 제한됩니다. 세션에서 만든 파일과 공유한 파일 버전은 Room 또는 저장 파일과 함께 내보냅니다.
 
@@ -221,7 +222,7 @@ return await installBackgroundFile({type:"asset", href:"REPLACE_WITH_ATTACHMENT_
 | `api.Curl.run` | `http` | 요청마다 선언된 HTTP(S) 출처 하나만 허용됩니다. 자동 리디렉션, 프록시 및 로컬 경로를 사용할 수 없습니다. 인증 정보는 Secrets를 사용하세요. |
 | `api.Picker.media` | `picker` | `{type?}`. 타입은 `image`, `video` 또는 `both`입니다. Android는 시스템 Photo Picker를 사용합니다. |
 | `api.Picker.file` | `picker` | `{mimeTypes?}`. 구체적인 MIME 또는 와일드카드 타입을 지원합니다. Android는 시스템 문서 선택기, 데스크톱 대화형 모드는 파일 선택기를 사용합니다. |
-| `api.Attachments.open` | 현재 호출의 파일 권한 | `{id}` → `api.Assets.open`와 같은 스트림 구조. 사용자 선택 또는 첨부 처리 이벤트가 허가한 파일만 열 수 있습니다. MIME 메타데이터는 Picker나 첨부 이벤트가 제공한 타입을 따릅니다. |
+| `api.Attachments.open` | 현재 호출의 파일 권한 | `{id}` → `api.Assets.openRead`와 같은 스트림 구조. 사용자 선택 또는 첨부 처리 이벤트가 허가한 파일만 열 수 있습니다. MIME 메타데이터는 Picker나 첨부 이벤트가 제공한 타입을 따릅니다. |
 
 Picker는 `{files:[{id,name,mime}]}`를 반환하고 사용자가 취소하면 `files`가 비어 있습니다. 파일 ID는 호스트 참조이며 해당 권한을 받은 호출에서만 열 수 있습니다.
 

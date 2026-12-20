@@ -65,30 +65,57 @@ internal sealed class DesktopBackend : IAsyncDisposable
     public IAsyncEnumerable<JsonObject[]> Listen(CancellationToken cancellation)
     {
         // Start polling once WebSession has installed its platform callbacks.
-        pump = Task.Run(Pump);
+        pump = core.SupportsEventWait
+            ? Task.Factory.StartNew(Pump, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
+            : Task.Run(PumpLegacy);
         return events.Reader.ReadAllAsync(cancellation);
     }
 
-    private async Task Pump()
+    private void Pump()
+    {
+        // Only this dedicated thread may block inside the native wait. Cancellation
+        // latches the native stop signal and joins the reader before Destroy.
+        using var registration = shutdown.Token.Register(core.StopWaitingForEvents);
+        try
+        {
+            while (!shutdown.IsCancellationRequested && core.WaitForEvents())
+            {
+                Publish(Poll()).AsTask().GetAwaiter().GetResult();
+            }
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }
+        catch (Exception error) { events.Writer.TryComplete(error); throw; }
+        finally { events.Writer.TryComplete(); }
+    }
+
+    private async Task PumpLegacy()
     {
         try
         {
             while (!shutdown.IsCancellationRequested)
             {
-                Poll();
+                await Publish(Poll());
                 await Task.Delay(24, shutdown.Token);
             }
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }
+        catch (Exception error) { events.Writer.TryComplete(error); throw; }
+        finally { events.Writer.TryComplete(); }
     }
 
-    private void Poll()
+    private JsonObject[] Poll()
     {
         var output = new List<JsonObject>();
-        foreach (var item in core.Poll().OfType<JsonObject>())
+        var started = LabTrace.Begin();
+        var batch = core.Poll();
+        if (batch.Count > 0) LabTrace.Record("desktop.poll", started, batch.Count);
+        foreach (var item in batch.OfType<JsonObject>())
             if (!platform.Handle(item) && !CompleteQuery(item)) output.Add(item);
-        if (output.Count > 0 && !events.Writer.TryWrite(output.ToArray())) events.Writer.TryComplete();
+        return output.ToArray();
     }
+
+    private ValueTask Publish(JsonObject[] output) =>
+        output.Length == 0 ? ValueTask.CompletedTask : events.Writer.WriteAsync(output, shutdown.Token);
 
     private bool CompleteQuery(JsonObject item)
     {

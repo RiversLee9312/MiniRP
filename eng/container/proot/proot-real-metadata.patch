@@ -1,0 +1,22 @@
+--- a/src/extension/fake_id0/fake_id0.c
++++ b/src/extension/fake_id0/fake_id0.c
+@@ -1181,7 +1181,8 @@
+ 	case PR_fchmodat2:
+ #endif
+ 	case PR_fchownat: 
+-		return handle_perm_err_exit_end(tracee, config, false);
++		/* MiniRP persists real inode metadata. Keep kernel errors. */
++		return 0;
+ 
+ #ifdef USERLAND
+ 	case PR_chmod:
+@@ -1202,7 +1203,8 @@
+ 		 * ACL, if any, didn't change the mode then.  */
+ 		(void) handle_acl_exit_end(tracee, config);
+ #endif
+-		return handle_perm_err_exit_end(tracee, config, true);
++		/* A rejected xattr must remain rejected on the persistent workspace. */
++		return 0;
+ 
+ 	case PR_socket: 
+ 		return handle_socket_exit_end(tracee, config);

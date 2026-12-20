@@ -202,14 +202,16 @@ private fun UnsupportedPreview(openExternal: () -> Unit) {
 @kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PreviewMessage(label: Int, loading: Boolean = false) {
-    if (loading && !showPreviewProgress()) return
+    if (loading) {
+        if (showPreviewProgress()) LoadingStatus(stringResource(label), Modifier.padding(20.dp))
+        return
+    }
     Column(
         Modifier.fillMaxWidth().wrapContentHeight().verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (loading) LoadingIndicator()
-        else Symbol("info", size = 32)
+        Symbol("info", size = 32)
         Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -249,7 +251,9 @@ private fun ImagePreview(file: AttachmentFile) {
 private fun MediaPreview(file: AttachmentFile) {
     val context = LocalContext.current
     val audioOnly = file.mime.startsWith("audio/")
-    var failed by remember { mutableStateOf(false) }
+    var failed by remember(file.uri) { mutableStateOf(false) }
+    var prepared by remember(file.uri) { mutableStateOf(false) }
+    var buffering by remember(file.uri) { mutableStateOf(false) }
     val player = remember(file.uri) {
         // Some hardware codecs advertise support but reject small video frames at configuration.
         ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
@@ -260,6 +264,13 @@ private fun MediaPreview(file: AttachmentFile) {
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) { failed = true }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) prepared = true
+                buffering = playbackState == Player.STATE_BUFFERING && player.playWhenReady
+            }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                buffering = player.playbackState == Player.STATE_BUFFERING && playWhenReady
+            }
         }
         player.addListener(listener)
         player.setMediaItem(MediaItem.fromUri(file.uri))
@@ -271,16 +282,27 @@ private fun MediaPreview(file: AttachmentFile) {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
     if (failed) PreviewMessage(R.string.attachment_read_failed)
-    else if (audioOnly) AttachmentAudioControls(player)
-    else AndroidView(
-        factory = { (LayoutInflater.from(it).inflate(R.layout.attachment_video_player, null) as PlayerView).apply {
-            this.player = player
-            setShowPreviousButton(false)
-            setShowNextButton(false)
-        } },
-        modifier = Modifier.fillMaxSize().testTag("attachment-video"),
-        onRelease = { it.player = null },
-    )
+    else if (!prepared) PreviewMessage(R.string.attachment_loading, loading = true)
+    else if (audioOnly) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (buffering && showPreviewProgress())
+            LoadingStatus(stringResource(R.string.attachment_loading), Modifier.padding(12.dp), compact = true)
+        AttachmentAudioControls(player)
+    } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { (LayoutInflater.from(it).inflate(R.layout.attachment_video_player, null) as PlayerView).apply {
+                this.player = player
+                setShowPreviousButton(false)
+                setShowNextButton(false)
+            } },
+            modifier = Modifier.fillMaxSize().testTag("attachment-video"),
+            onRelease = { it.player = null },
+        )
+        if (buffering && showPreviewProgress()) {
+            Surface(Modifier.padding(16.dp).widthIn(max = 240.dp), shape = MaterialTheme.shapes.large) {
+                LoadingStatus(stringResource(R.string.attachment_loading), Modifier.padding(16.dp), compact = true)
+            }
+        }
+    }
 }
 
 private data class PreviewText(val text: String, val truncated: Boolean)
@@ -420,6 +442,10 @@ private fun PdfPreviewLayout(page: PreviewPage, ready: Boolean, onPage: (Int) ->
 @Composable
 private fun PdfPageViewport(page: PreviewPage, ready: Boolean, modifier: Modifier, vertical: Boolean = false) {
     Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        if (!ready) {
+            if (showPreviewProgress()) LoadingStatus(stringResource(R.string.attachment_loading), Modifier.padding(16.dp), compact = true)
+            return@Box
+        }
         val motion = MaterialTheme.motionScheme
         val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
         AnimatedContent(page, transitionSpec = {
@@ -436,8 +462,6 @@ private fun PdfPageViewport(page: PreviewPage, ready: Boolean, modifier: Modifie
             Image(painter, stringResource(R.string.preview_pdf_page, displayed.index + 1, displayed.pageCount),
                 Modifier.fillMaxSize().zoomable(zoom), contentScale = ContentScale.Inside)
         }
-        if (!ready && showPreviewProgress())
-            LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
     }
 }
 

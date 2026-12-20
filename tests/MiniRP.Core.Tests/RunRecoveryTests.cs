@@ -558,11 +558,32 @@ public sealed class RunRecoveryTests
                     """{"role":"assistant","content":"Stored answer"}"""));
             }
             engine.Dispatch(new() { ["op"] = "message", ["chat"] = chat, ["text"] = "Next question" });
-            var request = await Wait(engine, "http_request", timeout.Token);
+            var notices = 0;
+            async Task<JsonObject> WaitForChat(Func<JsonObject, bool> match)
+            {
+                while (true)
+                {
+                    JsonObject? found = null;
+                    foreach (var item in engine.Poll().OfType<JsonObject>())
+                    {
+                        if (item.GetString("kind") == "http_request" && ExtensionTestFixtures.IsFirstConversationUpdate(item))
+                        {
+                            notices++;
+                            ExtensionTestFixtures.Reply(engine, item, "");
+                        }
+                        else if (match(item)) found = item;
+                    }
+                    if (found is not null) return found;
+                    await Task.Delay(5, timeout.Token);
+                }
+            }
+            var request = await WaitForChat(item => item.GetString("kind") == "http_request");
             var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
             Assert.AreEqual(1, messages.Count(item => item.GetString("content") == "Next question"));
             Reply(engine, request, new() { ["content"] = "Next answer" }, done: true);
-            await Wait(engine, "completed", timeout.Token);
+            await WaitForChat(item => item.GetString("kind") == "completed" && item.GetString("agent") == "chat" && item.GetString("text") == "Next answer");
+            if (notices == 0) await WaitForChat(item => item.GetString("kind") == "completed" && item.GetString("agent") == "env");
+            Assert.AreEqual(1, notices, "The recovered original reply can notify the normal EnvAgent once.");
             var blocks = engine.Workspace.Chat.GetArray("blocks");
             Assert.AreEqual(1, blocks.Count(block => block.GetString("content") == "Original question"));
             Assert.AreEqual(1, blocks.Count(block => block.GetString("content") == "Next question"));

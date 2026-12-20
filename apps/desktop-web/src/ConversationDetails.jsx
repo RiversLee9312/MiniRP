@@ -1,7 +1,8 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { createContext, useContext, useEffect, useState } from "react";
 import { request } from "./api.js";
 import { detailsPath, formatDetails } from "./conversation-details.js";
-import { IconButton, LinearProgress, Modal, Surface } from "./ui.jsx";
+import { IconButton, Modal, Surface } from "./ui.jsx";
 import "./conversation-details.css";
 
 // A single dialog sits above the transcript, including when the transcript is
@@ -98,6 +99,6 @@ function ConversationDetails({ target, setProfessionalMode, t, locale, close }) 
     {failed ? <div className="usage-error" role="alert">
       <p>{t("details_load_failed")}</p>
       <button type="button" className="text-button" onClick={() => retry(attempt + 1)}>{t("retry")}</button>
-    </div> : data ? <DetailsContent {...{ target, data, t, locale }} /> : <LinearProgress label={title} />}
+    </div> : data ? <DetailsContent {...{ target, data, t, locale }} /> : <LoadingStatus title={t("running")} />}
   </Modal>;
 }

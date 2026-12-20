@@ -2,8 +2,8 @@
 {"store":"documentation","options":{},"indexes":{}}
 {"key":"root","value":{}}
 {"path":["name"],"value":"Library"}
-{"path":["description"],"value":"Discover authorized Libraries with Storage.listLibraries. Use await using with Library.read for queries or Library.transform for edits. Commit a successful edit explicitly with finish()."}
-{"path":["instructions"],"value":"Use api.Storage.listLibraries() to find resources, allowed modes and query scopes. Pass the AssetURL from getLibrary or a Skill documentation reference to read or transform. Always prefer await using (Explicit Resource Management): the host manages connections and read/write locks. Await finish() to commit a successful edit. Disposal rolls back unfinished edits and releases readers. Keep persistent locators across executions and acquire a fresh scope for each execution. Manual topics use text keys at topics/<key>, with text and assetUrl (AssetURL). The table of contents at index/root lists key, title, sections and assetUrl. The authorized catalog Library has an entries store keyed by AssetURL objects; records contain assetUrl and library (both AssetURL), title, description and writable."}
+{"path":["description"],"value":"Discover authorized Libraries with Storage.listLibraries. Use await using with Library.read for queries or Library.transform for edits. Successful edits commit when the scope finishes."}
+{"path":["instructions"],"value":"Use api.Storage.listLibraries() to find resources, allowed modes and query scopes. Pass the AssetURL from getLibrary or a Skill documentation reference to read or transform. Always prefer await using (Explicit Resource Management): the host manages connections and read/write locks. Automatic disposal calls finish() to commit successful edits and release resources. A failed Library operation rolls back the transaction. Keep persistent locators across executions and acquire a fresh scope for each execution. Manual topics use text keys at topics/<key>, with text and assetUrl (AssetURL). The table of contents at index/root lists key, title, sections and assetUrl. The authorized catalog Library has an entries store keyed by AssetURL objects; records contain assetUrl and library (both AssetURL), title, description and writable."}
 {"store":"methods","options":{},"indexes":{}}
 {"key":"embed","value":{}}
 {"path":["name"],"value":"embed"}
@@ -19,7 +19,7 @@
 {"path":["name"],"value":"transform"}
 {"path":["description"],"value":"Read and edit permitted records as one unit of work."}
 {"path":["signature"],"value":"transform(url: AssetURL): Promise<LibraryModification>"}
-{"path":["usage"],"value":"Use await using and read records the same way as in a read scope. Update with put(store,value,key), add, delete or clear when the provider permits it. Await finish() to commit all changes. Disposal rolls back an unfinished edit. Use upgrade(version) when the provider permits schema changes.\n\n```js\nawait using edit = await api.Library.transform(await api.Storage.getLibrary(\"memory\"));\nawait edit.put(\"notes\", {content: \"The harbor opens at dawn.\"}, \"harbor-hours\");\nawait edit.finish();\n```"}
+{"path":["usage"],"value":"Use await using and read records the same way as in a read scope. Update with put(store,value,key), add, delete or clear when the provider permits it. Successful edits commit when await using leaves scope or finish() is called. A failed Library operation rolls back the transaction. Use upgrade(version) when the provider permits schema changes.\n\n```js\nawait using edit = await api.Library.transform(await api.Storage.getLibrary(\"memory\"));\nawait edit.put(\"notes\", {content: \"The harbor opens at dawn.\"}, \"harbor-hours\");\nawait edit.finish();\n```"}
 {"key":"watch","value":{}}
 {"path":["name"],"value":"watch"}
 {"path":["description"],"value":"Collect committed changes from an observable Library."}

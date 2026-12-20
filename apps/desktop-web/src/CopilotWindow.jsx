@@ -1,8 +1,10 @@
+import { LoadingStatus, LoadingIndicator } from "./LoadingStatus.jsx";
 import { useFloatingButton } from "./useFloatingButton.js";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { DisclosureChevron, Icon, IconButton, Modal, Slider, useScrollEdgeFade } from "./ui.jsx";
 import { RetryBranches } from "./RetryBranches.jsx";
 import { MessageBlock, TraceGroup, useRevealedText } from "./Conversation.jsx";
+import { ReadingAnimationSince } from "./MessageBlock.jsx";
 import { DetailsButton } from "./ConversationDetails.jsx";
 import { groupTraceRows } from "./trace-groups.js";
 import { send } from "./api.js";
@@ -14,8 +16,9 @@ const showingWork = info => info.working && (!info.awaiting_status || replying(i
 export function CopilotPanel({ info, answer, disabled, t }) {
   const question = info.question;
   const pending = replying(info) && !info.response_acknowledged;
+  const since = useContext(ReadingAnimationSince);
   const visible = useRevealedText(question || pending ? "" : info.status || "", info.status_reveal_ms, info.statusStarted);
-  const animating = !matchMedia("(prefers-reduced-motion: reduce)").matches &&
+  const animating = since !== null && info.statusStarted >= since && !matchMedia("(prefers-reduced-motion: reduce)").matches &&
     info.statusStarted + info.status_reveal_ms > performance.now();
   const revealed = visible ?? (animating ? "" : info.status);
   const prompt = useRevealedText(question?.question, question?.reveal_ms, question?.reveal_started) ?? question?.question;
@@ -27,7 +30,7 @@ export function CopilotPanel({ info, answer, disabled, t }) {
         {question.options.map((option, index) => <CopilotOption key={index} option={option}
           started={question.reveal_started} disabled={disabled} choose={() => answer(index)} />)}
       </div>
-    </CopilotExpandedPanel> : pending ? <div className="copilot-response-placeholder" aria-hidden="true" /> :
+    </CopilotExpandedPanel> : pending ? <LoadingStatus title={t("copilot_replying")} compact className="copilot-response-placeholder" /> :
       info.status ? <CopilotExpandedPanel key={info.status_id || info.status} title={t("copilot_response")}
         summary={revealed} t={t}>
         <p className="copilot-full-reply" dir="auto">{revealed}</p>
@@ -76,7 +79,7 @@ export function CopilotActivity({ info, t }) {
     replying(info) ? "copilot_replying" : showingWork(info) ? "running" : "copilot_idle";
   return <div className={activity === "copilot_replying" ? "copilot-activity copilot-status-pending" : "copilot-activity"} role="status">
     <span key={activity} data-busy={["running", "copilot_replying"].includes(activity)}>
-      {["running", "copilot_replying"].includes(activity) && <span className="copilot-window-working" aria-hidden="true" />}
+      {["running", "copilot_replying"].includes(activity) && <LoadingIndicator className="copilot-window-working" />}
       <span className="copilot-activity-label">{t(activity)}</span>
     </span>
   </div>;
@@ -84,16 +87,94 @@ export function CopilotActivity({ info, t }) {
 
 export function ReadingSpeedSetting({ speed, change, t }) {
   const [value, setValue] = useState(speed);
+  const [dragging, setDragging] = useState(false);
+  const pointer = useRef(null);
   const sample = t("room_reading_sample");
-  const preview = useRevealedText(sample, 1000 * Array.from(sample).length / value);
+  useLayoutEffect(() => setValue(speed), [speed]);
+
+  function commit(event) {
+    const next = event.currentTarget.valueAsNumber;
+    if (speed !== next) change(next);
+  }
+
+  function finishDrag(event) {
+    if (pointer.current !== event.pointerId) return;
+    pointer.current = null;
+    setDragging(false);
+    commit(event);
+  }
+
   return <div className="room-reading">
     <label>{t("room_reading_speed")}
       <Slider min={4} max={80} value={value} onChange={event => setValue(Number(event.target.value))}
-        onPointerUp={() => { if (speed !== value) change(value); }}
-        onKeyUp={() => { if (speed !== value) change(value); }} />
+        onPointerDown={event => {
+          if (event.button !== 0 || pointer.current !== null) return;
+          pointer.current = event.pointerId;
+          setDragging(true);
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerUp={finishDrag} onPointerCancel={finishDrag} onLostPointerCapture={finishDrag}
+        onKeyUp={event => { if (pointer.current === null) commit(event); }} />
     </label>
-    <p aria-label={sample}>{preview ?? sample}</p>
+    <ReadingSpeedPreview text={sample} rate={value} dragging={dragging} />
   </div>;
+}
+
+function ReadingSpeedPreview({ text, rate, dragging }) {
+  const [visible, setVisible] = useState(text);
+  const current = useEffectEvent(() => ({ rate, dragging }));
+
+  useLayoutEffect(() => {
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const graphemes = typeof Intl.Segmenter === "function"
+      ? Array.from(new Intl.Segmenter().segment(text), item => item.segment)
+      : Array.from(text);
+    let timer;
+
+    function start() {
+      clearInterval(timer);
+      if (motion.matches || !graphemes.length) {
+        setVisible(text);
+        return;
+      }
+      let progress = 0;
+      let shown = 0;
+      let previous = performance.now();
+      let restartAt = null;
+      setVisible("");
+      timer = setInterval(() => {
+        const now = performance.now();
+        const { rate, dragging } = current();
+        if (progress < graphemes.length) {
+          progress = Math.min(graphemes.length, progress + (now - previous) * rate / 1000);
+        } else if (!dragging) {
+          restartAt ??= now + 1000;
+          if (now >= restartAt) {
+            progress = 0;
+            restartAt = null;
+          }
+        }
+        previous = now;
+        const count = Math.floor(progress);
+        if (count !== shown) {
+          shown = count;
+          setVisible(graphemes.slice(0, count).join(""));
+        }
+      }, 32);
+    }
+
+    start();
+    motion.addEventListener("change", start);
+    return () => {
+      clearInterval(timer);
+      motion.removeEventListener("change", start);
+    };
+  }, [text]);
+
+  return <p className="copilot-paced-line" aria-label={text} dir="auto">
+    <span aria-hidden="true">{text}</span>
+    <span aria-hidden="true">{visible}</span>
+  </p>;
 }
 
 export function CopilotHistoryDialog({ trace, scope, scenes, locale, dark, theme, close, branch, t }) {
@@ -147,7 +228,7 @@ export function CopilotHistoryDialog({ trace, scope, scenes, locale, dark, theme
   const locations = new Intl.ListFormat(locale || undefined);
   return <Modal title={t(trace ? "copilot_trace" : "copilot_history")} t={t} close={close} wide className="ensemble-trace-modal copilot-history-modal"
     actions={<DetailsButton scope={{ preset, room, agent: "copilot" }} t={t} />}>
-    {loading && !page && <p className="ensemble-trace-empty" role="status">{t("running")}</p>}
+    {loading && !page && <LoadingStatus title={t("running")} className="ensemble-trace-loading" />}
     {failed && <div className="ensemble-trace-empty" role="status">
       <p>{t("ensemble_trace_load_failed")}</p>
       <button type="button" className="text-button" onClick={() => setRequest({ before: request.before })}>{t("retry")}</button>
@@ -244,7 +325,7 @@ export function CopilotWindow({ info, open, visible, t }) {
   return <button ref={windowRef} type="button" className="copilot-window" hidden={!visible} {...floating}>
     <span className="copilot-window-label"><Icon name="explore" />{t("copilot")}
       {(showingWork(info) || replying(info)) && !info.question && !waiting &&
-        <span className="copilot-window-working" role="img" aria-label={t(replying(info) ? "copilot_replying" : "running")} />}
+        <LoadingIndicator className="copilot-window-working" label={t(replying(info) ? "copilot_replying" : "running")} />}
     </span>
     {info.scene_name && <strong key={info.scene_name} className="copilot-changing-text" dir="auto">{info.scene_name}</strong>}
     <span key={text} className="copilot-window-preview copilot-changing-text" dir="auto" aria-label={text}>{preview}</span>

@@ -131,7 +131,6 @@
     <string name="reset">איפוס</string>
     <string name="search_agent">חיפוש</string>
     <string name="fetch_agent">סוכן משנה לדפדפן</string>
-    <string name="title_model">יצירת כותרות</string>
     <string name="model_help_title">מה זה?</string>
     <string name="model_help_intro">אפשר לשאול על כל הגדרה של המודלים. השיחה הזו זמנית.</string>
     <string name="model_help_no_model">יש לבחור מודל צ׳אט כברירת מחדל כדי לשאול שאלות.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">הענף הקודם</string>
     <string name="next_branch">הענף הבא</string>
     <string name="branch_position">ענף %1$d מתוך %2$d</string>
+    <string name="branch_title">ענף של %1$s</string>
     <string name="branch_chat">יצירת הסתעפות מכאן</string>
-    <string name="generate_title">יצירת כותרת</string>
     <string name="protocol">פרוטוקול</string>
     <string name="agent_models">מודלים של הסוכן</string>
     <string name="available_models">מודלים זמינים</string>
@@ -279,6 +278,7 @@
     <string name="copilot_no_scene">לא נבחר צ׳אט</string>
     <string name="copilot_no_location">אין מיקום פעיל</string>
     <string name="copilot_replying">Copilot משיב…</string>
+    <string name="ensemble_reading_animation">הנפשת קריאה במצב קבוצתי</string>
     <string name="room_reading_speed">מהירות קריאה</string>
     <string name="room_reading_sample">אורות התחנה מהבהבים כשרכבת שקטה נכנסת לתחנה.</string>
     <string name="copilot_selecting_chat">‏Copilot בוחר צ׳אט…</string>

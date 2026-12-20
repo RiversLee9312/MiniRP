@@ -10,11 +10,22 @@ from pathlib import Path
 
 def collect(prefix, registry, downloads, output):
     output.mkdir(parents=True, exist_ok=True)
+    overlays = None
+    if prefix.name in ("arm64-minirp-osx", "arm64-minirp-osx-make", "x64-minirp-linux", "arm64-minirp-linux"):
+        triplet = prefix.parent.parent / "triplets" / (prefix.name + ".cmake")
+        shutil.copyfile(triplet, output / "triplet.cmake")
+        overlays = triplet.parent.parent / "ports"
+        meson_overlay = overlays / "vcpkg-tool-meson"
+        if meson_overlay.is_dir():
+            shutil.copytree(meson_overlay, output / "build-tools" / "vcpkg-tool-meson", dirs_exist_ok=True)
     archives = {}
     for path in downloads.iterdir():
         if path.is_file() and path.name.endswith((".zip", ".gz", ".bz2", ".xz", ".tgz", ".zst")):
+            hasher = hashlib.sha512()
             with path.open("rb") as source:
-                archives[hashlib.file_digest(source, "sha512").hexdigest()] = path
+                while chunk := source.read(1024 * 1024):
+                    hasher.update(chunk)
+            archives[hasher.hexdigest()] = path
 
     notices = []
     for package in sorted((prefix / "share").iterdir()):
@@ -22,6 +33,8 @@ def collect(prefix, registry, downloads, output):
         if not notice.is_file():
             continue
         port = registry / "ports" / package.name
+        if overlays is not None and (overlays / package.name).is_dir():
+            port = overlays / package.name
         if not port.is_dir():
             continue
         shutil.copytree(port, output / "ports" / package.name, dirs_exist_ok=True)
@@ -46,4 +59,7 @@ def collect(prefix, registry, downloads, output):
 
 
 if __name__ == "__main__":
-    collect(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    # Keep the logical installed path so split-storage symlinks still identify
+    # the owning dependency workspace's triplets and overlay ports.
+    prefix = Path(os.path.abspath(sys.argv[1]))
+    collect(prefix, *(Path(arg).resolve() for arg in sys.argv[2:]))

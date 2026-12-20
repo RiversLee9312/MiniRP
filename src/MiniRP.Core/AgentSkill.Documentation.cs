@@ -30,27 +30,37 @@ public sealed partial class AgentSkill
         return data;
     });
 
-    private byte[] LibraryReference(JsonObject summary)
+    private byte[] LibraryReference(JsonObject summary, SkillReflection.Members members)
     {
         using var db = LibraryDb.EditImage(LibraryGuide.Value);
-        db.Begin(["documentation"], "readwrite");
+        db.Begin(["documentation", "methods"], "readwrite");
         var guide = db.Get("documentation", "root");
         summary["instructions"] = string.Join("\n", new[] { instructions, guide.GetString("instructions") }.Where(s => s.Length > 0));
         db.Put("documentation", "root", summary);
+        var allowed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var method in members.Actions.Concat(members.Hooks))
+        {
+            var name = method.GetString("name");
+            var reference = db.Get("methods", name)?.DeepClone().AsObject() ?? new JsonObject();
+            foreach (var (field, value) in method) reference[field] = value?.DeepClone();
+            db.Put("methods", name, reference);
+            allowed.Add(name);
+        }
         db.Commit();
-        return db.Image();
+        return LibraryDb.ProjectSkillReference(db.Image(), allowed);
     }
 
-    private PluginRuntime.AssetContent Reference(Func<string, bool> activeSkill)
+    private PluginRuntime.AssetContent Reference(SkillReflection.Members members, Func<string, bool> activeSkill)
     {
         if (OpenDocumentation is not null) return OpenDocumentation(activeSkill);
         var summary = new JsonObject
         {
             ["name"] = Name, ["description"] = description, ["important"] = important, ["instructions"] = instructions
         };
-        var bytes = IsLibrary ? LibraryReference(summary)
+        if (ClientMethods.Any()) summary["types"] = members.ReferencedTypes(PluginRuntime.AgentHostTypes(Name));
+        var bytes = IsLibrary ? LibraryReference(summary, members)
             : LibraryDb.WithReference(LibraryDb.Document("documentation", summary),
-                tools.Select(CodeMode.DescribeTool).Concat(Streams.Select(action => CodeMode.DescribeTool(action.Definition))).Concat(HookReferences));
+                members.Actions.Concat(members.Hooks));
         return new("application/vnd.sqlite3", bytes.Length, token => PluginRuntime.ReadBytes(bytes, token));
     }
 

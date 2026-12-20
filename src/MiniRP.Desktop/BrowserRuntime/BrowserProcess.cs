@@ -44,7 +44,7 @@ internal sealed class BrowserProcess(Process process) : IAsyncDisposable
 
     private static BrowserProcess Launch(ProcessStartInfo info)
     {
-        var process = Process.Start(info) ?? throw new IOException("Could not start the browser process.");
+        var process = DesktopProcess.Start(info) ?? throw new IOException("Could not start the browser process.");
         process.ErrorDataReceived += (_, _) => { };
         process.BeginErrorReadLine();
         return new(process);

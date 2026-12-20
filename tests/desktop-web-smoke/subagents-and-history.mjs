@@ -6,7 +6,7 @@ import { join } from "node:path";
 import {
   workspace,
   mathReply,
-  planTitle,
+  conversationStartRequests,
   extendScrollReply,
   finishScrollReply,
   roomWorkerStopped,
@@ -16,7 +16,7 @@ import {
 export async function verifySubagentAndHistory(page, settings, presetSession, conversation, ensemble) {
   const { libraryToggle, home } = settings;
   const { send, message, presetBack, stop } = presetSession;
-  const { more, actions, rename, editBranch, sidebar } = conversation;
+  const { more, actions, editBranch, sidebar } = conversation;
   const { presetPicker, topDialog, browserTrace, greetingPreset, oldRun, latestRun } = ensemble;
   const worker = "3e75da20d5a2";
   const runBlock = (id, run, fields) => ({ id, agent: "PluginAgent", plugin_agent: worker,
@@ -282,8 +282,69 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   assert.ok((await send("select_chat", { preset: greetingPreset, id: longReplyChat })).ok());
   await page.getByRole("heading", { name: "Older prompt", level: 1 }).waitFor();
   assert.equal(await scrolling.getByText(olderPrompt, { exact: true }).count(), 0);
-  await page.locator(".toolbar-rename").click();
-  planTitle("Fixture chat");
-  await rename.getByRole("button", { name: "Generate title" }).click();
+  // Naming is a normal EnvAgent turn even when the relevant chat message is not on the loaded transcript page.
+  await more.click();
+  await actions.getByRole("menuitem", { name: "World", exact: true }).click();
+  await page.getByRole("heading", { name: "World", exact: true, level: 1 }).waitFor();
+  await message.fill("Update the room title from the older transcript.");
+  await message.press("Enter");
+  await page.locator(".transcript").getByText("The room title is saved.", { exact: true }).waitFor();
+  await stop.waitFor({ state: "hidden" });
+  await page.locator(".toolbar-title").getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("heading", { name: "Fixture chat", level: 1 }).waitFor();
+
+  // This fixture deliberately finishes the automatic EnvAgent notification without a title.
+  // Its branch must retain the draft while the room name remains a localized generic label.
+  assert.ok((await send("home", { preset: greetingPreset })).ok());
+  await home.getByRole("button", { name: "New chat", exact: true }).click();
+  await page.locator(".transcript").getByText("The observatory bell rings.", { exact: true }).waitFor();
+  await stop.waitFor({ state: "hidden" });
+  const untitledMessage = "Private words for the new branch draft.";
+  await message.fill(untitledMessage);
+  await message.press("Enter");
+  await page.locator(".user-message").getByText(untitledMessage, { exact: true }).waitFor();
+  await page.locator(".transcript .assistant-reply").getByText("The untitled fixture turn is complete.", { exact: true }).waitFor();
+  await stop.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: "New chat", exact: true, level: 1 }).waitFor();
+  await page.locator(".user-message[data-branch-message]").filter({ hasText: untitledMessage }).click({ button: "right" });
+  await editBranch.click();
+  await page.getByRole("heading", { name: "Branch of New chat", exact: true, level: 1 }).waitFor();
+  // Earlier this scenario deliberately expanded the sidebar preset picker.
+  // Return to the conversation list before testing the room's sidebar label.
+  if (await presetPicker.getAttribute("aria-expanded") === "true") await presetPicker.click();
+  await sidebar.getByRole("navigation", { name: "Chats", exact: true }).waitFor();
+  await page.locator(".sidebar .room-row[data-current=true] .room-select").getByText("Branch of New chat", { exact: true }).waitFor();
+  await page.waitForFunction(text => document.querySelector(".composer textarea")?.value === text, untitledMessage);
+  assert.equal(await page.locator(".sidebar .room-select").filter({ hasText: untitledMessage }).count(), 0);
+  const branchPage = await send("library_page", { preset: greetingPreset, offset: 0, limit: 100 });
+  assert.ok(branchPage.ok());
+  assert.ok((await branchPage.json()).items.some(item => item.name === "" && item.untitled_branch === true && item.ensemble === false));
+  const chatSearch = sidebar.getByRole("searchbox", { name: "Search chats", exact: true });
+  await chatSearch.fill(untitledMessage);
+  await sidebar.locator(".room-list .room-select").getByText("New chat", { exact: true }).waitFor();
+  assert.equal(await sidebar.locator(".room-list .room-select").filter({ hasText: untitledMessage }).count(), 0);
+  await chatSearch.fill("");
+
+  // A name entered before the first user turn must suppress automatic naming.
+  assert.ok((await send("home", { preset: greetingPreset })).ok());
+  await home.getByRole("button", { name: "New chat", exact: true }).click();
+  await page.locator(".transcript").getByText("The observatory bell rings.", { exact: true }).waitFor();
+  await stop.waitFor({ state: "hidden" });
+  await page.locator(".toolbar-rename").click();
+  const editor = page.getByRole("dialog", { name: "Chat settings", exact: true });
+  const manualName = "My hand-written room title";
+  await editor.getByRole("textbox", { name: "Chat name" }).fill(manualName);
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("heading", { name: manualName, exact: true, level: 1 }).waitFor();
+  const manualFirstMessage = "A first turn in the already named manual fixture.";
+  await message.fill(manualFirstMessage);
+  await message.press("Enter");
+  await page.locator(".user-message").getByText(manualFirstMessage, { exact: true }).waitFor();
+  await page.locator(".transcript .assistant-reply").getByText("The manually named fixture turn is complete.", { exact: true }).waitFor();
+  await stop.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: manualName, exact: true, level: 1 }).waitFor();
+  assert.ok((await send("home", { preset: greetingPreset })).ok());
+  await page.locator(".sidebar").getByRole("button", { name: manualName, exact: true }).click();
+  await page.getByRole("heading", { name: manualName, exact: true, level: 1 }).waitFor();
+  assert.ok(!conversationStartRequests.some(request => JSON.stringify(request.messages).includes(manualFirstMessage)));
 }

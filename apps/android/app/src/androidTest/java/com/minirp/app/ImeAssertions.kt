@@ -41,7 +41,8 @@ internal fun ComposeTestRule.assertComposerAboveIme(activity: Activity, step: St
             gap?.let { abs(it - expected) <= 2f } == true
         }
     } catch (timeout: ComposeTimeoutException) {
-        throw AssertionError("$step composer gap was $gap px, expected $expected px above the safe area (IME inset $imeBottom px)", timeout)
+        throw AssertionError("$step composer gap was $gap px, expected $expected px above the safe area " +
+            "(IME inset $imeBottom px, Compose root height ${root.height} px, decor height ${activity.window.decorView.height} px)", timeout)
     }
     Log.i("MiniRPIme", "$step gapPx=$gap expectedPx=$expected imeBottomPx=$imeBottom")
 }

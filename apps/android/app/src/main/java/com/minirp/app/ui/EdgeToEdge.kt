@@ -1,6 +1,7 @@
 package com.minirp.app.ui
 
 import android.os.Build
+import android.view.Window
 import android.view.WindowManager.LayoutParams
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.mandatorySystemGestures
@@ -25,6 +26,24 @@ internal val appSafeInsets: WindowInsets
 internal fun safeInsets(drawing: WindowInsets, gestures: WindowInsets) = drawing.union(gestures)
 
 @Suppress("DEPRECATION")
+internal fun Window.configureEdgeToEdgeBars() {
+    if (Build.VERSION.SDK_INT >= 28) {
+        attributes = attributes.apply {
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+    if (Build.VERSION.SDK_INT >= 29) {
+        isNavigationBarContrastEnforced = false
+    }
+    if (Build.VERSION.SDK_INT < 35) {
+        statusBarColor = android.graphics.Color.TRANSPARENT
+        navigationBarColor = android.graphics.Color.TRANSPARENT
+    }
+}
+
+@Suppress("DEPRECATION")
 @Composable
 internal fun EdgeToEdgeDialogWindow(dark: Boolean = miniRPDarkTheme()) {
     val view = LocalView.current
@@ -34,20 +53,9 @@ internal fun EdgeToEdgeDialogWindow(dark: Boolean = miniRPDarkTheme()) {
             window.setWindowAnimations(0)
             window.setDimAmount(0f)
             window.setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            if (Build.VERSION.SDK_INT >= 28) {
-                window.attributes = window.attributes.apply {
-                    layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
-                        LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    else LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                }
-            }
+            window.configureEdgeToEdgeBars()
             if (Build.VERSION.SDK_INT >= 29) {
                 window.decorView.isForceDarkAllowed = false
-                window.isNavigationBarContrastEnforced = false
-            }
-            if (Build.VERSION.SDK_INT < 35) {
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                window.navigationBarColor = android.graphics.Color.TRANSPARENT
             }
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !dark

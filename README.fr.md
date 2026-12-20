@@ -47,6 +47,7 @@ Le deuxième signal conduit la barque au port. Le joueur importe la sauvegarde d
 - **Android ARM64.** Téléchargez `MiniRP.apk`. Au premier lancement, suivez le guide pour ajouter un fournisseur et choisir un modèle par défaut. Installez la mise à jour par-dessus une version existante.
 - **Windows x64:** Installez le MSI et ouvrez MiniRP depuis le menu Démarrer. L’espace de travail par défaut se trouve dans `%LOCALAPPDATA%\MiniRP`.
 - **Linux x86-64.** Exécutez `sudo apt install ./minirp_<版本>_amd64.deb` sur Debian ou Ubuntu, ou `sudo dnf install ./minirp-<版本>-1.x86_64.rpm` sur une distribution RPM. L’espace de travail du bureau utilise `$XDG_DATA_HOME/minirp`, qui vaut `~/.local/share/minirp` par défaut.
+- **macOS ARM64.** Compilez `MiniRP.app` à partir des sources. L’espace de travail par défaut est `~/Library/Application Support/MiniRP`. Voir [compiler et exécuter sous macOS](docs/i18n/fr/project/macos.md).
 
 La version de bureau accepte le chemin d’un espace de travail existant pour retrouver les conversations, scénarios et modèles. Les anciens ZIP et TAR.GZ peuvent être décompressés puis exécutés. Les clés de configuration `MINICHAT_*` sont toujours lues ; les nouvelles utilisent `MINIRP_*`.
 
@@ -72,7 +73,7 @@ La version de bureau accepte le chemin d’un espace de travail existant pour re
 
 Les agents partagent les événements en flux, la boucle d’outils, l’annulation, la compression du contexte et les outils de mémoire de `AgentSession`. Déployer ou replier un élément de l’interface ne modifie pas les paramètres de raisonnement envoyés au modèle.
 
-ChatAgent, PresetAgent et PluginAgent peuvent activer `Workspace` pour exécuter des commandes Alpine x86-64 et échanger des données entre Assets et fichiers invités. PresetAgent et PluginAgent d’un scénario partagent les Asset URL et le répertoire de travail du conteneur. Android et Windows x64 distribuent le moteur et l’image ; le répertoire suit branches et sauvegardes. Avant compilation, préparez la même [image de conteneur et les moteurs des deux plateformes](docs/i18n/fr/project/agent-container.md).
+ChatAgent, PresetAgent et PluginAgent peuvent activer `Workspace` pour exécuter des commandes Alpine 3.25 ARM64 et échanger des données entre Assets et fichiers invités. PresetAgent et PluginAgent d’un scénario partagent les Asset URL et le répertoire de travail du conteneur. Android et Windows x64 distribuent le moteur et l’image ; le répertoire suit branches et sauvegardes. Avant compilation, préparez la même [image de conteneur et les moteurs des différentes plateformes](docs/i18n/fr/project/agent-container.md).
 
 Les agents peuvent activer séparément `FFprobe` et `FFmpeg` pour lire les métadonnées, transcoder ou découper des médias. Ces compétences tournent sur l’hôte et échangent directement les Assets de session. [Compétences multimédia de l’hôte](docs/i18n/fr/project/agent-container.md#topic-2)
 
@@ -128,7 +129,7 @@ sh eng/build-desktop.sh
 
 Sous Windows et Linux, `MINIRP_WEB_PREBUILT` permet de désigner un répertoire de ressources statiques déjà construites. Il doit contenir le `index.html` de la WebUI et le `openui/index.html` d’OpenUI pour bureau.
 
-Sur Linux ARM64, la sortie se trouve dans `linux-arm64`. La compilation inclut l’image Alpine Room préparée et le curl autonome Linux. Utilisez `MINIRP_CONTAINER_IMAGE`, `MINIRP_QEMU_RUNTIME` et `MINIRP_CURL_RUNTIME` pour indiquer d’autres emplacements. Linux peut employer le `qemu-system-x86_64` du système. Pour préparer image et curl, voir [conteneur d’agent](docs/i18n/fr/project/agent-container.md).
+Sur Linux ARM64, la sortie se trouve dans `linux-arm64`. La compilation inclut l’image Alpine Room préparée et le curl autonome Linux. Utilisez `MINIRP_CONTAINER_IMAGE`, `MINIRP_QEMU_RUNTIME` et `MINIRP_CURL_RUNTIME` pour indiquer d’autres emplacements. Linux peut employer le `qemu-system-aarch64` du système. Pour préparer image et curl, voir [conteneur d’agent](docs/i18n/fr/project/agent-container.md).
 
 La fenêtre WebUI et BrowserAgent utilisent le même exécutable de navigateur vérifié, mais chaque fenêtre et tâche de récupération possède son profil, ses cookies et son cache. Windows essaie d’abord WebView2 Evergreen, puis Chrome et Edge installés. Linux privilégie une installation complète de Playwright Chromium, puis Chromium, Chrome ou Edge du système, y compris Snap Chromium s’il démarre correctement. Le shell headless seul ne fournit pas de fenêtre. Lancez sous un utilisateur Linux ordinaire pour activer le bac à sable.
 
@@ -152,7 +153,7 @@ Si plusieurs appareils sont connectés, listez leurs numéros de série avec `ad
 
 Sortie : `artifacts/MiniRP.apk`. Vous pouvez aussi ouvrir `apps/android` dans Android Studio. Exécutez d’abord `eng/build-native.ps1 -Runtime linux-bionic-arm64` pour générer la bibliothèque native.
 
-Sur Android, les conversations du monde et du scénario ont leur propre page plein écran. Le chat prend en charge Markdown en flux, traces d’outils repliables et pièces jointes. Les traces de recherche sont indentées. Un appui long sur un message utilisateur compatible crée une branche reprenant le monde et les agents avant l’envoi. Les anciens messages sans instantané ne permettent pas cette opération. EnvAgent actualise les titres des salles ordinaires et en distribution via la Library du monde. Les réglages du chat permettent de modifier ou de régénérer le titre. La génération utilise le modèle de titre choisi ou, à défaut, le modèle d’EnvAgent.
+Sur Android, les conversations du monde et du scénario ont leur propre page plein écran. Le chat prend en charge Markdown en flux, traces d’outils repliables et pièces jointes. Les traces de recherche sont indentées. Un appui long sur un message utilisateur compatible crée une branche reprenant le monde et les agents avant l’envoi. Les anciens messages sans instantané ne permettent pas cette opération. EnvAgent actualise les titres des salles ordinaires et en distribution via la Library du monde. EnvAgent nomme une salle ordinaire sans nom après le premier tour de conversation terminé. Demandez à EnvAgent d’actualiser le titre dans la conversation du monde ou modifiez-le manuellement dans les réglages du chat.
 
 Un scénario peut définir pour ChatAgent un message système d’ouverture masqué. L’accueil affiche alors « Nouvelle conversation » ; ChatAgent génère le message de bienvenue après la création. Voir [choisir l’ouverture d’une nouvelle conversation](docs/i18n/fr/presets/workflows.md#topic-2).
 
@@ -160,7 +161,7 @@ ChatAgent peut activer `OpenUI` pour insérer dans Markdown des interfaces inter
 
 Au premier lancement sur Android, le guide aide à ajouter un fournisseur, obtenir les modèles et choisir celui par défaut. L’option « Je ne comprends pas » copie une demande d’aide sur les modèles ou la recherche et la récupération Web. Demandez à votre assistant de trouver un service disponible dans votre région, de vérifier les tarifs d’abonnement et d’API et de vous guider selon la documentation officielle.
 
-Dans « Fournisseurs », configurez nom, protocole, adresse et clé API. Dans « Modèles », récupérez les modèles, enregistrez vos favoris et affectez-les aux agents et au titre. Les sélecteurs sous la saisie permettent aussi de changer le modèle des agents associés à la page. Les fournisseurs sont conservés dans DataStore et les clés chiffrées en AES-GCM via Android Keystore. Le sélecteur permet de joindre des fichiers ordinaires de tout type. Les agents y accèdent via leur Asset URL. La transmission directe d’images, d’audio, de PDF ou de vidéos au modèle dépend du protocole et des formats acceptés par le modèle. Le tiroir pagine par scénario avec Paging 3 ; par défaut, la liste des chats est ouverte et celle des scénarios repliée.
+Dans « Fournisseurs », configurez nom, protocole, adresse et clé API. Dans « Modèles », récupérez les modèles, enregistrez vos favoris et affectez-les aux agents. Les sélecteurs sous la saisie permettent aussi de changer le modèle des agents associés à la page. Les fournisseurs sont conservés dans DataStore et les clés chiffrées en AES-GCM via Android Keystore. Le sélecteur permet de joindre des fichiers ordinaires de tout type. Les agents y accèdent via leur Asset URL. La transmission directe d’images, d’audio, de PDF ou de vidéos au modèle dépend du protocole et des formats acceptés par le modèle. Le tiroir pagine par scénario avec Paging 3 ; par défaut, la liste des chats est ouverte et celle des scénarios repliée.
 
 L’interface Android utilise des ressources de chaînes. AGP génère la liste des langues. La langue de l’application peut être choisie dans le système, avec prise en charge des anciennes versions par AppCompat. Les icônes directionnelles sont inversées en RTL. Les icônes de l’interface proviennent d’un sous-ensemble officiel de Google Fonts Material Symbols. Le dessin de l’icône de l’application et les ressources pour les exports par plateforme se trouvent dans `assets/branding`.
 
@@ -263,7 +264,7 @@ Le cœur de MiniRP utilise .NET 10 et C#. Le bureau sert la WebUI React intégr�
 
 La [structure du projet](docs/i18n/fr/project/README.md) répertorie HarnessCore, le bureau, Android, les tests, le SDK et les points d’entrée de compilation.
 
-Le cœur NativeAOT génère les P/Invoke via `LibraryImport`, utilise un générateur de sources pour JSON et le parseur intégré de .NET pour SSE. L’ABI C gère sessions et événements avec `mc_create`, `mc_dispatch`, `mc_poll`, `mc_release` et `mc_destroy`, et transfère les octets bruts avec `mc_binary_take` et `mc_binary_write`.
+Le cœur NativeAOT génère les P/Invoke via `LibraryImport`, utilise un générateur de sources pour JSON et le parseur intégré de .NET pour SSE. L’ABI C gère sessions et événements avec `mc_create`, `mc_dispatch`, `mc_poll`, `mc_release` et `mc_destroy`, et transfère les octets bruts avec `mc_binary_take` et `mc_binary_write`. Les hôtes prenant en charge la notification des événements peuvent attendre sur leur thread de lecture avec `mc_wait_for_events` et mettre fin à l’attente avec `mc_stop_waiting_for_events` avant de détruire le cœur. Les hôtes qui implémentent le protocole de VM Code Mode par Run peuvent enregistrer cette capacité avec `mc_enable_code_mode_run_vm`.
 
 ```powershell
 dotnet run --project tests/MiniRP.Core.Tests

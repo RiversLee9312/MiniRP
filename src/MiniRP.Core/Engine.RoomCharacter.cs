@@ -277,7 +277,6 @@ public sealed partial class Engine
 
         public void Synchronize()
         {
-            Session.ConfigureWorldMode(workspace.AgenticSearch);
             if (workspace.AgenticSearch) _ = SearchSession();
         }
 

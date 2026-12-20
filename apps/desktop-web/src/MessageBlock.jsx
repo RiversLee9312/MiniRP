@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useLayoutEffect, useState } from "react";
+import { createContext, lazy, memo, Suspense, useContext, useLayoutEffect, useState } from "react";
 import { assetUrl } from "./api.js";
 import { AttachmentList } from "./AttachmentPreview.jsx";
 import { Trace } from "./ConversationTrace.jsx";
@@ -9,6 +9,7 @@ import { OpenUi } from "./OpenUi.jsx";
 import { DisclosureChevron, Icon, IconButton } from "./ui.jsx";
 
 const ReplyMarkdown = lazy(() => import("./ReplyMarkdown.jsx"));
+export const ReadingAnimationSince = createContext(-Infinity);
 
 export function QuoteAttachment({ file, t, onRemove }) {
   return <div className="attachment quote-attachment">
@@ -26,9 +27,11 @@ export function QuoteAttachment({ file, t, onRemove }) {
 }
 
 export function useRevealedText(text, duration, started) {
+  const since = useContext(ReadingAnimationSince);
+  const enabled = since !== null && (started == null || started >= since);
   const [sample, setSample] = useState(null);
   useLayoutEffect(() => {
-    if (!text || !duration || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!enabled || !text || !duration || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const start = started ?? performance.now();
     if (performance.now() >= start + duration) return;
     const segments = typeof Intl.Segmenter === "function" ? new Intl.Segmenter().segment(text) : text;
@@ -50,8 +53,8 @@ export function useRevealedText(text, duration, started) {
     }
     reveal(performance.now());
     return () => cancelAnimationFrame(frame);
-  }, [text, duration, started]);
-  return sample && sample.text === text && sample.duration === duration && sample.started === started ? sample.visible : null;
+  }, [enabled, text, duration, started]);
+  return enabled && sample && sample.text === text && sample.duration === duration && sample.started === started ? sample.visible : null;
 }
 
 function BlockView({ block, scope, detailsScope, locale, dark, theme, expanded, busy, t, branch, branchBusy = busy, openAction, runExport, rowPrefix, nested = false, renderMarkdown = true, suppressTrace = false }) {

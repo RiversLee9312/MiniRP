@@ -18,12 +18,16 @@ try
     Environment.CurrentDirectory = scratch.FullName;
     await CheckWebShutdown();
     await Run("curl/minirp-curl.exe", ["--disable", "--version"]);
-    var firmware = Path.Combine(root, "qemu/firmware");
-    foreach (var file in new[] { "bios-256k.bin", "linuxboot_dma.bin", "kvmvapic.bin" })
-        if (new FileInfo(Path.Combine(firmware, file)).Length == 0) throw new IOException(file);
-    await Run("qemu/qemu-system-x86_64.exe", ["-L", firmware, "-machine", "q35", "-accel", "tcg",
+    using (var disk = File.Create("disk.raw")) disk.SetLength(1024 * 1024);
+    Directory.CreateDirectory("working");
+    await Run("qemu/qemu-system-aarch64.exe", ["-machine", "virt,gic-version=3", "-cpu", "cortex-a72",
+        "-accel", "tcg,tb-size=32", "-smp", "2", "-m", "128",
         "-nodefaults", "-no-user-config", "-display", "none", "-S", "-qmp", "stdio",
-        "-netdev", "user,id=test", "-device", "virtio-net-pci,netdev=test,romfile="], checkQmp: true);
+        "-netdev", "user,id=test,restrict=on", "-device", "virtio-net-device,netdev=test",
+        "-drive", "if=none,id=testdisk,format=raw,readonly=on,file=disk.raw",
+        "-device", "virtio-blk-device,drive=testdisk,serial=minirp-root",
+        "-fsdev", "local,id=workspace,path=working,security_model=mapped-xattr,multidevs=forbid",
+        "-device", "virtio-9p-device,fsdev=workspace,mount_tag=minirp-workspace"], checkQmp: true);
 
     Assembly.LoadFrom(Path.Combine(root, "MiniRP.Protocol.dll"));
     var host = Assembly.LoadFrom(Path.Combine(root, "minirp.dll"));
@@ -132,11 +136,31 @@ async Task Run(string name, string[] arguments, bool checkQmp = false, string? o
             var greeting = await process.StandardOutput.ReadLineAsync(timeout.Token);
             if (greeting == null || JsonNode.Parse(greeting)?["QMP"]?["version"] == null)
                 throw new IOException($"QEMU failed to initialize: {greeting}");
-            // The paused VM has no writable drives. End it after the QMP handshake.
-            process.Kill();
+            await process.StandardInput.WriteLineAsync("{\"execute\":\"qmp_capabilities\",\"id\":\"caps\"}");
+            await process.StandardInput.FlushAsync(timeout.Token);
+            await QmpReply("caps");
+            await process.StandardInput.WriteLineAsync("{\"execute\":\"query-status\",\"id\":\"status\"}");
+            await process.StandardInput.FlushAsync(timeout.Token);
+            var status = await QmpReply("status");
+            if (status?["running"]?.GetValue<bool>() != false)
+                throw new IOException("QEMU paused machine status was unexpected.");
+            await process.StandardInput.WriteLineAsync("{\"execute\":\"quit\"}");
+            await process.StandardInput.FlushAsync(timeout.Token);
             await process.WaitForExitAsync(timeout.Token);
-            Console.WriteLine("Passed QEMU initialization");
+            if (process.ExitCode != 0) throw new IOException("QEMU exited unsuccessfully.");
+            Console.WriteLine("Passed ARM64 QEMU initialization and QMP");
             return;
+
+            async Task<JsonNode?> QmpReply(string id)
+            {
+                while (true)
+                {
+                    var line = await process.StandardOutput.ReadLineAsync(timeout.Token);
+                    var message = line == null ? throw new IOException("QEMU disconnected.") : JsonNode.Parse(line);
+                    if (message?["error"] != null) throw new IOException($"QEMU QMP failed: {message["error"]}");
+                    if (message?["id"]?.GetValue<string>() == id) return message["return"];
+                }
+            }
         }
         if (output != null)
         {

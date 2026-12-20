@@ -47,6 +47,7 @@ _這次試玩的智慧體回覆和外掛程式由 DeepSeek V4.1 Flash 1017（And
 - **Android ARM64** 下載 `MiniRP.apk`。首次開啟時依照指引新增模型供應商並選擇預設模型。已安裝舊版時，可直接安裝新版升級。
 - **Windows x64** 使用 MSI 安裝。從開始選單開啟「MiniRP」進入獨立視窗，工作區預設在 `%LOCALAPPDATA%\MiniRP`。
 - **Linux x86-64** 在 Debian 或 Ubuntu 上執行 `sudo apt install ./minirp_<版本>_amd64.deb`，在 RPM 系發行版上執行 `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`。桌面工作區位於 `$XDG_DATA_HOME/minirp`，預設是 `~/.local/share/minirp`。
+- **macOS ARM64** 可從原始碼建置 `MiniRP.app`。預設工作區在 `~/Library/Application Support/MiniRP`。請參閱 [macOS 建置與執行](docs/i18n/zh-TW/project/macos.md)。
 
 桌面版可傳入已有工作區路徑，繼續使用原來的對話、預設和模型配置。舊版 ZIP 和 TAR.GZ 可解壓執行。已有的 `MINICHAT_*` 配置鍵仍可讀取，新配置使用 `MINIRP_*`。
 
@@ -72,7 +73,7 @@ _這次試玩的智慧體回覆和外掛程式由 DeepSeek V4.1 Flash 1017（And
 
 智能體共用 `AgentSession` 的流式事件、工具迴圈、取消、上下文壓縮和記憶工具。UI 展開/摺疊隻影響展示，不修改模型請求中的思考設定。
 
-ChatAgent、PresetAgent 和 PluginAgent 可啟用 `Workspace` 技能執行 x86-64 Alpine 命令，並在 Asset 和客體系統中的檔案間傳遞資料。同一預設下的 PresetAgent 和 PluginAgent 共用 Asset URL 和容器工作目錄。Android 和 Windows x64 隨包提供執行環境和映像檔，工作目錄隨分支和存檔遷移。建置前準備同一份 [智能體容器映像檔和兩端執行環境](docs/i18n/zh-TW/project/agent-container.md)。
+ChatAgent、PresetAgent 和 PluginAgent 可啟用 `Workspace` 技能執行 ARM64 Alpine 3.25 命令，並在 Asset 和客體系統中的檔案間傳遞資料。同一預設下的 PresetAgent 和 PluginAgent 共用 Asset URL 和容器工作目錄。Android 和 Windows x64 隨包提供執行環境和映像檔，工作目錄隨分支和存檔遷移。建置前準備同一份 [智能體容器映像檔和各平台執行環境](docs/i18n/zh-TW/project/agent-container.md)。
 
 智能體可分別啟用 `FFprobe` 和 `FFmpeg`，讀取媒體中繼資料或轉碼、裁剪媒體。兩個技能在宿主執行，直接交換會話 Asset。 [宿主媒體技能](docs/i18n/zh-TW/project/agent-container.md#topic-2)
 
@@ -128,7 +129,7 @@ sh eng/build-desktop.sh
 
 Windows 和 Linux 的建置指令碼都可用 `MINIRP_WEB_PREBUILT` 指定已生成的靜態資源目錄。該目錄需包含 WebUI 的 `index.html` 和桌面 OpenUI 的 `openui/index.html`。
 
-Linux ARM64 的輸出目錄是 `linux-arm64`。建置會收錄已準備的 Alpine Room 映像檔和 Linux 獨立 curl。用 `MINIRP_CONTAINER_IMAGE`、`MINIRP_QEMU_RUNTIME` 和 `MINIRP_CURL_RUNTIME` 指定其他位置。Linux 可用系統的 `qemu-system-x86_64`，映像檔與 curl 的準備步驟見[智能體容器](docs/i18n/zh-TW/project/agent-container.md)。
+Linux ARM64 的輸出目錄是 `linux-arm64`。建置會收錄已準備的 Alpine Room 映像檔和 Linux 獨立 curl。用 `MINIRP_CONTAINER_IMAGE`、`MINIRP_QEMU_RUNTIME` 和 `MINIRP_CURL_RUNTIME` 指定其他位置。Linux 可用系統的 `qemu-system-aarch64`，映像檔與 curl 的準備步驟見[智能體容器](docs/i18n/zh-TW/project/agent-container.md)。
 
 WebUI 視窗與 BrowserAgent 共用經過驗證的瀏覽器二進位檔，每個視窗和每個抓取任務使用各自的瀏覽器配置、Cookie 和快取。Windows 優先使用 WebView2 Evergreen，再嘗試系統 Chrome、Edge。Linux 優先複用完整的 Playwright Chromium，再嘗試系統 Chromium、Chrome 或 Edge，包含可正常啟動的 Snap Chromium。獨立的 headless shell 無法提供應用視窗。用普通 Linux 使用者啟動，以便啟用瀏覽器沙盒。
 
@@ -152,7 +153,7 @@ pwsh -File eng/build-android.ps1 -Install
 
 輸出 `artifacts/MiniRP.apk`。也可用 Android Studio 開啟 `apps/android`；先執行 `eng/build-native.ps1 -Runtime linux-bionic-arm64` 生成本地庫。
 
-Android 的世界和預設對話使用全屏頁面。對話頁支援流式 Markdown、可摺疊的工具軌跡和附件；搜尋軌跡縮排展示。長按支援分支的使用者訊息可從傳送前的世界與智能體狀態建立新對話。舊訊息沒有歷史快照，不能分支。一般與群像房間的標題由 EnvAgent 透過世界 Library 更新。聊天設定可編輯或重新產生標題，產生時優先使用已選標題模型，未選時使用 EnvAgent 模型。
+Android 的世界和預設對話使用全屏頁面。對話頁支援流式 Markdown、可摺疊的工具軌跡和附件；搜尋軌跡縮排展示。長按支援分支的使用者訊息可從傳送前的世界與智能體狀態建立新對話。舊訊息沒有歷史快照，不能分支。一般與群像房間的標題由 EnvAgent 透過世界 Library 更新。一般未命名房間完成首輪對話後由 EnvAgent 命名，也可以在世界對話中要求更新標題，或在聊天設定中手動編輯。
 
 預設可以給 ChatAgent 配置一條隱藏的開場系統訊息。有開場的預設在首頁使用「新建對話」按鈕，建立後由 ChatAgent 生成歡迎語。詳見 [為新對話設定開場](docs/i18n/zh-TW/presets/workflows.md#topic-2)。
 
@@ -160,7 +161,7 @@ ChatAgent 可按需啟用 `OpenUI` 技能，在 Markdown 中插入流式互動�
 
 首次開啟 Android 版時，引導會帶你新增供應商、獲取模型清單並選好預設模型。點「我不懂」可複製模型服務或搜尋與網頁抓取的求助提示詞，請助手查找當地可用的服務、核對訂閱和 API 的費用，再按官方文件說明如何設定連線。
 
-在「供應商」設定名稱、協議、地址和 API 金鑰；在「模型」自動獲取可用模型、儲存常用模型、為智能體和標題指定模型。對話輸入框下也可切換該頁相關的智能體模型。供應商配置存入 DataStore，金鑰用 Android Keystore AES-GCM 加密。檔案選擇器可附加任何類型的一般檔案，智慧體可透過 Asset URL 存取。圖片、音訊、PDF 和影片能否直接作為媒體輸入，視通訊協定及模型而定。對話抽屜使用 Paging 3 按預設分頁，預設開啟聊天列表，收起預設列表。
+在「供應商」設定名稱、協議、地址和 API 金鑰；在「模型」自動獲取可用模型、儲存常用模型、為智能體指定模型。對話輸入框下也可切換該頁相關的智能體模型。供應商配置存入 DataStore，金鑰用 Android Keystore AES-GCM 加密。檔案選擇器可附加任何類型的一般檔案，智慧體可透過 Asset URL 存取。圖片、音訊、PDF 和影片能否直接作為媒體輸入，視通訊協定及模型而定。對話抽屜使用 Paging 3 按預設分頁，預設開啟聊天列表，收起預設列表。
 
 Android 介面使用字串資源，語言清單由 AGP 自動生成。可以在系統中單獨設定應用程式語言，舊版系統透過 AppCompat 適配。支援 RTL，方向性圖示會左右翻轉。介面圖示使用 Google Fonts Material Symbols 官方子集。`assets/branding` 保存應用程式圖示原稿與各平台匯出使用的資源。
 
@@ -263,7 +264,7 @@ MiniRP 的核心使用 .NET 10 和 C#。桌面透過 ASP.NET Core 提供隨附�
 
 [專案結構](docs/i18n/zh-TW/project/README.md)列出 HarnessCore、桌面、Android、測試、SDK 和建置入口。
 
-NativeAOT 核心透過 `LibraryImport` 生成 P/Invoke，JSON 使用 source generator，SSE 使用 .NET 自帶解析器。C ABI 用 `mc_create`、`mc_dispatch`、`mc_poll`、`mc_release`、`mc_destroy` 管理會話和事件，用 `mc_binary_take` 和 `mc_binary_write` 傳輸原始位元組。
+NativeAOT 核心透過 `LibraryImport` 生成 P/Invoke，JSON 使用 source generator，SSE 使用 .NET 自帶解析器。C ABI 用 `mc_create`、`mc_dispatch`、`mc_poll`、`mc_release`、`mc_destroy` 管理會話和事件，用 `mc_binary_take` 和 `mc_binary_write` 傳輸原始位元組。 支援事件喚醒的宿主可用 `mc_wait_for_events` 在讀取執行緒等待事件，在銷毀核心前以 `mc_stop_waiting_for_events` 結束等待。實作 Run 層級 Code Mode 虛擬機器協議的宿主可透過 `mc_enable_code_mode_run_vm` 註冊該能力。
 
 ```powershell
 dotnet run --project tests/MiniRP.Core.Tests

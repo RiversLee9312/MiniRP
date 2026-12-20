@@ -9,4 +9,5 @@
 - [リポジトリ構成](layout.md)で HarnessCore、デスクトップ、Android、テスト、SDK の場所を確認できます。
 - [実行経路](runtime.md)ではメッセージ、モデル呼び出し、プラグインが各層を通る流れを説明します。
 - [ワークスペース識別子と移行](workspace-identifiers.md)では UUID、移行順序、プラグインデータを扱います。
-- [エージェントコンテナ](agent-container.md)では Android と Windows に共通の Alpine イメージ、アーカイブとビルドを説明します。
+- [エージェントコンテナ](agent-container.md)では Android、Windows、Linux、macOS に共通の Alpine イメージ、アーカイブとビルドを説明します。
+- [macOS Apple Silicon](macos.md)ではデスクトップのビルド、ブラウザ、ツール、検証を説明します。

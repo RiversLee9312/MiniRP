@@ -59,6 +59,8 @@ Cuando no sepas el tema, lee primero el índice. `await manual.get("index","root
 
 Para buscar texto libre, pasa la URL a `api.Ripgrep.search({asset:url, pattern:"term", stores:["topics"]})`. Elige exactamente una entrada entre `string`, `blob`, `asset` y `path`. Usa `pattern` para la expresión de búsqueda.
 
+Al recibir una AssetURL de texto, Markdown, registros o JSON sin procesar, busca primero términos relevantes con `api.Ripgrep.search({asset:url,pattern:keyword,limit:5,before:2,after:2})`. Amplía el contexto o pagina las coincidencias según sea necesario. Para una lectura completa, copia o transformación por flujos, usa `Assets.openRead` y `Assets.openWrite`. Los dos entornos admiten Web Streams, TextEncoderStream, TextDecoderStream y las utilidades de Deno toText, toJson, toArrayBuffer y TextLineStream.
+
 ## Conserva la investigación entre turnos
 
 Abre la Library de investigación autorizada durante una búsqueda o recuperación de página. La clave de `queries` es el texto original de la consulta. La clave de `pages` es un objeto WebURL para la dirección completa de la página. Consúltala con `await cache.get("pages", pageUrl)`. Escribir en la clave solicitada selecciona el resultado para su entrega. Los cambios confirmados sobreviven a una respuesta fallida. Vuelve a obtener `ref` en cada turno.

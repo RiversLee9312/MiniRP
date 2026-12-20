@@ -1,10 +1,11 @@
 #!/bin/sh
 set -eu
-platform=${1:?android, linux or windows}
-source=$(realpath "${2:?verified upstream FFmpeg 8.1.4 source directory}")
-work=$(realpath -m "${3:?build directory}")
-out=$(realpath -m "${4:?runtime output directory}")
-x264=$(realpath "${5:?x264 source directory}")
+platform=${1:?android, linux, macos or windows}
+absolute_path() { python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve())' "$1"; }
+source=$(absolute_path "${2:?verified upstream FFmpeg 8.1.4 source directory}")
+work=$(absolute_path "${3:?build directory}")
+out=$(absolute_path "${4:?runtime output directory}")
+x264=$(absolute_path "${5:?x264 source directory}")
 scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 jobs=${MINIRP_BUILD_JOBS:-8}
 test "$(cat "$source/RELEASE")" = 8.1.4 || { echo "Use FFmpeg 8.1.4 source." >&2; exit 2; }
@@ -57,6 +58,18 @@ case "$platform" in
         ranlib=${RANLIB:-ranlib}
         strip=${STRIP:-strip}
         set -- --enable-zlib --enable-vaapi --ld="${CXX:-c++}" --cc="$cc" --ar="$ar" --ranlib="$ranlib" --strip="$strip"
+        ;;
+    macos)
+        test "$(uname -s):$(uname -m)" = Darwin:arm64 || { echo "Use an Apple Silicon macOS build host." >&2; exit 2; }
+        export MACOSX_DEPLOYMENT_TARGET=15.0
+        x264_host=aarch64-apple-darwin
+        cc=${CC:-clang}
+        ar=${AR:-ar}
+        ranlib=${RANLIB:-ranlib}
+        strip=${STRIP:-strip}
+        set -- --arch=aarch64 --target-os=darwin --enable-zlib --enable-videotoolbox --enable-audiotoolbox \
+            --ld="${CXX:-clang++}" --cc="$cc" --ar="$ar" --ranlib="$ranlib" --strip="$strip" \
+            --install-name-dir=@rpath --extra-ldflags=-Wl,-rpath,@loader_path
         ;;
     *) echo "Unknown FFmpeg host platform: $platform" >&2; exit 2 ;;
 esac
@@ -133,12 +146,26 @@ else
     if [ "$platform" = windows ]; then
         install -m 755 ffmpeg.exe ffprobe.exe libav*/*-*.dll libsw*/*-*.dll "$out"
         cp "$mingw_notice" "$out/mingw-runtime-license.txt"
+    elif [ "$platform" = macos ]; then
+        install -m 755 ffmpeg ffprobe "$out"
+        for library in libav*/*.dylib libsw*/*.dylib; do
+            stem=${library%.dylib}
+            case "${stem#*.}" in
+                *.*|"$stem") ;;
+                *) install -m 755 "$library" "$out" ;;
+            esac
+        done
     else
         install -m 755 ffmpeg ffprobe "$out"
         for library in libav*/*.so.* libsw*/*.so.*; do
             case "${library##*.so.}" in
                 *.*) ;;
-                *) install -m 755 "$library" "$out" ;;
+                *)
+                    install -m 755 "$library" "$out"
+                    # NASM can leave source filenames in local ELF symbols even
+                    # in a release build. The dynamic export table is retained.
+                    "$strip" --strip-unneeded "$out/${library##*/}"
+                    ;;
             esac
         done
     fi
@@ -153,9 +180,16 @@ trap 'exit 143' TERM
 archive=$(mktemp "$out/.ffmpeg-source.XXXXXX")
 python3 "$scripts/collect-dependencies.py" "$deps" "$registry" "${VCPKG_DOWNLOADS:-$registry/downloads}" "$bundle/filters"
 cat "$bundle/filters/notices.txt" >> "$out/ffmpeg-license.txt"
-XZ_OPT="-1 -T2" tar -cJf "$archive" --exclude-vcs \
+archiver=tar
+set -- --exclude-vcs
+if [ "$platform" = macos ]; then
+    archiver=/usr/bin/tar
+    export COPYFILE_DISABLE=1
+    set -- "$@" --uid 0 --gid 0 --uname root --gname wheel --options xz:compression-level=1
+fi
+XZ_OPT="-1 -T2" "$archiver" -cJf "$archive" "$@" \
     -C "$(dirname "$source")" "$(basename "$source")" -C "$(dirname "$x264")" "$(basename "$x264")" \
-    -C "$scripts" build.sh dependencies.sh collect-dependencies.py prepare.py asset_io.c asset_io.h asset_paths.h x264_asset_io.h \
+    -C "$scripts" build.sh dependencies.sh collect-dependencies.py prepare.py prepare-macos-ports.py asset_io.c asset_io.h asset_paths.h x264_asset_io.h \
     -C "$(dirname "$storage_script")" "$(basename "$storage_script")" \
     -C "$bundle" filters
 chmod 644 "$archive"

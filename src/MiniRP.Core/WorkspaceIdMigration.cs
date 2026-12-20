@@ -453,10 +453,11 @@ internal sealed class WorkspaceIdMigration(string root)
     }
 
     private static bool SamePath(string left, string right) =>
-        string.Equals(left, right, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        string.Equals(HostFilePath.Key(left), HostFilePath.Key(right),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private static bool ChangesNameCase(string left, string right) =>
-        OperatingSystem.IsWindows() && SamePath(left, right) && Path.GetFileName(left) != Path.GetFileName(right);
+        SamePath(left, right) && Path.GetFileName(left) != Path.GetFileName(right);
 
     private static bool HasExactEntry(string path)
     {

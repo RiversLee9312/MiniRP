@@ -9,6 +9,8 @@ internal sealed partial class PluginRuntime
     internal Task<JsonArray> Embed(string text, CancellationToken ct) =>
         ModelClient.Embed(port, EmbeddingProvider?.Invoke(), text, ct);
 
+    // The retired title role is accepted only as an inert access-list entry for
+    // existing signed manifests; AgentRoles cannot resolve it to a live identity.
     private static readonly string[] LibraryRoles = [.. PluginPackage.Agents, "copilot", "plugin", "model-help",
         "title", "media-description", "plugin-generation", "*"];
 

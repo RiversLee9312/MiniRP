@@ -250,6 +250,7 @@ export async function verifyDesktopSettings(page) {
   await chatAssignment.getByRole("searchbox", { name: "Search models" }).fill(longModel);
   await chatAssignment.getByRole("button", { name: new RegExp("^" + longModelName) }).click();
   assert.equal(await agents.getByRole("button", { name: "Title generation", exact: true }).count(), 0);
+  assert.equal((await (await page.request.get("/api/settings")).json()).agents.title, undefined);
   await agents.getByRole("button", { name: "World", exact: true }).click();
   await page.getByRole("dialog", { name: "World", exact: true }).getByRole("button", { name: /^fixture-model/ })
     .filter({ hasText: longProvider }).click();

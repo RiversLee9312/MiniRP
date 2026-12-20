@@ -1,3 +1,4 @@
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { assetUrl, attachmentUrl } from "./api.js";
 import AttachmentMediaPreview from "./AttachmentMediaPreview.jsx";
@@ -53,7 +54,7 @@ function TextPreview({ src, t }) {
     void read();
     return () => request.abort();
   }, [src]);
-  if (!result) return <p role="status">{t("attachment_loading")}</p>;
+  if (!result) return <LoadingStatus title={t("attachment_loading")} />;
   if (result.error) return <p role="status">{t("attachment_read_failed")}</p>;
   return <div className="attachment-preview-scroll attachment-preview-text" tabIndex={0} aria-label={t("preview_attachment_label")}>
     <pre dir="auto">{result.text}</pre>
@@ -71,7 +72,7 @@ function PreviewContent({ file, t }) {
   if (kind === "video" || kind === "audio")
     return <AttachmentMediaPreview src={src} name={file.name} video={kind === "video"} t={t} onError={() => setFailed(true)} />;
   if (kind === "text") return <TextPreview src={src} t={t} />;
-  return <Suspense fallback={<p role="status">{t("attachment_loading")}</p>}>
+  return <Suspense fallback={<LoadingStatus title={t("attachment_loading")} />}>
     {kind === "pdf" ? <PdfPreview src={src} t={t} /> : <ImagePreview src={src} name={file.name} t={t} onError={() => setFailed(true)} />}
   </Suspense>;
 }

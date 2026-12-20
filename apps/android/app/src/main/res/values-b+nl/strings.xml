@@ -131,7 +131,6 @@
     <string name="reset">Resetten</string>
     <string name="search_agent">Zoeken</string>
     <string name="fetch_agent">Subagent voor browsen</string>
-    <string name="title_model">Titels genereren</string>
     <string name="model_help_title">Wat is dit?</string>
     <string name="model_help_intro">Stel vragen over de modelinstellingen. Deze chat is tijdelijk.</string>
     <string name="model_help_no_model">Kies een standaardchatmodel om vragen te stellen.</string>
@@ -147,8 +146,8 @@
     <string name="previous_branch">Vorige vertakking</string>
     <string name="next_branch">Volgende vertakking</string>
     <string name="branch_position">Vertakking %1$d van %2$d</string>
+    <string name="branch_title">Vertakking van %1$s</string>
     <string name="branch_chat">Vertak hier</string>
-    <string name="generate_title">Titel genereren</string>
     <string name="protocol">Protocol</string>
     <string name="agent_models">Agentmodellen</string>
     <string name="available_models">Beschikbare modellen</string>
@@ -277,6 +276,7 @@
     <string name="copilot_no_scene">Geen chat geselecteerd</string>
     <string name="copilot_no_location">Geen actieve locatie</string>
     <string name="copilot_replying">Copilot antwoordt…</string>
+    <string name="ensemble_reading_animation">Leesanimatie in groepsmodus</string>
     <string name="room_reading_speed">Leessnelheid</string>
     <string name="room_reading_sample">De lichten op het station flikkeren terwijl een stille trein binnenrijdt.</string>
     <string name="copilot_selecting_chat">Copilot kiest een chat…</string>
