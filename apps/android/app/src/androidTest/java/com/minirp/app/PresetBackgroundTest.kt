@@ -17,10 +17,8 @@ import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -66,6 +64,7 @@ import com.minirp.app.ui.ChatToolbar
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.MiniRP
 import com.minirp.app.ui.MiniRPTheme
+import com.minirp.app.ui.PageScaffold
 import com.minirp.app.ui.PresetAppearance
 import com.minirp.app.ui.PresetBackgroundCache
 import com.minirp.app.ui.PresetBackgroundKey
@@ -200,8 +199,13 @@ class PresetBackgroundTest {
             val loaded = mutableStateOf(false)
             compose.setContent {
                 MiniRPTheme(darkTheme = true) {
-                    AgentSessionOpening(loaded.value, cache.available(request), blurBackground = false) {
-                        androidx.compose.material3.Text("Loaded chat")
+                    PageScaffold(
+                        topBar = { ChatToolbar(ChatState(), {}, {}, {}) },
+                        snackbarHost = {},
+                        wallpaper = cache.available(request),
+                        blurWallpaper = false,
+                    ) {
+                        AgentSessionOpening(loaded.value) { androidx.compose.material3.Text("Loaded chat") }
                     }
                 }
             }
@@ -250,9 +254,14 @@ class PresetBackgroundTest {
                 MiniRPTheme(darkTheme = dark.value, seedColor = override.value ?: media.seedColor) {
                     val colors = MaterialTheme.colorScheme
                     SideEffect { theme = colors }
-                    Scaffold(topBar = { ChatToolbar(state.value, {}, {}, {}) }) { padding ->
-                        AgentConversation(state.value, role.value, Modifier.fillMaxSize().padding(padding),
-                            {}, { false }, {}, background = media)
+                    PageScaffold(
+                        topBar = { ChatToolbar(state.value, {}, {}, {}) },
+                        snackbarHost = {},
+                        wallpaper = media.takeIf { role.value == AgentRole.Chat },
+                        homeWallpaper = state.value.chatId.isBlank(),
+                        blurWallpaper = state.value.appearance.blurBackground,
+                    ) {
+                        AgentConversation(state.value, role.value, Modifier.fillMaxSize(), {}, { false }, {})
                     }
                 }
             }
@@ -267,7 +276,7 @@ class PresetBackgroundTest {
             }.single().layoutInput
             fun backgroundPixel(xFraction: Float = .10f): Color {
                 val bitmap = backdrop.captureToImage().toPixelMap()
-                return bitmap[(bitmap.width * xFraction).toInt(), bitmap.height / 10]
+                return bitmap[(bitmap.width * xFraction).toInt(), bitmap.height / 4]
             }
             fun wallpaperAtTitle(xFraction: Float): Color {
                 val row = heading.fetchSemanticsNode().boundsInRoot.center.y - backdrop.fetchSemanticsNode().boundsInRoot.top
@@ -330,6 +339,12 @@ class PresetBackgroundTest {
             assertEquals(16.sp, textLayout(caption).style.fontSize)
             assertTrue(textLayout(title).text.spanStyles.isEmpty())
             assertTrue(backgroundPixel().red < 0.04f)
+            val whiteEdge = backdrop.captureToImage().toPixelMap().let { it[it.width * 4 / 5, 0] }
+            val blueEdge = backdrop.captureToImage().toPixelMap().let { it[it.width / 5, 0] }
+            assertEquals(compose.onRoot().fetchSemanticsNode().boundsInRoot.top,
+                backdrop.fetchSemanticsNode().boundsInRoot.top, .5f)
+            assertTrue("Wallpaper must still be visible through the toolbar tint", whiteEdge.red - blueEdge.red > .1f)
+            assertTrue("The tint must fade into the wallpaper below the title bar", blueEdge.red - backgroundPixel().red > .1f)
             assertScrimContrast(false)
             val fromImage = compose.runOnIdle { theme.primary }
             val imageSurface = compose.runOnIdle { theme.surface }
@@ -403,10 +418,14 @@ class PresetBackgroundTest {
             val media = decodePresetBackground(file, "image/gif")
             compose.setContent {
                 MiniRPTheme(darkTheme = true) {
-                    AgentConversation(
-                        ChatState(preset = "image", presetName = "LLLL RRRR", ready = true),
-                        AgentRole.Chat, Modifier.fillMaxSize(), {}, { false }, {}, background = media,
-                    )
+                    PageScaffold(
+                        topBar = {}, snackbarHost = {}, wallpaper = media, homeWallpaper = true,
+                    ) {
+                        AgentConversation(
+                            ChatState(preset = "image", presetName = "LLLL RRRR", ready = true),
+                            AgentRole.Chat, Modifier.fillMaxSize(), {}, { false }, {},
+                        )
+                    }
                 }
             }
             val title = compose.onNodeWithText("LLLL RRRR", useUnmergedTree = true)

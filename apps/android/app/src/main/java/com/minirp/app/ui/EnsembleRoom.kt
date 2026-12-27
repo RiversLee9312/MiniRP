@@ -53,8 +53,6 @@ internal fun EnsembleRoom(
     chats: List<EnsembleChat>,
     participants: List<Choice>,
     activity: List<EnsembleActivity>,
-    background: PresetBackground?,
-    blurBackground: Boolean,
     openChat: (String) -> Unit,
     openDebug: ((String) -> Unit)?,
     groups: List<EnsembleGroup> = emptyList(),
@@ -73,10 +71,7 @@ internal fun EnsembleRoom(
         }
     }
     Box(Modifier.fillMaxSize()) {
-        PresetBackdrop(background, conversation = true, blur = blurBackground, modifier = Modifier.matchParentSize())
-        val sceneColors = ListItemDefaults.colors(
-            containerColor = if (background == null) MaterialTheme.colorScheme.surface else Color.Transparent,
-        )
+        val sceneColors = ListItemDefaults.colors(containerColor = Color.Transparent)
         Column(Modifier.fillMaxSize()) {
             FadingLazyColumn(
                 Modifier.weight(1f).fillMaxWidth().testTag("room-conversation-list"),

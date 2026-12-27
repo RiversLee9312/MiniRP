@@ -179,6 +179,9 @@ internal fun PageScaffold(
     snackbarHost: @Composable () -> Unit,
     drawBehindNavigation: Boolean = false,
     sharedFooter: MutableIntState? = null,
+    wallpaper: PresetBackground? = null,
+    homeWallpaper: Boolean = false,
+    blurWallpaper: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val insets = appSafeInsets
@@ -199,10 +202,19 @@ internal fun PageScaffold(
             insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         else insets.union(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            CompositionLocalProvider(
-                LocalConversationFooter provides footer,
-            ) { content() }
+        Box(Modifier.fillMaxSize()) {
+            val contrast = if (wallpaper != null && homeWallpaper) remember(wallpaper) { HomeWallpaperContrast() } else null
+            PresetBackdrop(
+                wallpaper, conversation = !homeWallpaper, blur = blurWallpaper,
+                modifier = Modifier.matchParentSize(), contrast = contrast,
+                headingHeight = padding.calculateTopPadding(),
+            )
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                CompositionLocalProvider(
+                    LocalConversationFooter provides footer,
+                    LocalHomeWallpaperContrast provides contrast,
+                ) { content() }
+            }
         }
     }
 }

@@ -27,17 +27,8 @@ private const val openingDelayMillis = 100L
 @Composable
 internal fun AgentSessionOpening(
     loaded: Boolean,
-    background: PresetBackground?,
-    blurBackground: Boolean,
     content: @Composable () -> Unit,
 ) {
-    PresetBackdropLayout(background, Modifier.fillMaxSize(), home = false, blur = blurBackground) {
-        AgentSessionContent(loaded, content)
-    }
-}
-
-@Composable
-private fun AgentSessionContent(loaded: Boolean, content: @Composable () -> Unit) {
     val motion = MaterialTheme.motionScheme
     AnimatedContent(loaded, modifier = Modifier.fillMaxSize(), label = "Agent session",
         transitionSpec = {

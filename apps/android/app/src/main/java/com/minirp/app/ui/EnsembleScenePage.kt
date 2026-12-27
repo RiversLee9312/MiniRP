@@ -90,6 +90,8 @@ internal fun EnsembleScenePage(
     PageScaffold(
         drawBehindNavigation = true,
         sharedFooter = sceneFooter.takeIf { observing || privateChat },
+        wallpaper = background,
+        blurWallpaper = state.appearance.blurBackground,
         topBar = {
             ChatToolbar(
                 state,
@@ -124,7 +126,7 @@ internal fun EnsembleScenePage(
         },
         snackbarHost = { snackbar() },
     ) {
-        AgentSessionOpening(selectedBlocks != null, background, state.appearance.blurBackground) {
+        AgentSessionOpening(selectedBlocks != null) {
             screens.SaveableStateProvider("ensemble:$room:$sceneId") {
                 AgentConversation(
                     state.copy(blocks = selectedBlocks.orEmpty(), copilot = if (privateChat || editingBranch) CopilotState() else state.copilot),

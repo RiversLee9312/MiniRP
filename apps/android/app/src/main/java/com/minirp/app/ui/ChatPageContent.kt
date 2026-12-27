@@ -15,7 +15,6 @@ internal fun ChatPageContent(
     state: ChatState,
     model: ChatViewModel,
     screens: SaveableStateHolder,
-    background: PresetBackground?,
     assetDownloader: AssetDownloader,
     avatarImages: CharacterAvatars,
     environmentQuestion: RoomQuestionPrompt?,
@@ -34,8 +33,6 @@ internal fun ChatPageContent(
                 state.ensembleChats.orEmpty(),
                 state.participants,
                 state.ensembleActivity,
-                background = background,
-                blurBackground = state.appearance.blurBackground,
                 openChat = { openScene(it) },
                 openDebug = openDebug,
                 groups = state.ensembleGroups,
@@ -63,40 +60,39 @@ internal fun ChatPageContent(
             (state.chatMode == "ensemble" || state.chatGreeting || state.copilotPreset)
     ) {
         val ensemble = state.chatMode == "ensemble"
-        PresetBackdropLayout(background, Modifier.fillMaxSize(), home = true) { contrast ->
-            Column(
-                Modifier.fillMaxSize()
-                    .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom))
-                    .padding(
-                        horizontal = if (contrast == null) 24.dp else 0.dp,
-                        vertical = 24.dp,
-                    ),
-                verticalArrangement =
-                    Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
+        val contrast = LocalHomeWallpaperContrast.current
+        Column(
+            Modifier.fillMaxSize()
+                .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom))
+                .padding(
+                    horizontal = if (contrast == null) 24.dp else 0.dp,
+                    vertical = 24.dp,
+                ),
+            verticalArrangement =
+                Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            HomeGreeting(
+                state.presetName,
+                Modifier.fillMaxWidth(),
+                { model.openPresetEditor() },
+                enabled = state.ready && !state.busy && !state.preparing,
+                contrast = contrast,
+                onHintSeen = homeHint,
+            )
+            Button(
+                onClick = {
+                    if (ensemble) model.createEnsembleRoom()
+                    else model.createChat()
+                },
+                enabled = state.ready && !state.busy && !state.preparing,
             ) {
-                HomeGreeting(
-                    state.presetName,
-                    Modifier.fillMaxWidth(),
-                    { model.openPresetEditor() },
-                    enabled = state.ready && !state.busy && !state.preparing,
-                    contrast = contrast,
-                    onHintSeen = homeHint,
-                )
-                Button(
-                    onClick = {
-                        if (ensemble) model.createEnsembleRoom()
-                        else model.createChat()
-                    },
-                    enabled = state.ready && !state.busy && !state.preparing,
-                ) {
-                    Text(
-                        stringResource(
-                            if (ensemble) R.string.new_room
-                            else R.string.new_chat
-                        )
+                Text(
+                    stringResource(
+                        if (ensemble) R.string.new_room
+                        else R.string.new_chat
                     )
-                }
+                )
             }
         }
     } else
@@ -122,7 +118,6 @@ internal fun ChatPageContent(
                 onOpenPreset = { model.openPresetEditor() },
                 onPresetHintSeen = homeHint,
                 onCreatePreset = { model.openPresetEditor(create = true) },
-                background = background,
                 onCopilotAnswer = { question, optionId, draft ->
                     model.roomActions.sendCopilot(state.chatId, question.id, draft, optionId)
                 },

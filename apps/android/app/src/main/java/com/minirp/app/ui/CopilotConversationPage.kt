@@ -59,6 +59,8 @@ internal fun CopilotConversationPage(
         }
         PageScaffold(
             drawBehindNavigation = true,
+            wallpaper = background,
+            blurWallpaper = state.appearance.blurBackground,
             topBar = {
                 EnsembleMemberToolbar(sceneTitle, back,
                     details = details,
@@ -71,7 +73,7 @@ internal fun CopilotConversationPage(
             },
             snackbarHost = { SnackbarHost(snackbars) },
         ) {
-            AgentSessionOpening(cameraSnapshot != null, background, state.appearance.blurBackground) {
+            AgentSessionOpening(cameraSnapshot != null) {
             screens.SaveableStateProvider("copilot:$room") {
                 AgentConversation(
                     state.copy(blocks = cameraSnapshot?.ensembleBlocks.orEmpty()),

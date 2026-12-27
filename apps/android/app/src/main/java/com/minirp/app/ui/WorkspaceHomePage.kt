@@ -69,8 +69,14 @@ internal fun WorkspaceHomePage(
             presetMotion.abandon()
     }
     val home: @Composable () -> Unit = {
+        val isHome = state.chatId.isBlank()
+        val showWallpaper = state.preset.isNotBlank() && !state.presetUpgradeRequired &&
+            !(isHome && state.presetSetupPending)
         PageScaffold(
             drawBehindNavigation = true,
+            wallpaper = background.takeIf { showWallpaper },
+            homeWallpaper = isHome,
+            blurWallpaper = state.appearance.blurBackground,
             topBar = {
                 ChatToolbar(
                     state,
@@ -115,7 +121,7 @@ internal fun WorkspaceHomePage(
                 choose = { scope.launch { drawer.open() } },
             ) else ChatOpeningTransition(state.openingChat != null && state.roomLoading == null, state.chatId) {
                 ChatPageContent(
-                    state, model, screens, background, assetDownloader, avatarImages, environmentQuestion,
+                    state, model, screens, assetDownloader, avatarImages, environmentQuestion,
                     homeHint, modelPicker, pickModel,
                     openScene = { navigation.pushPage(AppRoute.EnsembleChat(state.chatId, it), entry) },
                     openDebug = openDebug,

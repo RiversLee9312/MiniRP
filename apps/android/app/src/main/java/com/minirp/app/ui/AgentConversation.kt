@@ -49,7 +49,6 @@ internal fun AgentConversation(
     onSwitchBranch: SwitchBranch? = null,
     onReplay: ((String) -> Unit)? = null,
     onCreatePreset: (() -> Unit)? = null,
-    background: PresetBackground? = null,
     displayAssets: DisplayAssets? = null,
     onPresetHintSeen: (() -> Unit)? = null,
     onRetryPresetInterview: (() -> Unit)? = null,
@@ -144,158 +143,157 @@ internal fun AgentConversation(
     DisposableEffect(reportedFooter) {
         onDispose { reportedFooter?.intValue = 0 }
     }
-    PresetBackdropLayout(background.takeIf { agent == AgentRole.Chat }, modifier, home = home, blur = state.appearance.blurBackground) { contrast ->
-        Box(Modifier.fillMaxSize()) {
-            if (home) {
-                HomeGreeting(
-                    state.presetName,
-                    Modifier.fillMaxSize().padding(bottom = composerInset),
-                    onOpenPreset,
-                    enabled = state.ready && !state.busy && !state.preparing,
-                    contrast = contrast,
-                    onHintSeen = onPresetHintSeen,
+    val contrast = if (home) LocalHomeWallpaperContrast.current else null
+    Box(modifier.fillMaxSize()) {
+        if (home) {
+            HomeGreeting(
+                state.presetName,
+                Modifier.fillMaxSize().padding(bottom = composerInset),
+                onOpenPreset,
+                enabled = state.ready && !state.busy && !state.preparing,
+                contrast = contrast,
+                onHintSeen = onPresetHintSeen,
+            )
+        } else if (showTranscript) {
+            val transcript: @Composable (List<TraceBlock>, String?) -> Unit = { sceneBlocks, scene ->
+                TraceLog(
+                    sceneBlocks,
+                    state.expandThoughts,
+                    Modifier.fillMaxSize().branchEntrance(if (agent == AgentRole.Preset) state.preset else state.chatId),
+                    branchWorkspace = if (agent == AgentRole.Preset) state.preset else state.chatId,
+                    onBranch = onBranch.takeUnless { state.ensembleChats == null && (state.busy || state.preparing) },
+                    onSwitchBranch = onSwitchBranch.takeUnless { state.preparing || (state.ensembleChats == null && state.busy) || (scene != null && scene != sceneKey) },
+                    onReplay = onReplay.takeUnless { state.roomPaused || state.busy || state.preparing },
+                    onBranchReply = onBranchReply.takeUnless { state.ensembleChats == null && (state.busy || state.preparing) },
+                    // Copilot can move the camera while an earlier scene is still visible.
+                    onReplyDetails = if (scene == null) onReplyDetails else onReplyDetails?.let { show ->
+                        { block -> show(block.copy(branchConversation = scene)) }
+                    },
+                    // A new Copilot chat opens before its first post. Keep the same
+                    // scroll state when the empty transcript gains its first row.
+                     historyKey = when {
+                         agent == AgentRole.Preset -> state.preset
+                         agent == AgentRole.Chat && state.ensembleChats == null -> state.chatId
+                        agent == AgentRole.World && state.ensembleChats == null -> "env:" + state.chatId
+                        else -> sceneBlocks.firstOrNull()?.id
+                    },
+                    olderCursor = state.olderTranscripts[agent].takeIf { loadOlder != null && scene == null },
+                    loadOlder = { cursor -> loadOlder?.invoke(agent, cursor) },
+                    status = transcriptStatus,
+                    replyError = state.replyError?.takeIf { it.agent == agent }?.message,
+                    replyErrorDetails = state.replyError?.takeIf { it.agent == agent }?.details,
+                    onRetry = onRetryRun.takeIf { agent in state.recoverableRuns && !state.isGenerating(agent) && !state.busy }
+                        ?: onRetryPresetInterview.takeIf {
+                            agent == AgentRole.Preset && state.presetSetupPending && !state.presetUpgradeRequired &&
+                                !state.presetWorking &&
+                                (state.replyError?.presetInterview == true || state.blocks.isNotEmpty() && state.blocks.none { it.replyEnd != null })
+                        },
+                    loadThumbnail = loadThumbnail,
+                    openUi = openUi.takeUnless { state.roomPaused && agent == AgentRole.Chat },
+                    displayAssets = displayAssets,
+                    onQuote = addQuote.takeIf { showComposer && allowAttachments && !(agent == AgentRole.Chat && state.roomPaused) },
+                    bottomOverlay = composerInset,
+                    bottomBarHeight = composerBar,
+                    connection = state.roomNetwork.takeIf { onRetryNetwork != null && agent != AgentRole.World }
+                        ?: RoomNetwork.Connected,
+                    openUiScope = listOf(state.preset, if (agent == AgentRole.Preset) "" else state.chatId, agent.id),
+                    onRetryNetwork = onRetryNetwork,
                 )
-            } else if (showTranscript) {
-                val transcript: @Composable (List<TraceBlock>, String?) -> Unit = { sceneBlocks, scene ->
-                    TraceLog(
-                        sceneBlocks,
-                        state.expandThoughts,
-                        Modifier.fillMaxSize().branchEntrance(if (agent == AgentRole.Preset) state.preset else state.chatId),
-                        branchWorkspace = if (agent == AgentRole.Preset) state.preset else state.chatId,
-                        onBranch = onBranch.takeUnless { state.ensembleChats == null && (state.busy || state.preparing) },
-                        onSwitchBranch = onSwitchBranch.takeUnless { state.preparing || (state.ensembleChats == null && state.busy) || (scene != null && scene != sceneKey) },
-                        onReplay = onReplay.takeUnless { state.roomPaused || state.busy || state.preparing },
-                        onBranchReply = onBranchReply.takeUnless { state.ensembleChats == null && (state.busy || state.preparing) },
-                        // Copilot can move the camera while an earlier scene is still visible.
-                        onReplyDetails = if (scene == null) onReplyDetails else onReplyDetails?.let { show ->
-                            { block -> show(block.copy(branchConversation = scene)) }
-                        },
-                        // A new Copilot chat opens before its first post. Keep the same
-                        // scroll state when the empty transcript gains its first row.
-                         historyKey = when {
-                             agent == AgentRole.Preset -> state.preset
-                             agent == AgentRole.Chat && state.ensembleChats == null -> state.chatId
-                            agent == AgentRole.World && state.ensembleChats == null -> "env:" + state.chatId
-                            else -> sceneBlocks.firstOrNull()?.id
-                        },
-                        olderCursor = state.olderTranscripts[agent].takeIf { loadOlder != null && scene == null },
-                        loadOlder = { cursor -> loadOlder?.invoke(agent, cursor) },
-                        status = transcriptStatus,
-                        replyError = state.replyError?.takeIf { it.agent == agent }?.message,
-                        replyErrorDetails = state.replyError?.takeIf { it.agent == agent }?.details,
-                        onRetry = onRetryRun.takeIf { agent in state.recoverableRuns && !state.isGenerating(agent) && !state.busy }
-                            ?: onRetryPresetInterview.takeIf {
-                                agent == AgentRole.Preset && state.presetSetupPending && !state.presetUpgradeRequired &&
-                                    !state.presetWorking &&
-                                    (state.replyError?.presetInterview == true || state.blocks.isNotEmpty() && state.blocks.none { it.replyEnd != null })
-                            },
-                        loadThumbnail = loadThumbnail,
-                        openUi = openUi.takeUnless { state.roomPaused && agent == AgentRole.Chat },
-                        displayAssets = displayAssets,
-                        onQuote = addQuote.takeIf { showComposer && allowAttachments && !(agent == AgentRole.Chat && state.roomPaused) },
-                        bottomOverlay = composerInset,
-                        bottomBarHeight = composerBar,
-                        connection = state.roomNetwork.takeIf { onRetryNetwork != null && agent != AgentRole.World }
-                            ?: RoomNetwork.Connected,
-                        openUiScope = listOf(state.preset, if (agent == AgentRole.Preset) "" else state.chatId, agent.id),
-                        onRetryNetwork = onRetryNetwork,
-                    )
-                }
-                if (presetTranscript != null) {
-                    presetTranscript.SaveableStateProvider("transcript") { transcript(blocks, null) }
-                } else if (sceneKey == null) transcript(blocks, null)
-                else AnimatedContent(
-                    targetState = sceneKey to blocks,
-                    modifier = Modifier.fillMaxSize(),
-                    contentKey = { it.first },
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "Copilot scene",
-                ) { (scene, sceneBlocks) ->
-                    if (scene.isBlank()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(stringResource(R.string.copilot_selecting_chat), modifier = Modifier.semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            })
-                        }
-                    } else transcript(sceneBlocks, scene)
-                }
             }
-            Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .onSizeChanged {
-                        composerHeight = it.height
-                        reportedFooter?.intValue = it.height
+            if (presetTranscript != null) {
+                presetTranscript.SaveableStateProvider("transcript") { transcript(blocks, null) }
+            } else if (sceneKey == null) transcript(blocks, null)
+            else AnimatedContent(
+                targetState = sceneKey to blocks,
+                modifier = Modifier.fillMaxSize(),
+                contentKey = { it.first },
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "Copilot scene",
+            ) { (scene, sceneBlocks) ->
+                if (scene.isBlank()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.copilot_selecting_chat), modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        })
                     }
-                    .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom))
-                    .onSizeChanged { composerBarHeight = it.height }
-            ) {
-                AnimatedContent(
-                    targetState = showComposer || environmentQuestion != null,
-                    contentAlignment = Alignment.BottomCenter,
-                    transitionSpec = { (fadeIn() togetherWith fadeOut()).using(SizeTransform(clip = true)) },
-                    label = "Chat footer",
-                ) { compose ->
-                    if (!compose) composerReplacement?.invoke()
-                    else Column {
-                        if (agent == AgentRole.World && state.roomNetwork != RoomNetwork.Connected && onRetryNetwork != null) {
-                            NetworkRecoveryCard(state.roomNetwork, onRetryNetwork, state.ensembleChats != null)
-                        }
-                        if (state.readinessStalled && onRetryReadiness != null) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                                TextButton(onClick = onRetryReadiness, modifier = Modifier.testTag("retry-copilot-readiness")) {
-                                    Text(stringResource(R.string.copilot_retry_readiness))
-                                }
+                } else transcript(sceneBlocks, scene)
+            }
+        }
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .onSizeChanged {
+                    composerHeight = it.height
+                    reportedFooter?.intValue = it.height
+                }
+                .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom))
+                .onSizeChanged { composerBarHeight = it.height }
+        ) {
+            AnimatedContent(
+                targetState = showComposer || environmentQuestion != null,
+                contentAlignment = Alignment.BottomCenter,
+                transitionSpec = { (fadeIn() togetherWith fadeOut()).using(SizeTransform(clip = true)) },
+                label = "Chat footer",
+            ) { compose ->
+                if (!compose) composerReplacement?.invoke()
+                else Column {
+                    if (agent == AgentRole.World && state.roomNetwork != RoomNetwork.Connected && onRetryNetwork != null) {
+                        NetworkRecoveryCard(state.roomNetwork, onRetryNetwork, state.ensembleChats != null)
+                    }
+                    if (state.readinessStalled && onRetryReadiness != null) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextButton(onClick = onRetryReadiness, modifier = Modifier.testTag("retry-copilot-readiness")) {
+                                Text(stringResource(R.string.copilot_retry_readiness))
                             }
                         }
-                        if (home && sending)
-                            ConversationStatus(R.string.sending, Modifier.padding(horizontal = 16.dp))
-                        if (state.roomPaused && agent == AgentRole.Chat && question == null &&
-                            !(copilot && onCopilotAnswer != null))
-                            ConversationStatus(R.string.core_error_room_paused, Modifier.padding(horizontal = 16.dp))
-                        composerStatus?.invoke()
-                        val locked = agent == AgentRole.Chat && state.roomPaused
-                        ComposerCard { fieldInteraction ->
-                            Composer(
-                                state.busy && !copilot && environmentQuestion == null,
-                                state.submitting != null || (agent == AgentRole.Chat && state.roomPaused && question == null),
-                                onCancel,
-                                { draft -> environmentQuestion?.answer?.invoke(draft, null) ?: onSend(draft) },
-                                allowAttachments = allowAttachments,
-                                steering = allowSteering && !copilot && environmentQuestion == null && state.isGenerating(agent),
-                                pluginTypes = pluginTypes,
-                                draft = draft.takeIf { question == null },
-                                textState = textState,
-                                systemMessageMode = if (copilot || environmentQuestion != null) false else systemMessageMode,
-                                filesState = filesState,
-                                quotesState = quotesState,
-                                cardInputInteraction = fieldInteraction,
-                                placeholder = if (question != null) R.string.copilot_answer_hint else R.string.copilot_message_hint.takeIf { copilot },
-                                modelActions = if (copilot || environmentQuestion != null || state.professionalMode) { actionsModifier ->
-                                    if (copilot || environmentQuestion != null) CopilotActivity(questionPanel, actionsModifier)
-                                    else AgentModelPickers(state, agent, onModels, actionsModifier, modelPicker)
-                                } else null,
-                                pendingTypeState = pendingTypeState,
-                                attachedTypeState = attachedTypeState,
-                                locked = locked || state.presetEditor == PresetEditorPhase.Opening,
-                                cardHeader = if (environmentQuestion != null || copilot && onCopilotAnswer != null) { headerModifier ->
-                                    CopilotChoices(questionPanel, { question, optionId ->
-                                        val files = filesState.value.filterNot { it in priorFiles }
-                                        val quotes = quotesState.value.filterNot { it.id in priorQuotes }
-                                        val type = pluginTypes.firstOrNull { it.key == attachedTypeState.value }
-                                        val draft = ComposerSubmission("", files, false, type, quotes)
-                                        val accepted = environmentQuestion?.answer?.invoke(draft, optionId)
-                                            ?: checkNotNull(onCopilotAnswer)(question, optionId, draft)
-                                        if (accepted) {
-                                            filesState.value = ArrayList(filesState.value - files.toSet())
-                                            quotesState.value = quotesState.value - quotes.toSet()
-                                            if (filesState.value.isEmpty()) attachedTypeState.value = ""
-                                        }
-                                        accepted
-                                    }, headerModifier, speaker = environmentQuestion?.speaker.orEmpty(), paused = locked)
-                                } else null,
-                                centerActions = copilot || environmentQuestion != null,
-                            )
-                        }
+                    }
+                    if (home && sending)
+                        ConversationStatus(R.string.sending, Modifier.padding(horizontal = 16.dp))
+                    if (state.roomPaused && agent == AgentRole.Chat && question == null &&
+                        !(copilot && onCopilotAnswer != null))
+                        ConversationStatus(R.string.core_error_room_paused, Modifier.padding(horizontal = 16.dp))
+                    composerStatus?.invoke()
+                    val locked = agent == AgentRole.Chat && state.roomPaused
+                    ComposerCard { fieldInteraction ->
+                        Composer(
+                            state.busy && !copilot && environmentQuestion == null,
+                            state.submitting != null || (agent == AgentRole.Chat && state.roomPaused && question == null),
+                            onCancel,
+                            { draft -> environmentQuestion?.answer?.invoke(draft, null) ?: onSend(draft) },
+                            allowAttachments = allowAttachments,
+                            steering = allowSteering && !copilot && environmentQuestion == null && state.isGenerating(agent),
+                            pluginTypes = pluginTypes,
+                            draft = draft.takeIf { question == null },
+                            textState = textState,
+                            systemMessageMode = if (copilot || environmentQuestion != null) false else systemMessageMode,
+                            filesState = filesState,
+                            quotesState = quotesState,
+                            cardInputInteraction = fieldInteraction,
+                            placeholder = if (question != null) R.string.copilot_answer_hint else R.string.copilot_message_hint.takeIf { copilot },
+                            modelActions = if (copilot || environmentQuestion != null || state.professionalMode) { actionsModifier ->
+                                if (copilot || environmentQuestion != null) CopilotActivity(questionPanel, actionsModifier)
+                                else AgentModelPickers(state, agent, onModels, actionsModifier, modelPicker)
+                            } else null,
+                            pendingTypeState = pendingTypeState,
+                            attachedTypeState = attachedTypeState,
+                            locked = locked || state.presetEditor == PresetEditorPhase.Opening,
+                            cardHeader = if (environmentQuestion != null || copilot && onCopilotAnswer != null) { headerModifier ->
+                                CopilotChoices(questionPanel, { question, optionId ->
+                                    val files = filesState.value.filterNot { it in priorFiles }
+                                    val quotes = quotesState.value.filterNot { it.id in priorQuotes }
+                                    val type = pluginTypes.firstOrNull { it.key == attachedTypeState.value }
+                                    val draft = ComposerSubmission("", files, false, type, quotes)
+                                    val accepted = environmentQuestion?.answer?.invoke(draft, optionId)
+                                        ?: checkNotNull(onCopilotAnswer)(question, optionId, draft)
+                                    if (accepted) {
+                                        filesState.value = ArrayList(filesState.value - files.toSet())
+                                        quotesState.value = quotesState.value - quotes.toSet()
+                                        if (filesState.value.isEmpty()) attachedTypeState.value = ""
+                                    }
+                                    accepted
+                                }, headerModifier, speaker = environmentQuestion?.speaker.orEmpty(), paused = locked)
+                            } else null,
+                            centerActions = copilot || environmentQuestion != null,
+                        )
                     }
                 }
             }
