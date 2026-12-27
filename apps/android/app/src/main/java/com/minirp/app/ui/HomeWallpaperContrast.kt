@@ -54,10 +54,11 @@ internal class HomeWallpaperContrast {
         samples?.ink(bounds, nameLines, captionLines)
     }
 
-    val haloBand by derivedStateOf(structuralEqualityPolicy()) {
+    val haloBounds by derivedStateOf(structuralEqualityPolicy()) {
         val lines = (captionLines + nameLines).filter { it.overlaps(bounds) }
         if (ink?.needsHalo != true || lines.isEmpty()) null
-        else (lines.minOf { it.top } - bounds.top)..(lines.maxOf { it.bottom } - bounds.top)
+        else Rect(lines.minOf { it.left }, lines.minOf { it.top },
+            lines.maxOf { it.right }, lines.maxOf { it.bottom }).translate(-bounds.topLeft)
     }
 }
 
@@ -113,24 +114,26 @@ internal class WallpaperSamples(bitmap: Bitmap) {
     }
 }
 
-private val wallpaperHaloBlur = listOf(BlurStop(0f, 0.dp), BlurStop(.34f, 10.dp),
-    BlurStop(.66f, 10.dp), BlurStop(1f, 0.dp))
+private val wallpaperHaloBlur = listOf(BlurStop(0f, 10.dp), BlurStop(.55f, 7.dp), BlurStop(1f, 0.dp))
 
 internal fun Modifier.homeWallpaperHalo(contrast: HomeWallpaperContrast): Modifier =
     drawWithContent {
         drawContent()
-        val band = contrast.haloBand ?: return@drawWithContent
+        val bounds = contrast.haloBounds ?: return@drawWithContent
         val ink = contrast.ink ?: return@drawWithContent
         val tint = (if (ink.color == Color.Black) Color.White else Color.Black).copy(alpha = .24f)
-        drawRect(Brush.verticalGradient(
-            0f to Color.Transparent, .32f to tint, .68f to tint, 1f to Color.Transparent,
-            startY = band.start - 40.dp.toPx(), endY = band.endInclusive + 40.dp.toPx(),
-        ))
+        val feather = 32.dp.toPx()
+        val radius = bounds.height / 2f + feather
+        val width = bounds.width / 2f + feather
+        scale(width / radius, 1f, pivot = bounds.center) {
+            drawCircle(Brush.radialGradient(0f to tint, .55f to tint, 1f to Color.Transparent,
+                center = bounds.center, radius = radius), radius = radius, center = bounds.center)
+        }
     }.blur {
-        val band = contrast.haloBand
-        blurRadiusSpec = if (band == null) BlurRadiusSpec.uniform(0.dp) else BlurRadiusSpec.linearGradient(
-            start = DpOffset(0.dp, band.start.toDp() - 40.dp),
-            end = DpOffset(0.dp, band.endInclusive.toDp() + 40.dp),
+        val bounds = contrast.haloBounds
+        blurRadiusSpec = if (bounds == null) BlurRadiusSpec.uniform(0.dp) else BlurRadiusSpec.radialGradient(
+            center = DpOffset(bounds.center.x.toDp(), bounds.center.y.toDp()),
+            fallOffRadius = (maxOf(bounds.width, bounds.height) / 2f).toDp() + 32.dp,
             stops = wallpaperHaloBlur,
         )
     }
