@@ -173,13 +173,19 @@ private fun Modifier.fadingScrollEdges(
             leadWidth, startOfEnd, end)
         val endAlpha = if (hasBar) 1f - (rightOrBottom / 16.dp.toPx()).coerceIn(0f, 1f)
             else if (rightOrBottom > 0f) 0f else 1f
-        val stops = arrayOf(
-            0f to (if (fadeTo > fadeFrom) Color.Transparent else Color.Black),
-            fadeFrom to (if (fadeTo > fadeFrom) Color.Transparent else Color.Black),
-            fadeTo to Color.Black,
-            (startOfEnd / end) to Color.Black,
-            1f to Color.Black.copy(alpha = endAlpha),
-        )
+        val hasLeading = fadeTo > fadeFrom
+        val stops = buildList {
+            add(0f to if (hasLeading) Color.Transparent else Color.Black)
+            if (hasLeading && topFadeOffset != null) {
+                for ((position, opacity) in traceEdgeProgress)
+                    add((fadeFrom + (fadeTo - fadeFrom) * position) to Color.Black.copy(alpha = opacity))
+            } else {
+                add(fadeFrom to if (hasLeading) Color.Transparent else Color.Black)
+                add(fadeTo to Color.Black)
+            }
+            add((startOfEnd / end) to Color.Black)
+            add(1f to Color.Black.copy(alpha = endAlpha))
+        }.toTypedArray()
         val mask = if (horizontal) Brush.horizontalGradient(*stops) else Brush.verticalGradient(*stops, endY = end)
         drawRect(mask, blendMode = BlendMode.DstIn)
     }

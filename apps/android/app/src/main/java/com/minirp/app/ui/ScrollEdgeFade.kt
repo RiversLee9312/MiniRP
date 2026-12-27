@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 
 internal val traceEdgeFadeHeight = 48.dp
+internal val traceEdgeProgress = listOf(0f to 0f, .25f to .15f, .5f to .5f, .75f to .85f, 1f to 1f)
 
 // The alpha mask remains the fallback on versions without progressive blur.
 internal fun Modifier.progressiveScrollBlur(
@@ -31,8 +32,13 @@ internal fun Modifier.progressiveScrollBlur(
             add(BlurStop(0f, if (leading) 10.dp else 0.dp))
             if (leading) {
                 if (top > 0.dp) add(BlurStop(top / bottom, 10.dp))
-                add(BlurStop((top + leadWidth * .45f) / bottom, 4.dp))
-                add(BlurStop((top + leadWidth) / bottom, 0.dp))
+                if (topOffset == null) {
+                    add(BlurStop((top + leadWidth * .45f) / bottom, 4.dp))
+                    add(BlurStop((top + leadWidth) / bottom, 0.dp))
+                } else {
+                    for ((position, opacity) in traceEdgeProgress.drop(1))
+                        add(BlurStop((top + leadWidth * position) / bottom, 10.dp * (1f - opacity)))
+                }
             }
             if (trailing) {
                 if (tailWidth < bottom) add(BlurStop((bottom - tailWidth) / bottom, 0.dp))

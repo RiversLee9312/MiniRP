@@ -2,6 +2,13 @@
 html {
   --scrollbar-thumb: color-mix(in srgb, var(--outline) 78%, transparent);
   --scrollbar-thumb-hover: var(--outline);
+  --trace-edge-fade: 48px;
+  --trace-edge-quarter: calc(var(--trace-edge-fade) / 4);
+  --trace-edge-half: calc(var(--trace-edge-fade) / 2);
+  --trace-edge-three-quarters: calc(var(--trace-edge-fade) * .75);
+  --trace-reveal-quarter: 15%;
+  --trace-reveal-half: 50%;
+  --trace-reveal-three-quarters: 85%;
 }
 :where(.sidebar-body, .transcript, .preset-home, .dialog-content, .action-menu, .model-results,
     .ensemble-overview, .attachment-preview-scroll, .select-scroll) {
@@ -313,11 +320,10 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
 
 .main {
   --conversation-tint: rgb(255 255 255 / 74%);
-  --trace-edge-fade: 48px;
   --workspace-heading-edge: var(--trace-heading-end, var(--workspace-toolbar-height, 72px));
-  --workspace-heading-fade-quarter: calc(var(--workspace-heading-edge) + var(--trace-edge-fade) / 4);
-  --workspace-heading-fade-half: calc(var(--workspace-heading-edge) + var(--trace-edge-fade) / 2);
-  --workspace-heading-fade-three-quarters: calc(var(--workspace-heading-edge) + var(--trace-edge-fade) * .75);
+  --workspace-heading-fade-quarter: calc(var(--workspace-heading-edge) + var(--trace-edge-quarter));
+  --workspace-heading-fade-half: calc(var(--workspace-heading-edge) + var(--trace-edge-half));
+  --workspace-heading-fade-three-quarters: calc(var(--workspace-heading-edge) + var(--trace-edge-three-quarters));
   --workspace-heading-fade-end: calc(var(--workspace-heading-edge) + var(--trace-edge-fade));
   position: relative;
   isolation: isolate;
@@ -353,8 +359,10 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
   pointer-events: none;
   background: transparent;
   mask-image: linear-gradient(to bottom, black var(--workspace-heading-edge),
-    rgb(0 0 0 / 85%) var(--workspace-heading-fade-quarter), rgb(0 0 0 / 50%) var(--workspace-heading-fade-half),
-    rgb(0 0 0 / 15%) var(--workspace-heading-fade-three-quarters), transparent);
+    rgb(0 0 0 / calc(100% - var(--trace-reveal-quarter))) var(--workspace-heading-fade-quarter),
+    rgb(0 0 0 / calc(100% - var(--trace-reveal-half))) var(--workspace-heading-fade-half),
+    rgb(0 0 0 / calc(100% - var(--trace-reveal-three-quarters))) var(--workspace-heading-fade-three-quarters),
+    transparent);
 }
 .workspace-heading-tint {
   --wallpaper-body-tint: var(--conversation-tint);
@@ -363,9 +371,9 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
   inset: 0;
   pointer-events: none;
   background: linear-gradient(to bottom, var(--frosted-glass-tint) var(--workspace-heading-edge),
-    color-mix(in srgb, var(--frosted-glass-tint) 85%, var(--wallpaper-body-tint)) var(--workspace-heading-fade-quarter),
-    color-mix(in srgb, var(--frosted-glass-tint), var(--wallpaper-body-tint)) var(--workspace-heading-fade-half),
-    color-mix(in srgb, var(--frosted-glass-tint) 15%, var(--wallpaper-body-tint)) var(--workspace-heading-fade-three-quarters),
+    color-mix(in srgb, var(--frosted-glass-tint), var(--wallpaper-body-tint) var(--trace-reveal-quarter)) var(--workspace-heading-fade-quarter),
+    color-mix(in srgb, var(--frosted-glass-tint), var(--wallpaper-body-tint) var(--trace-reveal-half)) var(--workspace-heading-fade-half),
+    color-mix(in srgb, var(--frosted-glass-tint), var(--wallpaper-body-tint) var(--trace-reveal-three-quarters)) var(--workspace-heading-fade-three-quarters),
     var(--wallpaper-body-tint) var(--workspace-heading-fade-end));
 }
 .main[data-home="true"] > .workspace-heading-tint { --wallpaper-body-tint: transparent; }

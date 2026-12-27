@@ -257,7 +257,13 @@ try {
   assert.equal(await group.getAttribute("data-trace-pinned"), "");
   assert.equal(await fallback.evaluate(card => {
     const group = card.closest(".trace-group");
+    const groupBody = group.lastElementChild;
+    const stepBody = card.lastElementChild;
+    const revealStart = body => body.getBoundingClientRect().top +
+      Number.parseFloat(getComputedStyle(body).getPropertyValue("--trace-body-start"));
     return card.firstElementChild.getBoundingClientRect().top >= group.firstElementChild.getBoundingClientRect().bottom - 1 &&
+      Math.abs(revealStart(groupBody) - revealStart(stepBody)) <= 1 &&
+      getComputedStyle(stepBody).backgroundColor === "rgba(0, 0, 0, 0)" &&
       getComputedStyle(group.querySelector(".trace-group-steps"), "::before").maskImage.startsWith("linear-gradient") &&
       getComputedStyle(group.querySelector('[data-trace-step="tool-lead"]')).visibility === "hidden";
   }), true);

@@ -28,20 +28,21 @@ export function observeTraceClipping(trace) {
         const overlap = expanded ? Math.max(0, headerBounds.bottom - bodyTop) : 0;
         measurements.push({ card, pinned, body, bodyTop, overlap });
       }
+      const depth = Math.ceil(stack * devicePixelRatio) / devicePixelRatio;
       for (const { card, pinned, body, bodyTop, overlap } of measurements) {
         card.toggleAttribute("data-trace-pinned", pinned);
         const inset = Math.ceil(overlap * devicePixelRatio) / devicePixelRatio + "px";
         if (body.style.getPropertyValue("--trace-overlap") !== inset)
           body.style.setProperty("--trace-overlap", inset);
-        const surface = pinned ? Math.max(overlap, viewportTop + stack - bodyTop) + "px" : "";
+        const surface = pinned ? Math.max(overlap, viewportTop + depth - bodyTop) + "px" : "";
         if (body.style.getPropertyValue("--trace-surface-start") !== surface)
           body.style.setProperty("--trace-surface-start", surface);
       }
-      const depth = stack ? Math.ceil(stack * devicePixelRatio) / devicePixelRatio + "px" : "";
-      if (edge.style.getPropertyValue("--trace-heading-stack") !== depth)
-        edge.style.setProperty("--trace-heading-stack", depth);
+      const edgeDepth = depth ? depth + "px" : "";
+      if (edge.style.getPropertyValue("--trace-heading-stack") !== edgeDepth)
+        edge.style.setProperty("--trace-heading-stack", edgeDepth);
       if (workspace) {
-        const boundary = stack ? viewportTop + stack - workspaceTop + "px" : "";
+        const boundary = depth ? viewportTop + depth - workspaceTop + "px" : "";
         if (workspace.style.getPropertyValue("--trace-heading-end") !== boundary)
           workspace.style.setProperty("--trace-heading-end", boundary);
       }

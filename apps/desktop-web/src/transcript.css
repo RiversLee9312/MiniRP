@@ -30,7 +30,13 @@
 }
 .welcome-emblem .symbol { font-size: 25px; font-variation-settings: "FILL" 1; }
 
-.transcript-shell { flex: 1; position: relative; min-block-size: 0; }
+.transcript-shell {
+  flex: 1;
+  position: relative;
+  min-block-size: 0;
+  /* Isolate the scrolling-content blur from the wallpaper's own glass treatment. */
+  filter: opacity(1);
+}
 .transcript-shell:has(> .transcript[data-scroll-leading])::before,
 .transcript-shell:has(> .transcript[data-scroll-trailing])::after {
   content: "";
@@ -43,8 +49,14 @@
 }
 .transcript-shell::before {
   inset-block-start: var(--trace-heading-stack, 0px);
-  block-size: var(--trace-edge-fade, 48px);
-  mask-image: linear-gradient(to bottom, transparent, black 30%, transparent);
+  block-size: var(--trace-edge-fade);
+  mask-image: linear-gradient(to bottom, black,
+    rgb(0 0 0 / calc(100% - var(--trace-reveal-quarter))) 25%,
+    rgb(0 0 0 / calc(100% - var(--trace-reveal-half))) 50%,
+    rgb(0 0 0 / calc(100% - var(--trace-reveal-three-quarters))) 75%, transparent),
+    linear-gradient(to bottom, transparent, rgb(0 0 0 / var(--trace-reveal-quarter)) 25%,
+    rgb(0 0 0 / var(--trace-reveal-half)) 50%, rgb(0 0 0 / var(--trace-reveal-three-quarters)) 75%, black);
+  mask-composite: intersect;
 }
 .transcript-shell::after { inset-block-end: 0; mask-image: linear-gradient(to top, black, transparent); }
 .transcript {
@@ -160,7 +172,6 @@
   --trace-radius: var(--radius-large);
   --trace-base-height: max(42px, calc(1.25 * var(--label) + 20px));
   --trace-header-size: var(--trace-base-height);
-  --trace-body-fade: var(--trace-edge-fade, 48px);
   isolation: isolate;
   border-radius: var(--trace-radius);
   color: var(--variant);
@@ -225,7 +236,10 @@
 .trace-group[data-trace-pinned] > .trace-body > .trace-group-steps::before {
   --quote-fade-start: max(0px, calc(var(--trace-surface-start, 0px) - var(--trace-radius)));
   mask-image: linear-gradient(to bottom, transparent var(--quote-fade-start),
-    black calc(var(--quote-fade-start) + var(--trace-body-fade)));
+    rgb(0 0 0 / var(--trace-reveal-quarter)) calc(var(--quote-fade-start) + var(--trace-edge-quarter)),
+    rgb(0 0 0 / var(--trace-reveal-half)) calc(var(--quote-fade-start) + var(--trace-edge-half)),
+    rgb(0 0 0 / var(--trace-reveal-three-quarters)) calc(var(--quote-fade-start) + var(--trace-edge-three-quarters)),
+    black calc(var(--quote-fade-start) + var(--trace-edge-fade)));
 }
 .trace-group-steps > .trace-reasoning { margin-block: 0; }
 .trace-group-steps > :not([data-trace-pinned]):has(~ .trace[data-trace-pinned]) { visibility: hidden; }
@@ -240,15 +254,28 @@
   transition: none;
 }
 .trace[data-trace-pinned] > .trace-body {
+  --trace-body-start: var(--trace-surface-start, var(--trace-overlap, 0px));
+  --trace-body-quarter: calc(var(--trace-body-start) + var(--trace-edge-quarter));
+  --trace-body-half: calc(var(--trace-body-start) + var(--trace-edge-half));
+  --trace-body-three-quarters: calc(var(--trace-body-start) + var(--trace-edge-three-quarters));
+  --trace-body-end: calc(var(--trace-body-start) + var(--trace-edge-fade));
   clip-path: inset(var(--trace-overlap, 0px) 0 0 round 0 0 var(--trace-radius) var(--trace-radius));
 }
 .trace[data-trace-pinned]:has(.trace[data-trace-pinned]) > .trace-body {
-  background: linear-gradient(to bottom, transparent var(--trace-surface-start, 0px),
-    var(--surface-low) calc(var(--trace-surface-start, 0px) + var(--trace-body-fade)));
+  background: linear-gradient(to bottom, transparent var(--trace-body-start),
+    color-mix(in srgb, var(--surface-low) var(--trace-reveal-quarter), transparent) var(--trace-body-quarter),
+    color-mix(in srgb, var(--surface-low) var(--trace-reveal-half), transparent) var(--trace-body-half),
+    color-mix(in srgb, var(--surface-low) var(--trace-reveal-three-quarters), transparent) var(--trace-body-three-quarters),
+    var(--surface-low) var(--trace-body-end));
 }
 .trace[data-trace-pinned]:not(:has(.trace[data-trace-pinned])) > .trace-body {
-  mask-image: linear-gradient(to bottom, transparent var(--trace-overlap, 0px),
-    black calc(var(--trace-overlap, 0px) + var(--trace-body-fade)));
+  mask-image: linear-gradient(to bottom, transparent var(--trace-body-start),
+    rgb(0 0 0 / var(--trace-reveal-quarter)) var(--trace-body-quarter),
+    rgb(0 0 0 / var(--trace-reveal-half)) var(--trace-body-half),
+    rgb(0 0 0 / var(--trace-reveal-three-quarters)) var(--trace-body-three-quarters), black var(--trace-body-end));
+}
+.trace[data-trace-pinned] .trace[data-trace-pinned] > .trace-body {
+  background: transparent;
 }
 @media (forced-colors: active) {
   .trace[data-trace-pinned] > summary { background: Canvas; color: CanvasText; }

@@ -210,13 +210,10 @@ private inline fun ContentDrawScope.drawGlassRegion(
         try {
             canvas.clipRect(bounds)
             drawGlass()
-            val mask = Brush.verticalGradient(
-                0f to Color.Black, edge / end to Color.Black,
-                (edge + fade * .25f) / end to Color.Black.copy(alpha = .85f),
-                (edge + fade * .50f) / end to Color.Black.copy(alpha = .50f),
-                (edge + fade * .75f) / end to Color.Black.copy(alpha = .15f),
-                1f to Color.Transparent, endY = end,
-            )
+            val stops = listOf(0f to Color.Black) + traceEdgeProgress.map { (position, opacity) ->
+                (edge + fade * position) / end to Color.Black.copy(alpha = 1f - opacity)
+            }
+            val mask = Brush.verticalGradient(*stops.toTypedArray(), endY = end)
             drawRect(mask, size = region, blendMode = BlendMode.DstIn)
         } finally {
             canvas.restore()
