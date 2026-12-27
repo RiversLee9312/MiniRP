@@ -311,6 +311,7 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
         <WorkspaceBackdrop key={wallpaper.assetKey} src={wallpaper.src} onReady={wallpaper.onReady} />
         {role === "chat" && !home && config.appearance.background_blur !== false &&
           <div className="frosted-glass workspace-glass" aria-hidden="true" />}
+        {role === "chat" && <div className="workspace-heading-glass" aria-hidden="true" />}
       </>}
       <WorkspaceConversation {...{ upgradePreset, workspace, chatBody, conversation, chat, ensembleRoom, camera, watching, connected, t,
         home, preset, config, requiresStart, roomPreset, wallpaper, dark, navigationBusy, openHomePreset, createPreset,

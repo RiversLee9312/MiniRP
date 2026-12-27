@@ -8,7 +8,7 @@ html {
   scrollbar-gutter: stable;
 }
 .scroll-fade-y[data-scroll-overflow]:where(:not(:focus-visible, :has(:focus-visible))) {
-  mask-image: linear-gradient(to bottom, transparent, black var(--fade-start, 0px),
+  mask-image: linear-gradient(to bottom, transparent, black var(--leading-fade, var(--fade-start, 0px)),
     black calc(100% - var(--fade-end-length, var(--fade-end, 0px))), rgb(0 0 0 / var(--fade-end-opacity, 0)));
 }
 @media (forced-colors: active) {
@@ -313,6 +313,7 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
 
 .main {
   --conversation-tint: rgb(255 255 255 / 74%);
+  --wallpaper-toolbar-tint: rgb(255 255 255 / 70%);
   position: relative;
   isolation: isolate;
   transition: border-radius var(--surface-motion);
@@ -325,7 +326,10 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
   overflow: clip;
 }
 .main[data-surface-moving] { z-index: 5; }
-:root[data-theme="dark"] .main { --conversation-tint: rgb(0 0 0 / 70%); }
+:root[data-theme="dark"] .main {
+  --conversation-tint: rgb(0 0 0 / 70%);
+  --wallpaper-toolbar-tint: rgb(0 0 0 / 68%);
+}
 .toolbar { display: flex; align-items: center; gap: 8px; padding: 12px clamp(12px, 2.3vw, 28px); min-block-size: 72px; z-index: 2; }
 .toolbar-title, .toolbar-actions { display: flex; align-items: center; gap: 3px; }
 .toolbar-title { flex: 1; min-inline-size: 0; }
@@ -337,16 +341,30 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
   margin-inline-start: 2px;
 }
 .toolbar-rename > .symbol { font-size: 18px; }
-.main[data-background="true"] > .toolbar { position: relative; }
-.main[data-background="true"] > .toolbar::before {
+.workspace-heading-glass {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  block-size: calc(var(--workspace-toolbar-height, 72px) + 32px);
+  pointer-events: none;
+}
+.workspace-heading-glass::before,
+.workspace-heading-glass::after {
   content: "";
   position: absolute;
-  inset: 0 0 -16px;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(to bottom, var(--surface), color-mix(in srgb, var(--surface) 76%, transparent) 72%, transparent);
-  backdrop-filter: blur(12px);
-  mask-image: linear-gradient(to bottom, black 70%, transparent);
+  inset: 0;
+}
+.workspace-heading-glass::before {
+  backdrop-filter: blur(16px);
+  mask-image: linear-gradient(to bottom, black 28%, rgb(0 0 0 / 88%) calc(100% - 44px),
+    rgb(0 0 0 / 35%) calc(100% - 20px), transparent);
+}
+.workspace-heading-glass::after {
+  background: linear-gradient(to bottom, var(--wallpaper-toolbar-tint) calc(100% - 44px), transparent);
+}
+@media (forced-colors: active) {
+  .main[data-background="true"] > .toolbar { background: Canvas; }
+  .workspace-heading-glass { display: none; }
 }
 .ensemble-bar {
   pointer-events: none;

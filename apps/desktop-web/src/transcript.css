@@ -31,7 +31,7 @@
 .welcome-emblem .symbol { font-size: 25px; font-variation-settings: "FILL" 1; }
 
 .transcript-shell { flex: 1; position: relative; min-block-size: 0; }
-.transcript-shell:has(> .transcript[data-scroll-leading]):not(:has(.trace[data-trace-pinned]))::before,
+.transcript-shell:has(> .transcript[data-scroll-leading])::before,
 .transcript-shell:has(> .transcript[data-scroll-trailing])::after {
   content: "";
   position: absolute;
@@ -41,15 +41,32 @@
   pointer-events: none;
   backdrop-filter: blur(10px);
 }
-.transcript-shell::before { inset-block-start: 0; mask-image: linear-gradient(to bottom, black, transparent); }
+.transcript-shell::before {
+  inset-block-start: var(--trace-heading-stack, 0px);
+  mask-image: linear-gradient(to bottom, transparent, black 30%, transparent);
+}
 .transcript-shell::after { inset-block-end: 0; mask-image: linear-gradient(to top, black, transparent); }
-.transcript { isolation: isolate; position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
+.transcript {
+  --leading-fade: max(0px, calc(var(--fade-start, 0px) - var(--trace-heading-stack, 0px)));
+  isolation: isolate;
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .chat-body > .transcript-shell > .transcript {
   inset-block-end: calc(0px - var(--composer-height, 0px));
   scroll-padding-block-end: var(--composer-height, 0px);
 }
+.chat-body:has(> .composer-region) > .transcript-shell {
+  --composer-edge-fade: calc(var(--composer-height, 0px) + 28px);
+}
+.chat-body:has(> .composer-region) > .transcript-shell::after {
+  inset-block-end: calc(0px - var(--composer-height, 0px));
+  block-size: var(--composer-edge-fade);
+}
 .chat-body:has(> .composer-region) > .transcript-shell > .transcript {
-  --fade-end-length: min(var(--composer-height, 0px), calc(100% - var(--fade-start, 0px)));
+  --fade-end-length: min(var(--composer-edge-fade), calc(100% - var(--leading-fade)));
   --fade-end-opacity: var(--fade-bottom-bar-opacity, 1);
 }
 .chat-body > .transcript-shell .message-column {
@@ -69,6 +86,7 @@
 }
 .transcript-page-status {
   position: absolute;
+  z-index: 3;
   inset-block-start: 6px;
   inset-inline: 0;
   margin-inline: auto;
@@ -169,26 +187,6 @@
 .trace > summary:hover { --trace-heading-fill: var(--surface-container); }
 .trace[open] > summary { --trace-heading-fill: var(--primary); color: var(--on-primary); }
 .trace[open] > summary:hover { --trace-heading-fill: color-mix(in srgb, var(--primary), var(--on-primary) 9%); }
-.trace[data-trace-pinned][open] > summary,
-.trace[data-trace-pinned][open] > summary:hover {
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
-  color: var(--on-surface);
-}
-.trace[data-trace-pinned] > summary::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset-block: 0 -36px;
-  inset-inline: 0;
-  backdrop-filter: blur(10px);
-  mask-image: linear-gradient(to bottom, black calc(100% - 36px), transparent);
-  pointer-events: none;
-}
-.trace[data-trace-pinned]:has(.trace[data-trace-pinned]) > summary::after { inset-block-end: 0; mask-image: none; }
-@media (forced-colors: active) {
-  .trace[data-trace-pinned] > summary::after,
-  .transcript-shell::before, .transcript-shell::after { display: none; }
-}
 .trace[open] > summary :is(.symbol, .muted) { color: inherit; }
 .trace > summary:focus-visible { outline-offset: -3px; }
 .trace[open] > summary:focus-visible { outline-color: var(--on-primary); }
@@ -223,6 +221,27 @@
 .trace-step[open] > summary { --trace-heading-fill: var(--secondary-container); color: var(--on-secondary-container); }
 .trace-step[open] > summary:hover { --trace-heading-fill: color-mix(in srgb, var(--secondary-container), var(--on-secondary-container) 8%); }
 .trace-step[open] > summary:focus-visible { outline-color: var(--primary); }
+.trace[data-trace-pinned] > summary {
+  background: transparent;
+  color: var(--on-surface);
+  transition: none;
+}
+.trace[data-trace-pinned] > .trace-body {
+  clip-path: inset(var(--trace-overlap, 0px) 0 0 round 0 0 var(--trace-radius) var(--trace-radius));
+}
+.trace[data-trace-pinned]:has(.trace[data-trace-pinned]) > .trace-body {
+  background: linear-gradient(to bottom, transparent var(--trace-overlap, 0px),
+    var(--surface-low) calc(var(--trace-overlap, 0px) + 30px));
+}
+.trace[data-trace-pinned]:not(:has(.trace[data-trace-pinned])) > .trace-body {
+  mask-image: linear-gradient(to bottom, transparent var(--trace-overlap, 0px),
+    black calc(var(--trace-overlap, 0px) + 30px));
+}
+@media (forced-colors: active) {
+  .trace[data-trace-pinned] > summary { background: Canvas; color: CanvasText; }
+  .trace[data-trace-pinned] > .trace-body { background: Canvas !important; mask-image: none !important; }
+  .transcript-shell::before, .transcript-shell::after { display: none; }
+}
 .trace-reasoning { margin-block: 0 8px; padding-block: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; color: var(--on-surface); }
 .trace-reasoning, .trace-json, .assistant-reply { user-select: text; }
 .trace-tool + .trace-tool { margin-block-start: 10px; }
@@ -349,4 +368,4 @@
 }
 .open-ui-toggle { min-block-size: 36px; gap: 4px; }
 .preview-renderer { position: absolute; inset-inline-start: -10000px; overflow: hidden; pointer-events: none; }
-.jump { position: absolute; z-index: 1; inset-inline-end: max(18px, calc((100% - var(--measure)) / 2)); inset-block-end: 10px; background: var(--primary-container); color: var(--on-primary-container); box-shadow: var(--shadow-1); animation: surface-in var(--surface-motion-fast); }
+.jump { position: absolute; z-index: 3; inset-inline-end: max(18px, calc((100% - var(--measure)) / 2)); inset-block-end: 10px; background: var(--primary-container); color: var(--on-primary-container); box-shadow: var(--shadow-1); animation: surface-in var(--surface-motion-fast); }

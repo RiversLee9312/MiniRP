@@ -93,11 +93,29 @@ try {
   });
   await page.goto(output.match(/MiniRP WebUI: (\S+)/)[1]);
   let media = await page.waitForFunction(() => window.visibleWallpaper());
+  const headingGlass = page.locator(".workspace-heading-glass");
+  async function assertWallpaperToolbar() {
+    await page.waitForFunction(() => {
+      const toolbar = document.querySelector(".toolbar");
+      const glass = document.querySelector(".workspace-heading-glass");
+      const wallpaper = window.visibleWallpaper();
+      if (!toolbar || !glass || !wallpaper || wallpaper.getBoundingClientRect().top > toolbar.getBoundingClientRect().top) return false;
+      const blur = getComputedStyle(glass, "::before");
+      const tint = getComputedStyle(glass, "::after");
+      return blur.backdropFilter === "blur(16px)" && glass.getBoundingClientRect().bottom > toolbar.getBoundingClientRect().bottom &&
+        blur.maskImage.startsWith("linear-gradient") && tint.backgroundImage.startsWith("linear-gradient");
+    });
+  }
+  await assertWallpaperToolbar();
+  await page.emulateMedia({ forcedColors: "active" });
+  await headingGlass.waitFor({ state: "hidden" });
+  await page.emulateMedia({ forcedColors: "none" });
   await page.evaluate(() => requestAnimationFrame(window.trackWallpaper));
   const originalRequests = requests;
   await page.getByRole("button", { name: "Wallpaper fixture", exact: true }).last().click();
   await page.getByRole("heading", { name: "Edit preset" }).waitFor();
   assert.equal(await page.evaluate(() => Boolean(window.visibleWallpaper())), false);
+  assert.equal(await headingGlass.count(), 0);
   assert.equal(await page.locator(".workspace-glass").count(), 0);
   assert.ok(await media.evaluate(el => el.isConnected));
   await page.locator(".toolbar").getByRole("button", { name: "Back", exact: true }).click();
@@ -133,6 +151,7 @@ try {
   const command = new URL("/api/command", page.url()).href;
   assert.ok((await page.request.post(command, { data: { op: "select_chat", preset, id: chat } })).ok());
   await page.getByRole("heading", { name: "Wallpaper chat" }).waitFor();
+  await assertWallpaperToolbar();
   await access(join(chats, chat + ".library"));
   await access(join(chats, chat, "migration", "room-v1.json"));
   await assert.rejects(access(join(chats, chat + ".json")));

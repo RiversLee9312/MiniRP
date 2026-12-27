@@ -1,14 +1,36 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { chromium } from "playwright";
 
 const webRoot = resolve(process.argv[2] || "artifacts/desktop/win-x64/wwwroot");
+const visualDirectory = process.env.MINIRP_TRACE_VISUAL;
+const wallpaper = process.env.MINIRP_TRACE_WALLPAPER && await readFile(process.env.MINIRP_TRACE_WALLPAPER);
+async function captureTrace(page, name) {
+  if (!visualDirectory) return;
+  await mkdir(visualDirectory, { recursive: true });
+  await page.screenshot({ path: resolve(visualDirectory, name + ".png") });
+}
+async function waitForPinnedEdge(summary) {
+  await summary.page().waitForFunction(heading => {
+    const shell = heading.closest(".transcript-shell");
+    const edge = getComputedStyle(shell, "::before");
+    const expectedTop = heading.getBoundingClientRect().bottom - shell.getBoundingClientRect().top;
+    return heading.parentElement.hasAttribute("data-trace-pinned") &&
+      Math.abs(parseFloat(edge.top) - expectedTop) <= 1 &&
+      edge.backdropFilter === "blur(10px)" && edge.maskImage.startsWith("linear-gradient") &&
+      edge.pointerEvents === "none";
+  }, await summary.elementHandle());
+}
 const preset = "6821369b-7690-4db7-84c9-dbb20a8dfb0c";
 const config = { name: "Trace fixture", appearance: { theme_color: "#166957" } };
-const phrase = "A long field can be inspected without covering adjacent values. ".repeat(7);
+if (wallpaper) {
+  config.appearance.background_url = { type: "asset", href: "minirp://assets/test.appearance/still" };
+  config.appearance.background_blur = false;
+}
+const phrase = "A long field can be inspected without covering adjacent values. ".repeat(72);
 const json = '{"precision":1234567890123456789012345,"short":"Nearby","long":' + JSON.stringify(phrase) + ',"precision":2}';
 const responseText = "Quote this sentence from the assistant.";
 const presentation = {
@@ -29,6 +51,9 @@ const events = [
   { kind: "ready", preset, config },
   { kind: "loaded", preset, config, chat: { id: preset, name: "Trace fixture", blocks }, ensemble_chats: null },
 ];
+if (wallpaper) events.unshift({ kind: "plugins", items: [
+  { id: "wallpaper", enabled: true, packageName: "test.appearance", presetId: preset, generation: "fixture" },
+] });
 const commandRequests = [];
 const eventClients = new Set();
 const publish = (update) => {
@@ -46,6 +71,8 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (path === "/api/settings") return response.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+  if (path === "/api/asset" && wallpaper)
+    return response.writeHead(200, { "Content-Type": "image/png" }).end(wallpaper);
   if (path === "/api/command") {
     let body = "";
     for await (const part of request) body += part;
@@ -82,7 +109,7 @@ async function checkToggleMotion(control, target = null) {
       return sizes;
     }, target);
     const low = Math.min(samples[0], samples.at(-1)), high = Math.max(samples[0], samples.at(-1));
-    assert.ok(samples.some(h => h > low + 1 && h < high - 1),
+    assert.ok(new Set(samples.filter(h => h > low + 1 && h < high - 1)).size >= 3,
       "Expected intermediate trace heights: " + JSON.stringify(samples));
   }
 }
@@ -90,11 +117,16 @@ async function checkToggleMotion(control, target = null) {
 let browser;
 try {
   browser = await chromium.launch(process.env.MINIRP_TEST_BROWSER ? { channel: process.env.MINIRP_TEST_BROWSER } : {});
-  const context = await browser.newContext({ locale: "en-US", viewport: { width: 640, height: 760 },
+  const width = Number(process.env.MINIRP_TRACE_WIDTH) || 640;
+  const context = await browser.newContext({ locale: "en-US", viewport: { width, height: 760 },
     colorScheme: process.env.MINIRP_TRACE_DARK ? "dark" : "light",
     permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
   await page.goto("http://127.0.0.1:" + server.address().port);
+  if (wallpaper) await page.waitForFunction(() => {
+    const image = document.querySelector(".main[data-background=true] .workspace-background:not([hidden])");
+    return image?.naturalWidth > 0;
+  });
   const trace = page.locator(".trace").filter({ hasText: "Fixture thought." });
   const jumpSequence = await trace.locator(":scope > summary").evaluate(async summary => {
     const scroller = summary.closest(".transcript");
@@ -119,18 +151,52 @@ try {
     return Math.abs(details.querySelector("summary").getBoundingClientRect().top - viewport.top) < 2;
   }), true);
   const pinnedHeader = trace.locator(":scope > summary");
-  await page.waitForFunction(summary => summary.parentElement.hasAttribute("data-trace-pinned") &&
-    getComputedStyle(summary, "::after").backgroundImage.startsWith("linear-gradient") &&
-    getComputedStyle(summary, "::after").pointerEvents === "none", await pinnedHeader.elementHandle());
+  await waitForPinnedEdge(pinnedHeader);
+  await page.locator(".jump").waitFor();
+  assert.equal(await pinnedHeader.evaluate(heading => {
+    const transcript = heading.closest(".transcript");
+    const shell = transcript.closest(".transcript-shell");
+    const footer = getComputedStyle(shell, "::after");
+    const composer = shell.parentElement.querySelector(".composer");
+    const jump = shell.querySelector(".jump");
+    const blurBottom = shell.getBoundingClientRect().bottom - parseFloat(footer.bottom);
+    return Math.abs(blurBottom - transcript.getBoundingClientRect().bottom) <= 1 &&
+      blurBottom - parseFloat(footer.height) < composer.getBoundingClientRect().top &&
+      Number(getComputedStyle(jump).zIndex) > Number(footer.zIndex);
+  }), true);
+  await captureTrace(page, "pinned-reasoning");
   const pinnedScroll = await trace.evaluate(card => card.closest(".transcript").scrollTop);
   await trace.evaluate(card => { card.closest(".transcript").scrollTop = 0; });
   await page.waitForFunction(card => !card.hasAttribute("data-trace-pinned"), await trace.elementHandle());
-  assert.equal(await pinnedHeader.evaluate(summary => getComputedStyle(summary, "::after").content), "none");
+  assert.equal(await pinnedHeader.evaluate(summary => getComputedStyle(summary.closest(".transcript-shell"), "::before").content), "none");
   await trace.evaluate((card, top) => { card.closest(".transcript").scrollTop = top; }, pinnedScroll);
   assert.equal(await trace.locator(".trace-reasoning").evaluate((text) =>
     getComputedStyle(text).fontFamily === getComputedStyle(document.body).fontFamily), true);
 
   await checkToggleMotion(trace.locator(":scope > summary"));
+  if (visualDirectory) {
+    await trace.evaluate((card, top) => { card.closest(".transcript").scrollTop = top; }, pinnedScroll);
+    await waitForPinnedEdge(pinnedHeader);
+    await pinnedHeader.evaluate(async summary => {
+      const details = summary.parentElement;
+      summary.click();
+      await new Promise(requestAnimationFrame);
+      const animations = document.getAnimations().filter(animation => animation.effect.target === details &&
+        animation.transitionProperty);
+      for (const animation of animations) {
+        animation.pause();
+        animation.currentTime = animation.effect.getComputedTiming().duration * .45;
+      }
+    });
+    await captureTrace(page, "reasoning-closing");
+    await trace.evaluate(details => {
+      for (const animation of document.getAnimations()) {
+        if (animation.effect.target === details) animation.finish();
+      }
+      details.open = true;
+    });
+    await page.waitForFunction(card => card.clientHeight > 1000, await trace.elementHandle());
+  }
 
   const group = page.locator(".trace-group");
   await group.locator(":scope > summary").getByText("3 actions", { exact: true }).waitFor();
@@ -160,8 +226,11 @@ try {
     const heading = document.querySelector('[data-trace-step="fallback"] > summary');
     if (!jump || !heading) return false;
     const button = jump.getBoundingClientRect();
-    const x = button.left + button.width / 4, y = button.top + button.height / 2;
     const rect = heading.getBoundingClientRect();
+    const y = button.top + button.height / 2;
+    if (rect.right <= button.left || rect.left >= button.right)
+      return jump.contains(document.elementFromPoint(button.left + button.width / 2, y));
+    const x = (Math.max(rect.left, button.left) + Math.min(rect.right, button.right)) / 2;
     heading.closest(".transcript").scrollTop += rect.top + rect.height / 2 - y;
     const stack = document.elementsFromPoint(x, y);
     return jump.contains(stack[0]) && stack.includes(heading);
@@ -178,6 +247,13 @@ try {
   await checkToggleMotion(long.locator("summary"));
   await long.locator("summary").click();
   await long.locator(".trace-json-token").filter({ hasText: phrase.trim() }).waitFor();
+  await fallback.evaluate(card => {
+    const list = card.closest(".transcript");
+    list.scrollTop += card.getBoundingClientRect().top - list.getBoundingClientRect().top + 24;
+  });
+  await waitForPinnedEdge(fallback.locator(":scope > summary"));
+  assert.equal(await group.getAttribute("data-trace-pinned"), "");
+  await captureTrace(page, "pinned-tool-stack");
   await tool.getByRole("button", { name: "Copy" }).click();
   await page.waitForFunction(async (original) => await navigator.clipboard.readText() === original, json);
 

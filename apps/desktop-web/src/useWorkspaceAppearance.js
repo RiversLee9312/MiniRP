@@ -10,9 +10,11 @@ export function useWorkspaceAppearance(workspacePane, { preset, appearance, plug
   useLayoutEffect(() => {
     const pane = workspacePane.current;
     if (!pane) return;
+    const toolbar = pane.querySelector(":scope > .toolbar");
     let timer;
     let requested = "";
     function measure() {
+      if (toolbar) pane.style.setProperty("--workspace-toolbar-height", toolbar.offsetHeight + "px");
       const { width, height } = pane.getBoundingClientRect();
       if (width <= 0 || height <= 0) return;
       const frame = width * 10 >= height * 11 ? "landscape" : height * 10 >= width * 11 ? "portrait" : "square";
@@ -24,6 +26,7 @@ export function useWorkspaceAppearance(workspacePane, { preset, appearance, plug
     }
     const observer = new ResizeObserver(measure);
     observer.observe(pane);
+    if (toolbar) observer.observe(toolbar);
     measure();
     return () => { clearTimeout(timer); observer.disconnect(); };
   }, []);
