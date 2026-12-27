@@ -6,6 +6,7 @@ export function observeTraceClipping(trace) {
   let clipper = scrollers.get(scroll);
   if (!clipper) {
     const edge = scroll.closest(".transcript-shell") ?? scroll;
+    const workspace = edge.matches(".main > .chat-body > .transcript-shell") ? edge.parentElement.parentElement : null;
     const visible = new Set();
     const observed = new Set();
     let frame = 0;
@@ -13,6 +14,7 @@ export function observeTraceClipping(trace) {
       frame = 0;
       const measurements = [];
       const viewportTop = scroll.getBoundingClientRect().top;
+      const workspaceTop = workspace?.getBoundingClientRect().top ?? 0;
       let stack = 0;
       for (const card of visible) {
         const header = card.firstElementChild;
@@ -22,18 +24,28 @@ export function observeTraceClipping(trace) {
         const expanded = card.open || cardBounds.bottom > headerBounds.bottom + .5;
         const pinned = expanded && headerBounds.top > cardBounds.top + .5 && headerBounds.bottom > viewportTop;
         if (pinned) stack = Math.max(stack, headerBounds.bottom - viewportTop);
-        const overlap = expanded
-          ? Math.max(0, headerBounds.bottom - body.getBoundingClientRect().top) : 0;
-        measurements.push([card, pinned, body, Math.ceil(overlap * devicePixelRatio) / devicePixelRatio + "px"]);
+        const bodyTop = expanded ? body.getBoundingClientRect().top : 0;
+        const overlap = expanded ? Math.max(0, headerBounds.bottom - bodyTop) : 0;
+        measurements.push({ card, pinned, body, bodyTop, overlap });
       }
-      for (const [card, pinned, body, inset] of measurements) {
+      for (const { card, pinned, body, bodyTop, overlap } of measurements) {
         card.toggleAttribute("data-trace-pinned", pinned);
+        const inset = Math.ceil(overlap * devicePixelRatio) / devicePixelRatio + "px";
         if (body.style.getPropertyValue("--trace-overlap") !== inset)
           body.style.setProperty("--trace-overlap", inset);
+        const surface = pinned ? Math.max(overlap, viewportTop + stack - bodyTop) + "px" : "";
+        if (body.style.getPropertyValue("--trace-surface-start") !== surface)
+          body.style.setProperty("--trace-surface-start", surface);
       }
       const depth = stack ? Math.ceil(stack * devicePixelRatio) / devicePixelRatio + "px" : "";
       if (edge.style.getPropertyValue("--trace-heading-stack") !== depth)
         edge.style.setProperty("--trace-heading-stack", depth);
+      if (workspace) {
+        const boundary = stack ? viewportTop + stack - workspaceTop + "px" : "";
+        if (workspace.style.getPropertyValue("--trace-heading-end") !== boundary)
+          workspace.style.setProperty("--trace-heading-end", boundary);
+        workspace.toggleAttribute("data-trace-heading", stack > 0);
+      }
     }
     function schedule() {
       if (!frame) frame = requestAnimationFrame(update);
@@ -63,11 +75,14 @@ export function observeTraceClipping(trace) {
         size.unobserve(card);
         card.removeAttribute("data-trace-pinned");
         body.style.removeProperty("--trace-overlap");
+        body.style.removeProperty("--trace-surface-start");
         if (observed.size) return;
         intersection.disconnect();
         size.disconnect();
         scroll.removeEventListener("scroll", schedule);
         edge.style.removeProperty("--trace-heading-stack");
+        workspace?.style.removeProperty("--trace-heading-end");
+        workspace?.removeAttribute("data-trace-heading");
         cancelAnimationFrame(frame);
         scrollers.delete(scroll);
       };

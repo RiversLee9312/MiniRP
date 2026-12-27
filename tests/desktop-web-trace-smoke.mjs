@@ -18,6 +18,14 @@ async function waitForPinnedEdge(summary) {
     const shell = heading.closest(".transcript-shell");
     const edge = getComputedStyle(shell, "::before");
     const expectedTop = heading.getBoundingClientRect().bottom - shell.getBoundingClientRect().top;
+    const workspace = shell.closest(".main");
+    const glass = workspace.querySelector(".workspace-heading-glass");
+    if (glass) {
+      const tint = getComputedStyle(glass, "::after");
+      const gap = glass.getBoundingClientRect().bottom - heading.getBoundingClientRect().bottom;
+      if (Math.abs(gap - 32) > 1 ||
+          tint.getPropertyValue("--workspace-heading-fill").trim() !== getComputedStyle(workspace).backgroundColor) return false;
+    }
     return heading.parentElement.hasAttribute("data-trace-pinned") &&
       Math.abs(parseFloat(edge.top) - expectedTop) <= 1 &&
       edge.backdropFilter === "blur(10px)" && edge.maskImage.startsWith("linear-gradient") &&

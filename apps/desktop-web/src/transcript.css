@@ -230,8 +230,8 @@
   clip-path: inset(var(--trace-overlap, 0px) 0 0 round 0 0 var(--trace-radius) var(--trace-radius));
 }
 .trace[data-trace-pinned]:has(.trace[data-trace-pinned]) > .trace-body {
-  background: linear-gradient(to bottom, transparent var(--trace-overlap, 0px),
-    var(--surface-low) calc(var(--trace-overlap, 0px) + 30px));
+  background: linear-gradient(to bottom, transparent var(--trace-surface-start, 0px),
+    var(--surface-low) calc(var(--trace-surface-start, 0px) + 30px));
 }
 .trace[data-trace-pinned]:not(:has(.trace[data-trace-pinned])) > .trace-body {
   mask-image: linear-gradient(to bottom, transparent var(--trace-overlap, 0px),

@@ -341,11 +341,16 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
   margin-inline-start: 2px;
 }
 .toolbar-rename > .symbol { font-size: 18px; }
+@property --workspace-heading-fill {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
 .workspace-heading-glass {
   position: absolute;
   z-index: -1;
   inset: 0 0 auto;
-  block-size: calc(var(--workspace-toolbar-height, 72px) + 32px);
+  block-size: calc(var(--trace-heading-end, var(--workspace-toolbar-height, 72px)) + 32px);
   pointer-events: none;
 }
 .workspace-heading-glass::before,
@@ -360,7 +365,13 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
     rgb(0 0 0 / 35%) calc(100% - 20px), transparent);
 }
 .workspace-heading-glass::after {
-  background: linear-gradient(to bottom, var(--wallpaper-toolbar-tint) calc(100% - 44px), transparent);
+  --workspace-heading-fill: var(--wallpaper-toolbar-tint);
+  background: linear-gradient(to bottom, var(--workspace-heading-fill) calc(100% - var(--workspace-heading-fade, 44px)), transparent);
+  transition: --workspace-heading-fill var(--effect-fast);
+}
+.main[data-trace-heading] > .workspace-heading-glass::after {
+  --workspace-heading-fill: var(--surface);
+  --workspace-heading-fade: 32px;
 }
 @media (forced-colors: active) {
   .main[data-background="true"] > .toolbar { background: Canvas; }
