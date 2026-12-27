@@ -44,7 +44,6 @@ export function observeTraceClipping(trace) {
         const boundary = stack ? viewportTop + stack - workspaceTop + "px" : "";
         if (workspace.style.getPropertyValue("--trace-heading-end") !== boundary)
           workspace.style.setProperty("--trace-heading-end", boundary);
-        workspace.toggleAttribute("data-trace-heading", stack > 0);
       }
     }
     function schedule() {
@@ -82,7 +81,6 @@ export function observeTraceClipping(trace) {
         scroll.removeEventListener("scroll", schedule);
         edge.style.removeProperty("--trace-heading-stack");
         workspace?.style.removeProperty("--trace-heading-end");
-        workspace?.removeAttribute("data-trace-heading");
         cancelAnimationFrame(frame);
         scrollers.delete(scroll);
       };

@@ -97,13 +97,13 @@ try {
   async function assertWallpaperToolbar() {
     await page.waitForFunction(() => {
       const toolbar = document.querySelector(".toolbar");
-      const glass = document.querySelector(".workspace-heading-glass");
+      const glass = document.querySelector(".workspace-heading-glass, .workspace-glass");
       const wallpaper = window.visibleWallpaper();
       if (!toolbar || !glass || !wallpaper || wallpaper.getBoundingClientRect().top > toolbar.getBoundingClientRect().top) return false;
-      const blur = getComputedStyle(glass, "::before");
-      const tint = getComputedStyle(glass, "::after");
-      return blur.backdropFilter === "blur(16px)" && glass.getBoundingClientRect().bottom > toolbar.getBoundingClientRect().bottom &&
-        blur.maskImage.startsWith("linear-gradient") && tint.backgroundImage.startsWith("linear-gradient");
+      const style = getComputedStyle(glass);
+      return glass.classList.contains("frosted-glass") && style.backdropFilter.includes("blur(20px)") &&
+        glass.getBoundingClientRect().bottom > toolbar.getBoundingClientRect().bottom &&
+        (glass.classList.contains("workspace-glass") || style.maskImage.startsWith("linear-gradient"));
     });
   }
   await assertWallpaperToolbar();

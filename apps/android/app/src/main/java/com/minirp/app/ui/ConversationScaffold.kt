@@ -172,6 +172,7 @@ internal fun ConversationSheetTopBar(
 }
 
 internal val LocalConversationFooter = staticCompositionLocalOf<MutableIntState?> { null }
+internal val LocalWallpaperTraceEdge = staticCompositionLocalOf<MutableState<(() -> Int)?>?> { null }
 
 @Composable
 internal fun PageScaffold(
@@ -188,6 +189,8 @@ internal fun PageScaffold(
     val bottomInsets = appSafeInsets.only(WindowInsetsSides.Bottom)
     val ownFooter = remember { mutableIntStateOf(0) }
     val footer = sharedFooter ?: ownFooter
+    val density = LocalDensity.current
+    val traceEdge = remember { mutableStateOf<(() -> Int)?>(null) }
     Scaffold(
         topBar = topBar,
         snackbarHost = {
@@ -207,12 +210,13 @@ internal fun PageScaffold(
             PresetBackdrop(
                 wallpaper, conversation = !homeWallpaper, blur = blurWallpaper,
                 modifier = Modifier.matchParentSize(), contrast = contrast,
-                headingHeight = padding.calculateTopPadding(),
+                headingEdge = { with(density) { padding.calculateTopPadding().toPx() } + (traceEdge.value?.invoke() ?: 0) },
             )
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 CompositionLocalProvider(
                     LocalConversationFooter provides footer,
                     LocalHomeWallpaperContrast provides contrast,
+                    LocalWallpaperTraceEdge provides traceEdge.takeIf { wallpaper != null },
                 ) { content() }
             }
         }
@@ -249,6 +253,7 @@ internal fun FullSheetFrame(
         Column(Modifier.heightIn(max = heightLimit).fillMaxSize()) {
             CompositionLocalProvider(
                 LocalConversationHeaderInk provides LocalContentColor.current,
+                LocalWallpaperTraceEdge provides null,
             ) {
                 content(close)
             }

@@ -37,25 +37,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.blur.BlurRadiusSpec
-import androidx.compose.ui.graphics.blur.BlurStop
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -295,25 +285,6 @@ internal val LocalHomeWallpaperContrast = staticCompositionLocalOf<HomeWallpaper
 
 internal val LocalBackdropMotionEnabled = staticCompositionLocalOf { true }
 
-private fun Modifier.wallpaperHeading(height: Dp, tint: Color): Modifier {
-    if (height <= 0.dp) return this
-    val fade = height + 32.dp
-    val protected = maxOf(height - 12.dp, height * .5f) / fade
-    return drawWithCache {
-        val end = fade.toPx()
-        val brush = Brush.verticalGradient(0f to tint, protected to tint, 1f to Color.Transparent, endY = end)
-        onDrawWithContent {
-            drawContent()
-            drawRect(brush, size = Size(size.width, minOf(size.height, end)))
-        }
-    }.blur {
-        blurRadiusSpec = BlurRadiusSpec.linearGradient(
-            start = DpOffset.Zero, end = DpOffset(0.dp, fade),
-            stops = listOf(BlurStop(0f, 16.dp), BlurStop(protected, 13.dp), BlurStop(1f, 0.dp)),
-        )
-    }
-}
-
 @Composable
 internal fun PresetBackdrop(
     background: PresetBackground?,
@@ -321,7 +292,7 @@ internal fun PresetBackdrop(
     blur: Boolean,
     modifier: Modifier,
     contrast: HomeWallpaperContrast? = null,
-    headingHeight: Dp = 0.dp,
+    headingEdge: () -> Float,
 ) {
     if (background == null) return
     DisposableEffect(background) {
@@ -332,21 +303,13 @@ internal fun PresetBackdrop(
     val dark = miniRPDarkTheme()
     val running = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED) &&
         LocalBackdropMotionEnabled.current
-    val treatment = when {
-        contrast != null -> Modifier.homeWallpaperHalo(contrast)
-            .then(sampleHomeWallpaper(background, contrast, colors.surface, running))
-        conversation && blur -> backdropGlass(background, dark, running)
-        conversation -> {
-            val tint = backgroundScrim(colors, dark)
-            Modifier.drawWithContent {
-                drawContent()
-                drawRect(tint)
-            }
-        }
-        else -> Modifier
-    }
-    val headingTint = remember(colors, dark) { backgroundScrim(colors, dark) }
-    Box(modifier.clipToBounds().testTag("preset-background").wallpaperHeading(headingHeight, headingTint).then(treatment)) {
+    val fullGlass = conversation && blur
+    val tint = if (conversation && !fullGlass) remember(colors, dark) { backgroundScrim(colors, dark) }
+        else Color.Transparent
+    val glass = backdropGlass(background, dark, running, headingEdge.takeUnless { fullGlass }, tint)
+    val treatment = if (contrast == null) glass else Modifier.homeWallpaperHalo(contrast).then(glass)
+        .then(sampleHomeWallpaper(background, contrast, colors.surface, running))
+    Box(modifier.clipToBounds().testTag("preset-background").then(treatment)) {
         Image(
             remember(background) { background.poster.asImageBitmap() }, null,
             Modifier.matchParentSize(), contentScale = ContentScale.Crop,

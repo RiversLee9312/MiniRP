@@ -88,10 +88,12 @@ import com.minirp.app.ui.MiniRPTheme
 import com.minirp.app.ui.TraceBlock
 import com.minirp.app.ui.TraceLog
 import com.minirp.app.ui.TraceStep
+import com.minirp.app.ui.traceEdgeFadeHeight
 import com.minirp.app.ui.finishMarkdown
 import com.minirp.app.ui.SubagentAction
 import com.minirp.app.ui.subagentCount
 import com.minirp.app.ui.formatTracePayload
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -437,8 +439,9 @@ class TraceInteractionTest {
             val normalEdge = normal[x, seam].red
             val pinnedEdge = pinned[x, offset + seam].red
             assertEquals(normalEdge, pinnedEdge, .05f)
-            assertEquals(Color.Black.toArgb(), normal[x, offset].toArgb())
-            assertEquals(Color.Black.toArgb(), pinned[x, offset * 2].toArgb())
+            val clearContent = with(compose.density) { (traceEdgeFadeHeight + 4.dp).roundToPx() }
+            assertEquals(Color.Black.toArgb(), normal[x, clearContent].toArgb())
+            assertEquals(Color.Black.toArgb(), pinned[x, offset + clearContent].toArgb())
             if (Build.VERSION.SDK_INT >= 33) {
                 assertTrue("The top edge mixes neighboring pixels", normalEdge > .05f)
                 assertTrue("The bottom edge mixes neighboring pixels", normal[x, normal.height - seam].red > .05f)
@@ -844,6 +847,7 @@ class TraceInteractionTest {
     @Test
     fun anExpandedToolCanBeClosedFromItsPinnedHeading() {
         val blocks = listOf(
+            TraceBlock("sticky-lead", reasoning = "Earlier activity\n".repeat(8)),
             TraceBlock("sticky-tool", tool = "fixture_tool", result = "Output detail\n".repeat(30)),
         ) + List(80) { TraceBlock("following-$it", content = "Following speech $it") }
         val list = LazyListState()
@@ -853,10 +857,28 @@ class TraceInteractionTest {
             }
         }
         compose.onNodeWithText("fixture tool").performClick()
-        val offset = with(compose.density) { 72.dp.roundToPx() }
-        compose.runOnIdle { list.requestScrollToItem(1, offset) }
+        val lead = compose.onNodeWithTag("pinned:activity:sticky-lead")
         val heading = compose.onNodeWithTag("pinned:activity-step:sticky-tool")
+        val viewport = compose.onNodeWithTag("transcript")
+        val stepIndex = 2
+        val margin = with(compose.density) { 8.dp.roundToPx() }
+        compose.runOnIdle { list.requestScrollToItem(1) }
+        lead.assertIsDisplayed()
+        val bounds = lead.fetchSemanticsNode().boundsInRoot
+        val target = (bounds.bottom - viewport.fetchSemanticsNode().boundsInRoot.top).roundToInt()
+        fun placeStepAt(distance: Int) {
+            compose.runOnIdle {
+                list.requestScrollToItem(stepIndex, -list.layoutInfo.viewportStartOffset - distance)
+            }
+        }
+        placeStepAt(target + margin)
+        lead.assertIsDisplayed()
+        heading.assertDoesNotExist()
+        compose.onNodeWithText("fixture tool").assertIsDisplayed()
+        placeStepAt(target - margin)
         compose.waitUntil(5_000) { heading.isDisplayed() }
+        val title = heading.fetchSemanticsNode().boundsInRoot
+        assertTrue(title.top >= lead.fetchSemanticsNode().boundsInRoot.bottom - 1)
         compose.onAllNodesWithText("fixture tool").assertCountEquals(1)
         heading.performClick()
         heading.assertDoesNotExist()

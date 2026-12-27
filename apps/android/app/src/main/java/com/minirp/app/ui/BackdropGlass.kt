@@ -27,12 +27,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint as ComposePaint
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -146,13 +153,20 @@ internal fun backdropFrameTime(
 }
 
 @Composable
-internal fun backdropGlass(background: PresetBackground, dark: Boolean, running: Boolean): Modifier {
+internal fun backdropGlass(
+    background: PresetBackground,
+    dark: Boolean,
+    running: Boolean,
+    headingEdge: (() -> Float)? = null,
+    baseTint: Color = Color.Transparent,
+): Modifier {
     val material = remember(dark) { BackdropMaterial(dark) }
     val sigma = with(LocalDensity.current) { 30.dp.toPx() }
     val legacy = Build.VERSION.SDK_INT < 31
     val frameTime = backdropFrameTime(background, running, if (legacy) 66L else 33L)
+    val maskLayer = remember { ComposePaint() }
     if (legacy) {
-        return softwareBackdropGlass(background, material, sigma) { frameTime.longValue }
+        return softwareBackdropGlass(background, material, sigma, headingEdge, baseTint, maskLayer) { frameTime.longValue }
     }
     val source = rememberGraphicsLayer()
     val first = rememberGraphicsLayer()
@@ -168,7 +182,45 @@ internal fun backdropGlass(background: PresetBackground, dark: Boolean, running:
         // Android 12 may reuse a RenderEffect's first frame when its node stays the same.
         glass.renderEffect = effect
         glass.record { drawLayer(source) }
-        drawLayer(glass)
+        drawGlassRegion(headingEdge?.invoke(), baseTint, maskLayer, { drawLayer(source) }) { drawLayer(glass) }
+    }
+}
+
+private inline fun ContentDrawScope.drawGlassRegion(
+    headingEdge: Float?,
+    baseTint: Color,
+    maskLayer: ComposePaint,
+    drawSource: () -> Unit,
+    drawGlass: () -> Unit,
+) {
+    if (headingEdge == null) {
+        drawGlass()
+        return
+    }
+    drawSource()
+    if (baseTint.alpha > 0f) drawRect(baseTint)
+    val edge = headingEdge.coerceIn(0f, size.height)
+    if (edge <= 0f) return
+    val fade = traceEdgeFadeHeight.toPx()
+    val end = edge + fade
+    val region = Size(size.width, minOf(end, size.height))
+    val bounds = Rect(Offset.Zero, region)
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(bounds, maskLayer)
+        try {
+            canvas.clipRect(bounds)
+            drawGlass()
+            val mask = Brush.verticalGradient(
+                0f to Color.Black, edge / end to Color.Black,
+                (edge + fade * .25f) / end to Color.Black.copy(alpha = .85f),
+                (edge + fade * .50f) / end to Color.Black.copy(alpha = .50f),
+                (edge + fade * .75f) / end to Color.Black.copy(alpha = .15f),
+                1f to Color.Transparent, endY = end,
+            )
+            drawRect(mask, size = region, blendMode = BlendMode.DstIn)
+        } finally {
+            canvas.restore()
+        }
     }
 }
 
@@ -177,6 +229,9 @@ private fun softwareBackdropGlass(
     background: PresetBackground,
     material: BackdropMaterial,
     sigma: Float,
+    headingEdge: (() -> Float)?,
+    baseTint: Color,
+    maskLayer: ComposePaint,
     frameTime: () -> Long,
 ): Modifier {
     val capture = rememberGraphicsLayer()
@@ -212,11 +267,13 @@ private fun softwareBackdropGlass(
             requests.trySend(Unit)
         }
         val frame = softened
-        if (frame == null) {
-            drawContent()
-            drawRect(material.fallback)
-        } else {
-            drawImage(frame, dstSize = size.roundToIntSize(), filterQuality = FilterQuality.Low)
+        drawGlassRegion(headingEdge?.invoke(), baseTint, maskLayer, { drawContent() }) {
+            if (frame == null) {
+                drawContent()
+                drawRect(material.fallback)
+            } else {
+                drawImage(frame, dstSize = size.roundToIntSize(), filterQuality = FilterQuality.Low)
+            }
         }
     }
 }

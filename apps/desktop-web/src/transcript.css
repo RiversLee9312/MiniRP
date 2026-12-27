@@ -43,6 +43,7 @@
 }
 .transcript-shell::before {
   inset-block-start: var(--trace-heading-stack, 0px);
+  block-size: var(--trace-edge-fade, 48px);
   mask-image: linear-gradient(to bottom, transparent, black 30%, transparent);
 }
 .transcript-shell::after { inset-block-end: 0; mask-image: linear-gradient(to top, black, transparent); }
@@ -159,6 +160,8 @@
   --trace-radius: var(--radius-large);
   --trace-base-height: max(42px, calc(1.25 * var(--label) + 20px));
   --trace-header-size: var(--trace-base-height);
+  --trace-body-fade: var(--trace-edge-fade, 48px);
+  isolation: isolate;
   border-radius: var(--trace-radius);
   color: var(--variant);
   min-inline-size: 0;
@@ -168,7 +171,7 @@
   --trace-heading-fill: var(--surface-low);
   position: sticky;
   inset-block-start: 0;
-  z-index: 2;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -185,11 +188,7 @@
 .chat-body .trace > summary { inset-block-start: 0; }
 .trace > summary::-webkit-details-marker { display: none; }
 .trace > summary:hover { --trace-heading-fill: var(--surface-container); }
-.trace[open] > summary { --trace-heading-fill: var(--primary); color: var(--on-primary); }
-.trace[open] > summary:hover { --trace-heading-fill: color-mix(in srgb, var(--primary), var(--on-primary) 9%); }
-.trace[open] > summary :is(.symbol, .muted) { color: inherit; }
 .trace > summary:focus-visible { outline-offset: -3px; }
-.trace[open] > summary:focus-visible { outline-color: var(--on-primary); }
 .trace-caption { display: grid; flex: 1; min-inline-size: 0; gap: 2px; }
 .trace :is(.trace-title, .trace-skill) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trace-skill { font-weight: 450; }
@@ -209,19 +208,33 @@
 .trace-group-steps {
   display: grid;
   gap: 6px;
-  border-inline-start: 2px solid var(--outline-variant);
+  position: relative;
+  border-inline-start: 2px solid transparent;
   padding-block-start: 4px;
   padding-inline-start: 12px;
 }
+.trace-group-steps::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -2px;
+  inline-size: 2px;
+  background: var(--outline-variant);
+  pointer-events: none;
+}
+.trace-group[data-trace-pinned] > .trace-body > .trace-group-steps::before {
+  --quote-fade-start: max(0px, calc(var(--trace-surface-start, 0px) - var(--trace-radius)));
+  mask-image: linear-gradient(to bottom, transparent var(--quote-fade-start),
+    black calc(var(--quote-fade-start) + var(--trace-body-fade)));
+}
 .trace-group-steps > .trace-reasoning { margin-block: 0; }
+.trace-group-steps > :not([data-trace-pinned]):has(~ .trace[data-trace-pinned]) { visibility: hidden; }
 .trace-step { --trace-radius: var(--radius-medium); }
 .trace-group .trace-step > summary {
   inset-block-start: var(--trace-base-height);
 }
-.trace-step[open] > summary { --trace-heading-fill: var(--secondary-container); color: var(--on-secondary-container); }
-.trace-step[open] > summary:hover { --trace-heading-fill: color-mix(in srgb, var(--secondary-container), var(--on-secondary-container) 8%); }
-.trace-step[open] > summary:focus-visible { outline-color: var(--primary); }
 .trace[data-trace-pinned] > summary {
+  z-index: 2;
   background: transparent;
   color: var(--on-surface);
   transition: none;
@@ -231,11 +244,11 @@
 }
 .trace[data-trace-pinned]:has(.trace[data-trace-pinned]) > .trace-body {
   background: linear-gradient(to bottom, transparent var(--trace-surface-start, 0px),
-    var(--surface-low) calc(var(--trace-surface-start, 0px) + 30px));
+    var(--surface-low) calc(var(--trace-surface-start, 0px) + var(--trace-body-fade)));
 }
 .trace[data-trace-pinned]:not(:has(.trace[data-trace-pinned])) > .trace-body {
   mask-image: linear-gradient(to bottom, transparent var(--trace-overlap, 0px),
-    black calc(var(--trace-overlap, 0px) + 30px));
+    black calc(var(--trace-overlap, 0px) + var(--trace-body-fade)));
 }
 @media (forced-colors: active) {
   .trace[data-trace-pinned] > summary { background: Canvas; color: CanvasText; }

@@ -63,28 +63,21 @@ internal fun rememberTranscriptPins(
                     is TimelineItem.ActivityHeader -> entry.header.takeIf { it.expanded && top.offset < edge }
                     else -> null
                 }
-                val stackHeight = group?.let { headingHeights[it.id] ?: headingHeight } ?: 0
-                val toolRow = visible.firstOrNull { it.offset + it.size > edge + stackHeight }
-                val tool = toolRow?.let { row ->
-                    (itemsByKey[row.key] as? TimelineItem.ActivityStep)?.takeIf {
-                        expanded[it.id] == true && it.group.id == group?.id && row.offset < edge + stackHeight
-                    }
-                }
+                if (group == null) return@derivedStateOf emptyList()
                 buildList {
-                    var anchor = 0
-                    var covered = 0
-                    fun pin(item: TimelineItem, lastIndex: Int) {
+                    fun pin(item: TimelineItem, lastIndex: Int, anchor: Int) {
                         val height = headingHeights[item.id] ?: headingHeight
                         val last = visible.firstOrNull { it.index == lastIndex }
                         val offset = if (last == null) anchor else minOf(anchor, last.offset + last.size - edge - height)
-                        if (offset + height > covered) {
-                            add(PinnedTrace(item, offset, height))
-                            covered = offset + height
-                        }
-                        anchor += height
+                        if (offset + height > anchor) add(PinnedTrace(item, offset, height, anchor))
                     }
-                    if (group != null) pin(TimelineItem.ActivityHeader(group), groupEnds.getValue(group.id))
-                    if (toolRow != null && tool != null) pin(tool, toolRow.index)
+                    pin(TimelineItem.ActivityHeader(group), groupEnds.getValue(group.id), 0)
+                    val groupBottom = lastOrNull()?.bottom ?: return@buildList
+                    val target = edge + groupBottom
+                    val row = visible.firstOrNull { it.offset + it.size > target } ?: return@buildList
+                    val tool = itemsByKey[row.key] as? TimelineItem.ActivityStep ?: return@buildList
+                    if (tool.group.id == group.id && expanded[tool.id] == true && row.offset < target)
+                        pin(tool, row.index, groupBottom)
                 }
             }
         }
@@ -108,7 +101,14 @@ internal fun BoxScope.PinnedTranscriptHeaders(
         pinned.asReversed().forEach { header ->
             key(header.item.id) {
                 PinnedTraceHeader(
-                    Modifier.offset { IntOffset(0, header.offset) }.fillMaxWidth()
+                    Modifier.offset { IntOffset(0, maxOf(header.offset, header.clipTop)) }.fillMaxWidth()
+                        .clipToBounds().layout { measurable, constraints ->
+                            val row = measurable.measure(constraints)
+                            val hidden = (header.clipTop - header.offset).coerceAtLeast(0)
+                            layout(row.width, (row.height - hidden).coerceAtLeast(0)) {
+                                row.placeRelative(0, -hidden)
+                            }
+                        }
                         .scrollable(list, Orientation.Vertical, reverseDirection = true).padding(horizontal = 16.dp),
                 ) {
                     when (val item = header.item) {
@@ -116,7 +116,8 @@ internal fun BoxScope.PinnedTranscriptHeaders(
                             onToggleGroup(item.header)
                         }
                         is TimelineItem.ActivityStep -> TraceStepHeading(
-                            item.step, expanded = true, modifier = Modifier.testTag("pinned:${item.id}").traceQuote(1),
+                            item.step, expanded = true,
+                            modifier = Modifier.testTag("pinned:${item.id}").padding(start = traceQuoteIndent),
                             toggle = { onToggleStep(item) },
                         )
                         else -> Unit

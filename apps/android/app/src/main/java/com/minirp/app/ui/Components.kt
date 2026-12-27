@@ -168,8 +168,9 @@ private fun Modifier.fadingScrollEdges(
         val hasBar = bottomBarHeight > 0.dp && rightOrBottom > 0f
         val end = if (hasBar) (length - bottomBarInset.toPx()).coerceIn(1f.coerceAtMost(length), length) else length
         val startOfEnd = if (hasBar) (end - bottomBarHeight.toPx()).coerceAtLeast(0f) else end - rightOrBottom
+        val leadWidth = if (topFadeOffset == null) leftOrTop else leftOrTop * (traceEdgeFadeHeight / 16.dp)
         val (fadeFrom, fadeTo) = leadingFadeRange(topFadeOffset?.invoke()?.toFloat() ?: 0f,
-            leftOrTop, startOfEnd, end)
+            leadWidth, startOfEnd, end)
         val endAlpha = if (hasBar) 1f - (rightOrBottom / 16.dp.toPx()).coerceIn(0f, 1f)
             else if (rightOrBottom > 0f) 0f else 1f
         val stops = arrayOf(

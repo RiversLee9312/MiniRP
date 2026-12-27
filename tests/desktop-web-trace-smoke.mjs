@@ -21,10 +21,13 @@ async function waitForPinnedEdge(summary) {
     const workspace = shell.closest(".main");
     const glass = workspace.querySelector(".workspace-heading-glass");
     if (glass) {
-      const tint = getComputedStyle(glass, "::after");
+      const style = getComputedStyle(glass);
+      const tint = getComputedStyle(workspace.querySelector(".workspace-heading-tint"));
       const gap = glass.getBoundingClientRect().bottom - heading.getBoundingClientRect().bottom;
-      if (Math.abs(gap - 32) > 1 ||
-          tint.getPropertyValue("--workspace-heading-fill").trim() !== getComputedStyle(workspace).backgroundColor) return false;
+      const fade = Number.parseFloat(style.getPropertyValue("--trace-edge-fade"));
+      if (Math.abs(gap - fade) > 1 || !glass.classList.contains("frosted-glass") ||
+          !style.backdropFilter.includes("blur(20px)") || !style.maskImage.startsWith("linear-gradient") ||
+          !tint.backgroundImage.startsWith("linear-gradient")) return false;
     }
     return heading.parentElement.hasAttribute("data-trace-pinned") &&
       Math.abs(parseFloat(edge.top) - expectedTop) <= 1 &&
@@ -48,6 +51,7 @@ const presentation = {
 const blocks = [
   { id: "reasoning", reasoning: ("Fixture thought. 文本 · مثال عربي\n").repeat(92) },
   { id: "between", content: "The next steps use tools." },
+  { id: "tool-lead", reasoning: "Preparing the tool.\n".repeat(6) },
   { id: "fallback", tool: "tool_json", arguments: json },
   { id: "presented", tool: "configure_date", tool_title: "Configure the date", skill_title: "Calendar", result: json, tool_result_ui: presentation },
   { id: "restricted", tool: "tool_restricted", result: json, tool_result_ui: {
@@ -182,29 +186,6 @@ try {
     getComputedStyle(text).fontFamily === getComputedStyle(document.body).fontFamily), true);
 
   await checkToggleMotion(trace.locator(":scope > summary"));
-  if (visualDirectory) {
-    await trace.evaluate((card, top) => { card.closest(".transcript").scrollTop = top; }, pinnedScroll);
-    await waitForPinnedEdge(pinnedHeader);
-    await pinnedHeader.evaluate(async summary => {
-      const details = summary.parentElement;
-      summary.click();
-      await new Promise(requestAnimationFrame);
-      const animations = document.getAnimations().filter(animation => animation.effect.target === details &&
-        animation.transitionProperty);
-      for (const animation of animations) {
-        animation.pause();
-        animation.currentTime = animation.effect.getComputedTiming().duration * .45;
-      }
-    });
-    await captureTrace(page, "reasoning-closing");
-    await trace.evaluate(details => {
-      for (const animation of document.getAnimations()) {
-        if (animation.effect.target === details) animation.finish();
-      }
-      details.open = true;
-    });
-    await page.waitForFunction(card => card.clientHeight > 1000, await trace.elementHandle());
-  }
 
   const group = page.locator(".trace-group");
   await group.locator(":scope > summary").getByText("3 actions", { exact: true }).waitFor();
@@ -257,10 +238,29 @@ try {
   await long.locator(".trace-json-token").filter({ hasText: phrase.trim() }).waitFor();
   await fallback.evaluate(card => {
     const list = card.closest(".transcript");
+    const heading = card.closest(".trace-group").firstElementChild;
+    list.scrollTop += card.getBoundingClientRect().top - list.getBoundingClientRect().top -
+      heading.getBoundingClientRect().height - 8;
+  });
+  await page.waitForFunction(heading => {
+    const group = heading.closest(".trace-group");
+    return group.hasAttribute("data-trace-pinned") && !heading.parentElement.hasAttribute("data-trace-pinned") &&
+      heading.getBoundingClientRect().top > group.firstElementChild.getBoundingClientRect().bottom &&
+      getComputedStyle(heading).getPropertyValue("--trace-heading-fill") === getComputedStyle(heading).getPropertyValue("--surface-low");
+  }, await fallback.locator(":scope > summary").elementHandle());
+  await captureTrace(page, "approaching-tool-heading");
+  await fallback.evaluate(card => {
+    const list = card.closest(".transcript");
     list.scrollTop += card.getBoundingClientRect().top - list.getBoundingClientRect().top + 24;
   });
   await waitForPinnedEdge(fallback.locator(":scope > summary"));
   assert.equal(await group.getAttribute("data-trace-pinned"), "");
+  assert.equal(await fallback.evaluate(card => {
+    const group = card.closest(".trace-group");
+    return card.firstElementChild.getBoundingClientRect().top >= group.firstElementChild.getBoundingClientRect().bottom - 1 &&
+      getComputedStyle(group.querySelector(".trace-group-steps"), "::before").maskImage.startsWith("linear-gradient") &&
+      getComputedStyle(group.querySelector('[data-trace-step="tool-lead"]')).visibility === "hidden";
+  }), true);
   await captureTrace(page, "pinned-tool-stack");
   await tool.getByRole("button", { name: "Copy" }).click();
   await page.waitForFunction(async (original) => await navigator.clipboard.readText() === original, json);
@@ -406,6 +406,22 @@ try {
   for (const distance of [height / 2, height / 4]) {
     const leaving = await placeTraceEnd(distance);
     assert.ok(leaving.top < 0 && Math.abs(leaving.bottom - distance) < 2);
+  }
+  if (visualDirectory) {
+    await trace.evaluate((card, top) => { card.closest(".transcript").scrollTop = top; }, pinnedScroll);
+    await waitForPinnedEdge(pinnedHeader);
+    await pinnedHeader.evaluate(async summary => {
+      const details = summary.parentElement;
+      summary.click();
+      await new Promise(requestAnimationFrame);
+      const animations = document.getAnimations().filter(animation => animation.effect.target === details &&
+        animation.transitionProperty);
+      for (const animation of animations) {
+        animation.pause();
+        animation.currentTime = animation.effect.getComputedTiming().duration * .45;
+      }
+    });
+    await captureTrace(page, "reasoning-closing");
   }
   console.log("Trace pinning and push-out, localized titles and ToolFacts, exact JSON copy and fallback, display-only card restrictions, selection and quoting passed.");
 } finally {

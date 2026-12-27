@@ -418,12 +418,13 @@ class PresetBackgroundTest {
             val media = decodePresetBackground(file, "image/gif")
             compose.setContent {
                 MiniRPTheme(darkTheme = true) {
+                    val home = ChatState(preset = "image", presetName = "LLLL RRRR", ready = true)
                     PageScaffold(
-                        topBar = {}, snackbarHost = {}, wallpaper = media, homeWallpaper = true,
+                        topBar = { ChatToolbar(home, {}, {}, {}) },
+                        snackbarHost = {}, wallpaper = media, homeWallpaper = true,
                     ) {
                         AgentConversation(
-                            ChatState(preset = "image", presetName = "LLLL RRRR", ready = true),
-                            AgentRole.Chat, Modifier.fillMaxSize(), {}, { false }, {},
+                            home, AgentRole.Chat, Modifier.fillMaxSize(), {}, { false }, {},
                         )
                     }
                 }
@@ -437,6 +438,10 @@ class PresetBackgroundTest {
                     style.color == ink && style.shadow == null
                 }
             }
+            val wallpaper = compose.onNodeWithTag("preset-background")
+            fun toolbarPixel() = wallpaper.captureToImage().toPixelMap().let { it[it.width / 2, 4] }
+            val initial = toolbarPixel()
+            compose.waitUntil(8_000) { kotlin.math.abs(toolbarPixel().red - initial.red) > .08f }
         } finally { file.delete() }
     }
 

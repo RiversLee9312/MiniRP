@@ -19,7 +19,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.minirp.app.R
 
-internal data class PinnedTrace(val item: TimelineItem, val offset: Int, val height: Int)
+internal data class PinnedTrace(val item: TimelineItem, val offset: Int, val height: Int, val clipTop: Int) {
+    val bottom: Int get() = offset + height
+}
 
 private val minimumAnimatedStepHeight = 24.dp
 
@@ -63,6 +65,13 @@ internal fun TraceLog(
     val anchor = rememberBranchAnchor(branchWorkspace, blocks)?.takeUnless { list.isScrollInProgress }
     val content = rememberTranscriptContent(historyKey, blocks, anchor)
     val viewport = rememberTranscriptViewport(content, list, expandThoughts, expandActivity, anchor, olderCursor, loadOlder)
+    LocalWallpaperTraceEdge.current?.let { edge ->
+        DisposableEffect(edge, viewport.pins.headers) {
+            val traceBottom = { viewport.pins.headers.value.lastOrNull()?.bottom ?: 0 }
+            edge.value = traceBottom
+            onDispose { if (edge.value === traceBottom) edge.value = null }
+        }
+    }
     val documentScope = openUiScope + displayAssets?.documentScope.orEmpty() + if (openUi == null) "read-only" else "interactive"
     val openUiPages = remember(documentScope) { OpenUiPageCache(documentScope) }
     Box(modifier) {
@@ -80,7 +89,7 @@ internal fun TraceLog(
                 verticalArrangement = Arrangement.Bottom,
                 bottomBarHeight = bottomBarHeight,
                 bottomBarInset = (bottomOverlay - bottomBarHeight).coerceAtLeast(0.dp),
-                topFadeOffset = { viewport.pins.headers.value.lastOrNull()?.let { it.offset + it.height } ?: 0 },
+                topFadeOffset = { viewport.pins.headers.value.lastOrNull()?.bottom ?: 0 },
             ) {
                 items(viewport.entries, key = { it.id }, contentType = { it.type }) { item ->
                     val spacing = when (item) {

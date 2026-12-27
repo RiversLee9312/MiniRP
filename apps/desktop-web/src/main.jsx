@@ -299,7 +299,7 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
       startConversation={startConversation}
       roomActions={roomActions} run={run} t={t} />
     <main ref={workspacePane} className="main" data-copilot-camera={camera} data-background={role === "chat" && Boolean(background)}
-      data-home={home} data-background-blur={Boolean(background && config.appearance.background_blur !== false)}
+      data-home={home}
       inert={Boolean(presetOpening) || sidebar && compact}>
       <WorkspaceToolbar
         {...{ t, role, home, menuButton, sidebar, presetWorking, presetExitLocked, closeAgentPage, conversation,
@@ -309,9 +309,12 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
         scenes={workspace.ensemble} {...{ preset, chat, conversation, privateChat, privateParticipant, navigationBusy, openScene, t }} />}
       {wallpaper && <>
         <WorkspaceBackdrop key={wallpaper.assetKey} src={wallpaper.src} onReady={wallpaper.onReady} />
-        {role === "chat" && !home && config.appearance.background_blur !== false &&
-          <div className="frosted-glass workspace-glass" aria-hidden="true" />}
-        {role === "chat" && <div className="workspace-heading-glass" aria-hidden="true" />}
+        {role === "chat" && ((!home && config.appearance.background_blur !== false)
+          ? <div className="frosted-glass workspace-glass" aria-hidden="true" />
+          : <>
+            <div className="frosted-glass workspace-heading-glass" aria-hidden="true" />
+            <div className="workspace-heading-tint" aria-hidden="true" />
+          </>)}
       </>}
       <WorkspaceConversation {...{ upgradePreset, workspace, chatBody, conversation, chat, ensembleRoom, camera, watching, connected, t,
         home, preset, config, requiresStart, roomPreset, wallpaper, dark, navigationBusy, openHomePreset, createPreset,

@@ -403,6 +403,8 @@ private fun tracePreview(value: String): String {
     return value.take(limit).lineSequence().take(tracePreviewLines).joinToString("\n").trimEnd() + "…"
 }
 
+internal val traceQuoteIndent = 20.dp
+
 @Composable
 internal fun Modifier.traceQuote(depth: Int): Modifier {
     if (depth == 0) return this
@@ -414,7 +416,7 @@ internal fun Modifier.traceQuote(depth: Int): Modifier {
                 drawLine(line, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
             }
         }
-        .padding(start = (depth * 20).dp)
+        .padding(start = traceQuoteIndent * depth)
 }
 
 @Composable
