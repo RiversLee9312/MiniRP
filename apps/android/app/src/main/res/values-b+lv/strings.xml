@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">Citāts ir pārāk garš.</string>
     <string name="attachment_type_unsupported">Šī modeļa protokols neatbalsta šāda veida pielikumu sūtīšanu.</string>
     <string name="attachment_read_failed">Neizdevās nolasīt pielikumu.</string>
-    <string name="agentic_search">Meklēšanas aģents</string>
-    <string name="agentic_search_hint">Ja izslēgts, meklēšanu veic pats sarunas modelis.</string>
     <string name="latest_message">Jaunākais ziņojums</string>
     <string name="steer">Virzīt atbildi</string>
     <string name="send_as_system">Sūtīt kā sistēmas ziņojumu</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">Atinstalēt</string>
     <string name="plugin_enabled">Iespējots</string>
     <string name="plugin_disabled">Atspējots</string>
+    <string name="plugin_compatibility_disabled">Atspējots saderības dēļ</string>
+    <string name="plugin_compatibility_detail">Šo versiju nevar palaist. Lūdziet priekšiestatījuma aģentu to atjaunināt vai atinstalējiet to tālāk.</string>
+    <string name="plugin_base_detail">Nodrošina MiniRP iebūvētās funkcijas. Meklēšanā izmanto jūsu izpētes iestatījumus.</string>
+    <string name="plugin_package">Pakotne</string>
+    <string name="plugin_version">Versija</string>
+    <string name="plugin_fingerprint">Paraksta nospiedums</string>
+    <string name="plugin_permissions">Atļaujas</string>
+    <string name="permission_db">Glabāt spraudņa datus</string>
+    <string name="permission_harness_read">Lasīt darbvietas datus</string>
+    <string name="permission_harness_write">Mainīt darbvietas datus</string>
+    <string name="permission_http">Sūtīt tīkla pieprasījumus</string>
+    <string name="permission_model">Izsaukt modeļus</string>
+    <string name="permission_picker">Atvērt failu un multivides atlasītājus</string>
+    <string name="permission_secrets">Izmantot konfigurētos akreditācijas datus</string>
+    <string name="permission_settings">Pārvaldīt spraudņa iestatījumus</string>
     <string name="uninstall_plugin_title">Vai atinstalēt %1$s?</string>
     <string name="built_in">Iebūvēts</string>
     <string name="plugin_resource_request">%1$s lūdz izvēlēties failus</string>
@@ -383,4 +396,11 @@
     <string name="details_load_failed">Neizdevās ielādēt informāciju</string>
     <string name="storage_migration_title">Saglabāto datu atjaunināšana</string>
     <string name="storage_migration_failed">Neizdevās atjaunināt saglabātos datus</string>
+    <string name="plugin_projects">Spraudņu projekti</string>
+    <string name="plugin_project_choose">Atlasīt spraudņa projektu</string>
+    <string name="plugin_project_new">Jauns spraudņa projekts</string>
+    <string name="plugin_project_name">Projekta nosaukums</string>
+    <string name="plugin_project_create">Izveidot projektu</string>
+    <string name="plugin_project_empty">Vēl nav spraudņu projektu</string>
+    <string name="plugin_project_legacy">Pārnestais melnraksts</string>
 </resources>

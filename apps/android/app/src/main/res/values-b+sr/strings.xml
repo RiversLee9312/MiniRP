@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">Цитат је предугачак.</string>
     <string name="attachment_type_unsupported">Протокол овог модела не подржава слање ове врсте прилога.</string>
     <string name="attachment_read_failed">Читање прилога није успело.</string>
-    <string name="agentic_search">Агент за претрагу</string>
-    <string name="agentic_search_hint">Ако је искључено, модел за разговор претражује директно.</string>
     <string name="latest_message">Најновија порука</string>
     <string name="steer">Усмери одговор</string>
     <string name="send_as_system">Пошаљи као системску поруку</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">Деинсталирај</string>
     <string name="plugin_enabled">Омогућено</string>
     <string name="plugin_disabled">Онемогућено</string>
+    <string name="plugin_compatibility_disabled">Онемогућен због компатибилности</string>
+    <string name="plugin_compatibility_detail">Ова верзија не може да се покрене. Затражите од агента шаблона да је ажурира или је уклоните у наставку.</string>
+    <string name="plugin_base_detail">Пружа уграђене функције MiniRP-а. Претрага користи ваша подешавања истраживања.</string>
+    <string name="plugin_package">Пакет</string>
+    <string name="plugin_version">Верзија</string>
+    <string name="plugin_fingerprint">Отисак потписа</string>
+    <string name="plugin_permissions">Дозволе</string>
+    <string name="permission_db">Чување података додатка</string>
+    <string name="permission_harness_read">Читање података радног простора</string>
+    <string name="permission_harness_write">Мењање података радног простора</string>
+    <string name="permission_http">Слање мрежних захтева</string>
+    <string name="permission_model">Позивање модела</string>
+    <string name="permission_picker">Отварање бирача датотека и медија</string>
+    <string name="permission_secrets">Коришћење подешених акредитива</string>
+    <string name="permission_settings">Управљање подешавањима додатка</string>
     <string name="uninstall_plugin_title">Деинсталирати %1$s?</string>
     <string name="built_in">Уграђено</string>
     <string name="plugin_resource_request">%1$s тражи да изаберете датотеке</string>
@@ -383,4 +396,11 @@
     <string name="details_load_failed">Није могуће учитати детаље</string>
     <string name="storage_migration_title">Ажурирање сачуваних података</string>
     <string name="storage_migration_failed">Ажурирање сачуваних података није успело</string>
+    <string name="plugin_projects">Пројекти додатака</string>
+    <string name="plugin_project_choose">Изабери пројекат додатка</string>
+    <string name="plugin_project_new">Нови пројекат додатка</string>
+    <string name="plugin_project_name">Назив пројекта</string>
+    <string name="plugin_project_create">Направи пројекат</string>
+    <string name="plugin_project_empty">Још нема пројеката додатака</string>
+    <string name="plugin_project_legacy">Пренесени нацрт</string>
 </resources>

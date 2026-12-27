@@ -1,16 +1,12 @@
 using System.Text.Json.Nodes;
-using System.Runtime.CompilerServices;
-using System.Threading.Channels;
 
 namespace MiniRP.Core;
 
 // The invocation supplies the workspace capability. A URL alone cannot select a session or launch a guest.
-internal sealed class AgentWorkspace(Func<ShellInput, CancellationToken, Task<ShellResult>> run,
+internal sealed class AgentWorkspace(Func<ShellInput, CancellationToken, Task<ShellOutput>> run,
     Func<JsonObject, string?, CancellationToken, Task<JsonObject>>? access = null, string? identity = null,
-    Func<ShellInput, CancellationToken, Task<ShellJob>>? start = null,
-    Func<ShellJobRequest, CancellationToken, Task<ShellResult>>? wait = null,
-    Func<ShellJobRequest, CancellationToken, Task<CancelReceipt>>? cancel = null,
-    Func<string, FlowSession.Binding>? watch = null)
+    Func<ShellInput, CancellationToken, Task<SkillValueTask<ShellController, ShellOutput>>>? start = null,
+    AgentSession? taskSession = null)
 {
     internal string Url { get; } = "minirp://containers/" + WorkspaceIds.New();
 
@@ -39,34 +35,42 @@ internal sealed class AgentWorkspace(Func<ShellInput, CancellationToken, Task<Sh
         return run(input, ct);
     });
 
-    internal SkillAction[] ShellControls { get; } = start is not null && wait is not null && cancel is not null
-        ? [WorkspaceSkill.MethodStartShell.Bind((input, ct) =>
-           {
-               ValidateCommand(input.Command, input.Seconds, ct);
-               return start(input, ct);
-           }),
-            WorkspaceSkill.MethodWaitShell.Bind(wait), WorkspaceSkill.MethodCancelShell.Bind(cancel)] : [];
-
-    internal SkillAction ShellAction(string name) => name == Shell.Name ? Shell :
-        ShellControls.FirstOrDefault(action => action.Name == name) ??
-        throw new UnauthorizedAccessException("This Workspace action is unavailable.");
-
-    internal bool CanWatchShell => watch is not null;
-    internal FlowSession.Binding WatchShell(string id) =>
-        (watch ?? throw new UnauthorizedAccessException("This workspace cannot observe Shell jobs."))(id);
-
-    internal async IAsyncEnumerable<ShellResult> ReadShell(ShellJobRequest input, [EnumeratorCancellation] CancellationToken token)
+    internal SkillAction? StartShell { get; } = start is null ? null : WorkspaceSkill.MethodStartShell.Bind(async (input, ct) =>
     {
-        var binding = WatchShell(input.Id);
-        var signal = Channel.CreateBounded<bool>(1);
-        using var reader = binding.Topic.Open("state", () => signal.Writer.TryWrite(true), binding.Authorize);
-        while (true)
-        {
-            token.ThrowIfCancellationRequested();
-            if (reader.Read(out var state)) yield return WorkspaceSkill.MethodWatchShell.ReadItem(state!.Value);
-            else if (reader.Completed) yield break;
-            else await signal.Reader.ReadAsync(token);
-        }
+        ValidateCommand(input.Command, input.Seconds, ct);
+        return (SkillTask)await start!(input, ct);
+    });
+
+    internal SkillAction ShellAction(string name) => name switch
+    {
+        "shell" => Shell,
+        "startShell" when StartShell is not null => StartShell,
+        _ => throw new UnauthorizedAccessException("This Workspace action is unavailable.")
+    };
+
+    internal bool CanStartShell => StartShell is not null;
+
+    internal AgentWorkspace ForPlugin(AgentSession session) => new(run, access, identity, start, session);
+
+    internal async Task<JsonNode?> StartPluginShell(JsonObject args, CancellationToken token)
+    {
+        if (taskSession is null)
+            throw new UnauthorizedAccessException("This workspace has no plugin task context.");
+        var context = AgentOutbox.Context(taskSession);
+        // The granted workspace owns the job. Only the native producer runs as
+        // its session; the plugin and its other calls keep their own identity.
+        using var scope = HarnessExecution.Agent(context.SessionId, taskSession.Name).Enter(token);
+        var result = await ShellAction("startShell").Execute(args, token);
+        var reference = (JsonObject)result!;
+        SkillTaskContract.RequireRegistered(reference, ReadPluginTask(reference.GetString("id")));
+        return result;
     }
 
+    internal JsonObject ReadPluginTask(string id) =>
+        AgentOutbox.GetTask(AgentOutbox.Context(taskSession ??
+            throw new UnauthorizedAccessException("No workspace task context.")), id).ToWire();
+
+    internal SkillTaskTransport PluginTasks() =>
+        OutboxSkill.Transport(null, taskSession ?? throw new UnauthorizedAccessException("No workspace task context."),
+            controlMode: false);
 }

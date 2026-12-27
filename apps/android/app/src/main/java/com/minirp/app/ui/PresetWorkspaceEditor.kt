@@ -78,7 +78,7 @@ internal class PresetWorkspaceEditor(
                 changedPreset && it.chatId.isBlank() && preset.isNotBlank() && !editPreset
             it.copy(
                 chatId = "",
-                olderTranscripts = emptyMap(),
+                olderTranscripts = if (editPreset) event.optJSONObject("history").transcriptCursors() else emptyMap(),
                 copilot = CopilotState(),
                 roomQuestion = null,
                 roomQuestionSpeaker = "",
@@ -106,6 +106,7 @@ internal class PresetWorkspaceEditor(
                 replyError = null,
                 recoverableRuns = if (changedPreset) emptySet() else it.recoverableRuns.intersect(setOf(AgentRole.Preset)),
                 presetUpgradePaused = !changedPreset && it.presetUpgradePaused,
+                pluginProjects = if (changedPreset) PluginProjectsState() else it.pluginProjects,
                 preset = preset,
                 presetUpgradeRequired = event.optBoolean("upgrade_required"),
                 presetSetupPending = config.presetSetupPending(),
@@ -125,7 +126,7 @@ internal class PresetWorkspaceEditor(
         val request = UUID.randomUUID().toString()
         val pending = Opening(request, fromHome, current.presetEditor, onFailure)
         opening = pending
-        if (!fromHome) presetTrace("Preset editor set opening") {
+        presetTrace("Preset editor set opening") {
             mutableState.update { it.copy(presetEditor = PresetEditorPhase.Opening) }
         }
         scope.launch {
@@ -192,10 +193,13 @@ internal class PresetWorkspaceEditor(
         } else {
             presetTrace("Preset editor publish snapshot") {
                 mutableState.update {
-                    if (it.preset != preset || !fromHome && it.presetEditor != PresetEditorPhase.Opening) return@update it
+                    if (it.preset != preset || it.presetEditor != PresetEditorPhase.Opening) return@update it
                     it.copy(
-                        olderTranscripts = it.olderTranscripts - AgentRole.Preset,
-                        blocks = it.blocks.filterNot { block -> block.role == AgentRole.Preset } + blocks,
+                        olderTranscripts = it.olderTranscripts - AgentRole.Preset + event.optJSONObject("history").transcriptCursors(),
+                        blocks = it.blocks.filterNot { block ->
+                            block.role == AgentRole.Preset || block.pluginRun.isNotEmpty() ||
+                                block.pluginAgentId.isNotEmpty() || block.pluginStatus.isNotEmpty()
+                        } + blocks,
                         replyError = it.replyError?.takeUnless { error -> error.agent == AgentRole.Preset },
                         presetName = config.optString("name", preset),
                         presetUpgradeRequired = event.optBoolean("upgrade_required"),
@@ -203,6 +207,7 @@ internal class PresetWorkspaceEditor(
                         appearance = config.presetAppearance(),
                         presetEditor = PresetEditorPhase.Open,
                         presetHomeHintSeen = fromHome || it.presetHomeHintSeen,
+                        pluginProjects = it.pluginProjects.takeIf { projects -> projects.preset == preset } ?: PluginProjectsState(),
                         presetBranchDraft = draft,
                     )
                 }

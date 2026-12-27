@@ -123,8 +123,8 @@ internal fun ChatPageContent(
                 onPresetHintSeen = homeHint,
                 onCreatePreset = { model.openPresetEditor(create = true) },
                 background = background,
-                onCopilotAnswer = { question, option, draft ->
-                    model.roomActions.sendCopilot(state.chatId, question.id, draft, option)
+                onCopilotAnswer = { question, optionId, draft ->
+                    model.roomActions.sendCopilot(state.chatId, question.id, draft, optionId)
                 },
                 onRetryNetwork = model.roomActions::retryNetwork,
                 onRetryRun = { model.retryRun(AgentRole.Chat) },

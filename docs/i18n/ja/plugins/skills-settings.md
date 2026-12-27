@@ -18,7 +18,7 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 名前が一意の直接プロパティ（例：`api.Ripgrep`）は、`await api.Skills.open("Ripgrep")` や SkillURL から開いた場合と同じ Stub を参照します。サービスを持つ Skill では `api.Actions.stub(service)` も同じ Stub を返します。短い名前が重複する場合は完全な SkillURL を使います。
 
-反射の `kind` はメンバーの呼び出し形式を示します。通常の RPC Action は Promise、ストリーミング Action は AsyncIterable を返し、StateFlow または SharedFlow と宣言されたメンバーはそれぞれの Flow 契約に従います。`Actions.stub` などのローカル SDK ヘルパーは同期メンバーです。役割、アクティベーション、プロバイダー、権限に依存する機能は SDK で任意項目として宣言されます。使用前に `Skills.open`、`Skills.inspect` またはメンバーの有無で確認してください。`Workspace.watchShell()` は AsyncIterable を返し、許可されたバックグラウンドジョブは引き続き `Communications.subscribeFlow` で購読できます。
+反射の `kind` はメンバーの呼び出し形式を示します。通常の RPC Action は Promise、ストリーミング Action は AsyncIterable を返し、StateFlow または SharedFlow と宣言されたメンバーはそれぞれの Flow 契約に従います。標準 Action も Flow を返せます。結果型には `format: "action-flow"` と `resultFlow` が記録され、スクリプトは現在の実行に紐づく StateFlow または SharedFlow を受け取ります。通常の AsyncIterable は Flow ではありません。標準 Action は統一 Task 契約 `Task<Controller>` または `ValueTask<Controller, State>` も使え、すべてのタスクが `task.controller.cancel()` を提供し、状態を持つタスクだけが `task.watch()` と `task.readHistory({cursor?,limit?})` を提供します。`kind` は登録された開かれたタスク種別です。Outbox の公開操作は `api.Outbox.listTasks()` と `api.Outbox.getTask({id})` だけです。`listTasks()` は拡張登録されたタスクを含む完全な `Task[]` を返し、`getTask({id})` は状態や履歴配列を内包しない同じ呼び出し可能 Task 参照を返します。履歴の `items` と `SharedFlow` は同じ State 型を公開します。ジェネリック State は `ShellOutput`、`ExecOutput`、`SubagentOutput` です。`Workspace.startShell()` は `ValueTask<ShellController,ShellOutput>` を返し、`StateFlow` を公開しなくなりました。旧 `Communications.outboxStatus`/`cancelCall` と `Subagents` の `watchRun`/`cancelRun` も公開されません。`Actions.stub` などのローカル SDK ヘルパーは同期メンバーです。役割、アクティベーション、プロバイダー、権限に依存する機能は SDK で任意項目として宣言されます。使用前に `Skills.open`、`Skills.inspect` またはメンバーの有無で確認してください。
 
 Harness と組み込みプラグインも、公開 Action と Hook を所有する Skill で登録してバインドします。検出、文書、バインド、実行、購読では同じ登録済みの契約を使います。ホストのショートカットも同じ認可済みバインドを使います。[プラグインと Skill](foundations.md)を参照してください。
 
@@ -32,7 +32,7 @@ Harness と組み込みプラグインも、公開 Action と Hook を所有す�
 - リクエストの受理と処理の完了の違いなど、誤解しやすい挙動。
 - スコープ、副作用、権限など、操作に影響する制約。必ず守る事項は `important` で強調できます。
 
-公開ドキュメント Library の AssetURL を `documentation` に指定します。ホストは有効な Skill とともに参照先を提示します。個々の Action と Hook のシグネチャ、入力、戻り値またはイベントデータ、使用例は Library に記載します。メンバーの説明は TypeScript の JSDoc に書きます。公開時に生成される `methods` では、Action は名前、Hook は `event:<フィールド名>` で参照します。
+公開ドキュメント Library の AssetURL を `documentation` に指定します。ホストは有効な Skill とともに参照先を提示します。Action、Hook、ローカルプロパティはそれぞれ `actions/<actionName>`、`hooks/<fieldName>`、`properties/<propertyName>` に `description`、任意の `usage`、`examples` を添えて記載し、ガイドは `documentation/root` に置きます。メンバーの説明は TypeScript の JSDoc に書きます。公開時にパッケージャーが TypeScript サービスから契約フィールドを補完し、欠落、余分、不一致のレコードを拒否します。
 
 ```json
 {
@@ -51,7 +51,7 @@ Agent の Code Mode では、`{"names":[{"type":"skill","href":"minirp://skills/
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("methods", "report")
+return await db.get("actions", "report")
 ```
 
 

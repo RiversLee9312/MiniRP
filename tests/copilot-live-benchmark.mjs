@@ -61,7 +61,7 @@ const initial = { id: message, sequence: 1, role: "assistant", agent: "chat", pa
 await mkdir(join(workspace, "presets"), { recursive: true });
 await mkdir(join(workspace, "conversations", preset), { recursive: true });
 await writeFile(join(workspace, "presets", preset + ".json"), JSON.stringify({
-  name: "Live Copilot fixture", chat_mode: "ensemble", agentic_search: false,
+  name: "Live Copilot fixture", chat_mode: "ensemble", search_enabled: false,
   copilot: { enabled: true, player_prompt: "你是海事站的访客。请用中文私下回答玩家。\n" + scenario },
   ensemble: { player: { id: "player", name: "访客" }, agents, groups, chats: [chat] },
 }));

@@ -156,6 +156,23 @@ test("tool titles and cards refresh only known scoped rows while stable tool dat
   assert.equal(updated.panes.chat[0].result, '{"ok":true}');
 });
 
+test("live worker traces stay in preset activity and a late start cannot reopen a completed tool", () => {
+  const first = applyEvents(initial, [loaded("room", [])]);
+  const live = applyEvents(first, [
+    { kind: "tool_start", block: "chat-worker", agent: "TemporaryAgent", plugin_run: "chat-run",
+      plugin_agent: "chat-worker-id", parent_agent: "ChatAgent", name: "search", arguments: "{}" },
+    { kind: "tool_start", block: "preset-worker", agent: "TemporaryAgent", plugin_run: "preset-run",
+      plugin_agent: "preset-worker-id", parent_agent: "PresetAgent", name: "search", arguments: "{}" },
+    { kind: "tool_end", block: "late-end", agent: "ChatAgent", name: "search", text: "{\"total\":0}" },
+    { kind: "tool_start", block: "late-end", agent: "ChatAgent", name: "search", arguments: "{}" },
+  ]);
+  assert.deepEqual(live.panes.chat.map((item) => item.id), ["late-end"]);
+  assert.deepEqual(live.panes.preset.map((item) => item.id), ["chat-worker", "preset-worker"]);
+  assert.equal(live.panes.chat[0].tool, "search");
+  assert.equal(live.panes.chat[0].running, false);
+  assert.equal(live.panes.chat[0].result, '{"total":0}');
+});
+
 test("live retry metadata reaches both the input and the reply before a reload", () => {
   const variants = { retry_branches: ["origin", "room"], retry_index: 1, agent: "chat", chat: "room" };
   for (const kind of ["user", "system"]) {

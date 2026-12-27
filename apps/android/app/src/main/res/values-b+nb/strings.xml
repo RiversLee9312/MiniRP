@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Sitatet er for langt.</string>
     <string name="attachment_type_unsupported">Denne modellprotokollen kan ikke sende denne typen vedlegg.</string>
     <string name="attachment_read_failed">Kunne ikke lese vedlegget.</string>
-    <string name="agentic_search">Agentsøk</string>
-    <string name="agentic_search_hint">Når det er slått av, håndterer chatmodellen søket direkte.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d handling</item>
         <item quantity="other">%1$d handlinger</item>
@@ -185,6 +183,21 @@
     <string name="remove_plugin">Avinstaller</string>
     <string name="plugin_enabled">Aktivert</string>
     <string name="plugin_disabled">Deaktivert</string>
+    <string name="plugin_compatibility_disabled">Deaktivert av kompatibilitetshensyn</string>
+    <string name="plugin_compatibility_detail">Denne versjonen kan ikke kjøres. Be agenten for forhåndsinnstillingen om å oppdatere den, eller fjern den nedenfor.</string>
+    <string name="plugin_base_detail">Gir tilgang til MiniRPs innebygde funksjoner. Søk bruker utredningsinnstillingene dine.</string>
+    <string name="plugin_package">Pakke</string>
+    <string name="plugin_version">Versjon</string>
+    <string name="plugin_fingerprint">Signaturens fingeravtrykk</string>
+    <string name="plugin_permissions">Tillatelser</string>
+    <string name="permission_db">Lagre programtilleggets data</string>
+    <string name="permission_harness_read">Les data i arbeidsområdet</string>
+    <string name="permission_harness_write">Endre data i arbeidsområdet</string>
+    <string name="permission_http">Send nettverksforespørsler</string>
+    <string name="permission_model">Kall modeller</string>
+    <string name="permission_picker">Åpne fil- og medievelgere</string>
+    <string name="permission_secrets">Bruk konfigurerte påloggingsopplysninger</string>
+    <string name="permission_settings">Administrer programtilleggets innstillinger</string>
     <string name="uninstall_plugin_title">Avinstallere %1$s?</string>
     <string name="built_in">Innebygd</string>
     <string name="plugin_resource_request">%1$s vil at du skal velge filer</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">Kunne ikke laste inn detaljer</string>
     <string name="storage_migration_title">Oppdaterer lagrede data</string>
     <string name="storage_migration_failed">Kunne ikke oppdatere lagrede data</string>
+    <string name="plugin_projects">Programtilleggsprosjekter</string>
+    <string name="plugin_project_choose">Velg programtilleggsprosjekt</string>
+    <string name="plugin_project_new">Nytt programtilleggsprosjekt</string>
+    <string name="plugin_project_name">Prosjektnavn</string>
+    <string name="plugin_project_create">Opprett prosjekt</string>
+    <string name="plugin_project_empty">Ingen programtilleggsprosjekter ennå</string>
+    <string name="plugin_project_legacy">Overført utkast</string>
 </resources>

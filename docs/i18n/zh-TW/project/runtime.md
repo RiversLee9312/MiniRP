@@ -8,7 +8,7 @@
 
 用戶端負責介面、網路和系統 I/O。HarnessCore 維護會話與任務順序，接收一個命令後會發出流式事件。模型回應分塊和平台 I/O 回覆可以在長任務中直接送達核心。Android 使用 JNI，桌面使用同一套 C ABI。
 
-普通聊天有一個直接面對使用者的 ChatAgent。群像 Room 從預設的初始聊天和角色陣容開始。Room 內共享 EnvAgent 和世界狀態，每位人物獨佔自己的 ChatAgent 和可選的 SearchAgent。開啟 Room 時併發準備各角色的會話，角色透過 `api.RoomLoading.roomProgress` 回報滿進度即完成準備。有開場指令時，每位人物完成一次房間級開場，自行選擇是否向已加入的聊天發言。中途退出可以重新開啟並繼續未完成的開場。房間開放後，角色獨立接收已加入聊天的新訊息，按自身視角選擇發言的目的地或等待。EnvAgent 可以建立聊天、變更成員和歸檔退出劇情的聊天。選中 Chat 或回到房間概覽只改變前臺檢視。離開 Room 時取消角色工作並釋放執行資源。
+普通聊天有一個直接面對使用者的 ChatAgent。群像 Room 從預設的初始聊天和角色陣容開始。Room 內共享 EnvAgent 和世界狀態，每位人物獨佔自己的 ChatAgent。開啟 Room 時併發準備各角色的會話，角色透過 `api.RoomLoading.roomProgress` 回報滿進度即完成準備。有開場指令時，每位人物完成一次房間級開場，自行選擇是否向已加入的聊天發言。中途退出可以重新開啟並繼續未完成的開場。房間開放後，角色獨立接收已加入聊天的新訊息，按自身視角選擇發言的目的地或等待。EnvAgent 可以建立聊天、變更成員和歸檔退出劇情的聊天。選中 Chat 或回到房間概覽只改變前臺檢視。離開 Room 時取消角色工作並釋放執行資源。
 
 透過 `api.Storage.getLibrary("chats", {view:"history", chat})` 讀取歷史時，控制代碼會綁定開啟時的聊天和成員可見範圍。新訊息不會讓它失效。角色移除後重新加入時，若歷史起點改變，必須重新開啟 Library。Copilot 切換視角不會改變已開啟的聊天目標。
 
@@ -20,9 +20,11 @@ ChatAgent 和 EnvAgent 可以用 `chats` Library 按 Chat 讀取歷史記錄、�
 
 ## 智能體執行時
 
-- Chat、Env、Preset、Search、Fetch、Plugin、Temporary 和外掛短生成統一透過 `AgentSession.Factory` 建立會話。角色宣告身分、模型路由、儲存範圍、業務 Skill 和宿主權限。群像提供參與者作用域。外掛短生成使用當輪記憶體會話和空業務工具目錄。
+- Chat、Env、Preset、Plugin、Temporary 和外掛短生成統一透過 `AgentSession.Factory` 建立會話。角色宣告身分、模型路由、儲存範圍、業務 Skill 和宿主權限。群像提供參與者作用域。外掛短生成使用當輪記憶體會話和空業務工具目錄。
 
-- 新建 Room 採用預設的非空 `default_room_name` 作為初始標題。一般及群像房間的標題更新由 EnvAgent 透過 `world` Library 的 `title` 欄位提交。一般未命名房間的首輪對話完成後會通知 EnvAgent 命名。使用者也可在世界對話中要求 EnvAgent 命名，或透過聊天設定手動命名。標題提交前顯示本地化的新對話名稱。明確建立的無名分支顯示本地化分支名稱，重試沿用原房間標題。建議依對話語言使用約 4–12 個中日文字、3–8 個韓文音節或 2–5 個短詞。
+- 預設、範本、聊天、世界、事實和檢索記錄透過限定範圍的 SQLite Library 和 `Library.transform` 交易讀寫。主機在連線上附加只讀的宣告式策略和呼叫方角色，欄位存取、正規化、保護和產生規則在提交時由交易檢查；沒有依執行建立的臨時投影或寫回步驟，`finish()` 成功提交後直接持久化並產生觀察修訂，失敗則復原整個交易。試執行只驗證，不提交修改。一般查詢和提交不需要序列化整庫，顯式下載時才產生可攜帶的資料庫檔案。既有檔案型資源繼續使用不可變版本和原子發佈。
+
+- 新建 Room 採用預設的非空 `default_room_name` 作為初始標題。一般及群像房間的標題更新由 EnvAgent 透過 `world` Library 的 `title` 欄位提交。世界狀態和標題保存在同一 `world.library` 的 `world/root` 記錄中，日期、階段等狀態與標題可在同一次 `Library.transform` 交易提交，不存在單獨寫標題或寫回投影的步驟。手動標題預設受保護：只有現有標題為空、來源為自動/預設/分支，或 Agent 角色以 `replace_manual: true` 明確確認時才會被替換；背景更新不能確認替換，但可提交同一交易中的其他欄位。主機/工作區舊快照提交時按最後基線、目前記錄和請求做三方合併，互不相交的欄位（包括舊快取和標題）保留雙方修改，同一欄位重疊衝突時明確失敗並要求重新整理，不發佈部分狀態或觀察修訂。一般未命名房間的首輪對話完成後會通知 EnvAgent 命名。使用者也可在世界對話中要求 EnvAgent 命名，或透過聊天設定手動命名。標題提交前顯示本地化的新對話名稱。明確建立的無名分支顯示本地化分支名稱，重試沿用原房間標題。建議依對話語言使用約 4–12 個中日文字、3–8 個韓文音節或 2–5 個短詞。
 - Session 持久化儲存對話上下文和收件匣。同一 Session 同時最多有一個 Run，由 Agent 服務執行緒處理。宿主撤銷前景執行授權時會停止執行，已記錄的輸入、軌跡和工具結果仍可復原。如果中斷時工具結果未知，請先確認它實際產生的效果，再決定是否重新呼叫。
 - 同批呼叫可以並行執行。Action 的 Promise 依宣告傳回結果或擲出錯誤。等待超過五秒或收到收件匣通知時，Promise 仍保留原傳回型別。舊執行記錄中的延遲回執仍可查詢。工作階段筆記依鍵讀取，提交時只驗證和寫入變更的記錄。壓縮分支只能讀取記憶和歷史，禁止用 Ripgrep 寫入。
 - `AgentSession` 在每次模型請求送出前重新整理 Skill 目錄，保留仍獲授權的已啟用技能，並用 `SessionInstructions` 生成系統提示詞、技能和工具定義的變更幀。隨後估算模型實際輸入，判斷並應用壓縮，再使用同一迴圈處理流式回應、工具呼叫、轉向輸入、取消和儲存。可繼續的會話在提交後可以預生成背景檢查點。單輪任務也經過請求前的用量和壓縮判斷。
@@ -42,7 +44,7 @@ ChatAgent 和 EnvAgent 可以用 `chats` Library 按 Chat 讀取歷史記錄、�
 
 ## Room 暫停與工具回執
 
-`RoomPacing` 分別處理手動暫停、待答問題、Copilot 處理玩家輸入和 `detailed` 回覆閱讀時間。EnvAgent 持續運行並收到暫停及恢復通知。回答 EnvAgent 會解除問題。回答或傳訊給 Copilot 時，Room 會等待它回覆。`temporary` 狀態不暫停，`detailed` 回覆提供閱讀時間並多留 750 毫秒。`api.EnsembleChats.resumeRoom` 只要求其他已啟用角色用 `api.CopilotReadiness.readyForCopilot` 確認。停用即退出等待，新角色下輪加入。重開 Room 可提醒仍在等待的角色。觀看中的 Chat 播放訊息時，後續 `api.Communications.chatSend` 會等待，其他工具及模型回合可以繼續。
+`RoomPacing` 分別處理手動暫停、待答問題、Copilot 處理玩家輸入和 `detailed` 回覆閱讀時間。暫停按鈕只控制手動條件，手動暫停時玩家不能輸入。問答的讀寫權限和暫停隨分支繼承並重新繫結。EnvAgent 持續運行並收到暫停及恢復通知。`visible` 保持原有通知範圍和單一路徑；`invisible` 靜默且不解除其它暫停。回答只填入任務答案並解除等答，不會直接解除問題持有；直到呼叫 `controller.proceed()` 或 `controller.cancel()` 才釋放該暫停。傳訊給 Copilot 時，Room 會等待它回覆。`temporary` 狀態不暫停，`detailed` 回覆提供閱讀時間並多留 750 毫秒。`api.EnsembleChats.resumeRoom` 只要求其他已啟用角色用 `api.CopilotReadiness.readyForCopilot` 確認。停用即退出等待，新角色下輪加入。重開 Room 可提醒仍在等待的角色。觀看中的 Chat 播放訊息時，後續 `api.Communications.chatSend` 會等待，其他工具及模型回合可以繼續。
 
 Copilot 先以 `temporary` 簡短回應玩家的訊息或選擇，也能用同一格式更新進度和提供答案。處理玩家輸入時，每次更新都要帶上目前的 `responseId`。自主推進劇情時省略這個參數。下一次 `api.EnsembleChats.updateCopilotStatus` 可立即取代 `temporary`，遇到 `detailed` 則等文字全部顯示後再更新。額外的 750 毫秒只影響劇情播放。兩種格式都能直接呼叫 `api.EnsembleChats.resumeRoom` 結束回應，不必另發結語。 兩種更新共用同一面板，預設為 `temporary`。
 
@@ -52,7 +54,7 @@ Copilot 在同一個 Room 共用一份草稿。切換場景、提問、更新狀
 
 ## C# Skill 契約
 
-房間提問使用 `RoomDecisions.askQuestion`。EnvAgent 與 Copilot 共用產生的輸入契約，各自檢查房間狀態。Roslyn 根據 `[Skill]`、`[Action]` 與 `[Hook]` 產生繫結及強型別 Stub。每次呼叫仍會檢查本回合的啟用狀態和授權。參閱[宣告與測試範例](../../../../src/MiniRP.SkillGenerator/README.md)。
+房間提問使用 `api.EnsembleChats.askQuestion({question, pauseType, options:[{id, text}]})`，傳回 `Task<QuestionController>`。回答只填入任務答案並解除等答；`controller.waitForAnswer()` 傳回 `CustomDecision | ProvidedDecision`，並保留附件，直到呼叫 `controller.proceed()` 或 `controller.cancel()` 才釋放問題持有。`pauseType: "visible"` 保持原有通知範圍和單一路徑；`"invisible"` 靜默且不解除其它暫停。問答的讀寫權限和暫停隨分支繼承並重新繫結。EnvAgent 與 Copilot 共用產生的輸入契約，各自檢查房間狀態。Roslyn 根據 `[Skill]`、`[Action]` 與 `[Hook]` 產生繫結及強型別 Stub。每次呼叫仍會檢查本回合的啟用狀態和授權。參閱[宣告與測試範例](../../../../src/MiniRP.SkillGenerator/README.md)。
 
 ## 聊天頭像驗收
 

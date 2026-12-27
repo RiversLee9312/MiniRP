@@ -50,6 +50,7 @@ public sealed partial class Engine
         {
             case "agent_foreground": SetAgentForeground(command.Input); break;
             case "io_reply": Port.Reply(command.Input); break;
+            case "plugin_script_output": Port.ScriptOutput(command.Input); break;
         }
     }
 
@@ -60,13 +61,13 @@ public sealed partial class Engine
         {
             case "copilot_input":
                 var receiver = Volatile.Read(ref copilot) ?? throw new InvalidOperationException("Copilot is unavailable.");
-                if (input.GetArray("attachments").Count == 0) receiver.Submit(input);
+                if (IsQuestionAnswerInput(input)) DispatchRoomAnswer(input);
+                else if (input.GetArray("attachments").Count == 0) receiver.Submit(input);
                 else _ = SubmitCopilotAttachments(input, receiver);
                 break;
             case "copilot_history": ReadCopilotHistory(input); break;
             case "answer_room_question":
-                if (input.GetArray("attachments").Count == 0) AnswerEnvironmentQuestion(input);
-                else _ = AnswerEnvironmentWithAttachments(input);
+                DispatchRoomAnswer(input);
                 break;
             case "set_room_paused": SetRoomPaused(input); break;
             case "retry_room_network":

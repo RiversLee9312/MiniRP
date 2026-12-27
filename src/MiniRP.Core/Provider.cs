@@ -7,6 +7,8 @@ public sealed record Provider(string Id, string Name, string Protocol, ProviderE
     int? CompactAtPercent = null, bool BackgroundCompaction = true, int BackgroundCompactAtPercent = 70,
     string[]? InputModalities = null, bool? DescribeImages = null, bool? DescribeAudio = null)
 {
+    public bool UseProviderOutputDefault { get; init; }
+
     internal string Url => Endpoint?.Url.Href ?? "";
 
     public static Provider From(JsonObject p) => new(
@@ -19,7 +21,12 @@ public sealed record Provider(string Id, string Name, string Protocol, ProviderE
         p.GetBoolean("background_compaction", true), Math.Clamp(p.GetInt32("background_compact_at_percent", 70), 1, 99),
         DeclaredInputModalities(p) is { } modalities
             ? modalities.Select(item => JsonValues.GetText(item).ToLowerInvariant()).ToArray() : null,
-        BooleanOption(p["describe_images"]), BooleanOption(p["describe_audio"]));
+        BooleanOption(p["describe_images"]), BooleanOption(p["describe_audio"]))
+    {
+        UseProviderOutputDefault = p.GetString("protocol") == "responses" &&
+            p["max_output"] is JsonValue setting && setting.TryGetValue<string>(out var output) &&
+            output.Trim().Equals("provider", StringComparison.OrdinalIgnoreCase)
+    };
 
     private static ProviderEndpoint? ReadEndpoint(JsonNode? value) => value is null ? null :
         ProviderEndpoint.Read(value) ??

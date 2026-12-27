@@ -14,10 +14,8 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,42 +41,51 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun CopilotChoices(
     info: CopilotState,
-    answer: suspend (CopilotQuestion, Int) -> Boolean,
+    answer: suspend (CopilotQuestion, String) -> Boolean,
     modifier: Modifier = Modifier,
     speaker: String = "",
+    paused: Boolean = false,
 ) {
     val loading = info.question == null && info.replying && !info.responseAcknowledged
-    AnimatedContent(
-        targetState = Triple(info.question, loading, info.update),
-        modifier = modifier.fillMaxWidth(),
-        contentKey = { (question, pending, update) -> question?.let { "question:" + it.id } ?: if (pending) "loading" else update?.id },
-        contentAlignment = Alignment.BottomCenter,
-        transitionSpec = { (fadeIn() togetherWith fadeOut()).using(SizeTransform(clip = true)) },
-        label = "Copilot panel",
-    ) { (question, pending, update) ->
-        when {
-            question != null -> CopilotExpandedPanel(
-                title = speaker.ifBlank { stringResource(R.string.copilot_question_heading) },
-                summary = question.text, tag = "copilot-question", summaryRevealMs = question.revealMs, summaryStartedAt = question.startedAt,
-            ) {
-                CopilotPrompt(question, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
-                CopilotOptions(question, answer)
-            }
-            pending -> Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
-                LoadingStatus(stringResource(R.string.copilot_replying),
-                    Modifier.testTag("copilot-response-placeholder"), compact = true)
-            }
-            update != null -> CopilotExpandedPanel(
-                title = stringResource(R.string.copilot_response),
-                summary = update.text, tag = "copilot-status-full", summaryRevealMs = update.revealMs, summaryStartedAt = update.startedAt,
-            ) {
-                ReadAtPace(
-                    update.text, update.revealMs, update.startedAt,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
+    Column(modifier.fillMaxWidth()) {
+        AnimatedContent(
+            targetState = Triple(info.question, loading, info.update),
+            modifier = Modifier.fillMaxWidth(),
+            contentKey = { (question, pending, update) -> question?.let { "question:" + it.id } ?: if (pending) "loading" else update?.id },
+            contentAlignment = Alignment.BottomCenter,
+            transitionSpec = { (fadeIn() togetherWith fadeOut()).using(SizeTransform(clip = true)) },
+            label = "Copilot panel",
+        ) { (question, pending, update) ->
+            when {
+                question != null -> CopilotExpandedPanel(
+                    title = speaker.ifBlank { stringResource(R.string.copilot_question_heading) },
+                    summary = question.text, tag = "copilot-question", summaryRevealMs = question.revealMs, summaryStartedAt = question.startedAt,
+                ) {
+                    CopilotPrompt(question, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
+                    CopilotOptions(question, answer, paused)
+                }
+                pending -> Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
+                    LoadingStatus(stringResource(R.string.copilot_replying),
+                        Modifier.testTag("copilot-response-placeholder"), compact = true, showTitle = false)
+                }
+                update != null -> CopilotExpandedPanel(
+                    title = stringResource(R.string.copilot_response),
+                    summary = update.text, tag = "copilot-status-full", summaryRevealMs = update.revealMs, summaryStartedAt = update.startedAt,
+                ) {
+                    ReadAtPace(
+                        update.text, update.revealMs, update.startedAt,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
         }
+        if (paused) Text(
+            stringResource(R.string.core_error_room_paused),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("copilot-paused-hint")
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -117,7 +124,7 @@ private fun CopilotExpandedPanel(title: String, summary: String, tag: String,
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("$tag-scroll")
-                    .fadingScrollEdges(scroll, Orientation.Vertical).verticalScroll(scroll),
+                    .fadingVerticalScroll(scroll),
                 content = content,
             )
         }
@@ -154,7 +161,7 @@ private fun CopilotPrompt(question: CopilotQuestion, modifier: Modifier) {
 }
 
 @Composable
-private fun CopilotOptions(question: CopilotQuestion, answer: suspend (CopilotQuestion, Int) -> Boolean) {
+private fun CopilotOptions(question: CopilotQuestion, answer: suspend (CopilotQuestion, String) -> Boolean, paused: Boolean) {
     var submitting by remember(question.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(
@@ -162,25 +169,25 @@ private fun CopilotOptions(question: CopilotQuestion, answer: suspend (CopilotQu
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
     ) {
         question.options.forEachIndexed { index, option ->
-            SegmentedListItem(
-                onClick = {
-                    submitting = true
-                    scope.launch {
-                        try { answer(question, index) }
-                        finally { submitting = false }
-                    }
-                },
-                shapes = ListItemDefaults.segmentedShapes(index, question.options.size),
-                modifier = Modifier.fillMaxWidth().testTag("copilot-choice-$index"),
-                enabled = !submitting,
-                supportingContent = option.description.takeIf(String::isNotBlank)?.let { description ->
-                    { ReadAtPace(description, option.descriptionRevealMs, question.startedAt, style = LocalTextStyle.current, reserveSpace = true,
-                        modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(description) }) }
-                },
-                verticalAlignment = Alignment.Top,
-            ) {
-                ReadAtPace(option.label, option.labelRevealMs, question.startedAt, style = LocalTextStyle.current, reserveSpace = true,
-                    modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(option.label) })
+            key(option.id) {
+                SegmentedListItem(
+                    onClick = {
+                        if (!paused && !submitting) {
+                            submitting = true
+                            scope.launch {
+                                try { answer(question, option.id) }
+                                finally { submitting = false }
+                            }
+                        }
+                    },
+                    shapes = ListItemDefaults.segmentedShapes(index, question.options.size),
+                    modifier = Modifier.fillMaxWidth().testTag("copilot-choice-${option.id}"),
+                    enabled = !submitting && !paused,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    ReadAtPace(option.text, option.revealMs, question.startedAt, style = LocalTextStyle.current, reserveSpace = true,
+                        modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(option.text) })
+                }
             }
         }
     }
@@ -206,13 +213,14 @@ internal fun CopilotActivity(info: CopilotState, modifier: Modifier = Modifier) 
     ) { state ->
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val busy = state == R.string.running || state == R.string.copilot_replying
+            val glyphSize = 16.dp
             Row(Modifier.then(if (state == R.string.copilot_replying) Modifier.testTag("copilot-status-pending") else Modifier),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (busy) LoadingGlyph(Modifier.size(16.dp))
+                if (busy) LoadingGlyph(Modifier.size(glyphSize))
                 Text(stringResource(state), Modifier.testTag("copilot-activity-label"), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center)
-                if (busy) Spacer(Modifier.size(12.dp))
+                if (busy) Spacer(Modifier.width(glyphSize))
             }
         }
     }

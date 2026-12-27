@@ -98,19 +98,19 @@ class PlatformToolFlowTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
-    fun newPresetDelegatesFirstSigningDebuggingAndPublishingThenRollsDiceWithPlugin() = checkPluginFlow(steer = false)
+    fun newPresetDevelopsPublishesPluginAndReturnsHomeFromSetupCard() = checkPluginFlow(cardFlow = true)
 
     @Test
-    fun pluginResultSteersPresetAfterTheFinalWait() = checkPluginFlow(steer = true)
+    fun publishedPluginWorksAfterLeavingTheSetupEditorWithBack() = checkPluginFlow(cardFlow = false)
 
-    private fun checkPluginFlow(steer: Boolean) {
+    private fun checkPluginFlow(cardFlow: Boolean) {
         val app = compose.activity.application
         val directory = temporary.newFolder()
         val context = object : ContextWrapper(app) {
             override fun getFilesDir(): File = directory
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val fixture = ToolModel(directory.resolve("workspace"), steer)
+        val fixture = ToolModel(directory.resolve("workspace"))
         MockWebServer().use { server ->
             server.dispatcher = fixture
             server.start()
@@ -131,7 +131,7 @@ class PlatformToolFlowTest {
                         )),
                         json("professional_mode" to true, "models" to JSONArray()
                             .put(json("provider" to "fixture", "id" to "fixture", "name" to "Parent model",
-                                "input_modalities" to JSONArray().put("text").put("image/jpeg")))
+                                "input_modalities" to JSONArray().put("text").put("image/jpeg").put("image/png")))
                             .put(json("provider" to "fixture", "id" to "plugin-fixture", "name" to "Worker model",
                                 "input_modalities" to JSONArray().put("text").put("image/png")))),
                     )
@@ -237,7 +237,7 @@ class PlatformToolFlowTest {
                     waitFor { item.isDisplayed() }
                     return item
                 }
-                if (!steer) {
+                if (cardFlow) {
                     pageIcon(R.string.back).assertDoesNotExist()
                     compose.onNode(hasTestTag("transcript"))
                         .performTouchInput { swipeDown() }
@@ -260,6 +260,7 @@ class PlatformToolFlowTest {
                 }
                 val activity = compose.onNodeWithTag("subagents-action")
                 activity.assertDoesNotExist()
+                compose.onNodeWithTag("plugin-project-picker").assertDoesNotExist()
                 val pluginModels = compose.onNodeWithTag("agent-model:plugin")
                 pluginModels.assertTextContains("Parent model").performScrollTo().assertIsDisplayed().performClick()
                 val workerModel = compose.onNodeWithText("Worker model")
@@ -269,77 +270,21 @@ class PlatformToolFlowTest {
                 pluginModels.assertTextContains("Worker model")
                 send(SetupRequest)
                 hideKeyboard()
-                waitFor { activity.isDisplayed() }
-                activity.performClick()
-                val running = model.state.value.blocks.single { it.pluginStatus == "running" }
-                assertTrue(running.pluginAgentId.isNotBlank())
-                val workerRow = compose.onNodeWithTag("plugin-agent:${running.pluginAgentId}")
-                waitForPanel { workerRow.isDisplayed() }
-                workerRow.assertTextContains(ProjectName)
-                    .assertTextContains(label(R.string.running)).performClick()
-                val trace = compose.onNodeWithTag("plugin-agent-trace")
-                waitFor { trace.isDisplayed() }
-                val exportRun = compose.onNode(hasContentDescription(label(R.string.export_transcript)) and
-                    hasAnyAncestor(hasTestTag("plugin-agent-trace")))
-                exportRun.assertIsNotEnabled()
-                waitFor {
-                    if (steer) fixture.parentAnswerStarted.count == 0L && model.state.value.generating?.id == "preset"
-                    else !model.state.value.busy && model.state.value.blocks.any { it.content == WaitingForWorker }
-                }
-                fixture.continueWorker.countDown()
                 waitFor {
                     !model.state.value.busy && model.state.value.blocks.any { it.content == SetupReply } &&
                         model.state.value.installedPlugins.any { it.name == ProjectName }
                 }
-                if (steer) assertFalse(model.state.value.blocks.any { it.content == WaitingForWorker })
-                val workerReply = compose.onNodeWithText("Plugin published.")
-                val finishedStatus = compose.onNodeWithText(label(R.string.plugin_run_finished))
-                try {
-                    waitFor { workerReply.isDisplayed() && finishedStatus.isDisplayed() }
-                } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
-                    val latest = compose.onNodeWithContentDescription(label(R.string.latest_message))
-                    throw AssertionError(
-                        "Worker transcript after completion. Reply visible=${workerReply.isDisplayed()}, " +
-                            "status visible=${finishedStatus.isDisplayed()}, return-to-latest visible=${latest.isDisplayed()}",
-                        failure,
-                    )
-                }
-                val transcriptRecords = exportTranscript("plugin", exportRun)
-                assertEquals(running.pluginRun, transcriptRecords.first().getString("run"))
-                assertTrue(transcriptRecords.drop(1).any { it.optString("content") == "Plugin published." })
-                assertTrue(transcriptRecords.drop(1).all { it.optString("plugin_run") == running.pluginRun })
-                pressedBack()
-                try {
-                    compose.waitUntil(5_000) { workerRow.isDisplayed() }
-                } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
-                    throw AssertionError(
-                        "Back from worker trace. Editor open=${model.state.value.presetEditorOpen}, " +
-                            "trace visible=${trace.isDisplayed()}, setup pending=${model.state.value.presetSetupPending}",
-                        failure,
-                    )
-                }
-                workerRow.assertTextContains(label(R.string.plugin_run_finished))
-                val closeWorkers = compose.onNode(hasContentDescription(label(R.string.close)) and hasAnyAncestor(isDialog()))
-                closeWorkers.performClick()
-                try {
-                    compose.waitUntil(5_000) { !workerRow.isDisplayed() && activity.isDisplayed() }
-                } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
-                    throw AssertionError(
-                        "Back from the worker list. Editor open=${model.state.value.presetEditorOpen}, " +
-                            "list visible=${workerRow.isDisplayed()}, close visible=${closeWorkers.isDisplayed()}",
-                        failure,
-                    )
-                }
                 val calendar = savedPreset.readPresetLibrary()
                 assertEquals("plugin", calendar.getString("date_mode"))
                 assertEquals("2032-02-29", calendar.getString("sim_date"))
-                val worker = model.state.value.blocks.single { it.pluginStatus == "finished" }
-                assertEquals(ProjectName, worker.pluginAgentName)
-                assertTrue(model.state.value.blocks.any { it.pluginRun == worker.pluginRun && it.content == "Plugin published." })
+                val publishedPlugin = model.state.value.installedPlugins.single { it.name == ProjectName }
+                assertTrue(publishedPlugin.id.startsWith("draft-"))
+                assertTrue(model.state.value.blocks.any { it.tool == "pluginPublish" })
+                assertTrue(model.state.value.blocks.none { it.pluginStatus.isNotBlank() })
                 waitFor { pageIcon(R.string.back).isDisplayed() }
                 pageIcon(R.string.open_menu).assertDoesNotExist()
                 pageIcon(R.string.settings).assertIsDisplayed()
-                if (!steer) {
+                if (cardFlow) {
                     val card = model.state.value.blocks.single { it.openUiHostAction == "preset-home" }
                     fun findCard(view: View): WebView? = when (view) {
                         is WebView -> view.takeIf {
@@ -377,9 +322,7 @@ class PlatformToolFlowTest {
                     fixture.releasePresetLock.countDown()
 
                     waitFor { !model.state.value.busy && model.state.value.generating == null &&
-                        model.state.value.blocks.any { it.pluginStatus == "running" } && !model.state.value.presetExitLocked }
-                    // The worker and its subscribed report outlive the current
-                    // parent Execution and may finish while the editor is closed.
+                        model.state.value.blocks.any { it.content == PresetLockReply } && !model.state.value.presetExitLocked }
                     pageIcon(R.string.back).assertIsDisplayed()
                     transcript.performScrollToKey("open-ui:${card.id}")
                     waitFor { cardButton(click = false) }
@@ -408,10 +351,7 @@ class PlatformToolFlowTest {
                     ).performClick()
                     waitFor { model.state.value.presetEditorOpen && pageIcon(R.string.back).isDisplayed() }
                     assertTrue(model.state.value.presetHomeHintSeen)
-                    assertTrue(model.state.value.blocks.any { it.pluginStatus == "running" })
-                    fixture.releaseWorkerLock.countDown()
-                    waitFor { model.state.value.blocks.any { it.content == PresetLockReply } &&
-                        !model.state.value.presetExitLocked }
+                    assertTrue(model.state.value.blocks.any { it.content == PresetLockReply })
                     transcript.performScrollToKey("open-ui:${card.id}")
                     waitFor { compose.onNodeWithTag("open-ui-rendered:${card.id}").isDisplayed() && cardButton(click = false) }
                     waitFor { cardButton(click = true) }
@@ -419,7 +359,7 @@ class PlatformToolFlowTest {
                     compose.onNodeWithTag("preset-home-heading").assertExists()
                 } else pageIcon(R.string.back).performClick()
                 waitFor { !model.state.value.presetEditorOpen }
-                if (!steer) {
+                if (cardFlow) {
                     compose.onNodeWithText(label(R.string.preset_home_hint)).assertDoesNotExist()
                     compose.onNode(
                         hasText(model.state.value.presetName) and hasClickAction() and
@@ -454,7 +394,7 @@ class PlatformToolFlowTest {
                 waitFor {
                     !model.state.value.busy && model.state.value.blocks.any { it.content == DiceReply }
                 }
-                if (!steer) {
+                if (cardFlow) {
                     waitFor { compose.onNodeWithText(label(R.string.preset_chat_hint)).isDisplayed() }
                     compose.onNodeWithContentDescription(label(R.string.more_options)).performClick()
                     compose.onNodeWithText(label(R.string.preset)).performClick()
@@ -618,13 +558,24 @@ class PlatformToolFlowTest {
                 waitFor { !model.state.value.archiveBusy && standalone.isFile && standalone.length() > 0 }
                 assertArrayEquals(directory.resolve("workspace/plugins/${plugin.id}.plugin").readBytes(), standalone.readBytes())
                 enabled.performClick()
-                waitFor { model.state.value.installedPlugins.any { it.id == plugin.id && it.enabled } }
+                waitFor {
+                    model.state.value.installedPlugins.any { it.id == plugin.id && it.enabled } &&
+                        model.state.value.pluginSettings.any { it.plugin == plugin.id && it.key == "fixture-settings" } &&
+                        !model.state.value.archiveSaved
+                }
                 enabled.assertIsOn()
+                details.performScrollToKey("uninstall")
                 val uninstall = compose.onNodeWithTag("plugin-uninstall:${plugin.id}")
-                uninstall.performClick()
-                compose.onNode(hasText(label(R.string.cancel)) and hasAnyAncestor(isDialog())).performClick()
-                uninstall.performClick()
-                compose.onNode(hasText(label(R.string.remove_plugin)) and hasAnyAncestor(isDialog())).performClick()
+                val removalTitle = compose.onNodeWithText(compose.activity.getString(R.string.uninstall_plugin_title, plugin.name))
+                val cancelRemoval = compose.onNodeWithText(label(R.string.cancel))
+                uninstall.assertIsDisplayed().assertIsEnabled().performClick()
+                compose.waitUntil(8_000) { removalTitle.isDisplayed() }
+                cancelRemoval.performClick()
+                compose.waitUntil(8_000) { !removalTitle.isDisplayed() }
+                uninstall.assertIsDisplayed().assertIsEnabled().performClick()
+                compose.waitUntil(8_000) { removalTitle.isDisplayed() }
+                val confirmRemoval = compose.onNode(hasText(label(R.string.remove_plugin)) and hasAnyAncestor(isDialog()))
+                confirmRemoval.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
                 waitFor { baseRow.isDisplayed() && model.state.value.installedPlugins.none { it.id == plugin.id } }
                 row.assertDoesNotExist()
                 val restored = CoreClient(object : ContextWrapper(app) {
@@ -645,32 +596,22 @@ class PlatformToolFlowTest {
                 }
                 assertNull(fixture.failure.get())
             } finally {
-                fixture.continueWorker.countDown()
-                fixture.releaseParentAnswer.countDown()
                 fixture.releasePresetLock.countDown()
-                fixture.releaseWorkerLock.countDown()
                 fixture.releaseEnv.countDown()
                 scope.cancel()
             }
         }
     }
 
-    private class ToolModel(private val workspace: File, private val steer: Boolean) : Dispatcher() {
+    private class ToolModel(private val workspace: File) : Dispatcher() {
         val failure = AtomicReference<Throwable>()
-        val continueWorker = CountDownLatch(1)
-        val parentAnswerStarted = CountDownLatch(1)
-        val releaseParentAnswer = CountDownLatch(1)
         val presetLockStarted = CountDownLatch(1)
         val releasePresetLock = CountDownLatch(1)
-        val releaseWorkerLock = CountDownLatch(1)
         val envStarted = CountDownLatch(1)
         val releaseEnv = CountDownLatch(1)
         private val presetRound = AtomicInteger()
-        private val workerRound = AtomicInteger()
-        fun progress() = "parent ${presetRound.get()}, worker ${workerRound.get()}"
-        private val presetLockRound = AtomicInteger()
-        private lateinit var workerId: String
-        private lateinit var workerRun: String
+        private val pluginRound = AtomicInteger()
+        fun progress() = "preset ${presetRound.get()}, plugin ${pluginRound.get()}"
         private val diceRound = AtomicInteger()
         private val assetRound = AtomicInteger()
         private var pageSample = ""
@@ -691,42 +632,15 @@ class PlatformToolFlowTest {
             val userText = history.lastOrNull { it.optString("role") == "user" }?.optString("content")
             val delta = when {
                 result == null -> json("content" to "Waiting for the tool result.")
-                system.startsWith("You are PluginAgent working on") -> {
-                    assertEquals("plugin-fixture", body.getString("model"))
-                    if (userText?.contains(PluginLockRequest) == true) {
-                        assertTrue("The plugin lock probe was never released", releaseWorkerLock.await(30, TimeUnit.SECONDS))
-                        json("content" to "Worker lock probe completed.")
-                    } else {
-                        if (workerRound.get() == 0)
-                            assertTrue("The PluginAgent trace did not open", continueWorker.await(30, TimeUnit.SECONDS))
-                        workerReply(result, history)
-                    }
-                }
                 system.startsWith("You are EnvAgent") && userText == EnvLockRequest -> {
                     envStarted.countDown()
                     assertTrue("The environment request was never released", releaseEnv.await(30, TimeUnit.SECONDS))
                     json("content" to EnvLockReply)
                 }
-                system.startsWith("You are PresetAgent") && history.any { it.optString("content") == PresetLockRequest } -> when (presetLockRound.getAndIncrement()) {
-                    0 -> {
-                        presetLockStarted.countDown()
-                        assertTrue("The preset lock probe was never released", releasePresetLock.await(30, TimeUnit.SECONDS))
-                        tools(tool("exec", "code" to """
-                            const workers = await api.Skills.open("Subagents");
-                            await api.Communications.sendMessage({to:${JSONObject.quote(workerId)}, text:${JSONObject.quote(PluginLockRequest)}});
-                            const worker = (await workers.subagentList()).find(item => item.id === ${JSONObject.quote(workerId)});
-                            if (worker?.status !== "running" || worker.run === ${JSONObject.quote(workerRun)}) throw new Error("Missing new worker run");
-                            const receipt = await api.Communications.subscribeFlow({flow:workers.watchRun({run:worker.run})});
-                            return {run:worker.run, subscription:receipt.id};
-                        """.trimIndent()))
-                    }
-                    1 -> {
-                        val receipt = JSONObject(result)
-                        assertTrue("The new worker run was not subscribed: $result", receipt.has("subscription"))
-                        json("content" to "The worker lock probe is running.")
-                    }
-                    2 -> json("content" to PresetLockReply)
-                    else -> error("Unexpected lock probe request")
+                system.startsWith("You are PresetAgent") && history.any { it.optString("content") == PresetLockRequest } -> {
+                    presetLockStarted.countDown()
+                    assertTrue("The preset lock probe was never released", releasePresetLock.await(30, TimeUnit.SECONDS))
+                    json("content" to PresetLockReply)
                 }
                 !body.has("tools") -> json("content" to "Tabletop test")
                 history.any { it.optString("content").startsWith(AssetRequest) } -> assetReply(result, history)
@@ -738,7 +652,7 @@ class PlatformToolFlowTest {
                 }
                 history.any { it.optString("content") == SetupRequest } -> {
                     assertEquals("fixture", body.getString("model"))
-                    presetReply(result, history)
+                    if (presetRound.get() > 3) pluginReply(result, history) else presetReply(result, history)
                 }
                 else -> json("content" to Interview)
             }
@@ -750,65 +664,27 @@ class PlatformToolFlowTest {
             MockResponse.Builder().code(500).body("Unexpected tool flow").build()
         }
 
-        private fun presetReply(result: String, history: List<JSONObject>): JSONObject = when (presetRound.getAndIncrement() - 1) {
-            -1 -> tools(tool("activateSkill", "name" to "Library"))
-            0 -> tools(tool("exec", "code" to CodeModeFixture.editPreset("doc.chat_mode = 'tabletop'; doc.agentic_search = false;")))
-            1 -> {
+        private fun presetReply(result: String, history: List<JSONObject>): JSONObject = when (presetRound.getAndIncrement()) {
+            0 -> tools(tool("activateSkill", "name" to "Library"))
+            1 -> tools(tool("exec", "code" to CodeModeFixture.editPreset("doc.chat_mode = 'tabletop'; doc.search_enabled = false;")))
+            2 -> {
                 assertTrue("Chat mode edit failed: $result", JSONObject(result).optBoolean("committed"))
                 tools(tool("exec", "code" to CodeModeFixture.editPreset("doc.date_mode = 'plugin'; doc.sim_date = '2032-02-29';")))
             }
-            2 -> {
+            3 -> {
                 assertTrue("Date edit failed: $result", JSONObject(result).optBoolean("committed"))
-                tools(tool("activateSkill", "name" to "Subagents"))
-            }
-            3 -> tools(tool("subagentSpawn", "template" to assetUrl("minirp://assets/minirp.base/agent-plugin"), "name" to ProjectName, "message" to "Debug the draft, iterate on its card, then publish it."))
-            4 -> {
-                val spawned = JSONObject(result)
-                workerId = spawned.getString("id")
-                workerRun = spawned.getString("run")
-                tools(tool("exec", "code" to """
-                    const workers = await api.Skills.open("Subagents");
-                    const flow = workers.watchRun({run:${JSONObject.quote(workerRun)}});
-                    await api.Communications.subscribeFlow({flow});
-                    return await workers.subagentList();
-                """.trimIndent()))
-            }
-            5 -> {
-                val child = JSONArray(result).getJSONObject(0)
-                assertEquals("running", child.getString("status"))
-                if (steer) {
-                    parentAnswerStarted.countDown()
-                    if (!releaseParentAnswer.await(90, TimeUnit.SECONDS))
-                        error("Worker did not steer the pending request (worker round ${workerRound.get()}).")
-                }
-                json("content" to WaitingForWorker)
-            }
-            6 -> {
-                val notice = history.single {
-                    val content = it.optString("content")
-                    content.startsWith("Flow notification.") && runCatching {
-                        val report = JSONObject(content.substringAfter('\n'))
-                        report.getJSONObject("source").getString("id") == workerRun &&
-                            report.getJSONObject("value").getString("status") == "finished"
-                    }.getOrDefault(false)
-                }
-                assertEquals("user", notice.getString("role"))
-                val child = JSONObject(notice.getString("content").substringAfter('\n')).getJSONObject("value")
-                assertEquals("finished", child.getString("status"))
-                assertEquals("Plugin published.", child.getString("result"))
-                releaseParentAnswer.countDown()
-                tools(tool("exec", "code" to CodeModeFixture.editPreset("doc.name = ${JSONObject.quote(FinishedPresetName)}; doc.setup_status = 'complete';")))
-            }
-            7 -> {
-                assertTrue(JSONObject(result).getBoolean("committed"))
-                json("content" to SetupReply)
+                pluginReply(result, history)
             }
             else -> error("Unexpected PresetAgent round")
         }
 
-        private fun workerReply(result: String, history: List<JSONObject>): JSONObject = when (workerRound.getAndIncrement()) {
+        private fun pluginReply(result: String, history: List<JSONObject>): JSONObject = when (pluginRound.getAndIncrement()) {
             0 -> tools(tool("activateSkill", "names" to JSONArray(listOf("PluginDev", "Assets", "Library"))))
-            1 -> tools(tool("exec", "code" to "return await api.ContainerFS.entries(await api.Storage.getContainer('pluginDraft'));"))
+            1 -> tools(tool("exec", "code" to """
+                const dev = await api.Skills.open("PluginDev");
+                const project = await dev.projectCreate({name: ${JSONObject.quote(ProjectName)}});
+                return await api.ContainerFS.entries(project.container);
+            """.trimIndent()))
             2 -> {
                 val listed = JSONArray(result)
                 val files = (0 until listed.length()).map(listed::getJSONObject).associateBy { it.getString("path") }
@@ -950,8 +826,16 @@ class PlatformToolFlowTest {
                     const guide = await fs.getFile(container,"guide.library",{create:true});
                     const url = await fs.open(guide,["read","write"]);
                     await using guideDb = await api.Library.transform(url);
-                    await (await guideDb.upgrade(1)).createStore("documentation");
-                    await guideDb.put("documentation", {body:"Roll dice and inspect the current session."}, "root"); await guideDb.finish();
+                    const schema = await guideDb.upgrade(1);
+                    for (const store of ["documentation","actions","hooks","properties"]) await schema.createStore(store);
+                    await guideDb.put("documentation", {title:"Session fixture",
+                        description:"Roll dice and inspect the current session.",
+                        instructions:"Use the Session Skill to roll dice and inspect session state."}, "root");
+                    for (const [name, description] of [["sessionInfo","Return session model and context usage."],
+                        ["notes","Return the text fixture."], ["rollDice","Roll bounded dice with an optional modifier."]])
+                        await guideDb.put("actions", {description}, name);
+                    await guideDb.put("hooks", {description:"Latest number of dice rolled."}, "rollCount");
+                    await guideDb.finish();
                     await fs.close(url);
                     await copy("index.mts", parseURL(${JSONObject.quote(indexUrl)}, "asset"));
                     await copy("lib/minirp-sdk.mjs", parseURL("minirp://assets/minirp.library/sdk-runtime", "asset"));
@@ -964,8 +848,10 @@ class PlatformToolFlowTest {
                 val entries = JSONArray(result)
                 assertTrue((0 until entries.length()).any { entries.getJSONObject(it).getString("path") == "notes.txt" })
                 draft = workspace.resolve("preset_sessions").listFiles()!!.single()
-                    .resolve("plugin_agents").listFiles()!!.single()
+                    .resolve("plugin_projects").listFiles()!!.single { it.resolve("project.json").isFile }
+                assertTrue(draft.resolve("project.json").isFile)
                 assertFalse(draft.resolve("signer.json").exists())
+                assertFalse(draft.resolve("deployment.json").exists())
                 val handler = json("type" to "hook", "href" to fixtureHandler).toString()
                 tools(tool("exec", "code" to """
                     const draft = (await api.Skills.open('PluginDev'));
@@ -1102,9 +988,14 @@ class PlatformToolFlowTest {
                     published.getJSONObject("scope").getJSONArray("presets").getString(0))
                 assertEquals(signer, JSONObject(draft.resolve("deployment.json").readText()).getString("signer"))
                 assertTrue(workspace.resolve("plugins/${manifest.getString("id")}.plugin").isFile)
-                json("content" to "Plugin published.")
+                tools(tool("exec", "code" to CodeModeFixture.editPreset(
+                    "doc.name = ${JSONObject.quote(FinishedPresetName)}; doc.setup_status = 'complete';")))
             }
-            else -> error("Unexpected PluginAgent round")
+            15 -> {
+                assertTrue("Setup completion failed: $result", JSONObject(result).getBoolean("committed"))
+                json("content" to SetupReply)
+            }
+            else -> error("Unexpected plugin development round")
         }
 
         private fun assertNotNullImage(bytes: ByteArray) =
@@ -1157,7 +1048,7 @@ class PlatformToolFlowTest {
                 4 -> {
                     val part = history.last().getJSONArray("content").getJSONObject(1)
                     val data = part.getJSONObject("image_url").getString("url")
-                    assertTrue(data.startsWith("data:image/jpeg;base64,"))
+                    assertTrue(data, data.startsWith("data:image/png;base64,"))
                     val bitmap = assertNotNullImage(Base64.getDecoder().decode(data.substringAfter(',')))
                     try {
                         val pixel = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
@@ -1292,11 +1183,9 @@ class PlatformToolFlowTest {
         const val Interview = "What should your tabletop preset do?"
         const val ProjectName = "Signing flow fixture"
         const val FinishedPresetName = "Fixture tabletop"
-        const val SetupRequest = "Create a tabletop preset whose plugin-managed calendar starts on 2032-02-29. Delegate, debug, and publish a small plugin."
-        const val WaitingForWorker = "The plugin is still being built."
+        const val SetupRequest = "Create a tabletop preset whose plugin-managed calendar starts on 2032-02-29. Develop, debug, and publish a small plugin."
         const val SetupReply = "The tabletop preset and plugin are ready."
         const val PresetLockRequest = "Verify the preset navigation lock."
-        const val PluginLockRequest = "Hold the worker navigation lock."
         const val PresetLockReply = "The navigation lock probe completed."
         const val EnvLockRequest = "Continue this work when the world panel closes."
         const val EnvLockReply = "The world work completed."

@@ -17,7 +17,7 @@ public sealed partial class Engine
             PluginRuntime.RequireHostSkill(package, op, source);
             if (args.GetString("action") != PluginRuntime.ResolveHostOperation(op).Method)
                 throw new UnauthorizedAccessException("The action does not match the registered operation.");
-            if (source == BuiltInSkillIds.PluginDevService) return await subagents.Develop(context, args, ct);
+            if (source == BuiltInSkillIds.PluginDevService) return await DevelopPresetPlugin(context, args, ct);
             var owner = presetConversation;
             return await subagents.Execute(context, args,
                 owner is null ? events.Enqueue : item => Record(item, workerOwner: owner), ct);
@@ -25,7 +25,10 @@ public sealed partial class Engine
         var id = args.GetString("id");
         if (op == "generate")
         {
-            var provider = Volatile.Read(ref routing).For("chat") with { MaxOutput = 384, Thinking = false, ReasoningEffort = "" };
+            var provider = Volatile.Read(ref routing).For("chat") with
+            {
+                MaxOutput = 384, UseProviderOutputDefault = false, Thinking = false, ReasoningEffort = ""
+            };
             var instructions = args.GetString("system");
             if (instructions.Length > 8192) throw new ArgumentException("Instructions are too long.");
             using var session = agentSessions.OpenForPlugin(package, "plugin-generation", () => provider, context);
@@ -41,7 +44,10 @@ public sealed partial class Engine
             var workspace = new Workspace(Workspace.Root, seedDefaultPreset: false);
             workspace.UsePreset(preset);
             var room = PluginRoom(args, context, preset, workspace.Config.GetString("chat_mode") == "ensemble");
-            return await ReadRoomDocument(preset, WorkspaceIds.Require(room),
+            var roomRoot = Path.Combine(workspace.Root, "conversations", preset, WorkspaceIds.Require(room));
+            if (File.Exists(WorldLibrary.Location(roomRoot)))
+                return WorldCalendar.Snapshot(workspace.Config, WorldLibrary.ReadStateFile(WorldLibrary.Location(roomRoot)), WorldCalendar.Today);
+            return await ReadRoomDocument(preset, room,
                 (document, _) => WorldCalendar.Snapshot(workspace.Config, document.GetObject("world"), WorldCalendar.Today), ct);
         }
         if (op is "readChat" or "listChats" or "listRooms" or "readRoom")
@@ -189,7 +195,7 @@ public sealed partial class Engine
         lock (Workspace.RoomGate)
         {
             if (action == "setWorldDate")
-                current = WorldCalendar.Snapshot(Workspace.Config, Workspace.RoomInfo.GetObject("world"), WorldCalendar.Today).GetString("date");
+                current = WorldCalendar.Snapshot(Workspace.Config, Workspace.State, WorldCalendar.Today).GetString("date");
             else if (action == "renameChat" && ensemble is { } hub)
             {
                 lock (hub.SyncRoot)
@@ -243,6 +249,6 @@ public sealed partial class Engine
             .Skip(Math.Max(0, args.GetInt32("offset"))).Take(Math.Clamp(args.GetInt32("limit", 30), 1, 100))
             .Select(item => (JsonNode?)new JsonObject { ["role"] = item.GetString("role"), ["agent"] = item.GetString("agent"),
                 ["participant"] = JsonValues.Clone(item?["participant"]), ["speaker"] = JsonValues.Clone(item?["speaker"]),
-                ["text"] = item.GetString("content") is var text ? text[..Math.Min(8192, text.Length)] : "" }).ToArray());
+                ["text"] = item.GetString("content") }).ToArray());
 
 }

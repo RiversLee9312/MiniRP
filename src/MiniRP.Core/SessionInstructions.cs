@@ -8,6 +8,7 @@ internal sealed class SessionInstructions(JsonObject saved)
     private const string Marker = "_harness_delta";
     public JsonObject State { get; private set; } = (JsonObject)saved.DeepClone();
     public string Base => State.GetString("base");
+    public string Revision => State.GetString("revision");
     public IEnumerable<string> ActiveSkills => State.GetArray("active").Select(item => JsonValues.GetText(item));
     public static bool IsFrame(JsonNode? message) => message.GetBoolean(Marker);
 
@@ -16,7 +17,7 @@ internal sealed class SessionInstructions(JsonObject saved)
     public void RememberActiveSkills(IEnumerable<string> names) =>
         State["active"] = new JsonArray(names.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray());
 
-    public JsonObject? Update(string system, AgentSkill.Turn skills, JsonArray tools)
+    public JsonObject? Update(string system, AgentSkill.Turn skills, JsonArray tools, string? revision = null)
     {
         var instructions = skills.InstructionSections();
         var definitions = new JsonObject();
@@ -36,6 +37,7 @@ internal sealed class SessionInstructions(JsonObject saved)
             ["tools"] = definitions,
             ["active"] = active,
         };
+        if (revision is not null) State["revision"] = revision;
         if (previous.Count == 0) return null;
 
         var changes = new List<string>();

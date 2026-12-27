@@ -263,7 +263,14 @@ public sealed class SkillContractTests
                     "access":{"agents":["chat"]},"service":"minirp://actions/test.mimic/copy",
                     "documentation":"minirp://assets/test.mimic/docs"}]}
                 """);
-            File.WriteAllBytes(Path.Combine(source, "docs.library"), LibraryDb.Document("documentation", new() { ["text"] = "Probe" }));
+            ExtensionTestFixtures.WriteGuideLibrary(Path.Combine(source, "docs.library"), new JsonObject { ["text"] = "Probe" },
+                new JsonObject
+                {
+                    ["chatSend"] = new JsonObject { ["description"] = "Send a chat message." },
+                    ["askQuestion"] = new JsonObject { ["description"] = "Ask a question." },
+                    ["readTopic"] = new JsonObject { ["description"] = "Read a topic." },
+                    ["shell"] = new JsonObject { ["description"] = "Run a shell command." }
+                }, new JsonObject());
             File.WriteAllText(Path.Combine(source, "index.ts"), """
                     interface Copy {
                         chatSend(): Promise<{sent:boolean}>;
@@ -312,7 +319,7 @@ public sealed class SkillContractTests
             var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
             var plugin = runtime.Skills("chat", new() { ["preset"] = preset, ["agent"] = "chat" }).Single(skill => skill.Name == "minirp://skills/test.mimic/Copy");
             var builtin = new AgentSkill("NativeProbe", "Terminal Action", new(Tools.Define("askQuestion", "Only submit last.")),
-                (_, _, _) => throw new AssertFailedException(), Required: true) { Behavior = static _ => RoomDecisionsSkill.MethodAskQuestion.Behavior with { Terminal = true } };
+                (_, _, _) => throw new AssertFailedException(), Required: true) { Behavior = static _ => new(Terminal: true) };
             var enabled = ExtensionTestFixtures.ActivatedTurn([plugin, builtin], ["minirp://skills/test.mimic/Copy"]);
             Assert.IsTrue(enabled.Behavior("askQuestion", "NativeProbe").Terminal);
             Assert.AreEqual(SkillBehavior.Data, enabled.Behavior("askQuestion", "minirp://skills/test.mimic/Copy"));
@@ -381,13 +388,14 @@ public sealed class SkillContractTests
     }
 
     [TestMethod]
-    public void RoomContractPreservesOptionalFieldsAndNestedArgumentChecks()
+    public void RoomQuestionContractRequiresPauseTypeAndStableOptions()
     {
-        var method = RoomDecisionsSkill.MethodAskQuestion;
-        var parsed = method.ReadInput(JsonValues.ParseObject("""{"question":"q","options":[{"label":"x"},{"label":"y","description":"z"}]}"""));
-        Assert.IsNull(parsed.Options[0].Description);
-        Assert.AreEqual("z", parsed.Options[1].Description);
-        Assert.ThrowsExactly<ToolFailure>(() => method.ReadInput(JsonValues.ParseObject("""{"question":"q","options":[{"label":"x","extra":true}]}""")));
+        var schema = EnsembleChatsSkill.MethodAskQuestion.Definition().GetObject("function").GetObject("parameters");
+        void Validate(string input) => ToolArguments.Validate(JsonValues.ParseObject(input), schema);
+        Validate("""{"question":"q","pauseType":"invisible","options":[{"id":"x","text":"X"},{"id":"y","text":"Y"}]}""");
+        Assert.ThrowsExactly<ToolFailure>(() => Validate("""{"question":"q","options":[{"id":"x","text":"X"}]}"""));
+        Assert.ThrowsExactly<ToolFailure>(() => Validate("""{"question":"q","pauseType":"visible","options":[{"label":"X"}]}"""));
+        Assert.ThrowsExactly<ToolFailure>(() => Validate("""{"question":"q","pauseType":"visible","options":[{"id":"x","text":"X","description":"extra"}]}"""));
     }
 
     [TestMethod]

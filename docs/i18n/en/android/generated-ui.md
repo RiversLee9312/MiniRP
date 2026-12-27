@@ -8,7 +8,7 @@
 
 ChatAgent can activate the `OpenUI` skill on Android. Its specification is generated from the OpenUI component library actually running on the device. The agent can arrange a reply with OpenUI, inserting several independent interfaces between any paragraphs. By default, readers can see and operate them inline. Only a component whose opening fence specifies `openui-lang collapsed` appears as a preview. Opening it fills the available panel height and its contents scroll inside the panel. The app updates the corresponding chat item as model output streams in, using the configured model and streaming protocol.
 
-After PresetAgent saves a new preset, a “Back to home” card takes you to that preset’s home screen to start a conversation. If PresetAgent or PluginAgent is still working, tapping the button keeps the current session open and asks you to wait.
+After PresetAgent saves a new preset, a “Back to home” card takes you to that preset’s home screen to start a conversation. If PresetAgent is still working, tapping the button keeps the current session open and asks you to wait.
 
 OpenUI includes layouts, charts, tables, rich text, forms, sliders, selectors, drawing tools and local calculations. Maps use MapLibre and can be bound to a place selector. Optional lines on a map show the order of the places. The model uses coordinates and image URLs supplied by the user or verified through search.
 
@@ -18,7 +18,7 @@ Tables in chat Markdown and OpenUI cards wrap long headers and cell contents. Sw
 
 The implementation lives in `apps/android/genui`. Gradle uses its npm lockfile to build the static assets for the APK. Compose manages chat, loading state and the expanded panel. A dedicated WebView renders OpenUI from a fixed local page and receives UI events over an origin-restricted message channel. The page only executes code packaged in the APK. Users can open HTTPS links. Maps require a network connection for street tiles.
 
-Before publishing, PluginAgent can render its draft cards offline in the same WebView, inspect diagnostics, text and controls, and replay interactions. Form and link actions appear in the preview results. Models that accept images can inspect the rendered PNG directly. For the test entry point, see the [plugin integration guide](../plugins/automation.md#topic-4).
+Before publishing, PresetAgent can render draft cards from the active plugin project offline in the same WebView, inspect diagnostics, text and controls, and replay interactions. Form and link actions appear in the preview results. Models that accept images can inspect the rendered PNG directly. For the test entry point, see the [plugin integration guide](../plugins/automation.md#topic-4).
 
 Try the following requests:
 

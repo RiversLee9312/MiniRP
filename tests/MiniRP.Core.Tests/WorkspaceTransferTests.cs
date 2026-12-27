@@ -239,6 +239,160 @@ public sealed class WorkspaceTransferTests
     }
 
     [TestMethod]
+    public async Task SavePreservesEditablePluginProjectsWithoutSigningKeys()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var ct = TestContext.CancellationToken;
+            var source = new Workspace(Path.Combine(root.FullName, "source"));
+            var preset = source.InitialPreset().Id;
+            var selected = PluginProjects.Create(source.Root, preset, "Selected project");
+            var unopened = PluginProjects.Create(source.Root, preset, "Unopened project");
+            var project = PluginProjects.ProjectDirectory(source.Root, preset, selected);
+            const string draft = "export const fixture = 'saved draft';";
+            var draftFiles = new[] { "index.ts", "asset.plugin", "asset.blocks", "asset.sqlite", "world.library",
+                "knowledge.library", "chats.library", "searchCache.library", "a/b/c/d/e/f/g/h/i/notes.txt" };
+            foreach (var file in draftFiles)
+            {
+                var path = Path.Combine(project, "source", file);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, draft);
+            }
+            File.WriteAllText(Path.Combine(project, "signer.json"), """{"key":"fixture private signing material"}""");
+            var fingerprint = new string('a', 64);
+            File.WriteAllText(Path.Combine(project, "deployment.json"), new JsonObject { ["signer"] = fingerprint }.ToJsonString());
+            using (var db = new MemoryDb(SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(source.Root, preset))))
+                PluginProjects.Select(source.Root, preset, db, selected);
+
+            var save = Path.Combine(root.FullName, "save.zip");
+            await using var runtime = Runtime(source);
+            await new WorkspaceTransfer(source, runtime).Export("save", preset, "", "", save, ct);
+            using (var zip = ZipFile.OpenRead(save))
+                Assert.IsFalse(zip.Entries.Any(entry => entry.Name == "signer.json"));
+
+            var target = new Workspace(Path.Combine(root.FullName, "target"), false);
+            await using var plugins = Runtime(target);
+            var transfer = new WorkspaceTransfer(target, plugins);
+            await transfer.Import("save", save, ct);
+            await transfer.Import("save", save, ct);
+            CollectionAssert.AreEquivalent(new[] { selected, unopened },
+                PluginProjects.List(target.Root, preset).Select(item => item.Id).ToArray());
+            using var restoredDb = MemoryDb.ReadOnly(SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(target.Root, preset)));
+            Assert.AreEqual(selected, PluginProjects.Selected(target.Root, preset, restoredDb));
+            var restored = PluginProjects.ProjectDirectory(target.Root, preset, selected);
+            foreach (var file in draftFiles)
+                Assert.AreEqual(draft, File.ReadAllText(Path.Combine(restored, "source", file)), file);
+            Assert.IsFalse(File.Exists(Path.Combine(restored, "signer.json")));
+            Assert.AreEqual(fingerprint, PluginProjects.Read(target.Root, preset, selected)?.Signer);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task OlderSaveRecoversDatabaseBackedPluginDraftWithoutRegisteringOrdinaryWorkers()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var ct = TestContext.CancellationToken;
+            var source = new Workspace(Path.Combine(root.FullName, "source"));
+            var preset = source.InitialPreset().Id;
+            var id = "123456abcdef";
+            var directory = SessionFiles.PresetDirectory(source.Root, preset);
+            Directory.CreateDirectory(directory);
+            var worker = WorkspaceIds.New();
+            var workerDirectory = Path.Combine(SessionFiles.PluginDirectory(source.Root, preset), worker);
+            Directory.CreateDirectory(workerDirectory);
+            File.WriteAllText(Path.Combine(workerDirectory, "worker.json"),
+                new JsonObject { ["id"] = worker, ["name"] = "Ordinary worker", ["role"] = "temporary" }.ToJsonString());
+            var damagedPreset = WorkspaceIds.New();
+            foreach (var file in new[] { "worker.json", "deployment.json", "source/manifest.json" })
+            {
+                var corrupt = Path.Combine(SessionFiles.PluginDirectory(source.Root, damagedPreset), WorkspaceIds.New(), file);
+                Directory.CreateDirectory(Path.GetDirectoryName(corrupt)!);
+                File.WriteAllText(corrupt, "[]");
+            }
+            var attachments = Path.Combine(source.Root, "attachments");
+            await using var runtime = Runtime(source);
+            var package = PluginDevelopmentProject.DraftPackageName(id);
+            var manifest = LibraryDb.Document("manifest", new JsonObject
+            {
+                ["id"] = "draft-" + id, ["presetId"] = preset, ["packageName"] = package, ["name"] = "Edited legacy project"
+            });
+            string manifestFile;
+            using (var db = new MemoryDb(SessionFiles.PresetDatabase(directory)))
+            {
+                var storage = new AgentAssetStorage(runtime, db, attachments).ForDraft();
+                var receipt = await storage.Create(new() { ["name"] = PluginPackage.ManifestFile },
+                    new("application/vnd.sqlite3", manifest.Length, token => PluginRuntime.ReadBytes(manifest, token)), ct,
+                    asset => ("_context/plugin-project-assets/" + id, new JsonObject
+                    {
+                        ["initialized"] = true, ["files"] = new JsonObject { [PluginPackage.ManifestFile] = asset }
+                    }.ToJsonString()));
+                manifestFile = AgentAssetStorage.DraftFileId(db, receipt.GetString("url"))!;
+                db.WriteInternal((PluginProjects.SelectedKey, id));
+                db.WriteInternal(("_context/plugin-project-assets/000000000000", "[]"));
+            }
+            PluginProjects.EnsureAllLegacyRegistered(source.Root);
+            Assert.AreEqual(id, PluginProjects.List(source.Root, preset).Single().Id);
+            Assert.IsNull(PluginProjects.Read(source.Root, preset, worker));
+            var archive = Path.Combine(root.FullName, "older-save.zip");
+            await new WorkspaceTransfer(source, runtime).Export("save", preset, "", "", archive, ct);
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+                foreach (var entry in zip.Entries.Where(entry => entry.FullName.Contains("/plugin_projects/", StringComparison.Ordinal)).ToArray())
+                    entry.Delete();
+
+            var target = new Workspace(Path.Combine(root.FullName, "target"), false);
+            await using var plugins = Runtime(target);
+            await new WorkspaceTransfer(target, plugins).Import("save", archive, ct);
+            Assert.AreEqual(package, PluginProjects.List(target.Root, preset).Single().PackageName);
+            Assert.AreEqual(id, PluginProjects.List(target.Root, preset).Single().Id);
+            CollectionAssert.AreEqual(manifest, File.ReadAllBytes(Path.Combine(target.Root, "attachments", manifestFile)));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task PresetReplayForkPersistsPendingInputBeforeThePresetIsPublished()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var workspace = new Workspace(root.FullName);
+            var preset = workspace.InitialPreset().Id;
+            workspace.Select(preset, null);
+            var fork = WorkspaceIds.New();
+            var version = Path.Combine(root.FullName, "version");
+            Directory.CreateDirectory(version);
+            using (var db = new MemoryDb(Path.Combine(root.FullName, "source.sqlite")))
+                ConversationStorage.Capture(db, Path.Combine(version, "preset.sqlite"));
+            var config = new JsonObject { ["id"] = fork, ["name"] = "Replay", ["parent_preset"] = preset };
+            var attachment = WorkspaceIds.New();
+            Write(workspace, $"attachments/{attachment}", "Fixture attachment");
+            var retry = new JsonObject { ["text"] = "Repeat this input", ["attachments"] = new JsonArray(new JsonObject
+            {
+                ["id"] = attachment, ["name"] = "fixture.txt", ["mime"] = "text/plain"
+            }) };
+            await WorkspaceTransfer.PublishPresetFork(workspace, version, config, new(), null,
+                TestContext.CancellationToken, retry: retry);
+            var session = SessionFiles.PresetDirectory(workspace.Root, fork);
+            Assert.IsFalse(File.Exists(Path.Combine(session, "draft.json")));
+            using var restored = MemoryDb.ReadOnly(SessionFiles.PresetDatabase(session));
+            var pending = JsonValues.ParseObject(restored.Get(InteractiveRun.Pending)!);
+            Assert.AreEqual(retry.GetString("text"), pending.GetString("text"));
+            Assert.IsTrue(pending.GetBoolean("prepare_retry_attachments"));
+            Assert.IsTrue(pending.GetBoolean("retry_branch"));
+            var archive = Path.Combine(root.FullName, "retry.zip");
+            await using var runtime = Runtime(workspace);
+            await new WorkspaceTransfer(workspace, runtime).Export("save", fork, "", "", archive, TestContext.CancellationToken);
+            using var zip = ZipFile.OpenRead(archive);
+            Assert.IsNotNull(zip.GetEntry($"attachments/{attachment}"));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
     public async Task SaveRestoresRetryLineageEvenWhenReplayDidNotRecordAUserMessage()
     {
         var root = Directory.CreateTempSubdirectory();
@@ -484,7 +638,9 @@ public sealed class WorkspaceTransferTests
             Assert.IsTrue(imported.HasLegacyPlugins);
             Assert.IsTrue(imported.PresetDependenciesNeedUpgrade(preset, new()));
             Assert.IsFalse(imported.PresetDependenciesNeedUpgrade(WorkspaceIds.New(), new()));
-            Assert.HasCount(1, imported.List());
+            var dormant = imported.List().Single(entry => entry.GetString("id") == "draft-legacy");
+            Assert.IsTrue(dormant.GetBoolean("compatibilityDisabled"));
+            Assert.IsFalse(dormant.GetBoolean("enabled"));
             var installed = Path.Combine(target.Root, "plugins", plugin);
             var original = File.ReadAllBytes(Path.Combine(root.FullName, "valid.plugin"));
             CollectionAssert.AreEqual(original, File.ReadAllBytes(installed));
@@ -1088,37 +1244,58 @@ public sealed class WorkspaceTransferTests
             {
                 ["url"] = url, ["title"] = "Result", ["snippet"] = "Useful result"
             });
-            var assets = new ResearchAssets(source, source.State);
-            assets.Migrate();
-            var page = AssetUrlValue.Read(source.State.GetObject("pages")[url]);
-            var result = AssetUrlValue.Read(source.State.GetObject("search_cache").GetArray("query").Single());
+            var migrated = SearchCache.ForRoom(source);
+            migrated.EnsureMigrated();
+            var page = AssetUrlValue.Read(migrated.GetPage(url)!["assetUrl"]);
+            var result = AssetUrlValue.Read(migrated.GetQuery("query")!.Single()!["assetUrl"]);
             Assert.IsTrue(ResearchAssets.IsUrl(page));
             Assert.IsTrue(ResearchAssets.IsUrl(result));
+            Assert.AreEqual("Initial body", migrated.TryGetAsset(page)!.Content);
             var version = ConversationVersions.Capture(source, new Dictionary<string, AgentSession>());
             source.Chat.GetArray("blocks").AddNode(new JsonObject { ["kind"] = "reply_end", ["id"] = "checkpoint", ["version"] = version });
-            await assets.Edit("ripgrep", page, new() { ["edits"] = new JsonArray(new JsonObject { ["start"] = 0, ["end"] = 1,
-                ["expect"] = new JsonObject { ["base64"] = "SQ==" }, ["replace"] = new JsonObject { ["base64"] = "Rg==" } }) }, ct);
+            var assets = new ResearchAssets(source, source.State);
+            Assert.IsFalse(assets.Open(page).Writable);
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+                assets.Edit("ripgrep", page, new() { ["edits"] = new JsonArray(new JsonObject { ["start"] = 0, ["end"] = 1,
+                    ["expect"] = new JsonObject { ["base64"] = "SQ==" }, ["replace"] = new JsonObject { ["base64"] = "Rg==" } }) }, ct));
+            var updated = SearchCache.Encode(new JsonObject
+            {
+                ["url"] = url, ["title"] = "Page", ["content"] = "Fnitial body"
+            }, SearchCache.NewAssetUrl(), page: true);
+            migrated.WriteRetained([updated], new Dictionary<string, JsonObject>(StringComparer.Ordinal)
+            {
+                [url] = SearchCache.PublicRecord(updated)
+            }, new Dictionary<string, JsonArray>(StringComparer.Ordinal));
             source.Save();
-            var currentHash = source.State.GetObject(ResearchAssets.Index)[page].GetString("hash");
-            Assert.IsTrue(File.Exists(ResearchLibrary.Location(source.Root, source.PresetId)));
+            var oldHash = migrated.TryGetAsset(page)!.Hash;
+            var currentHash = updated.Hash;
+            Assert.AreEqual("Initial body", migrated.TryGetAsset(page)!.Content);
+            Assert.AreEqual("Fnitial body", migrated.TryGetAsset(updated.Url)!.Content);
+            Assert.IsTrue(File.Exists(SearchCache.RoomLocation(source.Root, source.PresetId, source.ChatId)));
             Assert.IsFalse(File.Exists(ResearchAssets.PathFor(source.Root, source.PresetId, currentHash)));
 
             await using var sourcePlugins = Runtime(source);
             var archive = Path.Combine(root.FullName, "portable.zip");
             await new WorkspaceTransfer(source, sourcePlugins).Export("save", source.PresetId, "", "", archive, ct);
             using (var zip = ZipFile.OpenRead(archive))
+            {
                 Assert.IsNotNull(zip.GetEntry($"{ResearchAssets.Area}/{source.PresetId}/{currentHash}"));
+                Assert.IsNotNull(zip.GetEntry($"{ResearchAssets.Area}/{source.PresetId}/{oldHash}"));
+            }
             var target = new Workspace(Path.Combine(root.FullName, "target"), seedDefaultPreset: false);
             await using var targetPlugins = Runtime(target);
             await new WorkspaceTransfer(target, targetPlugins).Import("save", archive, ct);
-            Assert.IsTrue(File.Exists(ResearchLibrary.Location(target.Root, source.PresetId)));
-            Assert.IsFalse(File.Exists(ResearchAssets.PathFor(target.Root, source.PresetId, currentHash)));
+            Assert.IsTrue(File.Exists(SearchCache.RoomLocation(target.Root, source.PresetId, source.ChatId)));
             target.Select(source.PresetId, source.ChatId);
             var current = new ResearchAssets(target, target.State);
-            Assert.AreEqual("Fnitial body", current.DocumentAt(page).GetString("content"));
+            var currentCache = SearchCache.ForRoom(target);
+            Assert.AreEqual(updated.Url, AssetUrlValue.Read(currentCache.GetPage(url)!["assetUrl"]));
+            Assert.AreEqual("Fnitial body", current.DocumentAt(updated.Url).GetString("content"));
+            Assert.AreEqual("Initial body", current.DocumentAt(page).GetString("content"));
             Assert.AreEqual("Useful result", current.DocumentAt(result).GetString("snippet"));
             var fork = ConversationVersions.Fork(target, "checkpoint", [], afterReply: true, seedDraft: false);
             target.Select(source.PresetId, fork.Id);
+            Assert.AreEqual(page, AssetUrlValue.Read(SearchCache.ForRoom(target).GetPage(url)!["assetUrl"]));
             Assert.AreEqual("Initial body", new ResearchAssets(target, target.State).DocumentAt(page).GetString("content"));
         }
         finally { root.Delete(recursive: true); }
@@ -1816,13 +1993,22 @@ public sealed class WorkspaceTransferTests
             }
             child[ChatAvatars.Key] = entry.DeepClone();
             var directory = ConversationVersions.VersionRoot(source, version);
-            foreach (var name in new[] { "avatar.json", "ensemble.json" })
+            foreach (var name in new[] { "avatar.json", "chats.library" })
             {
                 var path = Path.Combine(directory, name);
-                var original = JsonValues.Serialize(ConversationVersions.Read(path));
+                if (name == "chats.library")
+                {
+                    var manifest = path + VersionBlocks.Extension;
+                    var original = File.ReadAllBytes(manifest);
+                    File.WriteAllText(manifest, "null");
+                    await Assert.ThrowsExactlyAsync<InvalidDataException>(Export);
+                    File.WriteAllBytes(manifest, original);
+                    continue;
+                }
+                var originalJson = JsonValues.Serialize(ConversationVersions.Read(path));
                 ConversationStorage.WriteWorld(path, "null");
                 await Assert.ThrowsExactlyAsync<InvalidDataException>(Export);
-                ConversationStorage.WriteWorld(path, original);
+                ConversationStorage.WriteWorld(path, originalJson);
             }
             await Export();
             var target = new Workspace(Path.Combine(root.FullName, "destination"), false);

@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">اقتباس بہت طویل ہے۔</string>
     <string name="attachment_type_unsupported">اس ماڈل کا پروٹوکول ایسے منسلکات نہیں بھیج سکتا۔</string>
     <string name="attachment_read_failed">منسلکہ پڑھا نہیں جا سکا۔</string>
-    <string name="agentic_search">تلاش کا ایجنٹ</string>
-    <string name="agentic_search_hint">بند ہونے پر گفتگو کا ماڈل براہ راست تلاش کرتا ہے۔</string>
     <string name="latest_message">تازہ ترین پیغام</string>
     <string name="steer">جواب کو نئی سمت دیں</string>
     <string name="send_as_system">سسٹم پیغام کے طور پر بھیجیں</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">ان انسٹال کریں</string>
     <string name="plugin_enabled">فعال</string>
     <string name="plugin_disabled">غیر فعال</string>
+    <string name="plugin_compatibility_disabled">مطابقت کی وجہ سے غیر فعال</string>
+    <string name="plugin_compatibility_detail">یہ ورژن نہیں چل سکتا۔ پری سیٹ ایجنٹ سے اسے اپ ڈیٹ کرنے کو کہیں یا اسے نیچے سے ہٹا دیں۔</string>
+    <string name="plugin_base_detail">MiniRP کی بلٹ اِن خصوصیات فراہم کرتا ہے۔ تلاش آپ کی تحقیقی ترتیبات استعمال کرتی ہے۔</string>
+    <string name="plugin_package">پیکیج</string>
+    <string name="plugin_version">ورژن</string>
+    <string name="plugin_fingerprint">دستخط کا فنگر پرنٹ</string>
+    <string name="plugin_permissions">اجازتیں</string>
+    <string name="permission_db">پلگ اِن کا ڈیٹا محفوظ کریں</string>
+    <string name="permission_harness_read">ورک اسپیس کا ڈیٹا پڑھیں</string>
+    <string name="permission_harness_write">ورک اسپیس کا ڈیٹا بدلیں</string>
+    <string name="permission_http">نیٹ ورک درخواستیں بھیجیں</string>
+    <string name="permission_model">ماڈلز کو کال کریں</string>
+    <string name="permission_picker">فائل اور میڈیا چننے والے کھولیں</string>
+    <string name="permission_secrets">ترتیب دی گئی اسناد استعمال کریں</string>
+    <string name="permission_settings">پلگ اِن کی ترتیبات سنبھالیں</string>
     <string name="uninstall_plugin_title">%1$s ان انسٹال کریں؟</string>
     <string name="built_in">ایپ میں شامل</string>
     <string name="plugin_resource_request">%1$s آپ سے فائلیں منتخب کرنے کو کہتا ہے</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">تفصیلات لوڈ نہیں ہو سکیں</string>
     <string name="storage_migration_title">محفوظ کردہ ڈیٹا اپ ڈیٹ ہو رہا ہے</string>
     <string name="storage_migration_failed">محفوظ کردہ ڈیٹا اپ ڈیٹ نہیں ہو سکا</string>
+    <string name="plugin_projects">پلگ اِن پروجیکٹس</string>
+    <string name="plugin_project_choose">پلگ اِن پروجیکٹ منتخب کریں</string>
+    <string name="plugin_project_new">نیا پلگ اِن پروجیکٹ</string>
+    <string name="plugin_project_name">پروجیکٹ کا نام</string>
+    <string name="plugin_project_create">پروجیکٹ بنائیں</string>
+    <string name="plugin_project_empty">ابھی کوئی پلگ اِن پروجیکٹ نہیں</string>
+    <string name="plugin_project_legacy">منتقل شدہ ڈرافٹ</string>
 </resources>

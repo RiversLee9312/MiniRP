@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Đoạn trích dẫn quá dài.</string>
     <string name="attachment_type_unsupported">Giao thức mô hình này không thể gửi loại tệp đính kèm này.</string>
     <string name="attachment_read_failed">Không thể đọc tệp đính kèm.</string>
-    <string name="agentic_search">Tìm kiếm bằng tác nhân</string>
-    <string name="agentic_search_hint">Khi tắt, mô hình trò chuyện sẽ trực tiếp xử lý việc tìm kiếm.</string>
     <plurals name="trace_actions">
         <item quantity="other">%1$d thao tác</item>
     </plurals>
@@ -183,6 +181,21 @@
     <string name="remove_plugin">Gỡ cài đặt</string>
     <string name="plugin_enabled">Đã bật</string>
     <string name="plugin_disabled">Đã tắt</string>
+    <string name="plugin_compatibility_disabled">Đã tắt vì lý do tương thích</string>
+    <string name="plugin_compatibility_detail">Không thể chạy phiên bản này. Hãy yêu cầu tác nhân của thiết lập sẵn cập nhật hoặc gỡ cài đặt bên dưới.</string>
+    <string name="plugin_base_detail">Cung cấp các tính năng tích hợp của MiniRP. Tính năng tìm kiếm dùng cài đặt nghiên cứu của bạn.</string>
+    <string name="plugin_package">Gói</string>
+    <string name="plugin_version">Phiên bản</string>
+    <string name="plugin_fingerprint">Dấu vân tay chữ ký</string>
+    <string name="plugin_permissions">Quyền</string>
+    <string name="permission_db">Lưu dữ liệu plugin</string>
+    <string name="permission_harness_read">Đọc dữ liệu không gian làm việc</string>
+    <string name="permission_harness_write">Thay đổi dữ liệu không gian làm việc</string>
+    <string name="permission_http">Gửi yêu cầu qua mạng</string>
+    <string name="permission_model">Gọi mô hình</string>
+    <string name="permission_picker">Mở trình chọn tệp và nội dung đa phương tiện</string>
+    <string name="permission_secrets">Dùng thông tin xác thực đã cấu hình</string>
+    <string name="permission_settings">Quản lý cài đặt plugin</string>
     <string name="uninstall_plugin_title">Gỡ cài đặt %1$s?</string>
     <string name="built_in">Tích hợp sẵn</string>
     <string name="plugin_resource_request">%1$s muốn bạn chọn tệp</string>
@@ -379,4 +392,11 @@
     <string name="details_load_failed">Không thể tải thông tin chi tiết</string>
     <string name="storage_migration_title">Đang cập nhật dữ liệu đã lưu</string>
     <string name="storage_migration_failed">Không thể cập nhật dữ liệu đã lưu</string>
+    <string name="plugin_projects">Dự án plugin</string>
+    <string name="plugin_project_choose">Chọn dự án plugin</string>
+    <string name="plugin_project_new">Dự án plugin mới</string>
+    <string name="plugin_project_name">Tên dự án</string>
+    <string name="plugin_project_create">Tạo dự án</string>
+    <string name="plugin_project_empty">Chưa có dự án plugin nào</string>
+    <string name="plugin_project_legacy">Bản nháp đã chuyển</string>
 </resources>

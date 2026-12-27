@@ -105,7 +105,13 @@ public sealed partial class AgentSession
                     try
                     {
                         try { run.End(status); }
-                        finally { run.CloseCodeVm(); }
+                        finally
+                        {
+                            // Accepted execs own their VM while queued or running.
+                            // Release it only when no exec work remains for this session.
+                            ReleaseExecVmIfIdle();
+                            run.CloseCodeVm();
+                        }
                     }
                     finally
                     {

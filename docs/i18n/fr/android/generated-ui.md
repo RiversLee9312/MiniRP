@@ -8,7 +8,7 @@
 
 Sur Android, ChatAgent peut activer la compétence `OpenUI` selon les besoins. Sa description est générée à partir de la bibliothèque de composants OpenUI effectivement chargée. L’agent peut utiliser OpenUI pour mettre sa réponse en page et insérer plusieurs interfaces indépendantes entre les paragraphes. Par défaut, elles apparaissent dans le texte et sont immédiatement interactives. Si l’agent précise `openui-lang collapsed` dans la balise d’ouverture du bloc, l’interface apparaît en aperçu. Au toucher, le panneau occupe toute la hauteur disponible et son contenu défile. L’application actualise le message correspondant à mesure que le modèle répond, avec le modèle et le protocole de diffusion configurés.
 
-Lorsque PresetAgent a enregistré le nouveau scénario, il présente une carte « Retour à l’accueil ». Ce bouton ramène à l’accueil du scénario pour commencer une conversation. Si l’agent du scénario ou celui des extensions travaille encore, le bouton laisse la conversation ouverte et invite à patienter.
+Lorsque PresetAgent a enregistré le nouveau scénario, il présente une carte « Retour à l’accueil ». Ce bouton ramène à l’accueil du scénario pour commencer une conversation. Si PresetAgent travaille encore, le bouton laisse la conversation ouverte et invite à patienter.
 
 OpenUI propose des composants de mise en page, des graphiques, des tableaux, du texte enrichi, des formulaires, des curseurs, des sélecteurs, des outils de dessin et des calculs locaux. Les cartes MapLibre peuvent être liées à un sélecteur de lieux. Un tracé facultatif indique leur ordre. Le modèle utilise des coordonnées et des URL d’images fournies par l’utilisateur ou vérifiées par une recherche.
 
@@ -18,7 +18,7 @@ Dans les tableaux Markdown du chat et ceux des cartes OpenUI, les longs en-tête
 
 L’implémentation se trouve dans `apps/android/genui`. Gradle utilise le fichier de verrouillage npm de ce répertoire pour construire les ressources statiques de l’APK. Compose gère le chat, le chargement et le panneau déployé. Une WebView dédiée charge une page locale fixe, affiche OpenUI et reçoit les événements d’interface par un canal limité à l’origine autorisée. La page exécute uniquement le code livré dans l’APK. L’utilisateur peut ouvrir des liens HTTPS ; la carte télécharge le fond de plan via le réseau.
 
-Avant publication, PluginAgent peut afficher ses cartes de brouillon hors ligne dans la même WebView, consulter le diagnostic, le texte et les contrôles, et rejouer les interactions. L’aperçu consigne les actions sur les formulaires et les liens. Les modèles acceptant les images peuvent aussi examiner le PNG rendu. Voir le [guide d’intégration des extensions](../plugins/automation.md#topic-4) pour lancer ces tests.
+Avant publication, PresetAgent peut afficher hors ligne dans la même WebView les cartes du brouillon du projet d’extension actif, consulter le diagnostic, le texte et les contrôles, et rejouer les interactions. L’aperçu consigne les actions sur les formulaires et les liens. Les modèles acceptant les images peuvent aussi examiner le PNG rendu. Voir le [guide d’intégration des extensions](../plugins/automation.md#topic-4) pour lancer ces tests.
 
 Pour essayer, demandez par exemple :
 

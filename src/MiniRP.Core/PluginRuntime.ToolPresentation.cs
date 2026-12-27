@@ -49,10 +49,11 @@ internal sealed partial class PluginRuntime
     {
         lock (PackageGate)
         {
+            var traceAgent = agent == "plugin" ? "preset" : agent;
             foreach (var package in catalog.Current.Where(package => package.BuiltIn && Available(package, preset)))
             foreach (var skill in package.Manifest.GetArray("skills"))
             {
-                if (!PluginRpc.AllowsAgent(skill.GetObject("access"), agent, package, HarnessExecution.AgentGroup)) continue;
+                if (!PluginRpc.AllowsAgent(skill.GetObject("access"), traceAgent, package, HarnessExecution.AgentGroup)) continue;
                 var id = skill.GetString("name");
                 var toolDeclaration = skill.GetObject("display")[BuiltInSkillIds.Tool(tool)];
                 if (toolDeclaration is null) continue;
@@ -79,7 +80,8 @@ internal sealed partial class PluginRuntime
             tool = BuiltInSkillIds.Tool(tool);
         }
         var skill = package.Manifest.GetArray("skills").OfType<JsonObject>().FirstOrDefault(item => item.GetString("name") == skillId);
-        if (skill is null || agent.Length > 0 && !PluginRpc.AllowsAgent(skill.GetObject("access"), agent, package, HarnessExecution.AgentGroup)) return null;
+        var traceAgent = package.BuiltIn && agent == "plugin" ? "preset" : agent;
+        if (skill is null || traceAgent.Length > 0 && !PluginRpc.AllowsAgent(skill.GetObject("access"), traceAgent, package, HarnessExecution.AgentGroup)) return null;
         if (skill.GetString("service") is { Length: > 0 } url)
         {
             var (_, service) = PluginRpc.Parse(url);
@@ -105,7 +107,7 @@ internal sealed partial class PluginRuntime
             if (ResolveToolTrace(origin, preset, tool, agent) is not { } resolved) return null;
             var (package, skill, declaration, nativeAlias) = resolved;
             var title = declaration is null ? "" : package.Localization?.Text(declaration, "title", locale) ?? declaration.GetString("title");
-            var skillTitle = package.BuiltIn && skill.GetString("name") == "SearchFull"
+            var skillTitle = package.BuiltIn && skill.GetString("name") is "Search" or "SearchFull"
                 ? AgentLanguage.SkillName(origin.GetString("skill"), locale ?? AgentLanguage.Default)
                 : package.Localization?.Text(skill, "title", locale) ?? skill.GetString("title");
             if (skillTitle.Length == 0 && package.BuiltIn)

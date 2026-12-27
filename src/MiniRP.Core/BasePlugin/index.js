@@ -1,32 +1,3 @@
-async function fetchResearch({ url, backend = "auto" }, api) {
-    if (backend === "auto") backend = await api.Research.backend();
-    if (!["api", "local", "api_then_local"].includes(backend)) throw new TypeError("Unknown page fetch backend.");
-    const normalize = document => api.Research.normalize({
-        url, document: { ...document, resolved_url: document.url || url, url },
-    });
-    let page;
-    if (backend !== "local") {
-        try {
-            page = await normalize(await api.Research.request({ operation: "fetch", input: { url } }));
-            if (!page.content?.trim()) throw new Error("The page fetch API returned no content.");
-            page.completeness = "unknown";
-        } catch (error) {
-            if (backend !== "api_then_local") throw error;
-            page = undefined;
-        }
-    }
-    page ??= await normalize(await api.Research.local({ url }));
-    if (!page.content?.trim()) throw new Error("The fetched page contains no readable content.");
-    return api.Research.register({ document: page, page: true });
-}
-
-async function searchResearch(args, api) {
-    const count = Number.isInteger(args.limit) ? Math.max(1, Math.min(50, args.limit)) : 8;
-    const response = await api.Research.request({ operation: "search", input: { query: args.query, count, browserFallback: args.browserFallback === true } });
-    const documents = (response.results || []).filter(document => document?.url?.type === "web");
-    return { results: await api.Research.registerAll({ documents }) };
-}
-
 globalThis.handlers = {
     presetCreated(event) {
         return {
@@ -35,30 +6,15 @@ globalThis.handlers = {
                 ") before they write. Ask one question at a time.",
         };
     },
-    async research(event, api) {
+    async search(event, api) {
         const args = event.arguments;
         switch (event.tool) {
-            case "search": {
-                const query = String(args.query ?? "").trim();
-                const cached = await api.Research.cached({ query });
-                if (cached?.results?.length) return cached;
-                const response = await searchResearch({ query }, api);
-                if (response.results.length) {
-                    await api.Research.retain({ query, urls: response.results.map(result => result.assetUrl) });
-                }
-                return response;
-            }
+            case "search": return await api.Search.search(args);
             case "openUrl": {
                 const { url, backend } = args;
-                const cached = !backend || backend === "auto" ? await api.Research.cached({ url }) : undefined;
-                if (cached) return cached;
-                const page = await fetchResearch(args, api);
-                await api.Research.retain({ page: url, asset: page.assetUrl });
-                return page;
+                return await api.Search.fetch(backend ? { url, backend } : { url });
             }
-            case "realSearch": return searchResearch(args, api);
-            case "realFetch": return fetchResearch(args, api);
-            default: throw new TypeError("Unknown research tool.");
+            default: throw new TypeError("Unknown search tool.");
         }
     },
     async viewAsset(event, api) {

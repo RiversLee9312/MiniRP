@@ -7,6 +7,9 @@ namespace MiniRP.Core.Tests;
 [TestClass]
 public sealed class MacPdfSamplerTests
 {
+    private static readonly string Title = "界😀 PDF fixture-" + new string('T', 520) + "-Tail";
+    private static readonly string Author = "作者-" + new string('é', 520) + "-End";
+
     [TestMethod]
     public async Task PublishedNativePdfHelperSupportsMetadataPagesRegionsAndImageConversion()
     {
@@ -32,9 +35,13 @@ public sealed class MacPdfSamplerTests
 
             var metadata = await Sample("pdf_metadata", input, "asset-sample-metadata");
             Assert.AreEqual(2, metadata.GetInt32("page_count"));
-            Assert.AreEqual("PDF fixture", metadata.GetString("title"));
+            Assert.AreEqual(Title, metadata.GetString("title"));
+            Assert.AreEqual(Author, metadata.GetString("author"));
+            Assert.IsGreaterThan(512, metadata.GetString("title").Length);
+            Assert.IsTrue(metadata.GetString("title").Contains("😀"));
             Assert.AreEqual("1.4", metadata.GetString("pdf_version"));
             var page = await Sample("pdf_page", input, "asset-sample-page");
+            Assert.AreEqual("image/png", page.GetString("mime"));
             Assert.AreEqual(400, page.GetInt32("source_width"));
             Assert.AreEqual(100, page.GetInt32("source_height"));
             Assert.AreEqual(1400, page.GetInt32("width"));
@@ -44,6 +51,7 @@ public sealed class MacPdfSamplerTests
             {
                 ["x"] = 0, ["y"] = 20, ["width"] = 80, ["height"] = 100
             });
+            Assert.AreEqual("image/png", region.GetString("mime"));
             Assert.AreEqual(80, region.GetInt32("source_width"));
             Assert.AreEqual(360, region.GetInt32("source_height"));
             Assert.AreEqual(3277, region.GetInt32("width"));
@@ -65,12 +73,13 @@ public sealed class MacPdfSamplerTests
     private static string Document()
     {
         const string stream = "1 0 0 rg 0 0 200 100 re f\n0 0 1 rg 200 0 200 100 re f\n";
+        var info = "<< /Title " + PdfText(Title) + " /Author " + PdfText(Author) + " >>";
         string[] objects =
         [
             "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 100] /Contents 5 0 R >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 100] /CropBox [20 10 380 90] /Rotate 90 /Contents 5 0 R >>",
-            $"<< /Length {stream.Length} >>\nstream\n{stream}endstream", "<< /Title (PDF fixture) >>"
+            $"<< /Length {stream.Length} >>\nstream\n{stream}endstream", info
         ];
         var pdf = new StringBuilder("%PDF-1.4\n");
         var offsets = new List<int>();
@@ -84,4 +93,7 @@ public sealed class MacPdfSamplerTests
         foreach (var offset in offsets) pdf.Append($"{offset:0000000000} 00000 n \n");
         return pdf.Append($"trailer\n<< /Root 1 0 R /Info 6 0 R /Size {objects.Length + 1} >>\nstartxref\n{xref}\n%%EOF\n").ToString();
     }
+
+    private static string PdfText(string value) =>
+        "<FEFF" + Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(value)) + ">";
 }

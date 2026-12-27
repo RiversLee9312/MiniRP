@@ -25,6 +25,6 @@
   "permission_http": "Kirim permintaan jaringan",
   "permission_model": "Panggil model",
   "permission_picker": "Buka pemilih berkas dan media",
-  "permission_secrets": "Simpan dan baca data rahasia plugin",
+  "permission_secrets": "Gunakan kredensial yang dikonfigurasi",
   "permission_settings": "Kelola pengaturan plugin"
 }

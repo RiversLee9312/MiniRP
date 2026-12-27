@@ -60,38 +60,44 @@ internal class WorkspaceRoomActions(
         if (text.isBlank() || current.preset != preset || current.chatId != room || !current.canQuickReply(scene)) return false
         return submit(JSONObject().put("op", "message").put("agent", "chat").put("role", "user")
             .put("quick_reply", true).put("chat", room).put("preset", preset).put("conversation", scene)
-            .put("text", text).put("locale", appLocale()), null, "message_accepted")
+            .put("text", text).put("locale", appLocale()), null, setOf("message_accepted"))
     }
 
     suspend fun sendCopilot(
-        room: String, question: String = "", draft: ComposerSubmission? = null, option: Int? = null,
+        room: String, question: String = "", draft: ComposerSubmission? = null, optionId: String? = null,
     ): Boolean {
         val current = state.value
-        if (!current.copilot.enabled || current.chatId != room ||
-            (draft?.text.isNullOrBlank() && draft?.files.isNullOrEmpty() && draft?.quotes.isNullOrEmpty() && option == null)) return false
+        if (!current.copilot.enabled || current.chatId != room || current.roomPaused ||
+            (draft?.text.isNullOrBlank() && draft?.files.isNullOrEmpty() && draft?.quotes.isNullOrEmpty() && optionId == null)) return false
+        if (question.isNotBlank()) {
+            val input = JSONObject().put("op", "answer_room_question").put("chat", room).put("preset", current.preset)
+                .put("question", question).put("locale", appLocale())
+            if (optionId != null) input.put("optionId", optionId) else input.put("text", draft?.text.orEmpty())
+            return submit(input, draft, setOf("copilot_input_accepted", "room_question_answered"))
+        }
         val input = JSONObject().put("op", "copilot_input").put("chat", room).put("preset", current.preset)
-            .put("question", question).put("text", draft?.text.orEmpty()).put("locale", appLocale())
-        if (option != null) input.put("option", option)
-        return submit(input, draft, "copilot_input_accepted")
+            .put("question", "").put("text", draft?.text.orEmpty()).put("locale", appLocale())
+        return submit(input, draft, setOf("copilot_input_accepted"))
     }
 
-    suspend fun answerQuestion(question: CopilotQuestion, draft: ComposerSubmission, option: Int?): Boolean {
+    suspend fun answerQuestion(question: CopilotQuestion, draft: ComposerSubmission, optionId: String?): Boolean {
         val current = state.value
-        if (current.roomQuestion?.id != question.id || draft.text.isBlank() && draft.files.isEmpty() && draft.quotes.isEmpty() && option == null) return false
+        if (current.roomPaused || current.roomQuestion?.id != question.id ||
+            draft.text.isBlank() && draft.files.isEmpty() && draft.quotes.isEmpty() && optionId == null) return false
         val input = JSONObject().put("op", "answer_room_question").put("chat", current.chatId)
-            .put("preset", current.preset).put("question", question.id).put("text", draft.text).put("locale", appLocale())
-        if (option != null) input.put("option", option)
-        return submit(input, draft, "room_question_answered")
+            .put("preset", current.preset).put("question", question.id).put("locale", appLocale())
+        if (optionId != null) input.put("optionId", optionId) else input.put("text", draft.text)
+        return submit(input, draft, setOf("room_question_answered", "copilot_input_accepted"))
     }
 
-    private suspend fun submit(input: JSONObject, draft: ComposerSubmission?, receipt: String): Boolean {
+    private suspend fun submit(input: JSONObject, draft: ComposerSubmission?, receipts: Set<String>): Boolean {
         return try {
             if (draft != null) {
                 val files = attachments.import(draft.files, draft.pluginAttachment, emptyMap())
                 draft.quotes.forEach { files.put(it.toJson()) }
                 input.put("attachments", files)
             }
-            client().query(input, timeoutMillis = null).optString("kind") == receipt
+            client().query(input, timeoutMillis = null).optString("kind") in receipts
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

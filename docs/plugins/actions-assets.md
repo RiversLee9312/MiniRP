@@ -4,7 +4,7 @@
 
 插件处理器使用本次调用传入的 `api`，并发调用之间不要共享可变的调用上下文。Agent 在 `exec` 内使用注入的 `api`。用 `await api.Skills.listActive()` 核对当前可调用的 Skill，用 `await api.Skills.list()` 查可用项。授权和激活范围随会话而变。
 
-公开结果字段使用 camelCase。用 `api.Text.read` 返回的 `nextOffset` 读取下一页，值为 `null` 时结束。`api.Pdf.renderPage` 用 `sourceWidth` 和 `sourceHeight` 表示原始尺寸。`api.Actions.publishOutput` 返回长输出的 `assetUrl`。Code Mode 通过 `api.Skills.inspect` 返回 `displayName`。
+公开结果字段使用 camelCase。用 `api.Text.read` 返回的 `nextOffset` 读取下一页，值为 `null` 时结束。`api.Pdf.renderPage` 用 `sourceWidth` 和 `sourceHeight` 表示原始尺寸。`api.Actions.publishOutput` 对所有输入在 `output` 返回完整文本，不按大小改存 Asset；只有 `exec` 向模型投影时才会按大小保存完整结果并返回 Asset。Code Mode 通过 `api.Skills.inspect` 返回 `displayName`。
 
 服务必须由有文档的 Skill 导出。请先阅读[声明、授权和调用示例](foundations.md)，再查阅[内置 Skill 索引](host-skills.md)。未导出的内部处理函数不会接受来自其他插件的调用。
 
@@ -18,16 +18,16 @@
 | `api.Hooks.source<T>(url)` | 为服务所有者提供只写字段。调用 `await source.ready.emit(value)` 发送新值。 |
 | `api.Hooks.stateFlow(field)` | 迭代最新状态，合并重复值。 |
 | `api.Hooks.sharedFlow(field)` | 仅迭代新发射的值，保留重复值。 |
-| `api.Actions.publishOutput({text, name?, mime?})` | 在 Skill 工具的 Action 中发布文本结果。最多 8192 个 Unicode 码点时返回 `{output}`，更长时返回 `{assetUrl, size, instruction}`。默认文件名为 `tool-output.txt`，类型为 `text/plain`。 |
+| `api.Actions.publishOutput({text})` | 在 Skill 工具的 Action 中发布文本结果。对所有输入直接返回包含完整原文的 `{output}`，不按大小转换为 Asset。只有 `exec` 的最终结果超出模型预算时，宿主才按大小保存完整结果。 |
 | `Assets` 参数 | 形如 `{report:"minirp://assets/com.example.notes/report"}`，每次至多 16 个命名 URL。 |
 
-发布通知的 Promise 只确认入队。需要返回值时使用 Action 服务。嵌套转发最多 8 层。
+发布通知的 Promise 成功时只确认宿主已接受通知，不等待订阅 Action 完成；静态订阅队列已满时发布会失败。需要返回值时使用 Action 服务。嵌套转发最多 8 层。
 
 如果发布方或接收方失去预设访问权，宿主会取消该预设中尚未送达的排队事件。恢复权限不会补发旧事件。重新授权后，Agent 必须重新订阅受影响的插件 Hook。其他预设的订阅不受影响。
 
 ### 长工具输出
 
-可以把正文或日志和标题、退出码、来源 URL 一起返回。Code Mode 脚本收到完整结果，可以先筛选或合并再返回。`exec` 的最终结果超出模型预算时会返回预览。会话具备 Asset 能力时，宿主也会保存完整结果并返回可用 `api.Ripgrep.search` 查询的 URL。超过 8 MiB 的 JSON 结果需要先筛选。
+可以把正文或日志和标题、退出码、来源 URL 一起返回。Code Mode 脚本收到完整结果，可以先筛选或合并再返回。`api.Actions.publishOutput` 直接返回 `{output}` 完整文本，不按大小改存 Asset。`exec` 的最终结果超出模型预算时会返回预览；会话具备 Asset 能力时，宿主也会保存完整结果并返回可用 `api.Ripgrep.search` 查询的 URL。模型可见的结果预览不同于持久化的 `exec` 输出（exec output）：后者是按产生顺序排列的 JSONL（`log.verbose`、`log.err`、`err`、`result`），保存在会话数据库中 7 天。超长块或段从同一投影返回短预览和只读 Asset URL；完整内容可用既有只读 `api.Ripgrep.search` 或获准的 `api.Assets.openRead` 逐段读取，读取会检查所属会话、已提交范围、权限和寿命。详见 [Code Mode 指南](codemode.md)。
 
 ```js
 return {
@@ -36,7 +36,7 @@ return {
 };
 ```
 
-进度型 Action 通过 `AsyncIterable<T>` 暴露进度。在本次执行中用 `for await` 收集。需要继续运行的宿主作业返回专用回执，可用由提供者登记的 Flow 观察。
+进度型 Action 通过 `AsyncIterable<T>` 暴露进度。在本次执行中用 `for await` 收集。标准 Action 也可以直接返回 `StateFlow<T>` 或 `SharedFlow<T>`，Flow 绑定当前执行，结束迭代器只释放读者；普通 AsyncIterable 不能被当成可恢复的 Flow。
 
 ## Assets
 
@@ -113,7 +113,7 @@ interface Notes {
 
 宿主在可写 Asset 的新版本提交成功后投递 `asset.changed`。动态 Asset 的所有者可以在更新数据后调用 `await api.Assets.notifyChanged(api.Assets.url("summary"))`。只有声明的动态 Asset 可手动通知。该事件源由宿主生成事件。
 
-监听 Action 的对象参数包含 `name`、`url`、`source`、`sender`、`assets.asset` 及 `reason`。写入的原因是 `write`，并带可选的 `size`。动态通知的原因是 `invalidate`。事件携带资源 URL，读取时会取得对应预设的当前内容。宿主使用变更发生时的预设和语言投递，只允许该预设中获准读取 Asset 的订阅方接收。通知使用有界事件队列，队列满时跳过该订阅方。`notifyChanged` 返回成功入队的订阅方数量。
+监听 Action 的对象参数包含 `name`、`url`、`source`、`sender`、`assets.asset` 及 `reason`。写入的原因是 `write`，并带可选的 `size`。动态通知的原因是 `invalidate`。事件携带资源 URL，读取时会取得对应预设的当前内容。宿主使用变更发生时的预设和语言投递，只允许该预设中获准读取 Asset 的订阅方接收。投递前会为所有待通知的静态订阅方预留队列位置；任一队列已满时通知发布失败，不会只跳过该订阅方。`notifyChanged` 成功时返回已入队的订阅方数量。
 
 ### 发布并读取一份动态文本
 
@@ -133,7 +133,7 @@ globalThis.handlers = {
 };
 ```
 
-发布后，负责该项目的 PluginAgent 用 `api.Ripgrep.search` 打开 `minirp://assets/com.example.notes/summary` 并匹配 `Ready`。读取会执行当前预设中已安装的资源处理器。Assets 对获准使用的 Agent 默认激活，项目自检入口只开放本项目已安装的公开资源。
+发布后，PresetAgent 在当前插件项目中用 `api.Ripgrep.search` 打开 `minirp://assets/com.example.notes/summary` 并匹配 `Ready`。读取会执行当前预设中已安装的资源处理器。Assets 对获准使用的 Agent 默认激活，项目自检入口只开放本项目已安装的公开资源。
 
 | API | 参数与结果 |
 | --- | --- |
@@ -146,7 +146,7 @@ globalThis.handlers = {
 
 智能体可在 Markdown 回答里链接到已获授权的 Asset，点击后打开系统保存窗口。OpenUI 的 `Link` 支持相同的下载方式，`Image` 可以加载 PNG、JPEG、GIF、WebP、AVIF 等栅格图片。读取范围限定在对应的回复或卡片。会话自建文件和已分享的文件版本随 Room 或存档导出。
 
-`search` 和 `SearchFull` 为抓取页和搜索条目提供私有 Asset URL。页正文是 Markdown，条目是 JSON。缓存保存在 Research cache 库中，分支按快照解析对应版本。暂存候选只在研究轮次可用，缓存后的资源随 Room 或预设存档导出。宿主按内容哈希保存正文，并在导入时校验。
+`Search` 为抓取页和搜索条目提供受管搜索缓存的只读 Asset URL。页正文是 Markdown，条目是 JSON。缓存保存在当前 Room 或预设的 `searchCache` 只读 Library 中，宿主通过标准 Library 事务写入完整记录，分支和存档保留对应的数据库快照。历史 `research` 地址和旧研究 Asset 仍可读取。缓存资源随 Room 或预设存档导出。宿主按内容哈希保存正文，并在导入时校验。
 
 ## 知识库
 
@@ -158,14 +158,14 @@ globalThis.handlers = {
 {
   "asset": "setting-index",
   "title": "设定资料",
-  "access": { "read": ["chat", "env", "preset", "search"], "write": ["env", "preset"] },
+  "access": { "read": ["chat", "env", "preset"], "write": ["env", "preset"] },
   "entries": [{ "asset": "harbor-rules", "title": "港口规则" }]
 }
 ```
 
 Agent 激活 `Library` 后，用 `await using db = await api.Library.read(await api.Storage.getLibrary("catalog"))` 打开目录。用 `await db.getAll("entries", undefined, 5)` 查看前五条记录。公开知识目录 `getLibrary("catalog")` 的 `entries` 仓库使用 AssetURL 对象作为键，每条记录包括 `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description` 和 `writable`。将条目的 `assetUrl` 对象直接作为读取、搜索或获得授权后的编辑入口；`library` 指向所属库的索引 Asset。对有写权限的条目可使用 `api.Ripgrep.replace` 编辑；插件的条目目录由签名清单定义，正文编辑保存在当前预设下。
 
-Research cache 沿用搜索会话原有的 Room 或预设范围。Agent 用 `await api.Library.read(await api.Storage.getLibrary("research"))` 打开缓存。`queries` 按搜索词存储结果，`pages` 按 URL 存储网页。
+`searchCache` 沿用搜索缓存原有的 Room 或预设范围，对 Agent 和插件只读。用 `await api.Library.read(await api.Storage.getLibrary("searchCache"))` 打开；`queries` 按搜索词保存完整结果记录，`pages` 按 WebURL 保存完整网页记录，记录中的 `assetUrl` 指向对应研究 Asset。旧的 `getLibrary("research")` 地址继续只读兼容。宿主通过标准 Library 事务写入新搜索结果，Agent 和插件不能直接写缓存。
 
 使用 `api.Communications.sendMessage` 发送后续指令，`to` 填子代理 ID。用当前获准的 `chatSend` 发布聊天消息。 `chatSend` 和 `sendMessage` 的可选 `attachments` 参数为已授权的 `AssetURL[]`，例如 `[assetUrl]`，其中每项都是 `{type:"asset",href:...}` 对象，并向接收方授予读取权。正文 `text` 仍是文本，需要 Markdown 链接时使用 `assetUrl.href`。
 
@@ -177,7 +177,7 @@ Research cache 沿用搜索会话原有的 Room 或预设范围。Agent 用 `awa
 
 预设保存在 `appearance` 中。`background_url` 是已声明的 Asset URL，`background_blur` 默认开启，`theme_color` 可用 `#RRGGBB` 覆盖从背景提取的主题色。动图和视频使用预览帧取色，播放时主题色保持稳定。`background_url` 或 `theme_color` 传空字符串可清除对应设置。Android 12 及以上支持背景模糊。聊天页还会按浅色或深色模式调整背景明暗。背景资源也会随其所属插件一起导出。
 
-**HEIF → JPEG** 仅适用于新建、只含背景的草稿。激活 FFmpeg、PluginDev、Library 和 Assets，用附件的真实 AssetURL 替换占位符。先调试，获授权后再发布，核对预设目录里的安装地址。
+**HEIF → JPEG** 仅适用于由 PresetAgent 新建或打开的、只含背景的插件项目。由 PresetAgent 在当前项目中激活 FFmpeg、PluginDev、Library 和 Assets，用附件的真实 AssetURL 替换占位符。先调试，获授权后再发布，核对预设目录里的安装地址。
 
 ```js
 async function installBackgroundFile(src) {
@@ -232,7 +232,7 @@ return await installBackgroundFile({type:"asset", href:"REPLACE_WITH_ATTACHMENT_
 - `await api.Text.encode(text, {encoding?})` 返回 `Uint8Array`，`await api.Text.decode(bytes, {encoding?})` 返回字符串。使用 `.trim()` 等字符串方法前先等待 Promise。支持 UTF-8、UTF-16LE、UTF-16BE，每次最多 64 KiB，非法字符序列会报错。`await api.Text.read(url, {encoding?, offset?, length?})` 分页读取文本，优先使用附件处理器提取的文本，文件读取可按字节顺序标记选择编码。
 - `api.FFmpeg.run(command)` 用于转码、裁剪和合成，`api.FFprobe.run(command)` 用于读取媒体属性。两者与 Agent 共用宿主程序，不需要启动 Linux 工作区。输入和输出文件必须使用获授权的 AssetURL，输出格式用 `-f` 指定。
 - `api.Curl.run(command)` 需要 `http` 权限，单次仅允许一个清单 `network` 已声明的 HTTP(S) 来源。不允许自动重定向、替换 Host、代理、任意本机路径或额外配置文件。凭据请求使用 Secrets API。
-- 这三个方法都接受 `{args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?}`。参数数组不含程序名。将文件 URL 原样放入参数并在对应读写数组中列出。`assetUrl` 指定标准输出的写入目标。返回值含 `exitCode`、`writtenAssets` 和标准输出字节数 `bytes`，也可能包含 `stderr`、`timedOut` 和 `assetUrl`。用 Assets API 读取临时输出，在本次调用结束前保存需要的内容。小于等于 12 KiB 的非空 ffprobe 输出同时放入 `output`。
+- 这三个方法都接受 `{args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?}`。参数数组不含程序名。将文件 URL 原样放入参数并在对应读写数组中列出。`assetUrl` 指定标准输出的写入目标。返回值含 `exitCode`、`writtenAssets` 和标准输出字节数 `bytes`，也可能包含 `stderr`、`timedOut` 和 `assetUrl`。用 Assets API 读取临时输出，在本次调用结束前保存需要的内容。非空 ffprobe 标准输出完整放入 `output`，`stderr` 为完整标准错误；超过命令输出大小上限时会明确失败。
 - 例如 `await api.FFprobe.run({args:["-v","error","-show_format","-of","json",url.href],readAssets:[url]})`，或 `await api.Curl.run({args:["--fail","https://example.org/data"]})`。
 - `api.Pdf.metadata(url)` 查询页数等文档信息。`api.Pdf.renderPage(url, {page?})` 将单页渲染为 PNG，页号从 1 开始。`api.Pdf.createPage(imageUrl)` 从一张图片生成单页 PDF。
 

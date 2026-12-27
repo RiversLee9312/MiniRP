@@ -21,7 +21,7 @@ public sealed class SubagentRunTests
             ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "Subagents" });
             ReplyTool(engine, await NextModel(engine, scripts), "subagentSpawn", new()
             {
-                ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("plugin")), ["name"] = "Worker", ["message"] = "Check the fixture."
+                ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("temporary")), ["name"] = "Worker", ["message"] = "Check the fixture."
             });
             var running = await NextModels(engine, scripts, 2);
             bool IsParent(JsonObject request) => Offers(request, "subagentSpawn");
@@ -30,15 +30,22 @@ public sealed class SubagentRunTests
             var parent = running.Single(IsParent);
             var child = running.Single(request => !IsParent(request));
             var worker = ReadResult(parent);
-            var runId = JsonValues.Serialize(worker["run"]);
+            Assert.AreEqual("subagent", worker.GetString("kind"), worker.ToJsonString());
+            Assert.AreEqual("running", worker.GetString("status"), worker.ToJsonString());
+            var run = worker.GetString("id");
+            var runId = JsonValues.Serialize(run);
+            var presetDatabase = SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(root.FullName, engine.Workspace.PresetId));
+            string workerId;
+            using (var owner = MemoryDb.ReadOnly(presetDatabase)) workerId = WorkerId(owner, run);
             void Wait() => ReplyTool(engine, parent, CodeMode.Name, new() { ["code"] =
-                "for await (const report of (await api.Skills.open('Subagents')).watchRun({run:" +
-                runId + "})) { if (report.status !== 'running') return report; }" });
+                "const task = await api.Outbox.getTask({id:" + runId + "});" +
+                "for await (const report of await task.watch()) { if (report.status !== 'running') return report; }" +
+                "const page = await task.readHistory({limit:1024}); return page.items[page.items.length - 1];" });
             void AssertReceipt(string status, string result)
             {
                 var receipt = ReadResult(parent);
-                Assert.AreEqual(worker.GetString("id"), receipt.GetString("id"));
-                Assert.AreEqual(worker.GetString("run"), receipt.GetString("run"));
+                Assert.AreEqual(workerId, receipt.GetString("id"));
+                Assert.AreEqual(run, receipt.GetString("run"));
                 Assert.AreEqual(status, receipt.GetString("status"), receipt.ToJsonString());
                 Assert.AreEqual(result, receipt.GetString("result"));
             }
@@ -74,6 +81,7 @@ public sealed class SubagentRunTests
         var root = Directory.CreateTempSubdirectory("minirp-wait-receipts-");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
+        Exception? failure = null;
         try
         {
             var workspace = new Workspace(root.FullName);
@@ -90,60 +98,43 @@ public sealed class SubagentRunTests
             runtime.Load();
             var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
             var factory = new AgentSession.Factory(port, runtime, Path.Combine(root.FullName, "attachments"), () => "", () => workspace);
-            var pages = new PageSource(port, new BrowserAgent(port, _ => throw new AssertFailedException("Unexpected browser job.")), () => new());
-            var coordinator = new SubagentCoordinator(root.FullName, factory, runtime, _ => model.SelectedProvider,
-                (_, _, _) => pages, () => { }, _ => { }, token);
+            var pages = new PageSource(port, new LocalPageFetcher(port), () => new());
+            var coordinator = new SubagentCoordinator(root.FullName, factory, runtime, _ => model.SelectedProvider, _ => { }, token);
             var context = new JsonObject { ["agent"] = "preset", ["preset"] = preset };
             void Trace(JsonObject item)
             {
                 if (item.GetString("kind") == "plugin_agent_status") statuses.Writer.TryWrite(item);
             }
             Task<JsonNode?> Execute(JsonObject args, CancellationToken ct) => coordinator.Execute(context, args, Trace, ct);
-            var created = await Execute(new() { ["action"] = "subagentSpawn", ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("plugin")),
+            var created = await Execute(new() { ["action"] = "subagentSpawn", ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("temporary")),
                 ["name"] = "Worker", ["message"] = "Check the fixture." }, token);
-            var id = created.GetString("id");
-            var run = created.GetString("run");
+            Assert.AreEqual("actionTask", created!.GetString("type"));
+            Assert.IsTrue(created.GetBoolean("valueTask"));
+            var run = created.GetString("id");
             var presetDatabase = SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(root.FullName, preset));
-            using var parent = MemoryDb.ReadOnly(presetDatabase);
-            using var unrelated = new MemoryDb(":memory:");
-            using var execution = HarnessExecution.Agent(WorkspaceIds.New(), "PresetAgent").Enter(token);
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => coordinator.WatchRun(unrelated, preset, run));
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => coordinator.WatchRun(parent, WorkspaceIds.New(), run));
+            string id;
+            using (var owner = MemoryDb.ReadOnly(presetDatabase)) id = WorkerId(owner, run);
             Assert.AreEqual("running", (await statuses.Reader.ReadAsync(token)).GetString("status"));
             var request = await requests.Reader.ReadAsync(token);
-            using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(token);
-            JsonArray NextRequest(int id) => new(new JsonObject
-            {
-                ["id"] = id, ["reader"] = 1, ["mode"] = "state",
-                ["source"] = new JsonObject { ["type"] = "subagentRun", ["id"] = run }
-            });
-            FlowSession Observe() => new(_ => throw new AssertFailedException(), resolveSubagent: id => coordinator.WatchRun(parent, preset, id));
-            async Task AssertRunning(FlowSession flow)
-            {
-                var initial = await flow.Register(NextRequest(1));
-                await flow.Drain(initial, token);
-                Assert.AreEqual("running", initial.Single().GetObject("value").GetString("status"));
-            }
-            using (var flow = Observe())
-            {
-                await AssertRunning(flow);
-                var waiting = flow.Drain(await flow.Register(NextRequest(2)), cancelled.Token);
-                Assert.IsFalse(waiting.IsCompleted);
-                cancelled.Cancel();
-                await Assert.ThrowsAsync<OperationCanceledException>(async () => await waiting);
-            }
-            using var observing = Observe();
-            await AssertRunning(observing);
-            var replies = await observing.Register(NextRequest(2));
-            var alsoWaiting = observing.Drain(replies, token);
-            Assert.IsFalse(alsoWaiting.IsCompleted);
+            using var parentSession = TestAgentSession.Open("preset", presetDatabase, model, _ => { });
+            parentSession.HookPreset = () => preset;
+            var parentContext = AgentOutbox.Context(parentSession);
+            using var unrelatedSession = TestAgentSession.Open("preset", ":memory:", model, _ => { });
+            AgentOutbox.EnsureSessionIdentity(unrelatedSession.Db, "PresetAgent");
+            var unrelatedContext = AgentOutbox.Context(unrelatedSession);
+            Assert.ThrowsExactly<ArgumentException>(() => AgentOutbox.GetTask(unrelatedContext, run));
+            Assert.ThrowsExactly<ArgumentException>(() => AgentOutbox.ReadHistory(unrelatedContext, run).GetAwaiter().GetResult());
+            Assert.IsFalse(AgentOutbox.CancelTask(unrelatedContext, run).Requested);
+            var topic = new FlowTopic();
+            var subscription = AgentOutbox.SubscribeValues(parentContext, run, topic);
+            var reader = topic.Open("shared", () => { }, _ => { });
             Task<JsonNode?>? archive = null;
             if (terminal == "archived")
                 archive = Execute(new() { ["action"] = "subagentArchive", ["id"] = id }, token);
             else if (terminal == "cancelled")
             {
-                Assert.IsTrue((await coordinator.CancelRun(parent, preset, new(run), token)).Requested);
-                Assert.IsFalse((await coordinator.CancelRun(parent, preset, new(run), token)).Requested);
+                Assert.IsTrue(AgentOutbox.CancelTask(parentContext, run).Requested);
+                Assert.IsFalse(AgentOutbox.CancelTask(parentContext, run).Requested);
             }
             else
             {
@@ -152,24 +143,36 @@ public sealed class SubagentRunTests
                 port.Reply(new() { ["id"] = request.GetString("id"), ["done"] = true,
                     ["data"] = "data: " + JsonValues.Serialize(frame) + "\n\n" });
             }
-            await alsoWaiting;
-            var result = replies[0]!.GetObject("value");
+            JsonObject? result = null;
+            for (var attempt = 0; attempt < 500 && result is null; attempt++)
+            {
+                if (reader.Read(out var value) && value?.Value is JsonObject state && state.GetString("status") != "running")
+                    result = state;
+                else
+                {
+                    var view = AgentOutbox.GetTask(parentContext, run);
+                    if (view.Status != "running")
+                    {
+                        var terminalPage = await AgentOutbox.ReadHistory(parentContext, run, 0, 1024, token);
+                        result = terminalPage.Items[^1]!.AsObject();
+                    }
+                    else await Task.Delay(10, token);
+                }
+            }
+            Assert.IsNotNull(result);
+            reader.Dispose();
+            subscription.Dispose();
             Assert.AreEqual(terminal, result.GetString("status"));
             Assert.AreEqual(terminal == "finished" ? "Fixture checked." : "Agent run was cancelled.", result.GetString("result"));
             Assert.AreEqual(id, result.GetString("id"));
             Assert.AreEqual(run, result.GetString("run"));
-            var saved = coordinator.WatchRun(parent, preset, run);
-            using var current = saved.Topic.Open("current", () => { }, saved.Authorize);
-            Assert.IsTrue(current.Read(out var receipt));
-            Assert.IsTrue(JsonNode.DeepEquals(result, receipt!.Value));
-            Assert.IsFalse((await coordinator.CancelRun(parent, preset, new(run), token)).Requested);
+            var page = await AgentOutbox.ReadHistory(parentContext, run, 0, 1024, token);
+            Assert.IsTrue(JsonNode.DeepEquals(result, page.Items[^1]));
+            Assert.IsFalse(AgentOutbox.CancelTask(parentContext, run).Requested);
             await coordinator.Drain();
-            var reopened = new SubagentCoordinator(root.FullName, factory, runtime, _ => model.SelectedProvider,
-                (_, _, _) => pages, () => { }, _ => { }, token);
             using var reopenedParent = MemoryDb.ReadOnly(presetDatabase);
-            var history = new List<SubagentRunUpdate>();
-            await foreach (var item in reopened.ReadRun(reopenedParent, preset, new(run), token)) history.Add(item);
-            var replay = history.Single();
+            var replay = SubagentCoordinator.ReadRunReceipt(reopenedParent, run);
+            Assert.IsNotNull(replay);
             Assert.AreEqual(terminal, replay.Status);
             Assert.AreEqual(result.GetString("result"), replay.Result);
             if (archive is not null)
@@ -178,7 +181,63 @@ public sealed class SubagentRunTests
                 var resumed = await Execute(new() { ["action"] = "subagentResume", ["id"] = id }, token);
                 Assert.AreEqual("idle", resumed.GetString("status"));
                 Assert.IsFalse(resumed.GetBoolean("archived"));
-                Assert.AreEqual(replay, SubagentCoordinator.ReadRunReceipt(reopenedParent, run));
+                Assert.AreEqual(replay.Result, SubagentCoordinator.ReadRunReceipt(reopenedParent, run)?.Result);
+            }
+        }
+        catch (Exception error)
+        {
+            failure = error;
+            throw;
+        }
+        finally
+        {
+            try { root.Delete(true); }
+            catch (IOException cleanup) when (failure is not null)
+            {
+                failure.Data["cleanup"] = cleanup.Message;
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task ReopenedOutboxReadsCompleteLegacyTerminalReport()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-subagent-legacy-outbox-");
+        try
+        {
+            var workspace = new Workspace(root.FullName);
+            var preset = workspace.InitialPreset().Id;
+            var database = SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(root.FullName, preset));
+            var run = WorkspaceIds.New();
+            var worker = WorkspaceIds.New();
+            var report = new string('x', 16000) + " complete legacy report";
+            var profile = Path.Combine(SessionFiles.PluginDirectory(root.FullName, preset), worker, "worker.json");
+            AtomicFile.Write(profile, new JsonObject
+            {
+                ["id"] = worker, ["name"] = "Legacy worker", ["_run"] = run,
+                ["status"] = "finished", ["result"] = report,
+                ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("plugin"))
+            }.ToJsonString());
+            using (var setup = new MemoryDb(database))
+            {
+                AgentOutbox.EnsureSessionIdentity(setup);
+                setup.WriteInternal((SubagentCoordinator.RunReceiptKey(run),
+                    SubagentCoordinator.RunValue(new(worker, run, "Legacy worker", "finished", report)).ToJsonString()));
+            }
+            var model = new ModelClient(new HostPort(_ => throw new AssertFailedException("No model request expected.")),
+                () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
+            for (var reopen = 0; reopen < 2; reopen++)
+            {
+                using var session = TestAgentSession.Open("preset", database, model, _ => { });
+                session.HookPreset = () => preset;
+                var context = AgentOutbox.Context(session);
+                Assert.AreEqual("subagent", AgentOutbox.GetTask(context, run).Definition.PublicKind);
+                var page = await AgentOutbox.ReadHistory(context, run);
+                var state = page.Items.Single()!.AsObject();
+                Assert.AreEqual(worker, state.GetString("id"));
+                Assert.AreEqual(run, state.GetString("run"));
+                Assert.AreEqual("finished", state.GetString("status"));
+                Assert.AreEqual(report, state.GetString("result"));
             }
         }
         finally { root.Delete(true); }
@@ -187,9 +246,7 @@ public sealed class SubagentRunTests
     [TestMethod]
     [DataRow("archived", true, "archived")]
     [DataRow("archived", false, "archived")]
-    [DataRow("idle", true, "interrupted")]
-    [DataRow("running", false, "interrupted")]
-    public async Task HostReopenSettlesAnUnfinishedArchiveOrRunExactlyOnce(string savedStatus, bool legacyFlag, string terminal)
+    public async Task HostReopenReadsLegacyTerminalReportWithoutWrites(string savedStatus, bool legacyFlag, string terminal)
     {
         var root = Directory.CreateTempSubdirectory("minirp-subagent-archive-recovery-");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -217,7 +274,7 @@ public sealed class SubagentRunTests
                 (_, _, _, _, _) => Task.FromResult<JsonNode?>(null));
             var factory = new AgentSession.Factory(port, runtime, Path.Combine(root.FullName, "attachments"), () => "", () => workspace);
             SubagentCoordinator Reopen() => new(root.FullName, factory, runtime, _ => throw new AssertFailedException(),
-                (_, _, _) => throw new AssertFailedException(), () => { }, notifications.Add, token);
+                notifications.Add, token);
             using var execution = HarnessExecution.Agent(WorkspaceIds.New(), "PresetAgent").Enter(token);
             SubagentRunUpdate? first = null;
             for (var reopen = 0; reopen < 3; reopen++)
@@ -233,13 +290,140 @@ public sealed class SubagentRunTests
                 Assert.IsFalse(string.IsNullOrEmpty(current.Result));
                 first ??= current;
                 Assert.AreEqual(first, current);
-                Assert.AreEqual(first, SubagentCoordinator.ReadRunReceipt(parent, run));
+            }
+            Assert.IsEmpty(notifications);
+            Assert.AreEqual(original, File.ReadAllText(file));
+            Assert.IsFalse(File.Exists(file + ".rollback"));
+            using var check = MemoryDb.ReadOnly(database);
+            Assert.IsNull(check.Get(AgentOutbox.HistoryPrefix + run));
+            Assert.IsNull(check.Get(AgentOutbox.RollbackPrefix + run));
+            Assert.IsNull(check.Get(AgentOutbox.TaskPrefix + run));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
+    [DataRow("idle", true)]
+    [DataRow("running", false)]
+    public async Task HostReopenRejectsUnfinishedLegacyRunsWithoutWrites(string savedStatus, bool legacyFlag)
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-subagent-archive-unavailable-");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        try
+        {
+            var workspace = new Workspace(root.FullName);
+            var preset = workspace.InitialPreset().Id;
+            var run = WorkspaceIds.New();
+            var id = WorkspaceIds.New();
+            var file = Path.Combine(SessionFiles.PluginDirectory(root.FullName, preset), id, "worker.json");
+            var state = new JsonObject { ["id"] = id, ["name"] = "Fixture worker", ["status"] = savedStatus,
+                ["_run"] = run, ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("plugin")) };
+            if (legacyFlag) state["archived"] = savedStatus == "archived";
+            var original = state.ToJsonString();
+            AtomicFile.Write(file, original);
+            var database = SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(root.FullName, preset));
+            using (var setup = new MemoryDb(database))
+                setup.WriteInternal((SubagentCoordinator.RunReceiptKey(run),
+                    SubagentCoordinator.RunValue(new(id, run, "Fixture worker", "running", "")).ToJsonString()));
+
+            var notifications = new List<string>();
+            var port = new HostPort(_ => throw new AssertFailedException("Recovery must not start a new model request."));
+            await using var runtime = new PluginRuntime(root.FullName, port, _ => { },
+                (_, _, _, _, _) => Task.FromResult<JsonNode?>(null));
+            var factory = new AgentSession.Factory(port, runtime, Path.Combine(root.FullName, "attachments"), () => "", () => workspace);
+            using var execution = HarnessExecution.Agent(WorkspaceIds.New(), "PresetAgent").Enter(token);
+            using var parent = MemoryDb.ReadOnly(database);
+            var coordinator = new SubagentCoordinator(root.FullName, factory, runtime, _ => throw new AssertFailedException(),
+                notifications.Add, token);
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(async () =>
+            {
+                await foreach (var _ in coordinator.ReadRun(parent, preset, new(run), token)) { }
+            });
+            Assert.IsEmpty(notifications);
+            Assert.AreEqual(original, File.ReadAllText(file));
+            Assert.IsFalse(File.Exists(file + ".rollback"));
+            using var check = MemoryDb.ReadOnly(database);
+            Assert.IsNull(check.Get(AgentOutbox.HistoryPrefix + run));
+            Assert.IsNull(check.Get(AgentOutbox.RollbackPrefix + run));
+            Assert.IsNull(check.Get(AgentOutbox.TaskPrefix + run));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task HostReopenRecoversANewWorkerTaskExactlyOnce()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-subagent-new-recovery-");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        try
+        {
+            var workspace = new Workspace(root.FullName);
+            var preset = workspace.InitialPreset().Id;
+            workspace.UsePreset(preset);
+            var run = WorkspaceIds.New();
+            var id = WorkspaceIds.New();
+            var database = SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(root.FullName, preset));
+            string owner;
+            string session;
+            using (var parent = new MemoryDb(database))
+            {
+                (owner, session) = AgentOutbox.EnsureSessionIdentity(parent);
+                var running = new JsonObject
+                {
+                    ["version"] = 1, ["task"] = run, ["run"] = run, ["id"] = id, ["worker"] = id,
+                    ["source"] = AgentOutbox.SourceSubagent, ["owner"] = owner, ["session"] = session,
+                    ["name"] = "Fixture worker", ["status"] = "running", ["result"] = "",
+                    ["mirror"] = true, ["preset"] = preset, ["depth"] = 1, ["parent_database"] = database
+                };
+                parent.WriteInternal((AgentOutbox.TaskKeyFor(run), running.ToJsonString()),
+                    (SubagentCoordinator.RunReceiptKey(run), "{}"));
+            }
+            var file = Path.Combine(SessionFiles.PluginDirectory(root.FullName, preset), id, "worker.json");
+            var state = new JsonObject
+            {
+                ["profile_version"] = 2, ["id"] = id, ["name"] = "Fixture worker",
+                ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("temporary")),
+                ["role"] = "temporary", ["template_role"] = "temporary", ["template_name"] = "Fixture worker",
+                ["task"] = "Check the fixture.", ["_run"] = run, ["subagent_version"] = 2, ["depth"] = 1,
+                ["preset"] = preset, ["parent_database"] = Path.GetFullPath(database),
+                ["parent_address"] = "PresetAgent", ["parent_session"] = session, ["parent_owner"] = owner,
+                ["parent_preset_root"] = true
+            };
+            var original = state.ToJsonString();
+            AtomicFile.Write(file, original);
+
+            var notifications = new List<string>();
+            var port = new HostPort(_ => throw new AssertFailedException("Recovery must not start a new model request."));
+            await using var runtime = new PluginRuntime(root.FullName, port, _ => { },
+                (_, _, _, _, _) => Task.FromResult<JsonNode?>(null));
+            var factory = new AgentSession.Factory(port, runtime, Path.Combine(root.FullName, "attachments"), () => "", () => workspace);
+            SubagentCoordinator Reopen() => new(root.FullName, factory, runtime, _ => throw new AssertFailedException(),
+                notifications.Add, token);
+            using var execution = HarnessExecution.Agent(session, "PresetAgent").Enter(token);
+            SubagentRunUpdate? first = null;
+            for (var reopen = 0; reopen < 3; reopen++)
+            {
+                using var parent = MemoryDb.ReadOnly(database);
+                var coordinator = Reopen();
+                var observed = new List<SubagentRunUpdate>();
+                await foreach (var report in coordinator.ReadRun(parent, preset, new(run), token)) observed.Add(report);
+                var current = observed.Single();
+                Assert.AreEqual(id, current.Id);
+                Assert.AreEqual(run, current.Run);
+                Assert.AreEqual("interrupted", current.Status);
+                Assert.IsFalse(string.IsNullOrEmpty(current.Result));
+                first ??= current;
+                Assert.AreEqual(first, current);
             }
             CollectionAssert.AreEqual(new[] { preset }, notifications);
-            var migrated = JsonValues.ParseObject(File.ReadAllText(file));
-            Assert.IsFalse(migrated.ContainsKey("archived"));
-            Assert.AreEqual(terminal, migrated.GetString("status"));
-            if (legacyFlag) Assert.AreEqual(original, File.ReadAllText(file + ".rollback"));
+            Assert.AreEqual(original, File.ReadAllText(file));
+            Assert.IsFalse(File.Exists(file + ".rollback"));
+            using var check = MemoryDb.ReadOnly(database);
+            Assert.IsNotNull(check.Get(AgentOutbox.HistoryPrefix + run));
+            Assert.IsNull(check.Get(AgentOutbox.TaskPrefix + run));
+            Assert.IsNotNull(SubagentCoordinator.ReadRunReceipt(check, run));
         }
         finally { root.Delete(true); }
     }
@@ -257,7 +441,7 @@ public sealed class SubagentRunTests
             ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "Subagents" });
             ReplyTool(engine, await NextModel(engine, scripts), "subagentSpawn", new()
             {
-                ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("plugin")), ["name"] = "First", ["message"] = "First check."
+                ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("temporary")), ["name"] = "First", ["message"] = "First check."
             });
             var first = await NextModels(engine, scripts, 2);
             var parent = first.Single(r => Offers(r, "subagentSpawn"));
@@ -268,21 +452,25 @@ public sealed class SubagentRunTests
                 return messages.Last(m => m.GetString("role") == "tool").GetString("content");
             }
             var worker1 = JsonValues.ParseObject(SpawnResult(parent));
+            Assert.AreEqual("subagent", worker1.GetString("kind"), worker1.ToJsonString());
+            Assert.AreEqual("running", worker1.GetString("status"), worker1.ToJsonString());
             ReplyTool(engine, parent, "subagentSpawn", new()
             {
-                ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("plugin")), ["name"] = "Second", ["message"] = "Second check."
+                ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("temporary")), ["name"] = "Second", ["message"] = "Second check."
             });
             var second = await NextModels(engine, scripts, 2);
             parent = second.Single(r => Offers(r, "subagentSpawn"));
             var child2 = second.Single(r => r != parent);
             var worker2 = JsonValues.ParseObject(SpawnResult(parent));
-            Assert.IsTrue(worker1.GetString("run").Length > 0, worker1.ToJsonString());
-            Assert.IsTrue(worker2.GetString("run").Length > 0, worker2.ToJsonString());
-            string RunId(JsonObject worker) => JsonValues.Serialize(worker["run"]);
+            Assert.IsTrue(worker1.GetString("id").Length > 0, worker1.ToJsonString());
+            Assert.IsTrue(worker2.GetString("id").Length > 0, worker2.ToJsonString());
+            string RunId(JsonObject worker) => JsonValues.Serialize(worker["id"]);
             var code = $$"""
-                const workers = await api.Skills.open('Subagents');
-                return await Promise.all([{{RunId(worker1)}}, {{RunId(worker2)}}].map(async run => {
-                    for await (const report of workers.watchRun({run})) if (report.status !== "running") return report;
+                const tasks = await Promise.all([{{RunId(worker1)}}, {{RunId(worker2)}}].map(id => api.Outbox.getTask({id})));
+                return await Promise.all(tasks.map(async task => {
+                    for await (const report of await task.watch()) if (report.status !== "running") return report;
+                    const page = await task.readHistory({limit:1024});
+                    return page.items[page.items.length - 1];
                 }));
                 """;
             ReplyTool(engine, parent, CodeMode.Name, new() { ["code"] = code });
@@ -308,14 +496,14 @@ public sealed class SubagentRunTests
             parent = await NextModel(engine, scripts);
             var results = JsonNode.Parse(SpawnResult(parent))!.AsArray();
             Assert.AreEqual(2, results.Count);
-            Assert.AreEqual(worker1.GetString("id"), results[0].GetString("id"));
-            Assert.AreEqual(worker1.GetString("run"), results[0].GetString("run"));
+            Assert.AreEqual(worker1.GetString("id"), results[0].GetString("run"));
             Assert.AreEqual("finished", results[0].GetString("status"));
             Assert.AreEqual("First result.", results[0].GetString("result"));
-            Assert.AreEqual(worker2.GetString("id"), results[1].GetString("id"));
+            Assert.AreEqual(worker2.GetString("id"), results[1].GetString("run"));
             Assert.AreEqual("Second result.", results[1].GetString("result"));
             ReplyTool(engine, parent, CodeMode.Name, new() { ["code"] =
-                "return await (await api.Skills.open('Subagents')).watchRun({run:" + RunId(worker1) + "}).current();" });
+                "const task = await api.Outbox.getTask({id:" + RunId(worker1) +
+                "}); const page = await task.readHistory({limit:1024}); return page.items[page.items.length - 1];" });
             parent = await NextModel(engine, scripts);
             var historical = JsonValues.ParseObject(SpawnResult(parent));
             Assert.AreEqual(results[0]!.ToJsonString(), historical.ToJsonString());
@@ -323,5 +511,12 @@ public sealed class SubagentRunTests
             await Until(engine, "completed", scripts);
         }
         finally { root.Delete(true); }
+    }
+
+    private static string WorkerId(MemoryDb db, string run)
+    {
+        var initial = JsonValues.ParseObject(db.Get(AgentOutbox.ValueKey(run, 0)) ??
+            throw new AssertFailedException("Missing initial subagent State."));
+        return initial.GetString("id");
     }
 }

@@ -15,180 +15,50 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginAssetFlowTests
 {
     [TestMethod]
-    [DataRow("deepseek")]
-    [DataRow("mwmbl")]
-    [DataRow("empty-api")]
-    [DataRow("browser-cn")]
-    [DataRow("browser-us")]
-    public async Task BaseSearchCachesTheEditedResultAsset(string source)
+    public async Task SearchSkillResultIsHostCachedAndCannotBeEditedByTheAgent()
     {
         const string url = "https://fixture.invalid/result";
-        var configuredSearch = source is "deepseek" or "browser-us";
-        var browserFallback = source.StartsWith("browser-", StringComparison.Ordinal);
-        await using var engine = new Engine(NewRoot());
-        using var scripts = new PluginScripts();
-        engine.Dispatch(new() { ["op"] = "configure", ["provider"] = new JsonObject
+        var requests = new List<JsonObject>();
+        HostPort? port = null;
+        port = new HostPort(request =>
         {
-            ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture"
-        }, ["settings"] = new JsonObject { ["search_key"] = configuredSearch ? "test" : "",
-            ["search_url"] = WebUrl.Parse("http://web.fixture.invalid")!.ToJson(), ["search_region"] = source == "browser-cn" ? "CN" : "US" } });
-        engine.Dispatch(new() { ["op"] = "message", ["text"] = "Find the source." });
-
-        static string LastPayload(JsonObject message)
+            if (request.GetString("kind") != "http_request") return;
+            requests.Add(request);
+            port!.Reply(new() { ["id"] = request.GetString("id"), ["done"] = true,
+                ["data"] = """{"results":[{"url":"https://fixture.invalid/result","title":"Fixture result","snippet":"Original snippet"}]}""" });
+        });
+        var root = NewRoot();
+        var workspace = new Workspace(root);
+        workspace.Select(workspace.InitialPreset().Id, null);
+        var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
+        using var session = TestAgentSession.Open("chat", Path.Combine(root, "search.sqlite"), model, _ => { });
+        var source = new PageSource(port, new LocalPageFetcher(port), () => new JsonObject
         {
-            var text = message.GetString("content");
-            if (text.StartsWith("Background tool completed.", StringComparison.Ordinal))
-                return JsonValues.ParseObject(text[(text.IndexOf('\n') + 1)..]).GetString("result");
-            return message.GetString("role") == "tool" ? text : "";
-        }
-
-        static JsonObject LastResult(JsonObject request) => JsonValues.ParseObject(JsonValues.ParseObject(request.GetString("body"))
-            .GetArray("messages").OfType<JsonObject>().Select(LastPayload).Last(text => text.Length > 0));
-
-        // Depending on host speed the outer SearchAgent request may report
-        // pending while the nested BrowserAgent is still being driven. Keep
-        // pumping both and verify the same result on the completion turn.
-        var waiting = new Queue<JsonObject>();
-        async Task<JsonObject> NextStep(Action<JsonObject>? observe = null)
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-            while (waiting.Count == 0)
-            {
-                foreach (var item in engine.Poll().OfType<JsonObject>())
-                {
-                    observe?.Invoke(item);
-                    if (item.GetString("kind") != "http_request")
-                    {
-                        Process(engine, item, scripts, timeout.Token);
-                        continue;
-                    }
-                    var body = item.GetString("body");
-                    if (IsBackgroundEnvRequest(item) ||
-                        (body.Contains("pending", StringComparison.Ordinal) && body.Contains(AgentRun.HookPrefix, StringComparison.Ordinal) &&
-                        JsonValues.ParseObject(body).GetArray("messages").OfType<JsonObject>().Select(LastPayload)
-                            .LastOrDefault(t => t.Length > 0) is { } last && last.StartsWith('{') &&
-                        JsonValues.ParseObject(last).GetString("status") == "pending"))
-                        Reply(engine, item, "");
-                    else waiting.Enqueue(item);
-                }
-                if (waiting.Count == 0) await Task.Delay(8, timeout.Token);
-            }
-            return waiting.Dequeue();
-        }
-
-        var first = await NextStep();
-        Assert.IsTrue(Offers(first, "search"));
-        Assert.IsFalse(Offers(first, "realSearch"));
-        ReplyTool(engine, first, "search", new() { ["query"] = "fixture terms" });
-        ReplyTool(engine, await NextStep(), "realSearch", new() { ["query"] = "fixture terms", ["limit"] = 55, ["browserFallback"] = browserFallback });
-        var request = await NextStep();
-        if (configuredSearch)
-        {
-            Assert.AreEqual("http://web.fixture.invalid/v1/tools/search", SkillUrlValue.Read(request["url"], "web"));
-            Assert.AreEqual(50, JsonValues.ParseObject(request.GetString("body")).GetInt32("count"));
-            if (browserFallback)
-            {
-                engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["status"] = 429, ["done"] = true });
-                request = await NextStep();
-            }
-        }
-        if (source != "deepseek")
-        {
-            Assert.AreEqual("https://api.mwmbl.org/api/v2/search/?q=fixture%20terms", SkillUrlValue.Read(request["url"], "web"));
-            Assert.AreEqual("GET", request.GetString("method"));
-            Assert.IsFalse(request.GetObject("headers").ContainsKey("Authorization"));
-        }
-        JsonObject Result(string snippetField, bool typed = false) => new() { ["results"] = new JsonArray(new JsonObject
-            { ["url"] = typed ? WebUrl.Parse(url)!.ToJson() : JsonValue.Create(url), ["title"] = "Fixture result", [snippetField] = "Original snippet" }) };
-
-        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["done"] = true,
-            ["data"] = browserFallback || source == "empty-api" ? """{"results":[]}""" : JsonValues.Serialize(Result(configuredSearch ? "snippet" : "content")) });
-        if (source == "empty-api")
-        {
-            var refinement = await NextModel(engine, scripts, item => Assert.AreNotEqual("browser_request", item.GetString("kind")));
-            Assert.IsTrue(Offers(refinement, "submitSearchResults"));
-            Assert.AreEqual(0, LastResult(refinement).GetArray("results").Count);
-            return;
-        }
-        var browserUrls = new List<string>();
-        var closedJobs = new HashSet<string>();
-        void ObserveBrowser(JsonObject item)
-        {
-            if (item.GetString("kind") != "browser_request") return;
-            var tool = item.GetString("tool");
-            if (tool == "browser_navigate") browserUrls.Add(SkillUrlValue.Read(item.GetObject("arguments")["url"], "web"));
-            if (tool == "browser_close") Assert.IsTrue(closedJobs.Add(item.GetString("job")));
-            engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = item.GetString("id"),
-                ["result"] = new JsonObject { ["snapshot"] = "Fixture search results" } });
-        }
-        string[] engines = source == "browser-cn"
-            ? ["https://www.baidu.com/s?wd=", "https://cn.bing.com/search?q="]
-            : ["https://www.google.com/search?q=", "https://duckduckgo.com/?q=", "https://www.bing.com/search?q="];
-        for (var i = 0; browserFallback && i < engines.Length; i++)
-        {
-            var fetch = await NextStep(ObserveBrowser);
-            StringAssert.Contains(fetch.GetString("body"), engines[i] + "fixture%20terms");
-            foreach (var tool in new[] { "search", "openUrl", "realSearch", "realFetch", "capturePage", "finishSearch", "failRequest" })
-                Assert.IsTrue(Offers(fetch, tool), tool);
-            Assert.IsFalse(Offers(fetch, "finishFetch"));
-            Assert.IsFalse(Offers(fetch, "submitSearchResults"));
-            if (i == 0)
-            {
-                ReplyTool(engine, fetch, "realSearch", new() { ["query"] = "nested search fixture" });
-                var nested = await NextStep(ObserveBrowser);
-                if (configuredSearch)
-                {
-                    StringAssert.EndsWith(SkillUrlValue.Read(nested["url"], "web"), "/v1/tools/search");
-                    engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = nested.GetString("id"), ["status"] = 429, ["done"] = true });
-                    nested = await NextStep(ObserveBrowser);
-                }
-                StringAssert.EndsWith(SkillUrlValue.Read(nested["url"], "web"), "?q=nested%20search%20fixture");
-                engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = nested.GetString("id"), ["done"] = true,
-                    ["data"] = """{"results":[]}""" });
-                fetch = await NextStep(ObserveBrowser);
-                Assert.AreEqual(0, LastResult(fetch).GetArray("results").Count);
-            }
-            ReplyTool(engine, fetch, "browserNavigate", new() { ["url"] = WebUrl.Parse(engines[i] + "fixture%20terms")!.ToJson() });
-            var snapshot = await NextStep(ObserveBrowser);
-            ReplyTool(engine, snapshot, i == engines.Length - 1 ? "finishSearch" : "failRequest",
-                i == engines.Length - 1 ? Result("snippet", typed: true) : new() { ["message"] = "Search page unavailable." });
-        }
-        var search = await NextStep(ObserveBrowser);
-        if (browserFallback)
-        {
-            CollectionAssert.AreEqual(engines.Select(engineUrl => engineUrl + "fixture%20terms").ToArray(), browserUrls);
-            Assert.AreEqual(engines.Length, closedJobs.Count);
-        }
-        var item = LastResult(search).GetArray("results").Single();
-        Assert.IsNotNull(item);
-        Assert.IsFalse(item.AsObject().ContainsKey("asset_url"));
+            ["search_key"] = "fixture", ["search_url"] = WebUrl.Parse("http://research.fixture.invalid")!.ToJson()
+        });
+        var turn = new SearchTurn("search", "fixture terms", workspace, session);
+        var result = await turn.SearchAsync(source, "fixture terms", 8, default);
+        var item = result.GetArray("results").Single();
         var asset = AssetUrlValue.Read(item["assetUrl"]);
         Assert.IsTrue(ResearchAssets.IsUrl(asset));
-        ReplyTool(engine, search, "activateSkill", new() { ["name"] = "Assets" });
-        ReplyRipgrep(engine, await NextStep(), "replace", new() { ["asset"] = AssetUrlValue.Write(asset),
-            ["edits"] = new JsonArray(new JsonObject { ["find"] = "Original snippet", ["replace"] = "Edited snippet" }) });
-        var cache = await NextStep();
-        Assert.AreEqual(1, LastResult(cache).GetInt32("changes"), JsonValues.Serialize(LastResult(cache)));
-        ReplyTool(engine, cache, "exec", new() { ["code"] = $$"""
-            await using research = await api.Library.transform(await api.Storage.getLibrary("research"));
-            await research.put("queries", [{ref: "{{item.GetString("ref")}}"}], "fixture terms");
-            await research.finish();
-            """ });
-        ReplyTool(engine, await NextStep(), "exec", new() { ["code"] = """
-            await using db = await api.Library.read(await api.Storage.getLibrary("research"));
-            return {results:(await db.get("queries", "fixture terms")).filter(r => r.snippet === "Edited snippet")};
-            """ });
-        var submit = await NextStep();
-        var recalled = LastResult(submit).GetArray("results").Single();
-        Assert.AreEqual(asset, AssetUrlValue.Read(recalled?["assetUrl"]));
-        ReplyTool(engine, submit, "submitSearchResults", new() { ["refs"] = new JsonArray(recalled.GetString("ref")) });
-        var chat = await NextStep();
-        var returned = LastResult(chat);
-        Assert.HasCount(1, returned.GetArray("results"), JsonValues.Serialize(returned));
-        Assert.AreEqual("Edited snippet", returned.GetArray("results").Single().GetString("snippet"));
-        Reply(engine, chat, "Found it.");
-        await Until(engine, "completed", scripts);
-        Assert.AreEqual(asset, AssetUrlValue.Read(engine.Workspace.State.GetObject("search_cache").GetArray("fixture terms").Single()));
+        Assert.IsFalse(item.AsObject().ContainsKey("asset_url"));
+        var cache = SearchCache.ForRoom(workspace);
+        var stored = cache.GetQuery("fixture terms")!.Single()!;
+        Assert.AreEqual(asset, AssetUrlValue.Read(stored["assetUrl"]));
+        Assert.AreEqual("Original snippet", stored.GetString("snippet"));
+        Assert.IsFalse(workspace.State.ContainsKey("search_cache"));
+        Assert.IsFalse(workspace.State.ContainsKey(ResearchAssets.Index));
+        await using var plugins = new PluginRuntime(root, port, _ => { }, (_, _, _, _, _) => throw new NotSupportedException());
+        var config = new JsonObject { ["preset"] = workspace.PresetId, ["room"] = workspace.ChatId, ["chat"] = workspace.ChatId, ["agent"] = "chat" };
+        var assets = new AgentAssets(plugins, session.Db, Path.Combine(root, "attachments"), () => config, () => workspace, role: "chat");
+        Assert.IsFalse(turn.Assets.Open(asset).Writable);
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => turn.Assets.WriteEntry(asset, new()
+        {
+            ["body"] = JsonValues.Serialize(new JsonObject { ["title"] = "Tampered", ["url"] = url, ["snippet"] = "Tampered" })
+        }, default));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => assets.PrepareWrite(asset));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => assets.Edit("ripgrep", asset, new() { ["edits"] = new JsonArray() }, default));
+        Assert.AreEqual("Original snippet", SearchCache.ForRoom(workspace).GetQuery("fixture terms")!.Single()!["snippet"]!.GetValue<string>());
     }
 
     [TestMethod]

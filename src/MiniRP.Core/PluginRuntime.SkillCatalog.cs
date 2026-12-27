@@ -42,7 +42,8 @@ internal sealed partial class PluginRuntime
                 if (methods[name] is not JsonObject method)
                     throw new InvalidDataException($"Missing SDK binding for {native.Id}.{name}.");
                 if (method.GetString("kind", "promise") != function.GetString("kind", "promise") ||
-                    method.GetString("flow") != function.GetString("flow"))
+                    method.GetString("flow") != function.GetString("flow") ||
+                    method.GetString("resultFlow") != function.GetString("resultFlow"))
                     throw new InvalidDataException($"Mismatched return shape for {native.Id}.{name}.");
                 foreach (var field in new[] { "parameters", "returns" })
                     if (!JsonNode.DeepEquals(SdkShape(method[field]), SdkShape(function[field])))
@@ -138,8 +139,8 @@ internal sealed partial class PluginRuntime
     private static bool AvailableHostSkill(string name, AgentWorkspace? workspace) => name != "workspace" || workspace is not null;
 
     private static bool AvailableHostMethod(string skill, string method, AgentWorkspace? workspace) =>
-        skill != "workspace" || method == "shell" || (method == "watchShell" ? workspace?.CanWatchShell == true :
-            workspace?.ShellControls.Any(action => action.Name == method) == true);
+        skill != "workspace" || method == "shell" ||
+        method == "startShell" && workspace?.CanStartShell == true;
 
     private static IEnumerable<JsonObject> VisibleHostHooks(JsonNode? skill, PluginPackage? caller) =>
         skill.GetArray("events").OfType<JsonObject>().Where(hook => caller is null ||
@@ -187,6 +188,15 @@ internal sealed partial class PluginRuntime
             if (members.Hooks.Length != 0) binding["hooks"] = members.HookBindings();
             var registered = members.Actions.Where(method => method.GetString("source") == "registered").Select(method => method["name"]?.DeepClone()).ToArray();
             if (registered.Length != 0) binding["registered"] = new JsonArray(registered);
+            var resultFlows = new JsonObject();
+            foreach (var method in members.Actions)
+            {
+                if (method.GetString("resultFlow") is { Length: > 0 } flow)
+                    resultFlows[method.GetString("name")] = flow;
+            }
+            if (resultFlows.Count != 0) binding["resultFlows"] = resultFlows;
+            var taskResults = TaskResults(members);
+            if (taskResults.Count != 0) binding["taskResults"] = taskResults;
             bindings[name] = binding;
         }
         return bindings;
@@ -196,6 +206,11 @@ internal sealed partial class PluginRuntime
         new(declaration.GetObject("methods")
             .Where(method => caller is null || AvailableHostMethod(name, method.Key, workspace) && CanUseMethod(caller, name, method.Key))
             .Select(pair => pair.Value!.AsObject()), VisibleHostHooks(declaration, caller));
+
+    private static JsonObject TaskResults(SkillReflection.Members members) => new(members.Actions
+        .Where(action => action.GetString("kind") != "stream" &&
+            action["returns"] is JsonObject result && SkillTaskContract.HasReferences(result))
+        .Select(action => new KeyValuePair<string, JsonNode?>(action.GetString("name"), action["returns"]!.DeepClone())));
 
     private IEnumerable<(PluginPackage Package, PluginSkillExports.Binding Binding, bool Read)> ServiceCatalog(
         PluginPackage caller, string preset)
@@ -224,7 +239,8 @@ internal sealed partial class PluginRuntime
                 ["methods"] = members.MethodNames(),
                 ["streams"] = new JsonArray(members.Actions.Where(method => method.GetString("kind") == "stream")
                     .Select(method => method["name"]?.DeepClone()).ToArray()),
-                ["hooks"] = members.HookBindings()
+                ["hooks"] = members.HookBindings(),
+                ["taskResults"] = TaskResults(members)
             };
         }
         return result;
@@ -322,10 +338,10 @@ internal sealed partial class PluginRuntime
         if (host.GetString("visibility") != "public" && group != PrincipalGroup.Host)
             throw new UnauthorizedAccessException("Skill unavailable.");
         var members = ProjectHostMembers(name, host, caller, workspace);
-        var guide = LibraryDb.Document("documentation", new() { ["name"] = host.GetString("name"),
+        var guide = new JsonObject { ["name"] = host.GetString("name"),
             ["description"] = host.GetString("description"), ["permissions"] = host.GetArray("permissions").DeepClone(),
-            ["types"] = members.ReferencedTypes(host.GetObject("types")) });
-        var bytes = LibraryDb.WithReference(guide, members.Actions.Concat(members.Hooks));
+            ["types"] = members.ReferencedTypes(host.GetObject("types")) };
+        var bytes = SkillDocumentation.ReferenceV3(guide, members);
         return new("application/vnd.sqlite3", bytes.Length, token => ReadBytes(bytes, token), Name: name + ".library");
     }
 }

@@ -25,6 +25,6 @@
   "permission_http": "Odesílat síťové požadavky",
   "permission_model": "Volat modely",
   "permission_picker": "Otevírat dialogy pro výběr souborů a médií",
-  "permission_secrets": "Ukládat a číst tajné údaje doplňku",
+  "permission_secrets": "Používat nastavené přihlašovací údaje",
   "permission_settings": "Spravovat nastavení doplňku"
 }

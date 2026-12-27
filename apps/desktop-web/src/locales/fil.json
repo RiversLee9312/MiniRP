@@ -25,6 +25,6 @@
   "permission_http": "Magpadala ng mga kahilingan sa network",
   "permission_model": "Tumawag sa mga modelo",
   "permission_picker": "Buksan ang mga tagapili ng file at media",
-  "permission_secrets": "Itago at basahin ang mga lihim ng plugin",
+  "permission_secrets": "Gamitin ang mga na-configure na kredensyal",
   "permission_settings": "Pamahalaan ang mga setting ng plugin"
 }

@@ -8,12 +8,14 @@
 
 <a id="topic-2"></a>
 
-## Der erste Entwurf mit PluginAgent
+## In einem Plugin-Projekt der Vorlage entwickeln
 
-Angenommen, eine Figur soll ihren Schichtstatus melden. Prüfe zuerst, dass der Aufruf mit „ Übergabe abgeschlossen “ den Text „Übergabe abgeschlossen“ zurückgibt. Prüfe den Vertrag, bearbeite den Quellcode und teste diesen Aufruf.
+Sag PresetAgent im Vorlagengespräch, welches Plugin du erstellen, reparieren, aktualisieren oder deinstallieren möchtest. Mit `PluginDev.projectList()` listet PresetAgent die Entwürfe der aktuellen Vorlage auf. Mit `projectOpen({id})` öffnet er einen vorhandenen oder migrierten Entwurf, mit `projectCreate({name})` legt er einen eigenständigen Entwurf an. Nur PresetAgent kann `PluginDev` verwenden. Erstelle für die Plugin-Entwicklung keine Subagenten.
 
-1. **Vertrag prüfen.** Aktiviere `Library` und öffne im nächsten `exec` `api.Storage.getLibrary("manual")`. Lies die benötigten Themen wie `schema`, `state` oder `development` aus dem Store `topics`.
-2. **Den zugewiesenen Quellcode öffnen.** `PluginDev` + `Assets` + `Library`
+Angenommen, eine Figur soll ihren Schichtstatus im Vorlagengespräch melden. Prüfe zuerst, dass der Aufruf mit „ Übergabe abgeschlossen “ den Text „Übergabe abgeschlossen“ zurückgibt. Prüfe den Vertrag, bearbeite den Quellcode und teste diesen Aufruf. Wenn Felder oder Verhalten unklar sind, lies zuerst die relevante Stelle und probiere eine Eingabe aus.
+
+1. **Vertrag prüfen.** Führe im `exec` von PresetAgent `return (await api.Skills.list()).map(({url,name,active}) => ({url,name,active}))` aus. Prüfe `PluginDev`, `Assets` und `Library` und aktiviere fehlende Einträge gemeinsam mit dem separaten Modellwerkzeug `activateSkill`, etwa `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/PluginDev"}]}`. Schließe vor einem Projektwechsel alle offenen Dateien des aktuellen Entwurfs. Öffne dann den nächsten Entwurf mit `projectOpen({id})`.
+2. **Den Quellcode des aktuellen Plugin-Projekts öffnen.** `PluginDev` + `Assets` + `Library`
 
    ```js
    const container = await api.Storage.getContainer("pluginDraft")
@@ -73,7 +75,7 @@ Angenommen, eine Figur soll ihren Schichtstatus melden. Prüfe zuerst, dass der 
    }
    ```
 
-6. **Installiertes Plugin prüfen.** Schließe Projekthandles mit `api.ContainerFS.close(url)`. Prüfe Kompilierung, Manifest, Dokumentation und Einstiegspunkt mit `await (await api.Skills.open("PluginDev")).pluginDebug({})`. Öffne nach der Veröffentlichung `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` aus einem zugelassenen Plugin. Rufe `report` am Stub mit einer gültigen Eingabe und mit Leerzeichen auf. Prüfe mit einem anders signierten Plugin, dass dieses den Skill nicht finden oder aufrufen kann. Siehe [Paketierung und Bereitstellung](packaging.md).
+6. **Installiertes Plugin prüfen.** Schließe Projekthandles mit `api.ContainerFS.close(url)`. Prüfe Kompilierung, Manifest, Dokumentation und Einstiegspunkt mit `await (await api.Skills.open("PluginDev")).pluginDebug({})`. Nach ausdrücklicher Freigabe durch den Nutzer rufe `pluginPublish` auf; es liefert die Bereitstellungsbeschreibung und `verification`. `verification.ok:false` bedeutet, dass die Installation gelang, aber die Prüfung danach fehlschlug; teste die aktuell installierte Version mit `pluginVerify` erneut. Öffne danach `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` aus einem zugelassenen Plugin. Rufe `report` am Stub mit einer gültigen Eingabe und mit Leerzeichen auf. Prüfe mit einem anders signierten Plugin, dass dieses den Skill nicht finden oder aufrufen kann. Siehe [Paketierung und Bereitstellung](packaging.md).
 
 <a id="topic-3"></a>
 
@@ -104,31 +106,43 @@ Importiere `format.ts` aus `index.mts` über `import {format} from "./format.js"
 
 <a id="topic-7"></a>
 
-## Plugin-Entwicklung in einer Vorlage delegieren
+## Subagenten für unabhängige Aufgaben verwenden
 
-PresetAgent startet mit `subagentSpawn` aus `Subagents` einen Subagent. Der Pflichtparameter `template` ist der Asset-URL einer SQLite-Library-Vorlage. Eingebaute Agents verwenden dieselben Datensätze. Die Rolle bestimmt die Berechtigungen. Namen und Anweisungen erweitern sie nicht. Copilot hat die Rolle `copilot`. Deklariere öffentliche Assets mit `application/vnd.sqlite3` aus dem eigenen Paket unter `agentTemplates`. `template/root` enthält `role`, `name` und `instructions`. Die eingebaute Entwicklungsvorlage ist `minirp://assets/minirp.base/agent-plugin`.
+Die Plugin-Entwicklung läuft direkt im aktiven Plugin-Projekt von PresetAgent und verwendet keine Subagenten. Für unabhängige, parallel ausführbare Arbeiten kann PresetAgent `subagentSpawn` aus `Subagents` verwenden. Der Pflichtparameter `template` ist der autorisierte Asset-URL einer SQLite-Library-Vorlage; die eingebaute Vorlage des temporären Agenten ist `minirp://assets/minirp.base/agent-temporary`. Vorlagen liefern nur Anweisungen; Subagenten laufen immer mit `temporary`-Berechtigungen und können weder die Vorlagenrolle noch Plugin-Projekte oder `PluginDev` erhalten. Copilot hat die eigene Rolle `copilot`. Plugins deklarieren öffentliche Assets mit `application/vnd.sqlite3` aus dem eigenen Paket unter `agentTemplates`. `template/root` enthält `role`, `name` und `instructions`. Die alte Vorlage `agent-plugin` und alte Plugin-Worker bleiben schreibgeschützte Historie und können keine Subagenten erzeugen.
 
-Jeder länger dauernde Vorgang muss ein Promise für das Endergebnis anbieten. Erfüllen Sie es bei Abschluss und lehnen Sie es bei Fehler oder Abbruch ab. Liefert ein Hintergrundauftrag zuerst eine Startbestätigung, bieten Sie zusätzlich eine Wartemethode mit Auftrags-ID an. Dokumentieren Sie Abbruch, wiederholtes Warten und bereits abgeschlossene Aufträge. Fortschritts-Hooks dienen der Anzeige. Agenten dürfen nicht auf wiederholte Statusabfragen angewiesen sein.
+Jeder länger dauernde Vorgang muss ein Promise für das Endergebnis anbieten. Erfüllen Sie es bei Abschluss und lehnen Sie es bei Fehler oder Abbruch ab. Hintergrund- und lang laufende Aufgaben nutzen den einheitlichen Skill-Action-Task-Vertrag: Sie liefern `Task<Controller>` oder `ValueTask<Controller, State>` mit `task.controller.cancel()`, `task.watch()` für einen `SharedFlow` und `task.readHistory({cursor?,limit?})`. `api.Outbox.listTasks()` liefert das vollständige `Task[]` und `api.Outbox.getTask({id})` dieselbe Referenz; States sind `ShellOutput`, `ExecOutput` oder `SubagentOutput`. Die Inbox stellt nur Benachrichtigungen zu, keine Aufgabenverfolgung. `kind` ist eine offene registrierte Aufgabenart. Öffentliche Outbox-Operationen sind nur `api.Outbox.listTasks()` und `api.Outbox.getTask({id})`; `getTask({id})` liefert die vollständige aufrufbare Task (dieselbe Referenz), ohne Zustand oder Historienarrays einzubetten. Nur Aufgaben mit Zustand bieten `task.watch()` und `task.readHistory({cursor?,limit?})`, und historische `items` sowie der `SharedFlow` liefern denselben State-Typ. Dokumentieren Sie Abbruch, wiederholtes Warten und bereits abgeschlossene Aufgaben. Fortschritts-Hooks dienen der Anzeige. Agenten dürfen nicht auf wiederholte Statusabfragen angewiesen sein.
 
-Warte innerhalb desselben `exec` auf Promises. Unabhängige Aufgaben lassen sich mit `Promise.all` parallel abwarten. Nach Aktivierung von `Subagents` übergibt man `run` aus `subagentSpawn` an `watchRun({run})`. Der Flow gibt einen gespeicherten Endbericht erneut aus, auch nach dem Öffnen derselben Sitzung, und endet danach. Das Ende der Sammlung gibt den Leser frei. Zum Abbrechen des Auftrags dient `cancelRun({run})`. Normale Nachrichten können separat eintreffen.
+Warte innerhalb desselben `exec` auf Promises. Unabhängige Aufgaben lassen sich mit `Promise.all` parallel abwarten. Skill-Actions verwenden den einheitlichen Task-Vertrag: `Task<Controller>` oder `ValueTask<Controller, State>`. Nach Aktivierung von `Subagents` liefert `subagentSpawn` ein `ValueTask<SubagentController,SubagentOutput>`. Lies mit `task.watch()` einen `SharedFlow`, mit `task.readHistory({cursor?,limit?})` die Historie und fordere mit `task.controller.cancel()` den Abbruch an. `api.Outbox.listTasks()` liefert das vollständige `Task[]` einschließlich über Erweiterungen registrierter Aufgaben, und `api.Outbox.getTask({id})` liefert dieselbe Referenz. Die Inbox stellt nur Benachrichtigungen zu, nicht die parallele Aufgabenverfolgung. Nur Aufgaben mit Zustand bieten `task.watch()` und `task.readHistory({cursor?,limit?})`; historische `items` und der `SharedFlow` liefern denselben State-Typ. Normale Nachrichten können weiterhin separat eintreffen.
 
 ```js
 const workers = await api.Skills.open("Subagents")
-const { run } = await workers.subagentSpawn({
-  template: {type:"asset", href:"minirp://assets/minirp.base/agent-plugin"},
-  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+const task = await workers.subagentSpawn({
+  template: {type:"asset", href:"minirp://assets/minirp.base/agent-temporary"},
+  name: "Calendar", message: "Read the notes and report three open questions. Do not modify any files."
 })
-for await (const update of workers.watchRun({run})) {
+const page = await task.readHistory()
+const initial = page.items[0]
+if (!initial) throw new Error("Subagent initial state is unavailable")
+await api.Communications.sendMessage({to: initial.id, text: "Please include your sources."})
+for await (const update of await task.watch()) {
   if (update.status !== "running") return update
 }
 ```
 
-PresetAgent ruft `api.Storage.getContainer("preset")` auf. Lies `catalog/root` in `catalog.library` und trage den gewählten URL in `agentTemplates[role]` im Datensatz `preset/root` von `preset.library` ein. Beim Bearbeiten von `template/root` in `templates/<role>.library` speichert der Host eine Kopie in der aktuellen Vorlage. Beide Agents lesen `api.Storage.getLibrary("manual")` aus `Library`. Der übergeordnete Agent kann den Abschlussbericht mit `api.Communications.subscribeFlow({flow: workers.watchRun({run})})` im eigenen Posteingang empfangen.
+`task.id` ist die Lauf-ID. Die zuerst empfangene `SubagentOutput.id` gibt die Worker-ID für Nachrichten an; `SubagentOutput.run` ist die Lauf-ID. Die Worker-ID ist auch über `subagentList` verfügbar.
+
+PresetAgent ruft `api.Storage.getContainer("preset")` auf. Lies `catalog/root` in der schreibgeschützten `catalog.library` und trage den gewählten URL in `agentTemplates[role]` im Datensatz `preset/root` von `preset.library` ein. Der Store `preset` in `preset.library` und der Store `template` in `templates/<role>.library` sind hostverwaltete echte Arbeitsversionen, die mit dem Standard `api.Library.transform` bestätigt werden; beim Bearbeiten einer Vorlage speichert der Host eine Kopie in der aktuellen Vorlage, geprüfte Bestätigungen wirken ab dem nächsten Zug, und unveröffentlichte Diagnosen bleiben zur weiteren Reparatur in `db.diagnostic`. PresetAgent liest die integrierte Dokumentation über `api.Storage.getLibrary("manual")` in `Library`. `api.Outbox.getTask({id})` liefert dieselbe Aufgabenreferenz und `api.Outbox.listTasks()` die vollständige Liste. Lies Fortschritt und Berichte mit `task.watch()` oder `task.readHistory({cursor?,limit?})`; die Inbox stellt nur Benachrichtigungen zu, keine parallele Aufgabenverfolgung.
 
 Sende Folgeanweisungen mit `api.Communications.sendMessage` und der Subagent-ID als `to`. Veröffentliche Chatnachrichten mit der aktuell erlaubten Funktion `chatSend`. Der optionale Parameter `attachments` von `chatSend` und `sendMessage` ist ein berechtigtes `AssetURL[]`, zum Beispiel `[assetUrl]`. Jeder Eintrag ist ein Objekt `{type:"asset",href:...}` und gewährt dem Empfänger Lesezugriff. Der Nachrichtentext `text` bleibt Text. Verwende darin `assetUrl.href` für einen Markdown-Link.
 
-Erstelle zum Hinzufügen einer Datei ein Asset mit `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])`. `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → (await api.Assets.openRead(source)).body.pipeTo(await api.Assets.openWrite(url))` liefert den PathURL. `api.ContainerFS.open(file,["read","write"])` öffnet einen AssetURL. Schließe ihn danach mit `api.ContainerFS.close(url)`. `api.ContainerFS.remove(file)` entfernt die Entwurfsdatei und erhält das Quell-Asset.
+Lege neue Dateien direkt im geöffneten Entwurf an. `const container = await api.Storage.getContainer("pluginDraft")` liefert den Projektcontainer, `const file = await api.ContainerFS.getFile(container, path, {create:true})` die PathURL. Mit `const url = await api.ContainerFS.open(file, ["read","write"])` erhältst du die AssetURL. Schließe sie nach dem Schreiben in `finally` mit `await api.ContainerFS.close(url)`. Zum Löschen der Datei übergib die PathURL an `await api.ContainerFS.remove(file)`.
 
-PresetAgent und PluginAgent derselben Vorlage können Asset-URLs weitergeben und `/workspace` teilen. PresetAgent kann empfangene Entwurfs-Assets lesen und Änderungen vorschlagen. Der ursprüngliche PluginAgent bearbeitet und testet das Projekt. Speichere Downloads mit `Curl` oder verwende den Skill `SearchFull` mit `realSearch` und `openUrl` für die eingerichteten Such- und Abrufdienste mit lokalem Browser als Ausweichweg.
+PresetAgent nutzt den gemeinsamen Arbeitsbereich der Vorlage (`/workspace`) und autorisierte Assets und kann im aktiven Plugin-Projekt Entwurfsdateien lesen oder erstellen. Er kann Downloads mit dem Host-Skill `Curl` als Asset speichern oder `search` und `openUrl` des Skills `Search` mit den eingerichteten Such- und Abrufdiensten sowie lokalem Browser als Ausweichweg verwenden.
 
-Die Erstinstallation ist auf die aktuelle Vorlage beschränkt. Updates behalten den konfigurierten Bereich. `pluginUninstall` entfernt das installierte Plugin, der Entwurf bleibt bearbeitbar.
+Die Erstinstallation ist auf die aktuelle Vorlage beschränkt. Updates behalten den konfigurierten Bereich. Fordert der Nutzer die Entfernung an, entfernt `pluginUninstall` das installierte Plugin und lässt den Projektentwurf bearbeitbar.
+
+## Alte Projekte übernehmen
+
+Alte `PluginAgent`-Worker und ihre Aufzeichnungen bleiben schreibgeschützte Historie: Sie können keine Nachrichten mehr erhalten, nicht fortgesetzt, archiviert oder neu erstellt werden, und die alte Vorlage `agent-plugin` ist ebenfalls stillgelegt. Beim Öffnen einer Vorlage oder ihrer Plugin-Projektliste registriert der Host erkennbare Entwürfe alter Plugin-Projekte als Kopien und bewahrt Quellen, Paketname, Signiermaterial und bestehenden Bereitstellungseintrag, ohne das ursprüngliche Worker-Verzeichnis zu ändern. PresetAgent sucht mit `PluginDev.projectList()` nach Einträgen mit `legacy: true` und öffnet den zu reparierenden Entwurf mit `projectOpen({id})`.
+
+Der Upgrade-Weg muss bei vollständig deaktiviertem Zielplugin funktionieren. Prüfe zuerst Quellen, Paketname, Signatur und Vorlagenbereich des ursprünglichen Projekts; lass das alte Paket deaktiviert und führe niemals seinen alten Einstiegspunkt aus, um es selbst zu migrieren. Bewahre die ursprüngliche Paketidentität und den Signierer; fehlt Signiermaterial, melde den Mangel, statt neu zu signieren oder Rechte auszuweiten. Debugge zuerst mit isolierten Daten, prüfe danach referenzierte Assets und Einstiegspunkte und kontrolliere nach einer Unterbrechung bereits wirksame Schritte, bevor du fortfährst. Siehe [Alte Plugins aktualisieren](packaging.md#alte-plugins-aktualisieren).

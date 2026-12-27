@@ -11,21 +11,33 @@ public sealed partial class MemoryDb
     {
         var key = args.GetString("key");
         if (key.StartsWith('_')) throw new UnauthorizedAccessException("Choose a public memory key.");
+        var library = SessionMemoryLibrary.IsActive(this);
+        if (!library && Writable && (operation == "db_list" || operation is "db_read" or "db_write" or "db_delete"))
+        {
+            SessionMemoryLibrary.Ensure(this);
+            library = SessionMemoryLibrary.IsActive(this);
+        }
         if (operation == "db_list")
         {
             var options = args.DeepClone().AsObject();
             options["notes_only"] = true;
-            return ListEntries(options);
+            return library ? SessionMemoryLibrary.ListNotes(this, options) : ListEntries(options);
         }
         ValidateKey(key, false);
-        if (operation == "db_read") return ReadEntry(key, args);
+        if (operation == "db_read")
+            return library ? SessionMemoryLibrary.ReadNote(this, key, args) : ReadEntry(key, args);
         if (operation == "db_write")
         {
             if (args["content"] is not JsonValue value || !value.TryGetValue<string>(out var content))
                 throw ToolArguments.Invalid("content", "a string");
-            return Write(key, content, ExpectedRevision(args));
+            var revision = ExpectedRevision(args);
+            return library ? SessionMemoryLibrary.WriteNote(this, key, content, revision) : Write(key, content, revision);
         }
-        if (operation == "db_delete") return DeleteEntry(key, ExpectedRevision(args));
+        if (operation == "db_delete")
+        {
+            var revision = ExpectedRevision(args);
+            return library ? SessionMemoryLibrary.DeleteNote(this, key, revision) : DeleteEntry(key, revision);
+        }
         throw new InvalidOperationException("Unsupported memory operation.");
     }
 
@@ -39,9 +51,11 @@ public sealed partial class MemoryDb
 
     internal JsonObject ListEntries(JsonObject args)
     {
+        var prefix = args.GetString("prefix");
+        if (SessionMemoryLibrary.IsActive(this) && !prefix.StartsWith('_'))
+            return SessionMemoryLibrary.ListNotes(this, args);
         var limit = Math.Clamp(args.GetInt32("limit", 30), 1, 200);
         var rows = new JsonArray();
-        var prefix = args.GetString("prefix");
         var result = Query("SELECT key,revision,length(content) AS chars,substr(content,1,220) AS snippet FROM entries WHERE substr(key,1,?)=? AND key>? AND (?=0 OR substr(key,1,1)<>'_') ORDER BY key LIMIT ?", prefix.EnumerateRunes().Count(), prefix, args.GetString("after"), args.GetBoolean("notes_only") ? 1 : 0, limit + 1);
         foreach (var row in result.Take(limit))
         {
@@ -57,6 +71,8 @@ public sealed partial class MemoryDb
 
     internal JsonObject ReadEntry(string key, JsonObject args)
     {
+        if (SessionMemoryLibrary.IsActive(this) && SessionMemoryLibrary.IsPublicNoteKey(key))
+            return SessionMemoryLibrary.ReadNote(this, key, args);
         var row = Query("SELECT content,revision FROM entries WHERE key=?", key).FirstOrDefault() ?? throw new InvalidOperationException("entry not found");
         var body = row["content"];
         var start = Math.Clamp(args.GetInt32("start"), 0, body.Length);
@@ -84,6 +100,9 @@ public sealed partial class MemoryDb
 
     internal JsonObject SearchIndex(JsonObject args)
     {
+        var prefix = args.GetString("prefix");
+        if (SessionMemoryLibrary.IsActive(this) && !prefix.StartsWith('_'))
+            return SessionMemoryLibrary.SearchNotes(this, args);
         var limit = Math.Clamp(args.GetInt32("limit", 30), 1, 200);
         var rows = new JsonArray();
         var query = args.GetString("query");
@@ -98,7 +117,6 @@ public sealed partial class MemoryDb
             throw new InvalidOperationException("invalid scope");
         }
 
-        var prefix = args.GetString("prefix");
         var notesOnly = args.GetBoolean("notes_only");
         var useFts = CanSearchIndex(prefix, notesOnly) && query.EnumerateRunes().Count() >= 3;
         var expression = (scope == "keys" ? "key : " : scope == "content" ? "content : " : "") + "\"" + query.Replace("\"", "\"\"") + "\"";

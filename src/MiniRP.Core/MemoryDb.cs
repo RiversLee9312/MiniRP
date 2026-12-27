@@ -11,6 +11,8 @@ public sealed partial class MemoryDb : IDisposable
     private readonly bool _fts;
     private Dictionary<string, nint>? prepared;
     private bool sessionReaderHealthy = true;
+    internal bool Writable { get; }
+    internal string? NotesLibraryPath { get; set; }
     private const string EntrySchema = "entries(key TEXT PRIMARY KEY,content TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)";
     private const string HistoryMessages = "_history/messages/";
     private const string NoteWithContent = "substr(key,1,1)<>'_' AND length(trim(content,?))>0";
@@ -27,6 +29,7 @@ public sealed partial class MemoryDb : IDisposable
     private MemoryDb(string path, bool readOnly, bool initialize = true)
     {
         Path = path;
+        Writable = !readOnly;
         if (!readOnly && path != ":memory:")
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
@@ -89,11 +92,15 @@ public sealed partial class MemoryDb : IDisposable
 
     internal bool HasEntriesTable() => Query("SELECT name FROM sqlite_master WHERE type='table' AND name='entries'").Count > 0;
 
-    internal string[] CheckpointNoteKeys(int limit) => Query("SELECT key FROM entries WHERE " + NoteWithContent +
-        " ORDER BY updated_at DESC, key LIMIT ?", NoteWhitespace, limit).Select(row => row["key"]).ToArray();
+    internal string[] CheckpointNoteKeys(int limit) => SessionMemoryLibrary.IsActive(this)
+        ? SessionMemoryLibrary.CheckpointNoteKeys(this, limit)
+        : Query("SELECT key FROM entries WHERE " + NoteWithContent +
+            " ORDER BY updated_at DESC, key LIMIT ?", NoteWhitespace, limit).Select(row => row["key"]).ToArray();
 
-    internal bool HasCheckpointNote(string key) => Query("SELECT 1 FROM entries WHERE key=? AND " + NoteWithContent,
-        key, NoteWhitespace).Count != 0;
+    internal bool HasCheckpointNote(string key) => SessionMemoryLibrary.IsActive(this) && SessionMemoryLibrary.IsPublicNoteKey(key)
+        ? SessionMemoryLibrary.HasCheckpointNote(this, key)
+        : Query("SELECT 1 FROM entries WHERE key=? AND " + NoteWithContent,
+            key, NoteWhitespace).Count != 0;
 
     public void Execute(string sql, params object?[] values)
     {
@@ -164,9 +171,15 @@ public sealed partial class MemoryDb : IDisposable
         }
     }
 
-    public string? Get(string key) => Query("SELECT content FROM entries WHERE key=?", key).FirstOrDefault()?.GetValueOrDefault("content");
+    public string? Get(string key) => SessionMemoryLibrary.IsActive(this) && SessionMemoryLibrary.IsPublicNoteKey(key)
+        ? SessionMemoryLibrary.ReadNoteContent(this, key)
+        : Query("SELECT content FROM entries WHERE key=?", key).FirstOrDefault()?.GetValueOrDefault("content");
 
-    public void Snapshot(string path) => Execute("VACUUM INTO ?", NativePath(path));
+    public void Snapshot(string path)
+    {
+        Execute("VACUUM INTO ?", NativePath(path));
+        if (NotesLibraryPath is not null) SessionMemoryLibrary.CopySnapshot(this, path);
+    }
 
     internal void SnapshotSession(string path, bool branchHistory = false, bool paused = false)
     {
@@ -174,13 +187,16 @@ public sealed partial class MemoryDb : IDisposable
         {
             ObjectDisposedException.ThrowIf(_db == 0, this);
             Execute("ATTACH DATABASE ? AS branch", NativePath(path));
+            var library = LibraryDb.HasEmbeddedLibrary(this);
             try
             {
                 Execute("CREATE TABLE branch." + EntrySchema);
                 Execute("""
                     INSERT INTO branch.entries SELECT key,content,revision,updated_at FROM main.entries
-                    WHERE key<>? AND key NOT GLOB '_context/execution/*' AND key NOT GLOB ?
-                    """, ProviderPlans.OpenCodeSessionKey, SessionNotifications.NotificationPrefix + "flow-*");
+                    WHERE key<>? AND key NOT GLOB '_context/execution/*' AND key NOT GLOB ? AND key NOT GLOB ?
+                    """, ProviderPlans.OpenCodeSessionKey, SessionNotifications.NotificationPrefix + "flow-*",
+                    SessionNotifications.NotificationPrefix + QuestionRuntime.RecoveryNoticePrefix + "*");
+                if (library) LibraryDb.CopyEmbeddedToAttached(this);
                 if (branchHistory)
                 {
                     // Historical receipts belong to the fork. Live workers, provider handles,
@@ -207,6 +223,8 @@ public sealed partial class MemoryDb : IDisposable
                 }
             }
             finally { Execute("DETACH DATABASE branch"); }
+            if (library) LibraryDb.MarkEmbeddedSnapshot(path);
+            else if (NotesLibraryPath is not null) SessionMemoryLibrary.CopySnapshot(this, path);
         }
     }
 
@@ -219,7 +237,9 @@ public sealed partial class MemoryDb : IDisposable
     }
 
     public JsonObject Write(string key, string content, int? revision = null, bool internalWrite = false) =>
-        WriteEntry(key, content, revision, internalWrite, notifyHistory: true);
+        SessionMemoryLibrary.IsActive(this) && SessionMemoryLibrary.IsPublicNoteKey(key)
+            ? SessionMemoryLibrary.WriteNote(this, key, content, revision)
+            : WriteEntry(key, content, revision, internalWrite, notifyHistory: true);
 
     internal void WriteHistory(string key, string content, bool notifyInbox) =>
         WriteEntry(key, content, null, internalWrite: true, notifyHistory: notifyInbox);
@@ -366,6 +386,8 @@ public sealed partial class MemoryDb : IDisposable
 
     internal JsonObject DeleteEntry(string key, int? expectedRevision)
     {
+        if (SessionMemoryLibrary.IsActive(this) && SessionMemoryLibrary.IsPublicNoteKey(key))
+            return SessionMemoryLibrary.DeleteNote(this, key, expectedRevision);
         lock (_gate) return DeleteLocked(key, expectedRevision);
     }
 
@@ -497,6 +519,14 @@ public sealed partial class MemoryDb : IDisposable
                 FinalizeCachedStatements();
                 Close(_db);
                 _db = 0;
+            }
+            if (NotesLibraryPath is { } notes)
+            {
+                NotesLibraryPath = null;
+                foreach (var suffix in new[] { "", "-wal", "-shm" })
+                {
+                    try { File.Delete(notes + suffix); } catch { }
+                }
             }
         }
     }

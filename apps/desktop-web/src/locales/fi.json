@@ -25,6 +25,6 @@
   "permission_http": "Lähetä verkkopyyntöjä",
   "permission_model": "Kutsu malleja",
   "permission_picker": "Avaa tiedosto- ja mediavalitsimet",
-  "permission_secrets": "Tallenna ja lue lisäosan salaisuuksia",
+  "permission_secrets": "Käytä määritettyjä tunnistetietoja",
   "permission_settings": "Hallitse lisäosan asetuksia"
 }

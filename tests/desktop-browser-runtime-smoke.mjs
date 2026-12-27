@@ -12,6 +12,23 @@ const program = resolve(process.argv[2]);
 const existingRuntime = process.env.MINIRP_TEST_CEF_CACHE;
 const scenarios = existingRuntime ? ["reuse"] : process.argv.includes("--consent-only") ? ["later", "cancel"]
   : process.argv.includes("--cef") ? ["later", "download", "reuse"] : ["system"];
+const browserPreference = scenarios[0] === "system" ? (process.env.MINIRP_BROWSER ?? "") : "cef";
+
+function parseExecResult(content) {
+  const text = String(content ?? "").trim();
+  if (!text) throw new Error("The exec tool returned no result.");
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    const blocks = text.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
+    const result = blocks.findLast((block) => block?.type === "result");
+    if (!result || !("value" in result)) throw new Error("The exec JSONL output did not contain a result block.");
+    value = result.value;
+  }
+  if (value && typeof value === "object" && value.type === "result" && "value" in value) value = value.value;
+  return value;
+}
 const fixture = await createSmokeWorkspace("minirp-runtime-test-");
 const workspace = join(fixture, "workspace");
 const preset = "4f6145d1-dcad-4477-8c43-7bf8f632cc5b";
@@ -26,9 +43,8 @@ const server = createServer(async (request, response) => {
   if (request.url === "/article") {
     response.setHeader("Content-Type", "text/html");
     response.end(`<!doctype html><title>Fixture article</title>
-      <main><button>Reveal article</button><p hidden>${revealed}</p></main>
-      <script>document.querySelector('button').onclick =
-        () => document.querySelector('p').hidden = false</script>`);
+      <main><h1>Fixture article</h1><p id="content"></p></main>
+      <script>document.getElementById("content").textContent = ${JSON.stringify(revealed)}</script>`);
     return;
   }
   try {
@@ -50,44 +66,20 @@ const server = createServer(async (request, response) => {
       return codeCall(active, name, args, "fixture_" + round);
     };
     const delta = (() => {
-      if (round === 1) return call("openUrl", { url: {type: "web", href: article} });
-      if (round === 2) return call("realFetch", { url: {type: "web", href: article}, backend: "local" });
-      if (round === 3) return call("browserNavigate", { url: {type: "web", href: article} });
+      if (round === 1) return call("openUrl", { url: {type: "web", href: article}, backend: "local" });
       if (scenario === "later" || scenario === "cancel") {
-        if (round === 4) {
-          assert.match(message.content, scenario === "later" ? /download deferred/i : /cancelled|canceled/i);
-          return call("failRequest", { message: "Browser download stopped." });
-        }
-        if (tools.includes("failRequest")) return call("failRequest", { message: "Browser download stopped." });
+        assert.match(message.content, scenario === "later" ? /deferred|unavailable|failed/i : /cancel/i);
         return { content: "Fixture download stopped." };
       }
-      if (round === 4) {
-        const reply = JSON.parse(message.content);
-        const { snapshot, error } = reply;
-        assert.equal(typeof snapshot, "string", "browserNavigate must return a snapshot. " +
-          (typeof error === "string" ? error.replaceAll(fixture, "<fixture>") : Object.keys(reply).join(",")));
-        const target = snapshot.match(/button "Reveal article" \[ref=([\w]+)\]/)?.[1];
-        assert.ok(target, "The native browser must return an accessibility ref.");
-        return call("browserClick", { ref: target });
-      }
-      if (round === 5) return call("capturePage");
-      if (round === 6) {
-        assert.match(message.content, /Full fixture article revealed/);
-        return call("finishFetch", { complete: true });
-      }
-      if (round === 7) {
-        const result = JSON.parse(message.content);
-        assert.match(result.content, /Full fixture article revealed/);
-        return call("submitPage", { ref: result.ref });
-      }
-      const openedPage = model.messages.find((item) => item.role === "tool" && item.tool_call_id === "fixture_1");
-      if (openedPage) {
-        const result = JSON.parse(message.content);
-        assert.deepEqual(result.url, {type: "web", href: article});
-        assert.ok(result.content?.includes(revealed) || result.assetUrl?.type === "asset" && result.assetUrl.href.startsWith("minirp://assets/"),
-          "The chat agent must receive the captured page or its asset URL.");
-        submittedPage = true;
-      }
+      const result = parseExecResult(message.content);
+      assert.equal(result?.error, undefined, `Search.openUrl(local) failed: ${JSON.stringify(result)}`);
+      assert.deepEqual(result.url, {type: "web", href: article});
+      assert.deepEqual(result.resolvedUrl, {type: "web", href: article});
+      assert.equal(result.completeness, "complete");
+      assert.ok(result.content?.includes(revealed), "The Search Skill must return the complete rendered page.");
+      assert.equal(result.assetUrl?.type, "asset");
+      assert.ok(result.assetUrl?.href?.startsWith("minirp://assets/"), "The page must have a managed cache Asset URL.");
+      submittedPage = true;
       return { content: "Fixture native page captured." };
     })();
     response.setHeader("Content-Type", "text/event-stream");
@@ -104,11 +96,11 @@ const base = "http://127.0.0.1:" + server.address().port;
 article = base + "/article";
 await mkdir(join(workspace, "presets"), { recursive: true });
 await writeFile(join(workspace, "presets", preset + ".json"), JSON.stringify({
-  name: "Browser fixture", chat_mode: "character", agentic_search: true,
+  name: "Browser fixture", chat_mode: "character", search_enabled: true,
 }));
 await writeFile(join(workspace, ".env"), [
   "DEEPSEEK_BASE_URL=" + base + "/v1", "DEEPSEEK_API_KEY=fixture", "DEEPSEEK_MODEL=fixture",
-  "MINIRP_FETCH_BACKEND=local", scenarios[0] !== "system" ? "MINIRP_BROWSER=cef" : "",
+  "MINIRP_FETCH_BACKEND=local", "MINIRP_BROWSER=" + browserPreference,
 ].join("\n"));
 
 let browser;

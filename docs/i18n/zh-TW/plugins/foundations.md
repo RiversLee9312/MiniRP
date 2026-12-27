@@ -113,7 +113,7 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 ```
 
 - `stateFlow(field)` 提供 `current()`。第一次迭代讀取已有的狀態，之後合併相等的值。消費端過慢時只會收到最新狀態。
-- `sharedFlow(field)` 從第一次要求下一個項目時開始接收新值，保留重複值且不重播目前狀態。每個迭代器獨立緩衝 64 個值，溢位時捨棄最早的值。
+- `sharedFlow(field)` 從第一次要求下一個項目時開始接收新值，保留重複值且不重播目前狀態。每個迭代器獨立緩衝 64 個值，保留原順序與前綴；緩衝區已滿後若又有新值，迭代完緩衝的前綴後會拋出 `FlowGapError`（`code: "flow_gap"`、`needsResync: true`、`skipped` 為略過的數量）並關閉該迭代器，不會把缺口當作業務值 yield。`stateFlow` 仍只合併最新狀態。
 - 用 `break` 或迭代器的 `return()` 結束消費。一次外掛呼叫或單次 `exec` 結束時，宿主會釋放剩餘的讀取端。熱流不會自行結束。
 
 `current()` 查看最新狀態，首次發送前回傳 `undefined`。`next()` 等待新值，`api.Hooks.stateFlow(field)` 取得目前狀態和合併後的更新，`api.Hooks.sharedFlow(field)` 收集包含重複值的新事件。跨回合接收通知時，把主機支援的 Flow 交给 `api.Communications.subscribeFlow({flow})`，保留 `id` 並用 `unsubscribeFlow({id})` 取消。重新開啟同一工作階段時會恢復訂閱。新通知會請求喚醒 Agent，仍受暫停和權限限制。
@@ -124,6 +124,8 @@ const flow = api.Hooks.sharedFlow(reports.ready)
 const {id} = await api.Communications.subscribeFlow({flow})
 return id
 ```
+
+Room 或 Preset Library 的 `Library.watch` Shared 訂閱遇到觀察歷史超出保留視窗、epoch 重設或歷史不連續時，Inbox 會收到僅含定位資訊的缺口通知：`kind: "gap"`、`needsResync: true`，`reason` 為 `"retention"`、`"epoch"` 或 `"discontinuity"`，不帶業務負載，`flows` Library 中也沒有該缺口的假值。宿主發出通知後會將該訂閱游標推進到目前修訂；呼叫端重新讀取目前 Library，再消費後續事件。Hook journal 的全域 `seq` 在不同來源之間跳號是正常現象，不會僅憑數字不連續誤報缺口。
 
 ## 區分參數與回傳值的變體
 
@@ -141,7 +143,7 @@ interface Inspector {
 
 ## 靜態訂閱
 
-在接收外掛的 `actions.subscriptions` 中，將欄位 URL 對應到該套件宣告的 Action。服務名稱及欄位 URL 可從文件 Library 的 `methods` 倉庫取得，範例中欄位的鍵為 `event:ready`。範例中的 `receive(input: {line: string}): Promise<void>` 屬於接收端的 `archive` 服務，需要自己的 Skill、存取規則與文件。基本型別與陣列以 `{value: T}` 傳給 Action。
+在接收外掛的 `actions.subscriptions` 中，將欄位 URL 對應到該套件宣告的 Action。欄位 URL 及契約可從文件 Library 的 `hooks/<欄位名>` 倉庫取得，範例中欄位的鍵為 `hooks/ready`。範例中的 `receive(input: {line: string}): Promise<void>` 屬於接收端的 `archive` 服務，需要自己的 Skill、存取規則與文件。基本型別與陣列以 `{value: T}` 傳給 Action。
 
 ```json
 [{
@@ -150,17 +152,17 @@ interface Inspector {
 }]
 ```
 
-執行環境分別管理各外掛的投遞佇列、逾時與例外。佇列滿時略過這次靜態投遞。訂閱不會替發布者增加 RPC 權限，也不會授予額外的 Asset 權限。
+執行環境分別管理各外掛的投遞佇列、逾時與例外。發布靜態 Hook 通知前，會先為所有待投遞的監聽預留佇列位置；任一佇列已滿時，發布會在產生效果前失敗，呼叫端可據此重試，不再出現通知已被接受卻略過某個靜態訂閱的情況。訂閱不會替發布者增加 RPC 權限，也不會授予額外的 Asset 權限。
 
 宿主生命週期事件也能透過 `actions.subscriptions` 對應到套件內傳回 `Promise<void>` 的 Action。例如將 `minirp://hooks/minirp.app/chat-loaded` 對應至 `observe(input: {name: string})`。宿主依目前的預設作用域和權限選出可存取的欄位，再根據處理方法的參數投遞。原有的 `hooks` 資訊清單繫結仍可用於本機回呼。同一個事件有兩種繫結時，優先採用具型別的訂閱。
 
 ## 按需閱讀文件
 
-文件 Library 必須在 `documentation` 倉庫的 `root` 記錄中提供非空的文字說明，例如 `{"body":"重新整理後，ready 事件會通知訂閱者。"}`。請在這個 Library 中提供用法、限制及範例。發布時，宿主將 TypeScript 介面、JSDoc 和 Hook 參照寫入簽署副本的 `methods` 倉庫，保留作者建立的其他倉庫。請將 `methods` 留給編譯器。RPC 依方法名稱查詢，Hook 依 `event:ready` 等鍵查詢。
+文件 Library 使用四個倉庫：`documentation/root` 提供非空使用說明；`actions/<方法名>`、`hooks/<欄位名>`（不帶 `event:` 前綴）和 `properties/<屬性名>` 分別保存 Action、Hook 與本機唯讀屬性的說明和契約。作者補充 `description`、可選 `usage` 和字串陣列 `examples`；發佈時打包器從編譯後的 TypeScript 服務寫入契約欄位，並拒絕缺少、多餘、改名或不一致的記錄。v3 不讀取舊的 `methods` 倉庫。
 
 ```ts
 await using doc = await api.Library.read(skill.documentation)
-return await doc.get("methods", "report")
+return await doc.get("actions", "report")
 ```
 
 使用 `await using` 管理 Library 範圍。讀取用 `api.Library.read(url)`，編輯用 `api.Library.transform(url)`，離開範圍時 `await using` 自動呼叫 `finish()`，提交成功的編輯。Library 操作失敗時復原交易。URL 可從 `api.Storage.getLibrary(kind, scope)` 或文件參照取得，主機會在使用時重新檢查權限。

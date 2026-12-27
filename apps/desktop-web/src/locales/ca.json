@@ -25,6 +25,6 @@
   "permission_http": "Envia sol·licituds de xarxa",
   "permission_model": "Crida models",
   "permission_picker": "Obre selectors de fitxers i contingut multimèdia",
-  "permission_secrets": "Emmagatzema i llegeix secrets del connector",
+  "permission_secrets": "Utilitza les credencials configurades",
   "permission_settings": "Gestiona la configuració del connector"
 }

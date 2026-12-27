@@ -51,12 +51,16 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
     internal FlowSession.Binding WatchLibrary(string url)
     {
         var opened = handles.GetValueOrDefault(url);
-        var file = opened?.File ?? fs.Resolve(owner, url, grantContext);
-        var path = opened?.Remote?.LockPath ?? file.Path;
+        Mount? mounted = null;
+        ContainerFS.Handle? file = null;
+        if (opened is null && mountedFiles.TryGetValue(url, out var known) && known.Policy is not null) mounted = known;
+        if (opened is null && mounted is null) file = fs.Resolve(owner, url, grantContext);
+        var path = opened?.Remote?.LockPath ?? opened?.File.Path ?? mounted?.Path ?? file!.Path;
         return LibraryChanges.Watch(url, path, () =>
         {
             if (opened is not null) Check(opened, ResourceAccess.Read);
-            else fs.Use(owner, file, ResourceAccess.Read, () => true);
+            else if (mounted is not null) mounted.Authorize();
+            else fs.Use(owner, file!, ResourceAccess.Read, () => true);
         });
     }
     private static ResourceAccess Rights(JsonObject args)
@@ -99,9 +103,15 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
 
     internal AssetContent Read(string url)
     {
+        if (SearchCache.IsManagedLibraryUrl(url) || AgentLibraryBridge.IsLocator(url))
+            throw new UnauthorizedAccessException("This managed Library is only available through Library scopes.");
         if (outputs.TryGetValue(url, out var output))
             return new(output.Mime, new FileInfo(output.Path).Length, token => PluginAssetStore.ReadFile(output.Path, token));
         var opened = Resolve(url, ResourceAccess.Read);
+        // Only a policy-managed Library forbids raw byte reads. Ordinary
+        // mounted assets still stream through their revocable reader lease.
+        if (opened.Managed?.Policy is not null)
+            throw new UnauthorizedAccessException("This managed Library is only available through Library scopes.");
         if (opened.Database != null || opened.Upload != null) throw new IOException("File in use.");
         return new("application/octet-stream", new FileInfo(opened.File.Path).Length, ct => ReadChunks(opened, ct));
     }
@@ -127,9 +137,16 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         ct.ThrowIfCancellationRequested();
         var url = args.GetString("url");
         var path = args.GetString("path");
+        if (AgentLibraryBridge.IsLocator(url) || SearchCache.IsManagedLibraryUrl(url) ||
+            method.StartsWith("library.", StringComparison.Ordinal) &&
+            (SearchCache.IsManagedLibraryUrl(args.GetString("asset")) || AgentLibraryBridge.IsLocator(args.GetString("asset"))))
+            throw new UnauthorizedAccessException("This managed Library is only available through Library scopes.");
         if (workspace is { } guest && method.StartsWith("containerFS.", StringComparison.Ordinal) &&
             (url == guest.Url || workspaceFiles.ContainsKey(url)))
             return await WorkspaceAccess(guest, method, args, ct);
+        if (method.StartsWith("containerFS.", StringComparison.Ordinal) &&
+            PluginStorageCall(method, url, args, out var pluginResult))
+            return pluginResult;
         if (method.StartsWith("containerFS.", StringComparison.Ordinal) &&
             (volumes.TryGetValue(url, out var mount) || mountedFiles.TryGetValue(url, out mount)))
             return AccessMount(mount, method, args);
@@ -241,6 +258,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
             var database = new LibraryDb(opened.File.Path, opened.File.Access.HasFlag(ResourceAccess.Write));
             try
             {
+                opened.Managed?.Configure(database);
                 var schema = database.DescribeInvocation(args.GetString("scope"));
                 if (args.GetBoolean("begin"))
                 {
@@ -288,6 +306,8 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         CancellationToken ct, Action<string>? authorize = null)
     {
         var url = args.GetString("url");
+        if (SearchCache.IsManagedLibraryUrl(url) || AgentLibraryBridge.IsLocator(url))
+            throw new UnauthorizedAccessException("This managed Library is only available through Library scopes.");
         if (method == "close")
         {
             if (snapshots.TryGetValue(url, out var closing))
@@ -395,7 +415,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
                     });
                 case "abort": db.Abort(); db.Invocation?.End(); break;
                 default:
-                    if (opened?.Managed is { } managed && method is not ("get" or "scan" or "count") &&
+                    if (opened?.Managed is { } managed && managed.Policy is null && method is not ("get" or "scan" or "count") &&
                         !(method == "put" && managed.Keys.Contains(args.GetString("key"))))
                         throw new UnauthorizedAccessException("Update a declared state key with put.");
                     return LibraryDb.Operation(db, method, args, ct);

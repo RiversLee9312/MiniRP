@@ -1,13 +1,9 @@
-{"format":"minirp.library/1","version":2}
+{"format":"minirp.library/1","version":1}
+{"store":"actions","options":{},"indexes":{}}
+{"key":"grant","value":{"description":"Return the current Asset.","usage":"Return the current Asset URL from the watch fixture for this authorized call.","examples":["const url = await updates.grant();"]}}
+{"key":"listen","value":{"description":"Record the Asset change.","usage":"Receive an AssetChangedEvent from the current-changed subscription and record it in the fixture receipt.","examples":["await updates.listen(event);"]}}
 {"store":"documentation","options":{},"indexes":{}}
-{"key":"root","value":{}}
-{"path":["title"],"value":"Asset watch fixture"}
-{"path":["sections"],"value":{"updates":{"body":"Return the Asset to watch.","grant":"Grant access to the watch fixture."}}}
-{"path":["locales"],"value":{}}
-{"store":"methods","options":{},"indexes":{}}
-{"key":"grant","value":{}}
-{"path":["parameters"],"value":{"type":"object","properties":{},"required":[],"additionalProperties":false}}
-{"path":["returns"],"value":{"type":"string"}}
-{"path":["signature"],"value":"grant(): Promise<string>"}
-{"path":["description"],"value":"Grant access to the watch fixture."}
-{"path":["name"],"value":"grant"}
+{"key":"root","value":{"title":"Asset watch fixture","sections":{"updates":{"body":"Return the Asset to watch.","grant":"Grant access to the watch fixture."}},"locales":{},"description":"Return the Asset to watch and record its changes."}}
+{"store":"hooks","options":{},"indexes":{}}
+{"key":"currentChanged","value":{"description":"The current Asset changed.","usage":"Subscribe to the current-changed Hook or bind it as the listenable current Asset change event.","examples":["const event = await updates.currentChanged.next();"]}}
+{"store":"properties","options":{},"indexes":{}}

@@ -38,14 +38,15 @@ private fun PilotBar(model: ChatViewModel, state: ChatState) {
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(12.dp).heightIn(max = 420.dp)) {
             val info = state.copilot
-            if (info.question != null || info.replying || info.update != null) CopilotChoices(info, { question, index ->
+            if (info.question != null || info.replying || info.update != null) CopilotChoices(info, { question, optionId ->
                 val target = BubbleTarget(state.preset, state.chatId, "")
                 if (model.state.value.canSubmitBubble(target, question.id))
-                    model.roomActions.sendCopilot(state.chatId, question.id, option = index)
+                    model.roomActions.sendCopilot(state.chatId, question.id, optionId = optionId)
                 else false
-            }, Modifier.weight(1f, false))
+            }, Modifier.weight(1f, false), paused = state.roomPaused)
             else CopilotActivity(info, Modifier.weight(1f, false))
-            if (!state.roomPaused || info.question != null) BubbleInput(model, state, "")
+            if (info.question != null && state.roomPaused) BubbleInput(model, state, "", active = false)
+            else if (!state.roomPaused) BubbleInput(model, state, "")
         }
     }
 }

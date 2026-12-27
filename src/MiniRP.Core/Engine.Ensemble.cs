@@ -188,12 +188,21 @@ public sealed partial class Engine
             EmitEnsembleChat(hub, "", "");
     }
 
-    private IEnumerable<AgentSkill> RoomSkills(string role)
+    private IEnumerable<AgentSkill> RoomSkills(string role, AgentSession session)
     {
+        var owner = presetConversation;
+        JsonObject SendWithSubagents(string sender, string recipient, string text)
+        {
+            if (subagents.TrySendToSubagent(session.Db.Path, Workspace.PresetId, sender, recipient, text,
+                    item => Record(item, workerOwner: owner), out var receipt))
+                return new JsonObject { ["accepted"] = receipt.Accepted, ["id"] = receipt.Id, ["to"] = receipt.To,
+                    ["run"] = receipt.Run };
+            return SendRoomAgentMessage(sender, recipient, text);
+        }
         if (role == "preset")
         {
-            var owner = presetConversation;
-            yield return subagents.Communication(Workspace.PresetId, item => Record(item, workerOwner: owner));
+            yield return subagents.SessionCommunication(session.Db.Path, Workspace.PresetId, "PresetAgent",
+                item => Record(item, workerOwner: owner));
         }
         else if (role == "env" && ensemble is { } hub)
         {
@@ -204,9 +213,8 @@ public sealed partial class Engine
             RoomActivity Activity() => Volatile.Read(ref roomActivity) ??
                 throw new InvalidOperationException("The character's room worker is unavailable.");
             yield return hub.CharacterSkill("EnvAgent", "", (chat, message) => PostEnsembleMessage(chat, message),
-                SendRoomAgentMessage, environment: true);
-            if (Workspace.EnvironmentChatIdentity.Length > 0)
-                yield return EnvironmentQuestionSkill();
+                (sender, recipient, text) => SendWithSubagents("EnvAgent", recipient, text), environment: true,
+                askQuestion: (input, token) => AskQuestionAsAgent(role, session, input, token));
         }
         else if (ensemble is null && role is "env" or "chat")
         {
@@ -229,7 +237,11 @@ public sealed partial class Engine
                 EnsembleChatsSkill.MethodSendMessage.BindSync((input, token) =>
                 {
                     token.ThrowIfCancellationRequested();
-                    return MailReceipt.From(SendRoomAgentMessage(sender, input.To, EnsembleConversation.RequireText(input.Text)));
+                    var text = EnsembleConversation.RequireText(input.Text);
+                    if (subagents.TrySendToSubagent(session.Db.Path, workspace.PresetId, sender, input.To, text,
+                            item => Record(item, workerOwner: owner), out var receipt, token))
+                        return receipt;
+                    return MailReceipt.From(SendRoomAgentMessage(sender, input.To, text));
                 })
             };
             if (role == "chat" || workspace.EnvironmentChatIdentity.Length > 0)
@@ -239,7 +251,8 @@ public sealed partial class Engine
                     return PostReceipt.From(SendSingleChatMessage(role, input.Chat, AgentMessageAttachments.PublicText(input.Text)));
                 }));
             yield return EnsembleChatsSkill.Contract.Bind(role, true, [..actions], new(),
-                (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, workspace.RoomGate, Read, token, roomPath: workspace.ChatRoot, audience: ChatAudience.Single));
+                (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, workspace.RoomGate, Read, token, roomPath: workspace.ChatRoot, audience: ChatAudience.Single, workspace: workspace),
+                important: "In a single-chat room this Skill only authorizes the chats Library. Use Storage.getLibrary(\"chats\", scope) to read or watch it. Chat and agent messaging Actions are in Communications; activating EnsembleChats again adds no Actions here.");
         }
     }
 

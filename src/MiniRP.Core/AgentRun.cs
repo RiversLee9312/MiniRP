@@ -72,6 +72,9 @@ internal sealed class AgentRun : ICommunications
         var staged = input is null ? null : new JsonObject { ["message"] = input.DeepClone(), ["delivery"] = delivery };
         db.WriteInternal((Prefix + "session", SessionId), (Active, Id), (Prefix + "runs/" + Id, Record(Id, "running")),
             (Input, staged?.ToJsonString()));
+        // Long-running background tasks share this session database but never
+        // belong to this foreground run's call journal.
+        AgentOutbox.RecoverOrphans(db, Execution.Subject, SessionId);
     }
 
     private void Recover(string run, TerminalStatus outcome)
@@ -195,7 +198,7 @@ internal sealed class AgentRun : ICommunications
     internal static string PreviewResult(string result) => ContextBudget.Text(result) <= 1024
         ? result
         : CompactionPlan.FitText(result, 1024,
-            "\n[Result shortened. Read the full result with api.Communications.outboxStatus inside exec.]\n");
+            "\n[Result shortened. Read the full task with api.Outbox.getTask({id}) inside exec.]\n");
 
 
     internal static void RegisterChild(MemoryDb db, string run) =>
@@ -220,6 +223,12 @@ internal sealed class AgentRun : ICommunications
     internal AgentSkill Communications() => CommunicationsSkill.Bind(this, session.Template.Role, required: true,
         allowsAction: session.HookBus is null ? static name => name is not ("subscribeFlow" or "unsubscribeFlow") : null);
 
+    internal AgentSkill Outbox() => OutboxSkill.Bind(this, session, required: true);
+    internal Task<JsonNode?> OutboxInvoke(string name, JsonObject args, bool controlMode, CancellationToken token) =>
+        OutboxSkill.Invoke(this, session, name, args, controlMode, token);
+    internal SkillTaskTransport OutboxTransport(bool controlMode) => OutboxSkill.Transport(this, session, controlMode);
+    internal OutboxCallContext OutboxContext() => AgentOutbox.Context(session, this);
+
     public Task<InboxSnapshot> InboxStatus(CommunicationEmpty input, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -231,37 +240,6 @@ internal sealed class AgentRun : ICommunications
                 session.HookBus?.FlowSubscriptions(session, session.HookPreset()) ?? []));
         }
     }
-
-    public Task<OutboxCall[]> OutboxStatus(OutboxQuery input, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        lock (gate)
-        {
-            OutboxCall Read(string id)
-            {
-                token.ThrowIfCancellationRequested();
-                var row = JsonValues.ParseObject(db.Get(Calls + id) ?? throw new ArgumentException("Unknown call ID."));
-                return new(row.GetString("id"), row.GetString("run"), row.GetString("batch"),
-                    row.GetString("tool_call_id"), row.GetString("name"), row.GetString("status"),
-                    row["result"]?.GetValue<string>(), row["plain"]?.GetValue<bool>(), row["deferred"]?.GetValue<bool>(),
-                    row["interaction"]?.GetValue<string>(), row["parent_tool_call_id"]?.GetValue<string>(),
-                    row["execution"]?.GetValue<string>());
-            }
-            return Task.FromResult<OutboxCall[]>(string.IsNullOrEmpty(input.Id)
-                ? executing.Keys.Select(Read).ToArray() : [Read(input.Id)]);
-        }
-    }
-
-    public Task<CancelReceipt> CancelCall(CommunicationId input, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        lock (gate)
-        {
-            if (executing.TryGetValue(input.Id, out var cancellation)) _ = cancellation.CancelAsync();
-            return Task.FromResult(new CancelReceipt(cancellation is not null));
-        }
-    }
-
 
     public Task<FlowReceipt> SubscribeFlow(FlowSubscriptionRequest input, CancellationToken token)
     {
@@ -278,5 +256,4 @@ internal sealed class AgentRun : ICommunications
         bus.UnsubscribeFlow(session, input.Id);
         return Task.CompletedTask;
     }
-
 }

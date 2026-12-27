@@ -63,8 +63,18 @@ try
         case ["verify", var path]:
             PrintIdentity(path);
             break;
+        case ["migrate", var archive, var draft] when (draft.Length > 0):
+        {
+            PrintMigration(PluginLegacyMigration.Migrate(archive, draft));
+            break;
+        }
+        case ["migrate", var archive, var draft, var expectedSigner]:
+        {
+            PrintMigration(PluginLegacyMigration.Migrate(archive, draft, expectedSigner));
+            break;
+        }
         default:
-            Console.Error.WriteLine("Usage: skills generate <output.d.ts> | library import <store> <input.json> <output.library> | library export <store> <input.library> | certificate <output.pfx> | pack <source-dir> <certificate.pfx> <output.plugin> | verify <file.plugin>");
+            Console.Error.WriteLine("Usage: skills generate <output.d.ts> | library import <store> <input.json> <output.library> | library export <store> <input.library> | certificate <output.pfx> | pack <source-dir> <certificate.pfx> <output.plugin> | verify <file.plugin> | migrate <legacy.plugin> <draft-dir> [expected-signer]");
             return 2;
     }
     return 0;
@@ -97,4 +107,10 @@ static void PrintIdentity(string path)
     var (package, signer) = PluginArchive.Verify(path);
     Console.WriteLine(package);
     Console.WriteLine(signer);
+}
+
+static void PrintMigration(LegacyDraftMigration result)
+{
+    Console.WriteLine(result.PackageName);
+    Console.WriteLine(result.Signer);
 }

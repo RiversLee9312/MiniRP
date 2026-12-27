@@ -52,6 +52,9 @@ public sealed class PluginPresentationFlowTests
         string preset;
         var names = new[] { "getFile", "stat" };
         var titles = new Dictionary<string, string>();
+        static void AssertPresetPath(JsonNode? item, string phase) =>
+            Assert.IsTrue(item.GetObject("tool_" + phase + "_ui").GetObject("state").GetArray("rows")
+                .Any(row => row.GetString("value") == "preset.library"), phase);
         await using (var engine = new Engine(root))
         using (var scripts = new PluginScripts())
         {
@@ -85,6 +88,19 @@ public sealed class PluginPresentationFlowTests
                 Assert.IsFalse(string.IsNullOrWhiteSpace(end.GetObject("tool_result_ui").GetString("program")));
                 Assert.IsFalse(start.ContainsKey(ToolTrace.Source));
                 Assert.IsFalse(end.ContainsKey(ToolTrace.ResultPlain));
+                if (name == "getFile")
+                {
+                    Assert.AreEqual("""{"path":"preset.library"}""", start.GetString("arguments"));
+                    AssertPresetPath(start, "arguments");
+                }
+                else
+                {
+                    var result = JsonValues.ParseObject(end.GetString("text"));
+                    Assert.HasCount(2, result);
+                    Assert.AreEqual("completed", result.GetString("status"));
+                    Assert.AreEqual("preset.library", result.GetString("path"));
+                    AssertPresetPath(end, "result");
+                }
                 titles.Add(start.GetString("block"), title);
             }
             var model = JsonValues.ParseObject(third.GetString("body"));
@@ -130,6 +146,7 @@ public sealed class PluginPresentationFlowTests
         {
             Assert.AreEqual(titles[block.GetString("id")], block.GetString("tool_title"));
             Assert.IsFalse(string.IsNullOrWhiteSpace(block.GetObject("tool_result_ui").GetString("program")));
+            AssertPresetPath(block, block.GetString("tool") == "getFile" ? "arguments" : "result");
         }
         Assert.HasCount(2, snapshot.GetArray("blocks").Where(item => names.Contains(item.GetString("tool"))));
     }
@@ -168,6 +185,13 @@ public sealed class PluginPresentationFlowTests
         Assert.AreEqual("Exemple", labels?.SkillTitle);
         Assert.IsNull(runtime.ReadToolTraceLabels(origin, preset, tool, "env", "fr"));
         Assert.IsNull(runtime.ReadToolTraceLabels(origin, WorkspaceIds.New(), tool, "chat", "fr"));
+        // Saved PluginAgent traces remain readable for built-in Skills only; they
+        // never gain access to user-installed plugins or a live plugin session.
+        Assert.IsNull(runtime.ReadToolTraceLabels(origin, preset, tool, "plugin", "fr"));
+        var legacyBuiltIn = runtime.LegacyBuiltInToolTrace(preset, "plugin_base_plugin_debug", "plugin", plain: false);
+        Assert.IsNotNull(legacyBuiltIn);
+        Assert.AreEqual("PluginDev", legacyBuiltIn.Value.Origin.GetString("skill"));
+        Assert.IsNotNull(runtime.ReadToolTraceLabels(legacyBuiltIn.Value.Origin, preset, "pluginDebug", "plugin", "en"));
         var forged = (JsonObject)origin.DeepClone();
         forged["signer"] = "another-signer";
         Assert.IsNull(runtime.ReadToolTraceLabels(forged, preset, tool, "chat", "fr"));
@@ -182,6 +206,7 @@ public sealed class PluginPresentationFlowTests
         Assert.IsNull(runtime.ReadToolPresentation(presentation.Reference, WorkspaceIds.New(), tool, ToolPresentation.Arguments, raw, "en"));
         Assert.IsNull(runtime.ReadToolPresentation(presentation.Reference, preset, "other_tool", ToolPresentation.Arguments, raw, "en"));
         Assert.IsNull(runtime.ReadToolPresentation(presentation.Reference, preset, tool, ToolPresentation.Arguments, raw, "en", "env"));
+        Assert.IsNull(runtime.ReadToolPresentation(presentation.Reference, preset, tool, ToolPresentation.Arguments, raw, "fr", "plugin"));
         Assert.IsNull(turn.Presentation(tool, ToolPresentation.Result, "{\"error\":\"raw fallback\"}"));
         var text = turn.Presentation(tool, ToolPresentation.Result, "123", plain: true)!;
         var data = (JsonValue)text.Display.GetObject("state")["data"]!;

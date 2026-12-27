@@ -4,7 +4,7 @@ import { bubbleReply, bubbleScenes, hasUpdates, readCursors } from "./chatBubble
 import { ThinkingAvatar } from "./EnsembleRoom.jsx";
 import { ChatAvatar } from "./ChatAvatar.jsx";
 import { WorkspaceSceneStrip } from "./WorkspaceSceneStrip.jsx";
-import { Icon, IconButton } from "./ui.jsx";
+import { Icon, IconButton, useScrollEdgeFade } from "./ui.jsx";
 import { DetailsButton } from "./ConversationDetails.jsx";
 import { useFloatingButton } from "./useFloatingButton.js";
 import "./chat-bubbles.css";
@@ -52,6 +52,7 @@ function useBubblePosition(open, trigger, panel) {
 
 function RecentMessages({ scene, preset, avatars, t, following, setFollowing, log }) {
   const messages = scene.recent_messages || [];
+  useScrollEdgeFade(log, "vertical");
   useLayoutEffect(() => {
     if (following) log.current.scrollTop = log.current.scrollHeight;
   }, [messages, following, log]);
@@ -63,7 +64,7 @@ function RecentMessages({ scene, preset, avatars, t, following, setFollowing, lo
     observer.observe(box);
     return () => observer.disconnect();
   }, [following, log]);
-  return <div ref={log} className="bubble-messages" role="log" aria-label={scene.name || t("chat")} tabIndex={0}
+  return <div ref={log} className="bubble-messages scroll-fade-y" role="log" aria-label={scene.name || t("chat")} tabIndex={0}
     onScroll={event => {
       const box = event.currentTarget;
       const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 12;

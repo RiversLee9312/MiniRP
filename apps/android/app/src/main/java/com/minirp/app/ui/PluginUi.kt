@@ -6,7 +6,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
@@ -18,14 +17,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import com.minirp.app.R
+import com.minirp.app.BuildConfig
 import com.minirp.app.data.AttachmentStore
 import java.io.File
 import java.util.UUID
@@ -63,7 +65,7 @@ internal fun PluginsScreen(
                     }
                 }
         }
-    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
+    FadingLazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
         if (state.legacyPluginsDisabled) item(key = "legacy-plugins", contentType = "notice") {
             Text(stringResource(R.string.plugin_upgrade_detail), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -78,7 +80,7 @@ internal fun PluginsScreen(
         itemsIndexed(state.installedPlugins, key = { _, plugin -> plugin.id }, contentType = { _, _ -> "plugin" }) { index, plugin ->
             SettingsRow(
                 index = index, count = state.installedPlugins.size,
-                content = { Text(plugin.name) },
+                content = { Text(plugin.displayName()) },
                 supportingContent = { Text(stringResource(plugin.status)) },
                 leadingContent = { Symbol("extension") },
                 trailingContent = { Symbol("chevron_right") },
@@ -96,7 +98,7 @@ internal fun PluginsScreen(
             title = { Text(plugin.name) },
             text = {
                 val permissions = plugin.permissions.map { permission ->
-                    if (permission == "workspace.execute") stringResource(R.string.permission_workspace_execute) else permission
+                    pluginPermissionLabel(permission)
                 }
                 Text(
                     (listOf(plugin.packageName, plugin.signer) +
@@ -159,7 +161,8 @@ internal fun PluginDetailsScreen(
     val enabled = !updating
     val colors = MaterialTheme.colorScheme
     val canRun = plugin.command && plugin.availableIn(state.preset)
-    LazyColumn(
+    val configurable = !plugin.builtIn && !plugin.compatibilityDisabled
+    FadingLazyColumn(
         Modifier.fillMaxSize().testTag("plugin-details:${plugin.id}"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -168,12 +171,15 @@ internal fun PluginDetailsScreen(
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
                 SettingsRow(
                     content = { Text(stringResource(plugin.status)) },
-                    supportingContent = { Text(plugin.packageName.ifBlank { plugin.id }) },
+                    supportingContent = {
+                        if (plugin.compatibilityDisabled) Text(stringResource(R.string.plugin_compatibility_detail))
+                        else if (plugin.builtIn) Text(stringResource(R.string.plugin_base_detail))
+                    },
                     leadingContent = { Symbol("extension", size = 28) },
-                    trailingContent = if (plugin.builtIn) null else {
+                    trailingContent = if (!configurable) null else {
                         { Switch(checked = plugin.enabled, onCheckedChange = null, enabled = enabled) }
                     },
-                    modifier = if (plugin.builtIn) Modifier else Modifier.testTag("plugin-enabled:${plugin.id}")
+                    modifier = if (!configurable) Modifier else Modifier.testTag("plugin-enabled:${plugin.id}")
                         .toggleable(plugin.enabled, enabled = enabled, role = Role.Switch) { next ->
                             update { model.plugins.setEnabled(plugin.id, next) }
                         },
@@ -181,16 +187,16 @@ internal fun PluginDetailsScreen(
                 )
             }
         }
-        if (canRun || !plugin.builtIn) {
+        if (canRun || configurable) {
             item(key = "actions") {
-                val count = (if (canRun) 1 else 0) + (if (plugin.builtIn) 0 else 2)
+                val count = (if (canRun) 1 else 0) + (if (configurable) 2 else 0)
                 Column {
                     if (canRun) {
                         PluginDetailAction(R.string.run_plugin, "play_arrow", enabled, index = 0, count = count) {
                             model.plugins.run(plugin.id)
                         }
                     }
-                    if (!plugin.builtIn) {
+                    if (configurable) {
                         PluginDetailAction(R.string.plugin_scope, "tune", enabled, support = plugin.scope.mode.label,
                             index = count - 2, count = count) {
                             editingScope = true
@@ -204,22 +210,41 @@ internal fun PluginDetailsScreen(
                 }
             }
         }
-        if (!plugin.builtIn) {
+        if (configurable) {
             if (plugin.availableIn(state.preset) && plugin.signer.isNotBlank() &&
-                "secrets" in plugin.permissions && "http" in plugin.permissions) {
+                plugin.allows("secrets") && plugin.allows("http")) {
                 item(key = "credentials") {
                     PluginCredentialEditor(plugin.generation, enabled) { config, done ->
                         update { model.plugins.configureCredential(plugin, config, done) }
                     }
                 }
             }
-            declaredSettingsRows(
-                state.pluginSettings.filter { it.plugin == plugin.id },
-                state,
-                model,
-                onPage,
-                onLink,
+            if (plugin.availableIn(state.preset)) declaredSettingsRows(
+                state.pluginSettings.filter { it.plugin == plugin.id }, state, model, onPage, onLink,
             )
+            if (plugin.permissions.isNotEmpty()) item(key = "permissions") {
+                Column {
+                    PluginDetailsHeading(R.string.plugin_permissions)
+                    plugin.permissions.forEachIndexed { index, permission ->
+                        val allowed = plugin.allows(permission)
+                        SettingsRow(
+                            content = { Text(pluginPermissionLabel(permission)) },
+                            supportingContent = if (permission == "http" && plugin.network.isNotEmpty()) {
+                                { Text(plugin.network.joinToString("\n")) }
+                            } else null,
+                            trailingContent = { Switch(allowed, onCheckedChange = null, enabled = enabled) },
+                            modifier = Modifier.testTag("plugin-permission:$permission")
+                                .toggleable(allowed, enabled = enabled, role = Role.Switch) {
+                                    update { model.plugins.setPermission(plugin.id, permission, it) }
+                                },
+                            index = index, count = plugin.permissions.size,
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "about") { PluginAbout(plugin) }
+        if (!plugin.builtIn) {
             item(key = "uninstall") {
                 OutlinedButton(
                     onClick = { confirmingRemoval = true }, enabled = enabled && !state.archiveBusy,
@@ -254,6 +279,56 @@ internal fun PluginDetailsScreen(
 }
 
 @Composable
+internal fun PluginInfo.displayName(): String = if (builtIn && id == "base") stringResource(R.string.app_name) else name
+
+@Composable
+private fun pluginPermissionLabel(permission: String): String {
+    val label = when (permission) {
+        "db" -> R.string.permission_db
+        "harness.read" -> R.string.permission_harness_read
+        "harness.write" -> R.string.permission_harness_write
+        "http" -> R.string.permission_http
+        "model" -> R.string.permission_model
+        "picker" -> R.string.permission_picker
+        "secrets" -> R.string.permission_secrets
+        "settings" -> R.string.permission_settings
+        "workspace.execute" -> R.string.permission_workspace_execute
+        else -> return permission
+    }
+    return stringResource(label)
+}
+
+@Composable
+private fun PluginDetailsHeading(label: Int) {
+    Text(stringResource(label), Modifier.padding(start = 16.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun PluginAbout(plugin: PluginInfo) {
+    val version = if (plugin.builtIn) BuildConfig.VERSION_NAME else plugin.version
+    val fields = listOf(R.string.plugin_package to plugin.packageName.ifBlank { plugin.id },
+        R.string.plugin_version to version, R.string.plugin_fingerprint to plugin.signer).filter { it.second.isNotBlank() }
+    Column {
+        PluginDetailsHeading(R.string.about)
+        if (plugin.description.isNotBlank())
+            Text(plugin.description, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                style = MaterialTheme.typography.bodyMedium)
+        fields.forEachIndexed { index, (label, value) ->
+            SettingsRow(
+                content = { Text(stringResource(label)) },
+                supportingContent = {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(value, style = MaterialTheme.typography.bodyMedium)
+                    }
+                },
+                index = index, count = fields.size,
+            )
+        }
+    }
+}
+
+@Composable
 private fun PluginDetailAction(
     label: Int, icon: String, enabled: Boolean, modifier: Modifier = Modifier, support: Int? = null,
     index: Int, count: Int,
@@ -279,7 +354,7 @@ private fun PluginScopeSheet(plugin: PluginInfo, model: ChatViewModel, onDismiss
     val scope = rememberCoroutineScope()
     FullSheetFrame(onDismiss) { close ->
         SheetHeading(stringResource(R.string.plugin_scope), null, {}, close)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        FadingLazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item(key = "mode", contentType = "mode") {
                 Column(Modifier.selectableGroup()) {
                     PluginScopeMode.entries.forEachIndexed { index, option ->

@@ -10,6 +10,7 @@ import org.json.JSONObject
 
 internal class AssetCommandHost(context: Context, private val workspace: File) {
     private val libraries = File(context.applicationInfo.nativeLibraryDir)
+    private val maxCommandFileBytes = 128L * 1024 * 1024
     private fun executable(tool: String) = libraries.resolve("libminirp_$tool.so")
     fun available(tool: String): Boolean = executable(tool).isFile
 
@@ -53,15 +54,12 @@ internal class AssetCommandHost(context: Context, private val workspace: File) {
                 check(seconds <= 0 || SystemClock.elapsedRealtime() - started < TimeUnit.SECONDS.toMillis(seconds.toLong())) {
                     "$tool timed out."
                 }
-                check(directory.listFiles().orEmpty().none { it.length() > 128L * 1024 * 1024 }) { "$tool exceeded the Asset size limit." }
+                check(directory.listFiles().orEmpty().none { it.length() > maxCommandFileBytes }) { "$tool exceeded the Asset size limit." }
                 delay(40)
             }
+            check(errors.length() <= maxCommandFileBytes) { "$tool exceeded the Asset size limit." }
             val result = JSONObject().put("exit_code", process.exitValue())
-            val detail = errors.reader().use { reader ->
-                val text = CharArray(2048)
-                val length = reader.read(text)
-                if (length > 0) String(text, 0, length).trim() else ""
-            }
+            val detail = errors.readText()
             if (detail.isNotEmpty()) result.put("stderr", detail)
             return result
         } finally {

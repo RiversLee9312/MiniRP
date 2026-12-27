@@ -28,6 +28,8 @@ internal static partial class RoomLibrary
 
     internal static ChatObservation? ReadChatObservation(string roomRoot, string id)
     {
+        if (ChatsLibrary.Exists(roomRoot))
+            return ChatsLibrary.ReadObservationForRoom(roomRoot, Path.GetFileName(roomRoot), id);
         using var db = new LibraryDb(roomRoot + ".library", false);
         Begin(db);
         return ChatObservationRows(db)[id] is JsonObject row ? DecodeChatObservation(id, row) : null;
@@ -35,6 +37,9 @@ internal static partial class RoomLibrary
 
     internal static string RegisterChatObservation(string roomRoot, RoomChatScope scope)
     {
+        if (ChatsLibrary.Exists(roomRoot))
+            return ChatsLibrary.RegisterObservation(roomRoot, Path.GetFileName(roomRoot), scope, new object()) ??
+                throw new UnauthorizedAccessException("This chat observation is unavailable.");
         using var db = new LibraryDb(roomRoot + ".library", true);
         Begin(db, true);
         var observations = ChatObservationRows(db);

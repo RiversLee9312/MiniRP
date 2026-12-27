@@ -26,6 +26,12 @@ dotnet run --project src/MiniRP.Core -p:LibrarySourceTool=true --artifacts-path 
 
 `verify` 比对生成文件、重新编译的文件和逆向导出再编译的文件。逆向导出要求新的目标路径。原始数据库经过重建时物理布局可能改变，编译器按存储区名称和主键排序导出，保留版本、索引、键和值。此格式面向静态开发资源，不用于迁移运行中的用户数据库或备份自增序列。
 
+## Skill 契约 v3 文档 Library
+
+`skillContractVersion: 3` 的 Skill 文档 Library 只能包含 `documentation`、`actions`、`hooks`、`properties` 四个仓库，记录键分别是 `root`、Action 名称、Hook 字段名（不带 `event:` 前缀）和属性名。`documentation/root` 保存非空的用法说明；其余记录保存 `description`、可选 `usage` 和字符串数组 `examples`。发布器从 TypeScript 编译结果写入 `name`、`signature`、`parameters`、`returns`、`data`、`url`、`kind` 等契约字段，拒绝缺项、多项、改名或与契约不符的文档；旧的 `methods` 布局不提供兼容视图。
+
+打包器始终写入 `skillContractVersion: 3`，草稿声明其他版本会直接失败。普通运行时和包读取同样只接受版本 3；签名旧包在解析旧 guide 或执行 JavaScript 之前被停用并保留身份，只有原签名者可以发布新版替换，其他预设不受影响。显式把旧签名包转换为草稿由独立迁移入口处理，不进入普通运行时。
+
 ```jsonl
 {"format":"minirp.library/1","version":1}
 {"store":"manifest","options":{},"indexes":{}}

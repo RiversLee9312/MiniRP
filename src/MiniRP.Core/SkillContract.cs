@@ -161,9 +161,10 @@ internal sealed class SkillHook<T>(SkillValue<T> codec, FlowSession.Binding bind
         while (!reader.Completed && await signal.Reader.WaitToReadAsync(cancellation))
         {
             signal.Reader.TryRead(out _);
-            while (reader.Read(out var item))
+            while (reader.Read(out var item, out var gap))
             {
                 cancellation.ThrowIfCancellationRequested();
+                if (gap is not null) throw FlowTopic.Reader.FlowGapException(gap);
                 yield return codec.Read(item!.Value);
             }
         }

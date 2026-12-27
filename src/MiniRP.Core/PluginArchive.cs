@@ -50,9 +50,20 @@ public static class PluginArchive
         JsonObject manifest;
         using (var input = File.OpenRead(manifestPath)) manifest = PluginPackage.ReadManifest(input, input.Length);
         manifest = PluginManifestEncoding.Decode(manifest, legacyDraft: true);
+        if (manifest.ContainsKey("skillContractVersion") &&
+            manifest.GetInt32("skillContractVersion") != PluginPackage.SkillContractVersion)
+            throw new InvalidDataException("A draft must use Skill contract version 3.");
         var compiled = await PluginCompiler.Compile(inputs, manifest, port, ct);
+        var docs = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        // v3 keeps author prose but takes every contract field from the compiler.
+        foreach (var reference in SkillDocumentation.ReferencesV3(manifest, includeDescriptions: true))
+        {
+            if (!inputs.TryGetValue(reference.Path, out var docsFile))
+                throw new InvalidDataException("Missing Skill documentation: " + reference.Path);
+            docs.Add(reference.Path, SkillDocumentation.CompileV3(
+                await File.ReadAllBytesAsync(docsFile, ct), reference));
+        }
         manifest["skillContractVersion"] = PluginPackage.SkillContractVersion;
-        var references = SkillDocumentation.References(manifest).ToDictionary(entry => entry.Path, entry => entry.Methods, StringComparer.Ordinal);
         foreach (var (_, service) in manifest.GetObject("actions").GetObject("services"))
             foreach (var (_, method) in service.GetObject("methods").Concat(service.GetObject("hooks")))
                 method!.AsObject().Remove("description");
@@ -71,11 +82,10 @@ public static class PluginArchive
                         using var output = archive.CreateEntry(name, CompressionLevel.Optimal).Open();
                         await output.WriteAsync(published, ct);
                     }
-                    else if (references.TryGetValue(name, out var methods))
+                    else if (docs.TryGetValue(name, out var documentation))
                     {
-                        var bytes = LibraryDb.WithReference(await File.ReadAllBytesAsync(file, ct), methods);
                         using var output = archive.CreateEntry(name, CompressionLevel.Optimal).Open();
-                        await output.WriteAsync(bytes, ct);
+                        await output.WriteAsync(documentation, ct);
                     }
                     else if (compiled[name] is { } script)
                     {
@@ -92,6 +102,8 @@ public static class PluginArchive
             using (var archive = ZipFile.Open(temp, ZipArchiveMode.Update))
             using (var output = archive.CreateEntry(PluginSignature.EntryName).Open()) output.Write(signature);
             var signer = verify(temp);
+            PluginLegacyMigration.RequireOriginalSigner(source, manifest.GetString("id"),
+                manifest.GetString("packageName"), signer);
             ct.ThrowIfCancellationRequested();
             File.Move(temp, destination, overwrite: false);
             return signer;

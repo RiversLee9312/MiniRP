@@ -4,7 +4,7 @@ import ts from "typescript"
 const groups = {
     development: ["Manage the active plugin development project."],
     subagents: ["Manage workers for the active editor."],
-    research: ["Use the current search and fetch context."],
+    search: ["Use the current search and fetch context."],
     assetView: ["Present an authorized resource to an Agent."],
     image: ["Inspect images and render previews."],
     viewer: ["Inspect video and decode media samples."],
@@ -48,6 +48,36 @@ function collectTypes(node, references) {
     ts.forEachChild(node, child => collectTypes(child, references))
 }
 
+function emptyObjectSchema() {
+    return { type: "object", properties: {}, required: [], additionalProperties: false }
+}
+function taskControllerSchema(type) {
+    if (!type || !ts.isTypeReferenceNode(type)) throw new Error("Missing task controller type")
+    const declaration = api(type.typeName.getText(sdk))
+    if (!declaration) throw new Error("Unsupported task controller type " + type.getText(sdk))
+    const controller = {
+        cancel: {
+            parameters: emptyObjectSchema(),
+            returns: { type: "object", properties: { requested: { type: "boolean" } },
+                required: ["requested"], additionalProperties: false }
+        }
+    }
+    for (const member of declaration.members ?? []) {
+        if (!ts.isMethodSignature(member)) continue
+        const name = member.name.text
+        if (name === "cancel") continue
+        if (member.parameters.length !== 1 || !ts.isTypeReferenceNode(member.type) ||
+            member.type.typeName.getText(sdk) !== "Promise")
+            throw new Error("Unsupported task controller member " + name)
+        const result = member.type.typeArguments?.[0]
+        controller[name] = {
+            parameters: wireType(member.parameters[0].type),
+            returns: result ? wireType(result) : { type: "null" }
+        }
+    }
+    return controller
+}
+
 // Only the closed object payloads of invocation-scoped host methods cross this
 // bridge. AssetBody is a reader capability obtained from the isolate's WeakMap.
 function wireType(type) {
@@ -71,7 +101,25 @@ function wireType(type) {
         if (choices.every(item => Object.keys(item).length === 1 && item.type)) return { type: choices.map(item => item.type) }
     }
     if (ts.isTypeReferenceNode(type)) {
-        if (type.typeName.getText(sdk) === "AssetBody") return { type: "string" }
+        const reference = type.typeName.getText(sdk)
+        if (reference === "AssetBody") return { type: "string" }
+        if (reference === "Task" || reference === "ValueTask") {
+            const valueTask = reference === "ValueTask"
+            if (!type.typeArguments?.length || valueTask && type.typeArguments.length !== 2)
+                throw new Error("Missing task type arguments")
+            const schema = { type: "object", format: "action-task", version: 1 }
+            if (valueTask) {
+                schema.valueTask = true
+                schema.state = wireType(type.typeArguments[1])
+            }
+            schema.controller = taskControllerSchema(type.typeArguments[0])
+            return schema
+        }
+        if (reference === "StateFlow" || reference === "SharedFlow") {
+            if (!type.typeArguments?.[0]) throw new Error("Missing Flow item type")
+            return { type: "object", format: "action-flow",
+                flow: reference === "StateFlow" ? "state" : "shared", item: wireType(type.typeArguments[0]) }
+        }
         if (type.typeName.getText(sdk) === "Readonly") return wireType(type.typeArguments[0])
         const declaration = api(type.typeName.getText(sdk))
         if (declaration) return wireType(declaration)
@@ -110,10 +158,14 @@ function addMember(method, entry, context) {
         const streaming = ["AsyncIterable", "globalThis.AsyncIterable", "StateFlow", "SharedFlow"].includes(returnType)
         const kind = streaming ? "stream" : returnType === "Promise" ? "promise" : "sync"
         const flow = returnType === "StateFlow" ? "state" : returnType === "SharedFlow" ? "shared" : undefined
-        if (entry.signature && (entry.kind !== kind || entry.flow !== flow))
+        const resultType = returnType === "Promise" && ts.isTypeReferenceNode(method.type.typeArguments?.[0])
+            ? method.type.typeArguments[0].typeName?.getText(sdk) : undefined
+        const resultFlow = resultType === "StateFlow" ? "state" : resultType === "SharedFlow" ? "shared" : undefined
+        if (entry.signature && (entry.kind !== kind || entry.flow !== flow || entry.resultFlow !== resultFlow))
             throw new Error("Inconsistent overload return shape for " + context)
         entry.kind = kind
         if (flow) entry.flow = flow
+        if (resultFlow) entry.resultFlow = resultFlow
         const output = returnType === "Promise" || streaming ? method.type.typeArguments?.[0] ?? method.type : method.type
         overloads.push({
             args: method.parameters.map(parameter => ({
@@ -220,7 +272,6 @@ catalog.assets.methods.watch.source = "registered"
 catalog.Library.methods.watch.kind = "stream"
 catalog.Library.methods.watch.source = "registered"
 catalog.harness.methods.watchCommand.source = "registered"
-catalog.workspace.methods.watchShell.source = "registered"
 if (Object.keys(groups).length !== Object.keys(catalog).length) throw new Error("Stale host Skill declaration")
 // Lifecycle Hooks retain their signed addresses. The same declarations
 // drive subscription validation, delivery and the generated reference Library.

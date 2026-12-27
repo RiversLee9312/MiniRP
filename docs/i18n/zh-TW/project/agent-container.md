@@ -6,9 +6,9 @@
 [简体中文](../../../project/agent-container.md) · **繁體中文** · [English](../../en/project/agent-container.md) · [日本語](../../ja/project/agent-container.md) · [한국어](../../ko/project/agent-container.md) · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Windows、Linux、macOS 使用原生無介面 QEMU，Android 使用單一 APK 的 PRoot。四端共用 ARM64 Alpine 3.25 使用者空間及 LayerFS 檔案級版本儲存。各工作區持久保存獨立目錄，桌面透過 VirtIO 9p 映射，Android 由 PRoot 存取。 ChatAgent、PresetAgent 和 PluginAgent 可啟用 `Workspace`。PresetAgent 和所屬 PluginAgent 共用預設工作目錄與獲授權的 Asset。宣告 `workspace.execute` 的外掛可透過 `api.Storage.getContainer("workspace")` 取得目前 Linux 工作容器的 ContainerURL。宿主 FFmpeg 和 cURL 不需要啟動虛擬機器，通常更快，FFmpeg 也可能使用硬體加速。
+Windows、Linux、macOS 使用原生無介面 QEMU，Android 使用單一 APK 的 PRoot。四端共用 ARM64 Alpine 3.25 使用者空間及 LayerFS 檔案級版本儲存。各工作區持久保存獨立目錄，桌面透過 VirtIO 9p 映射，Android 由 PRoot 存取。 ChatAgent、PresetAgent 可啟用 `Workspace`。PresetAgent 使用預設共用的工作目錄和獲授權的 Asset。宣告 `workspace.execute` 的外掛可透過 `api.Storage.getContainer("workspace")` 取得目前 Linux 工作容器的 ContainerURL。宿主 FFmpeg 和 cURL 不需要啟動虛擬機器，通常更快，FFmpeg 也可能使用硬體加速。
 
-`Workspace.shell(input)` 在本次執行內等待結果。用 `Workspace.startShell(input)` 啟動背景工作並取得 `id`。透過 `watchShell({id})` 讀取狀態，或用 `waitShell({id})` 等待終態。Agent 可用 `Communications.subscribeFlow({flow})` 將工作 Flow 訂閱到工作階段的 Inbox。退出讀取會釋放讀取器。取消工作須用 `cancelShell({id})`。輸出 AssetURL 受資源授權約束。
+`Workspace.shell(input)` 在本次執行等待結果，stdout 和 stderr 合併並完整交付到 guest 輸出上限；超限會明確失敗。`Workspace.startShell(input)` 傳回 `ValueTask<ShellController,ShellOutput>`。Shell 工作由發起工作階段的 Outbox 託管，建立它的 `exec` 結束不會取消該工作。用 `task.watch()` 取得 `SharedFlow<ShellOutput>`，用 `task.readHistory({cursor?,limit?})` 讀取歷史（省略參數讀取預設歷史），用 `task.controller.cancel()` 請求取消；以 `const outbox = await api.Skills.open("Outbox")` 開啟後，可用 `outbox.listTasks()` 和 `outbox.getTask({id})` 取得同一工作引用。終態繼續提供建立時確定、寫入完整輸出的固有 AssetURL，受資源授權限制；輸出值不會按大小改為 Asset。舊的 `waitShell`、`watchShell` 和 `cancelShell` 已移除，`startShell` 不再公開 `StateFlow`。
 
 `shell`、`Curl`、`FFmpeg` 和 `FFprobe` 的 `seconds` 參數用於設定可選的執行期限，留空時執行到完成或取消。
 - 映像檔內含 Alpine 的 `apk`、BusyBox、Bash、curl、Node.js、npm、Python 3、pip、Git、jq、ripgrep（`rg`）、`sqlite3`、`pdftotext`、`unzip`、`zstd` 和 GNU diffutils。桌面 QEMU 使用相同的使用者態網路，Android PRoot 使用宿主網路，並共用工具參數。
@@ -68,7 +68,7 @@ await api.FFmpeg.run({args, readAssets, writeAssets})
 await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url.href], readAssets: [url]})
 ```
 
-宿主提供 FFmpeg 執行環境時，ChatAgent、EnvAgent、PresetAgent、SearchAgent、BrowserAgent、PluginAgent 和外掛建立的 TemporaryAgent 均可啟用這兩個技能。TemporaryAgent 可透過標準輸出在本會話內生成臨時 Asset。
+宿主提供 FFmpeg 執行環境時，ChatAgent、EnvAgent、PresetAgent 和 TemporaryAgent 均可啟用這兩個技能。TemporaryAgent 可透過標準輸出在本會話內生成臨時 Asset。
 
 `image2` 輸入透過 `minirp:frame-%d` 按 `readAssets` 的宣告順序讀取圖片，從 0 開始計數。匯出單張 JPEG 時，將 `image2` 輸出指向一個已宣告的可寫 Asset。`lavfi` 可直接生成測試畫面和測試音。
 

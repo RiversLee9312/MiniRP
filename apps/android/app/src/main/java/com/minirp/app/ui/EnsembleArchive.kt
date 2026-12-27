@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ListItem
@@ -42,7 +41,7 @@ internal fun ArchivedChatPicker(
         if (chats.isEmpty()) {
             ArchiveStatus(result, R.string.ensemble_no_archived_chats) { attempt++ }
         } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll) {
+            FadingLazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll) {
                 items(chats, key = { it.id }, contentType = { "archived_chat" }) { chat ->
                     ListItem(
                         content = { Text(chat.name.ifBlank { stringResource(R.string.new_chat) }, maxLines = 2, overflow = TextOverflow.Ellipsis) },

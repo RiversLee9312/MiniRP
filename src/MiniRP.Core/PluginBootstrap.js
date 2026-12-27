@@ -7,6 +7,15 @@
     const asyncMethod = Object.getPrototypeOf(async function () {});
     const asyncGeneratorMethod = Object.getPrototypeOf(async function* () {});
     const wire = createBinaryCodec();
+    const makeTaskClient = createTaskClient;
+    const WeakReferences = WeakMap;
+    const remember = Function.call.bind(WeakMap.prototype.set);
+    const recall = Function.call.bind(WeakMap.prototype.get);
+    const keys = Object.keys;
+    const entries = Object.entries;
+    const hasOwn = Object.hasOwn;
+    const create = Object.create;
+    const makeRecord = () => create(null);
     const Stream = ReadableStream;
     const slice = Function.call.bind(Bytes.prototype.slice);
     const reader = Function.call.bind(Stream.prototype.getReader);
@@ -34,6 +43,12 @@
             pending.set(id, { resolve, reject });
             flowRequests.push({ id, source, mode, reader });
         }), wire.decode);
+        const outputInlineChars = 16 * 1024;
+        const maxChunkChars = 16 * 1024;
+        let pendingInput = null;
+        let inputKind;
+        let pendingOutput;
+        let outputOffset = 0;
         const hostServices = new Map();
         const serviceClients = new Map();
         const hostFailures = new WeakMap();
@@ -50,6 +65,41 @@
             pending.set(id, { resolve, reject });
             requests.push({ id, method, args });
         });
+        const tickets = makeRecord();
+        const returnedTasks = new WeakReferences();
+        const tasks = makeTaskClient((operation, args) => call("skillTasks." + operation, args), wire, flows,
+            (task, id) => {
+                const ticket = tickets[id];
+                if (!ticket) throw new Error("Missing host-issued task reference.");
+                remember(returnedTasks, task, ticket);
+            });
+
+        function locateTaskResults(value, schema) {
+            if (!schema) return value;
+            if (schema.format === "action-task") {
+                const locator = recall(returnedTasks, value);
+                if (!locator) throw new TypeError("Only a host-issued task from this invocation can be returned.");
+                return locator;
+            }
+            if (!value || typeof value !== "object") return value;
+            if (Array.isArray(value)) {
+                if (!schema.items) return value;
+                const items = [];
+                for (let i = 0; i < value.length; i++) items[i] = locateTaskResults(value[i], schema.items);
+                return items;
+            }
+            if (schema.oneOf) {
+                const variants = schema.oneOf.filter(variant => variant.required.every(key => hasOwn(value, key) &&
+                    (!hasOwn(variant.properties[key], "const") || variant.properties[key].const === value[key])));
+                if (variants.length !== 1) throw new TypeError("Expected exactly one declared result variant.");
+                return locateTaskResults(value, variants[0]);
+            }
+            if (!schema.properties) return value;
+            const fields = makeRecord();
+            for (const key of keys(value))
+                fields[key] = locateTaskResults(value[key], schema.properties[key]);
+            return fields;
+        }
         const bind = (group, names) => freeze(Object.fromEntries(names.map(name =>
             [name, (args = {}) => call(group + "." + name, args)])));
         const storage = createStorageApi(call);
@@ -85,8 +135,8 @@
             if (error?.name === "SuppressedError" && error.error === error.suppressed) error = error.error;
             state = { done: true, error: String(error?.message ?? error), diagnostic: hostFailures.get(error) };
         }
-        return freeze({
-            start(payload) {
+        function start(payload) {
+                if (pendingInput !== null) throw new Error("Plugin input is incomplete.");
                 const info = parse(payload);
                 const groups = freeze({
                     skills: createSkillClient(
@@ -115,8 +165,6 @@
                             return call("workspace.shell", args[0]);
                         },
                         startShell: input => call("workspace.startShell", input),
-                        waitShell: input => call("workspace.waitShell", input),
-                        cancelShell: input => call("workspace.cancelShell", input),
                     }),
                     containerFS: storage.containerFS,
                     Library: freeze({
@@ -160,10 +208,14 @@
                             if (!info.services[url.href]?.read) throw new Error("Action unavailable.");
                             if (serviceClients.has(url.href)) return serviceClients.get(url.href);
                             const service = info.services[url.href];
-                            const client = createSkillStub(service.methods, method => ({ enumerable: true,
-                                value: service.streams?.includes(method) ? input => streams.open({url, method}, input)
-                                    : wire.wrap(input => call("actions.call", { url, method, input }))
-                            }), service.hooks, flows.field);
+                            const client = createSkillStub(service.methods, method => {
+                                if (service.streams?.includes(method))
+                                    return {enumerable: true, value: input => streams.open({url, method}, input)};
+                                const action = wire.wrap(input => call("actions.call", {url, method, input}));
+                                const schema = service.taskResults?.[method];
+                                return {enumerable: true, value: schema
+                                    ? async input => tasks.hydrate(await action(input), schema) : action};
+                            }, service.hooks, flows.field);
                             serviceClients.set(url.href, client);
                             return client;
                         },
@@ -221,7 +273,8 @@
                         throw new Error("Execution unavailable.");
                     }
                 });
-                for (const [name, {name: symbol, methods, service, hooks = {}, registered = []}] of Object.entries(info.hostSkills)) {
+                for (const [name, {name: symbol, methods, service, hooks = {}, registered = [],
+                    resultFlows = {}, taskResults = {}}] of Object.entries(info.hostSkills)) {
                     // Object-argument RPC methods bind directly from the authorized catalog.
                     // Only streams, codecs and local helpers need a custom implementation.
                     const implementation = native[name] ?? groups[name] ?? bind(name, methods);
@@ -229,7 +282,19 @@
                         if (registered.includes(method)) return {value: flows.registeredAction(service, method), enumerable: true};
                         if (!Object.hasOwn(implementation, method) || (typeof implementation[method] !== "function" && name !== "Harness"))
                             throw new Error("Missing host Skill method: " + name + "." + method);
-                        return Object.getOwnPropertyDescriptor(implementation, method);
+                        const descriptor = Object.getOwnPropertyDescriptor(implementation, method);
+                        if (resultFlows[method] && descriptor && typeof descriptor.value === "function") {
+                            const action = descriptor.value;
+                            return { value: async (...args) => flows.result(await action(...args), resultFlows[method]),
+                                enumerable: descriptor.enumerable ?? true };
+                        }
+                        if (taskResults[method] && typeof descriptor?.value === "function") {
+                            const action = descriptor.value;
+                            const schema = taskResults[method];
+                            return {value: async (...args) => tasks.hydrate(wire.decode(await action(...args)), schema),
+                                enumerable: descriptor.enumerable ?? true};
+                        }
+                        return descriptor;
                     }, hooks, flows.field);
                     surface[symbol] = exported;
                     if (service) hostServices.set(service, surface[symbol]);
@@ -264,11 +329,13 @@
                         if (Object.getPrototypeOf(method) !== asyncMethod)
                             throw new TypeError("An Action must be an async method.");
                         return Promise.resolve(method.call(service, wire.decode(info.event.arguments), api))
-                            .then(result => wire.encode(result ?? null));
+                            .then(result => wire.encode(locateTaskResults(result ?? null, info.taskReturn)));
                     }
                     const handler = globalThis.handlers?.[info.handler];
                     if (typeof handler !== "function") throw new Error("Missing plugin handler: " + info.handler);
-                    return handler(freeze(info.event), api);
+                     const result = handler(freeze(info.event), api);
+                     return info.taskReturn ? Promise.resolve(result).then(value =>
+                         wire.encode(locateTaskResults(value ?? null, info.taskReturn))) : result;
                 }).then(result => {
                     if (actionOutput) { state = {ready: true}; return; }
                     storage.assertIdle();
@@ -282,72 +349,121 @@
                     else throw new TypeError("An asset handler must return Uint8Array or ReadableStream.");
                     state = { ready: true };
                 }).catch(fail);
-            },
-            reply(payload, chunk) {
-                const reply = parse(payload);
-                const { id = reply.flow, result, error, diagnostic } = reply;
-                const responder = pending.get(id);
-                if (!responder) throw new Error("Unknown plugin API request");
-                pending.delete(id);
-                if (error) {
-                    const failure = new Error(error);
-                    if (diagnostic) hostFailures.set(failure, diagnostic);
-                    responder.reject(failure);
-                } else responder.resolve(reply.flow ? reply : chunk ?? result);
-            },
-            pull() {
-                state = {};
-                Promise.resolve().then(async () => {
-                    if (actionOutput) {
-                        const item = await actionOutput.next();
-                        if (item.done) {
-                            actionOutput = undefined;
-                            storage.assertIdle();
-                            streams.assertIdle();
-                            if (item.value !== undefined)
-                                throw new TypeError("Yield a terminal item instead of returning a streaming Action result.");
-                            state = {done: true};
-                        } else state = {item: true, result: await wire.encode(item.value)};
-                        return;
-                    }
-                    while ((!remainder || remainder.byteLength === 0) && output) {
-                        const part = await output.read();
-                        if (part.done) { output = undefined; break; }
-                        if (!(part.value instanceof Bytes)) throw new TypeError("Asset chunks must be Uint8Array.");
-                        remainder = part.value;
-                    }
-                    if (!remainder?.byteLength) { state = { done: true }; return; }
-                    bytes = slice(remainder, 0, chunkSize);
-                    remainder = remainder.subarray(bytes.byteLength);
-                    state = { ready: true, binary: true };
-                }).catch(fail);
-            },
-            finish(abort) {
-                closed = true;
-                try {
-                    if (abort) {
-                        cancellation.abort(abortReason);
-                        if (output) void output.cancel(abortReason).catch(() => {});
-                        if (actionOutput) void actionOutput.return().catch(() => {});
-                    }
-                } finally {
-                    for (const responder of pending.values())
-                        responder.reject(abort ? abortReason : new Error("Plugin call is closed."));
-                    pending.clear();
-                    requests.length = 0;
-                    flowRequests.length = 0;
-                    output = remainder = bytes = actionOutput = undefined;
-                }
-            },
-            takeBytes() {
-                const chunk = bytes;
-                bytes = undefined;
-                return chunk;
-            },
-            poll() {
-                return stringify({ ...state, requests: requests.splice(0), flows: flowRequests.splice(0) });
+        }
+        function reply(payload, chunk) {
+            if (pendingInput !== null) throw new Error("Plugin input is incomplete.");
+            const message = parse(payload);
+            const { id = message.flow, result, error, diagnostic } = message;
+            const responder = pending.get(id);
+            if (!responder) throw new Error("Unknown plugin API request");
+            pending.delete(id);
+            if (error) {
+                const failure = new Error(error);
+                if (diagnostic) hostFailures.set(failure, diagnostic);
+                responder.reject(failure);
+            } else {
+                if (message.taskTickets)
+                    for (const [task, ticket] of entries(message.taskTickets)) tickets[task] = ticket;
+                responder.resolve(message.flow ? message : chunk ?? result);
             }
-        });
+        }
+        function pull() {
+            state = {};
+            Promise.resolve().then(async () => {
+                if (actionOutput) {
+                    const item = await actionOutput.next();
+                    if (item.done) {
+                        actionOutput = undefined;
+                        storage.assertIdle();
+                        streams.assertIdle();
+                        if (item.value !== undefined)
+                            throw new TypeError("Yield a terminal item instead of returning a streaming Action result.");
+                        state = {done: true};
+                    } else state = {item: true, result: await wire.encode(item.value)};
+                    return;
+                }
+                while ((!remainder || remainder.byteLength === 0) && output) {
+                    const part = await output.read();
+                    if (part.done) { output = undefined; break; }
+                    if (!(part.value instanceof Bytes)) throw new TypeError("Asset chunks must be Uint8Array.");
+                    remainder = part.value;
+                }
+                if (!remainder?.byteLength) { state = { done: true }; return; }
+                bytes = slice(remainder, 0, chunkSize);
+                remainder = remainder.subarray(bytes.byteLength);
+                state = { ready: true, binary: true };
+            }).catch(fail);
+        }
+        function finish(abort) {
+            closed = true;
+            try {
+                if (abort) {
+                    cancellation.abort(abortReason);
+                    if (output) void output.cancel(abortReason).catch(() => {});
+                    if (actionOutput) void actionOutput.return().catch(() => {});
+                }
+            } finally {
+                for (const responder of pending.values())
+                    responder.reject(abort ? abortReason : new Error("Plugin call is closed."));
+                pending.clear();
+                requests.length = 0;
+                flowRequests.length = 0;
+                pendingInput = null;
+                inputKind = undefined;
+                pendingOutput = undefined;
+                outputOffset = 0;
+                output = remainder = bytes = actionOutput = undefined;
+            }
+        }
+        function takeBytes() {
+            const chunk = bytes;
+            bytes = undefined;
+            return chunk;
+        }
+        function poll() {
+            if (pendingOutput !== undefined) throw new Error("Previous plugin output has not been read.");
+            const text = stringify({ ...state, requests: requests.splice(0), flows: flowRequests.splice(0) });
+            if (text.length <= outputInlineChars) return text;
+            pendingOutput = text;
+            outputOffset = 0;
+            return stringify({ __minirpStream: true });
+        }
+        function beginInput(kind) {
+            if (kind !== "start" && kind !== "reply") throw new TypeError("Invalid plugin input kind.");
+            if (pendingInput !== null) throw new Error("Plugin input is already in progress.");
+            inputKind = kind;
+            pendingInput = [];
+        }
+        function chunkInput(chunk) {
+            if (pendingInput === null || typeof chunk !== "string" || chunk.length > 65536)
+                throw new TypeError("Invalid plugin input chunk.");
+            pendingInput.push(chunk);
+        }
+        function endInput(kind, bytes) {
+            if (pendingInput === null || inputKind !== kind) throw new Error("Plugin input is not active.");
+            const payload = pendingInput.join("");
+            pendingInput = null;
+            inputKind = undefined;
+            if (kind === "start") start(payload);
+            else if (kind === "reply") reply(payload, bytes);
+            else throw new TypeError("Invalid plugin input kind.");
+        }
+        function takeOutputChunk(maxChars) {
+            if (pendingOutput === undefined) throw new Error("No plugin output is pending.");
+            if (!Number.isSafeInteger(maxChars) || maxChars < 1 || maxChars > maxChunkChars)
+                throw new TypeError("Invalid plugin output chunk size.");
+            let end = Math.min(outputOffset + maxChars, pendingOutput.length);
+            if (end < pendingOutput.length) {
+                const unit = pendingOutput.charCodeAt(end - 1);
+                if (unit >= 0xD800 && unit <= 0xDBFF) end--;
+            }
+            if (end <= outputOffset) throw new Error("Invalid plugin output boundary.");
+            const chunk = pendingOutput.slice(outputOffset, end);
+            outputOffset = end;
+            if (outputOffset >= pendingOutput.length) { pendingOutput = undefined; outputOffset = 0; }
+            return (pendingOutput === undefined ? "1" : "0") + chunk;
+        }
+        return freeze({ start, reply, pull, finish, takeBytes, poll, beginInput, chunkInput, endInput, takeOutputChunk });
     }
 
     const runs = new Map();
@@ -363,6 +479,19 @@
             runs.set(id, current);
             current.start(payload);
         },
+        beginInput(id, kind) {
+            if (kind === "start") {
+                if (runs.has(id) || runs.size >= 32) throw new Error("Too many active calls for this plugin.");
+                const current = invocation();
+                runs.set(id, current);
+                current.beginInput(kind);
+                return;
+            }
+            run(id).beginInput(kind);
+        },
+        chunkInput(id, text) { run(id).chunkInput(text); },
+        endInput(id, kind, bytes) { run(id).endInput(kind, bytes); },
+        takeOutputChunk(id, maxChars) { return run(id).takeOutputChunk(maxChars); },
         reply(id, payload, bytes) { run(id).reply(payload, bytes); },
         pull(id) { run(id).pull(); },
         takeBytes(id) { return run(id).takeBytes(); },

@@ -126,7 +126,7 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 ```
 
 - `stateFlow(field)` 有 `current()`，首次迭代读取已有状态，后续合并相等的值。慢消费者只看到最新状态。
-- `sharedFlow(field)` 从第一次请求下一项开始接收新值，保留重复值，不回放当前状态。每个迭代器独立缓冲 64 个值，溢出时丢弃最早的值。
+- `sharedFlow(field)` 从第一次请求下一项开始接收新值，保留重复值，不回放当前状态。每个迭代器独立缓冲 64 个值，保留原顺序和前缀；缓冲区已满后若又有新值，迭代完缓冲的前缀后会抛出 `FlowGapError`（`code: "flow_gap"`、`needsResync: true`、`skipped` 为被跳过的数量）并关闭该迭代器，不把缺口当作业务值 yield。`stateFlow` 仍只合并最新状态。
 - 用 `break` 或迭代器的 `return()` 结束消费。插件调用或单次 `exec` 结束时，宿主释放所有剩余读取。不要依赖热流自行结束。
 
 `current()` 查看最新状态，首次发射前返回 `undefined`。用 `next()` 等待新值、用 `api.Hooks.stateFlow(field)` 取得现有状态和合并后的更新，或用 `api.Hooks.sharedFlow(field)` 收集包含重复值的新事件。跨回合接收时，把受信 Flow 交给 `api.Communications.subscribeFlow({flow})`，保留 `id`，用 `unsubscribeFlow({id})` 取消。宿主会恢复同一会话的订阅，并在通知到达后请求唤醒。暂停和权限仍照常生效。
@@ -137,6 +137,8 @@ const flow = api.Hooks.sharedFlow(reports.ready)
 const {id} = await api.Communications.subscribeFlow({flow})
 return id
 ```
+
+Room 或 Preset Library 的 `Library.watch` Shared 订阅遇到观察历史超出保留窗口、epoch 重置或历史不连续时，Inbox 会收到仅含定位信息的缺口通知：`kind: "gap"`、`needsResync: true`，`reason` 为 `"retention"`、`"epoch"` 或 `"discontinuity"`，不带业务负载，`flows` Library 中也没有该缺口的假值。宿主发出通知后会把该订阅的游标推进到当前修订；调用方重新读取当前 Library，再消费后续事件。Hook journal 的全局 `seq` 在不同来源之间跳号是正常现象，不会仅凭数字不连续误报缺口。
 
 ## 区分参数和返回值的变体
 
@@ -154,7 +156,7 @@ interface Inspector {
 
 ## 静态订阅
 
-在接收方的 `actions.subscriptions` 中将字段 URL 映射到本包声明的 Action。服务名和字段 URL 可从文档 Library 的 `methods` 仓库获取，字段的键为 `event:ready`。示例中的 `receive(input: {line: string}): Promise<void>` 属于接收方的 `archive` 服务，需要自己的 Skill、授权和文档。基础类型和数组用 `{value: T}` 作为 Action 参数。
+在接收方的 `actions.subscriptions` 中将字段 URL 映射到本包声明的 Action。字段 URL 和契约从文档 Library 的 `hooks/<字段名>` 读取，本例为 `hooks/ready`。示例中的 `receive(input: {line: string}): Promise<void>` 属于接收方的 `archive` 服务，需要自己的 Skill、授权和文档。基础类型和数组用 `{value: T}` 作为 Action 参数。
 
 ```json
 [{
@@ -163,22 +165,22 @@ interface Inspector {
 }]
 ```
 
-运行时分别管理各插件的投递队列、超时和异常。队列满时跳过本次静态投递。订阅不会给发布方增加 RPC 权限，也不会授予任何额外的 Asset 权限。
+运行时分别管理各插件的投递队列、超时和异常。发布静态 Hook 通知前会先为所有待投递的监听预留队列位置；任一队列已满时，发布在产生效果前失败，调用方可以据此重试，不会再出现通知已被接受却跳过某个静态订阅的情况。订阅不会给发布方增加 RPC 权限，也不会授予任何额外的 Asset 权限。
 
 宿主生命周期事件也通过 `actions.subscriptions` 映射到本包返回 `Promise<void>` 的 Action。例如将 `minirp://hooks/minirp.app/chat-loaded` 对应到 `observe(input: {name: string})`。宿主根据当前预设作用域和权限选择可访问的字段，再按监听方法的参数投递。原 `hooks` 清单绑定继续供本地回调使用。一个事件同时存在两种绑定时，采用类型化的订阅。
 
 ## 按需读文档
 
-文档 Library 需要在 `documentation` 仓库的 `root` 记录中提供非空的文字说明，例如 `{"body":"刷新后通过 ready 事件通知订阅者。"}`。把用法、限制和示例放在这个库中。发布时宿主把 TypeScript 接口、JSDoc 和 Hook 引用写到签名副本的 `methods` 仓库，保留作者写的其他仓库。请将 `methods` 留给编译器。RPC 按方法名读取，Hook 按 `event:ready` 这样的键读取。
+文档 Library 使用四个仓库：`documentation/root` 提供非空用法说明，例如 `{"description":"保存并上报更新。","instructions":"调用前先读成员记录。"}`；`actions/<方法名>`、`hooks/<字段名>`（不带 `event:` 前缀）和 `properties/<属性名>` 分别保存 Action、Hook 和本地只读属性的说明与契约。作者补充 `description`、可选 `usage` 和字符串数组 `examples`；发布时打包器从编译后的 TypeScript 服务写入契约字段，并拒绝缺失、多余、改名或不一致的记录。v3 不读取旧的 `methods` 仓库。
 
 ```ts
 await using doc = await api.Library.read(skill.documentation)
-return await doc.get("methods", "report")
+return await doc.get("actions", "report")
 ```
 
 在 Agent 的 `exec` 中，`await api.Skills.list()` 列出当前可见的技能，`await api.Skills.listActive()` 只列出本次请求已激活的技能。用 `name` 作为精确标识，`active` 表示当前状态。Agent 调用 `api.Skills.open(name)` 前检查 `callable`，只有提供 RPC 服务的已激活技能才可打开。插件按自身授权发现服务，不需要激活。
 
-需要启用技能时，把 `Skills.list()` 返回的 URL 传给模型工具 `activateSkill`，例如 `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/Library"}]}`。结果包含标识、显示名、说明、文档 Library 的 AssetURL（`documentation`）及可选的提醒。下一次 `exec` 可以通过 `await api.Skills.inspect(url)` 再次获取引用。用 `await using doc = await api.Library.read(info.documentation)` 管理文档读取作用域，在 `documentation` 仓库读取 `root`，在 `methods` 仓库按方法名查询。
+需要启用技能时，把 `Skills.list()` 返回的 URL 传给模型工具 `activateSkill`，例如 `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/Library"}]}`。结果包含标识、显示名、说明、文档 Library 的 AssetURL（`documentation`）及可选的提醒。下一次 `exec` 可以通过 `await api.Skills.inspect(url)` 再次获取引用。用 `await using doc = await api.Library.read(info.documentation)` 管理文档读取作用域：在 `documentation` 仓库读取 `root`，在 `actions`、`hooks` 和 `properties` 仓库按名称查询，读取结果只包含当前激活且获授权的成员。
 
 参见[内置 Skill 索引](host-skills.md)、[文件与 Library](library.md)、[构建和验签](packaging.md)。
 

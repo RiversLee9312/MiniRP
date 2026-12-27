@@ -139,7 +139,7 @@ public sealed class AgentCapabilityTests
                 var file = Path.Combine(path, "source", "manifest.json");
                 AtomicFile.Write(file, input);
                 var assets = new AgentAssets(runtime, db, Path.Combine(root, "attachments"),
-                    () => new() { ["preset"] = preset, ["agent"] = "plugin" });
+                    () => new() { ["preset"] = preset, ["agent"] = "preset" });
                 using var draft = assets.BindProject(path, id, preset, "Fixture");
                 var container = await draft.Execute("getContainer", new(), default);
                 var list = await draft.Execute("entries", new() { ["container"] = container }, default);
@@ -178,9 +178,9 @@ public sealed class AgentCapabilityTests
             var workers = SessionFiles.PluginDirectory(root, preset);
             var directory = Path.Combine(root, "attachments");
             using var legacy = new MemoryDb(Path.Combine(workers, WorkspaceIds.New(), "session.sqlite"));
-            var old = new AgentAssets(runtime, legacy, directory, () => new() { ["preset"] = preset, ["agent"] = "plugin" });
+            var old = new AgentAssets(runtime, legacy, directory, () => new() { ["preset"] = preset, ["agent"] = "preset" });
             var environment = new JsonObject { ["preset"] = preset };
-            var oldTools = new AgentSkill.Turn(runtime.Skills("plugin", environment, assets: old, manageAssets: true), ["asset_storage"]);
+            var oldTools = new AgentSkill.Turn(runtime.Skills("preset", environment, assets: old, manageAssets: true), ["asset_storage"]);
             var created = await oldTools.Files("Assets").FileAssets!.Files.CreateFile(new() { ["name"] = "existing.txt", ["text"] = "Existing" },
                 CancellationToken.None);
             var url = created.GetString("url");
@@ -188,7 +188,7 @@ public sealed class AgentCapabilityTests
             using var primary = new MemoryDb(SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(root, preset)));
             using var shared = MemoryDb.OpenScratch(primary.Path);
             var parent = new AgentAssets(runtime, primary, directory, () => new() { ["preset"] = preset, ["agent"] = "preset" });
-            var worker = new AgentAssets(runtime, shared, directory, () => new() { ["preset"] = preset, ["agent"] = "plugin" });
+            var worker = new AgentAssets(runtime, shared, directory, () => new() { ["preset"] = preset, ["agent"] = "preset" });
             using var unrelated = new MemoryDb(":memory:");
             var other = new AgentAssets(runtime, unrelated, directory, () => new() { ["preset"] = WorkspaceIds.New() });
 
@@ -197,7 +197,7 @@ public sealed class AgentCapabilityTests
             Assert.AreEqual(8L, worker.Open(url, new()).Length);
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => other.Open(url, new()));
 
-            var currentTools = new AgentSkill.Turn(runtime.Skills("plugin", environment, assets: worker, manageAssets: true), ["Assets"]);
+            var currentTools = new AgentSkill.Turn(runtime.Skills("preset", environment, assets: worker, manageAssets: true), ["Assets"]);
             currentTools.Files("Assets").FileAssets!.Files.Remove(url);
             AgentAssets.ImportPluginGrants(primary, workers);
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => parent.Open(url, new()));
@@ -221,7 +221,7 @@ public sealed class AgentCapabilityTests
             var directory = Path.Combine(root, "attachments");
             var parent = new AgentAssets(runtime, db, directory, () => new() { ["preset"] = preset, ["agent"] = "preset" },
                 protectDraftAssets: true);
-            var worker = new AgentAssets(runtime, connection, directory, () => new() { ["preset"] = preset, ["agent"] = "plugin" });
+            var worker = new AgentAssets(runtime, connection, directory, () => new() { ["preset"] = preset, ["agent"] = "preset" });
             var parentTools = new AgentSkill.Turn(runtime.Skills("preset", new() { ["preset"] = preset },
                 assets: parent, manageAssets: true), ["Assets"]);
             var created = await parentTools.Files("Assets").FileAssets!.Files.CreateFile(new() { ["name"] = "fixture.txt", ["text"] = "original" }, default);
@@ -230,7 +230,7 @@ public sealed class AgentCapabilityTests
             var path = Path.Combine(root, "draft");
             using var draft = worker.BindProject(path, project, preset, "Fixture");
             Assert.ThrowsExactly<IOException>(() => parent.BindProject(path, project, preset, "Fixture"));
-            var draftTools = new AgentSkill.Turn(runtime.Skills("plugin", new() { ["preset"] = preset },
+            var draftTools = new AgentSkill.Turn(runtime.Skills("preset", new() { ["preset"] = preset },
                 assets: worker, manageAssets: true), ["PluginDev", "Assets"]);
             Assert.IsNull(parentTools.OwnerOf("getContainer"));
             Assert.IsNull(draftTools.OwnerOf("plugin_file_add"));
@@ -385,7 +385,7 @@ public sealed class AgentCapabilityTests
             Assert.IsFalse(temporary.Offers("text_edit"));
             Assert.IsFalse(temporary.Files("Assets").OwnFiles);
             Assert.IsFalse(temporary.Offers("delete_asset"));
-            foreach (var role in new[] { "chat", "env", "preset", "search", "fetch", "temporary", "plugin" })
+            foreach (var role in new[] { "chat", "env", "preset", "search", "fetch", "temporary" })
             {
                 var enabled = Turn(role != "temporary", "Assets", role);
                 Assert.IsNotNull(enabled.Files("Assets").FileAssets);

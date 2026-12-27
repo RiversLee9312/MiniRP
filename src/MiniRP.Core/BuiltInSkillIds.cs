@@ -19,7 +19,7 @@ internal static class BuiltInSkillIds
         "room-decisions" => "RoomDecisions",
         "base-plugin-development" or "plugin-development" or "subagent" or "subagents" => "Subagents",
         "base-plugin-project" or "plugin-project" or "project_assets" or "plugin-dev" => PluginDev,
-        "search-full" or "search" or "web-research" or "research" or "direct-research" => "SearchFull",
+        "Search" or "SearchFull" or "search-full" or "search" or "web-research" or "research" or "direct-research" => "Search",
         "library" or "base-plugin-docs" or "base-preset-docs" or "preset-docs" or "plugin-docs" => AgentLibrary.Name,
         "world-state" => "WorldState",
         "preset-editing" => "PresetEditing",
@@ -36,9 +36,9 @@ internal static class BuiltInSkillIds
         return id switch
         {
             "room_progress" => "roomProgress",
-            "real_search" => "realSearch",
-            "real_fetch" => "realFetch",
-            "open_url" => "openUrl",
+            "real_search" or "realSearch" => "search",
+            "real_fetch" or "realFetch" => "openUrl",
+            "open_url" or "openUrl" => "openUrl",
             "view_image" => "viewImage",
             "view_video_frame" => "viewVideoFrame",
             "view_video" => "viewVideo",

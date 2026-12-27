@@ -33,17 +33,17 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 
 ## Read method signatures
 
-Look up a method's purpose and complete signature by name in `methods`. SDK types used in signatures are in the `types` field of the `root` record in the same Library's `documentation` store. For example, `types.NativeCommand` lists the fields available to FFmpeg commands.
+Look up an Action's purpose and complete signature in `actions/<actionName>`; local readonly properties live under `properties/<propertyName>`. SDK types used in signatures are in the `types` field of the `root` record in the same Library's `documentation` store. For example, `types.NativeCommand` lists the fields available to FFmpeg commands.
 
 ```ts
 const info = (await api.Skills.list()).find(s => s.url.href === "minirp://skills/minirp.api/FFprobe")
 if (info) {
     await using doc = await api.Library.read(info.documentation)
-    return await doc.get("methods", "run")
+    return await doc.get("actions", "run")
 }
 ```
 
-The built-in `Hooks` Skill exposes host lifecycle events through read-only fields such as `onChatLoaded`. Use `api.Skills.inspect("Hooks")` for the available fields, or read entries such as `event:onChatLoaded` from the documentation Library’s `methods` store. The record’s `url` matches the reflected `hooks.onChatLoaded.url` as a HookURL object `{type:"hook",href:...}`. Use it as the `source` of an `actions.subscriptions` entry targeting an Action in your package’s Skill that returns `Promise<void>`.
+The built-in `Hooks` Skill exposes host lifecycle events through read-only fields such as `onChatLoaded`. Use `api.Skills.inspect("Hooks")` for the available fields, or read `hooks/onChatLoaded` from the documentation Library. The record?s `url` matches the reflected `hooks.onChatLoaded.url` as a HookURL object `{type:"hook",href:...}`, and `event` names the host event such as `chat.loaded`. Use it as the `source` of an `actions.subscriptions` entry targeting an Action in your package?s Skill that returns `Promise<void>`.
 
 When upgrading an older package, the packager can convert supported legacy top-level `hooks` declarations. A retained binding connects a registered host lifecycle event to a callback in the same package. If a standard subscription and a local callback use the same event, the host delivers to the standard subscription.
 
@@ -51,7 +51,7 @@ Agents can look up the index using the `api` topic of `api.Storage.getLibrary("m
 
 ```js
 await using db = await api.Library.read({type:"asset", href:"minirp://assets/minirp.api/ffprobe"})
-return await db.get("methods", "run")
+return await db.get("actions", "run")
 ```
 
 FFmpeg and cURL run on the host without a Linux workspace. FFmpeg can use hardware acceleration when the device and format support it. Declare allowed origins in the manifest to access the network.

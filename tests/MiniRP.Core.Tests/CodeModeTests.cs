@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using MiniRP.Desktop;
 
 namespace MiniRP.Core.Tests;
@@ -6,6 +8,67 @@ namespace MiniRP.Core.Tests;
 [TestClass]
 public sealed class CodeModeTests
 {
+    [TestMethod]
+    [DataRow("\n")]
+    [DataRow("\r\n")]
+    public async Task ChatAgentCanCopyAttachmentDocumentationAndWholeLineSearchFromItsFirstRequest(string newline)
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-copy-resources-");
+        try
+        {
+            using var scripts = new PluginScripts();
+            await using var engine = new Engine(root.FullName);
+            ExtensionTestFixtures.Configure(engine);
+            engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
+            await ExtensionTestFixtures.Until(engine, "loaded", scripts);
+            var id = WorkspaceIds.New();
+            var attachments = root.CreateSubdirectory("attachments");
+            const string hit = "证据 | TERM | 批次已核对";
+            File.WriteAllText(Path.Combine(attachments.FullName, id), string.Join(newline, "Previous line", hit, "Following line"));
+            engine.Dispatch(new()
+            {
+                ["op"] = "message", ["text"] = "Find the line with the marker.",
+                ["attachments"] = new JsonArray(new JsonObject { ["id"] = id, ["name"] = "fixture.md", ["mime"] = "text/markdown" })
+            });
+
+            var request = await ExtensionTestFixtures.NextModel(engine, scripts);
+            var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
+            var user = messages.Last(item => item.GetString("role") == "user").GetString("content");
+            var asset = Regex.Match(user, @"\{[^{}\n]*minirp://assets/minirp\.attachments/[^{}\n]*\}").Value;
+            Assert.AreEqual(MessageAttachments.AssetPrefix + id, AssetUrlValue.Read(JsonNode.Parse(asset)));
+            var prompt = string.Join("\n", messages.Where(item => item.GetString("role") == "system").Select(item => item.GetString("content")));
+            var ripgrep = prompt.Split('\n').Single(line => line.StartsWith("- Ripgrep:", StringComparison.Ordinal));
+            var doc = Regex.Match(ripgrep, @"\{[^{}\n]*minirp://assets/minirp\.skills/[^{}\n]*\}").Value;
+            Assert.AreEqual("minirp://assets/minirp.skills/" + AgentSkill.ReferenceId("Ripgrep"), AssetUrlValue.Read(JsonNode.Parse(doc)));
+            var search = Regex.Match(prompt, @"api\.Ripgrep\.search\(\{asset:url,regex:true,[^}]+\}\)").Value;
+            Assert.IsNotEmpty(search);
+            ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = $$"""
+                const url = {{asset}};
+                const documentation = {{doc}};
+                const literal = await api.Ripgrep.search({asset:url,pattern:"TERM",before:1,after:1});
+                const fullLine = await {{search}};
+                const guide = await api.Ripgrep.search({asset:documentation,pattern:"Ripgrep",stores:["documentation"],limit:1});
+                return {literal:literal.matches[0], fullLine:fullLine.matches[0], documented:guide.total > 0};
+                """ });
+            request = await ExtensionTestFixtures.NextModel(engine, scripts);
+            var reply = JsonValues.ParseObject(request.GetString("body")).GetArray("messages")
+                .Last(item => item.GetString("role") == "tool").GetString("content");
+            var result = JsonValues.ParseObject(reply);
+            Assert.IsTrue(result.GetBoolean("documented"), reply);
+            var literal = result.GetObject("literal");
+            Assert.AreEqual("TERM", literal.GetString("match"));
+            Assert.AreEqual("Previous line", literal.GetArray("before")[0]!.GetValue<string>().TrimEnd('\r'));
+            Assert.AreEqual("Following line", literal.GetArray("after")[0]!.GetValue<string>());
+            var fullLine = result.GetObject("fullLine");
+            Assert.AreEqual(hit, fullLine.GetString("match"));
+            Assert.AreEqual(2, fullLine.GetInt32("line"));
+            Assert.AreEqual(1, fullLine.GetInt32("column"));
+            ExtensionTestFixtures.Reply(engine, request, "Found the line.");
+            await ExtensionTestFixtures.Until(engine, "completed", scripts);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     [TestMethod]
     public async Task ActiveSkillDirectoryAndAllAccessPathsShareTheRegisteredClient()
     {
@@ -291,11 +354,12 @@ public sealed class CodeModeTests
             if (requests++ == 0)
             {
                 delta = Tool("exec", new() { ["code"] = """
-                    const outbox = await api.Communications.outboxStatus({});
-                    const id = outbox.find(call => call.name === "exec").id;
+                    const tasks = await api.Outbox.listTasks();
+                    const self = tasks.find(task => task.kind === "exec" && task.status === "running");
+                    if (!self) throw new Error("missing running exec task");
                     return await Promise.all([
                       (await api.Skills.open('Fixture')).waitForever({}),
-                      api.Communications.cancelCall({id})
+                      self.controller.cancel()
                     ]);
                     """ });
             }
@@ -428,11 +492,16 @@ public sealed class CodeModeTests
         Assert.IsFalse(prompt.Contains("```js", StringComparison.Ordinal));
         var code = turn.CodeSkills().GetObject(CodeMode.Skill).GetString("description");
         foreach (var term in new[] { "Use the session memory Library proactively", "api.Storage.getLibrary(\"memory\")",
-                     "search the notes store", "Update existing notes", "api.Ripgrep.search", "api.Ripgrep.replace", "exactly one", "SQLite", "polling" })
+                     "search the notes store", "Update existing notes", "api.Ripgrep.search", "api.Ripgrep.replace",
+                     "Choose one source (string, blob, asset or path)", "SQLite", "polling",
+                     "For a read-only deliverable or a request to leave records unchanged, skip memory writes and leave source records unchanged." })
             StringAssert.Contains(code, term);
         var storage = turn.CodeSkills().GetObject(AgentLibrary.Name).GetString("description");
         foreach (var term in new[] { "AssetURL", "await using", "api.Library.read", "api.Library.transform", "finish()", "rolls back the transaction" })
             StringAssert.Contains(storage, term);
+        StringAssert.Contains(storage, "api.Storage.getLibrary(\"knowledge\") (entries: title and body)");
+        StringAssert.Contains(storage, "api.Storage.getLibrary(\"history\") (this session's messages: content)");
+        StringAssert.Contains(storage, "Use api.Storage.listLibraries() for unfamiliar Libraries or scopes.");
         Assert.IsFalse(turn.CodeSkills().ContainsKey("library"));
         var contract = turn.InspectSkill(librarySkill.SkillUrl);
         CollectionAssert.AreEquivalent(new[] { "read", "transform", "watch" }, contract.GetObject("actions").Select(item => item.Key).ToArray());
@@ -454,10 +523,10 @@ public sealed class CodeModeTests
         Assert.IsFalse(turn.ModelDefinitions().ToJsonString().Contains("api.Library.openDB", StringComparison.Ordinal));
         var reference = turn.CodeSkills().GetObject(AgentLibrary.Name).GetObject("documentation").GetString("href");
         using var library = LibraryDb.ReadImage(await LibraryDb.ReadBytes(turn.LibraryReference(reference)!, MessageAttachments.MaxAssetBytes, default));
-        library.BeginSkillReference();
+        library.BeginSkillReferenceV3();
         foreach (var method in new[] { "read", "transform", "watch" })
-            Assert.IsFalse(string.IsNullOrWhiteSpace(library.Get("methods", method).GetString("usage")));
-        Assert.IsNull(library.Get("methods", "embed"), "Documentation must match the current authorized Stub.");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(library.Get("actions", method).GetString("usage")));
+        Assert.IsNull(library.Get("actions", "embed"), "Documentation must match the current authorized Stub.");
         library.Commit();
         foreach (var id in new[] { "CodeMode", "Skills" })
         {
@@ -468,7 +537,7 @@ public sealed class CodeModeTests
             StringAssert.Contains(prompt, item.GetString("description"));
             var bytes = await LibraryDb.ReadBytes(turn.LibraryReference(url)!, MessageAttachments.MaxAssetBytes, default);
             using var db = LibraryDb.ReadImage(bytes);
-            db.BeginSkillReference();
+            db.BeginSkillReferenceV3();
             var instructions = db.Get("documentation", "root").GetString("instructions");
             Assert.IsFalse(string.IsNullOrWhiteSpace(instructions));
             if (id == CodeMode.Skill)
@@ -667,6 +736,24 @@ public sealed class CodeModeTests
         }
         var body = Body();
         CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" }, Names(body));
+        JsonObject ExecParameters(JsonObject requestBody)
+        {
+            var tools = requestBody.GetArray("tools");
+            if (protocol == "gemini") tools = tools.Single().GetArray("functionDeclarations");
+            var exec = tools.OfType<JsonObject>().Single(tool =>
+                tool.GetString("name", tool.GetObject("function").GetString("name")) == CodeMode.Name);
+            return protocol switch
+            {
+                "responses" or "gemini" => exec.GetObject("parameters"),
+                "anthropic" => exec.GetObject("input_schema"),
+                _ => exec.GetObject("function").GetObject("parameters")
+            };
+        }
+        var timeout = ExecParameters(body).GetObject("properties").GetObject("timeoutSeconds");
+        Assert.AreEqual("number", timeout.GetString("type"));
+        Assert.AreEqual(CodeMode.MinTimeoutSeconds, timeout["minimum"]!.GetValue<double>());
+        Assert.AreEqual(CodeMode.MaxTimeoutSeconds, timeout["maximum"]!.GetValue<double>());
+        Assert.IsFalse(timeout.ContainsKey("exclusiveMinimum"));
         Assert.IsFalse(JsonValues.Serialize(body).Contains("hiddenTool", StringComparison.Ordinal));
         CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" }, Names(Body("optional")));
     }
@@ -683,6 +770,7 @@ public sealed class CodeModeTests
         var workloads = 0;
         var lifecycle = new List<(string Action, string Isolate, string Run, string Context, long Epoch, bool Marked, bool Reuse)>();
         var eligibility = new List<bool>();
+        var stagedResults = new Dictionary<string, MemoryStream>(StringComparer.Ordinal);
         HostPort? port = null;
         port = new(item =>
         {
@@ -696,12 +784,30 @@ public sealed class CodeModeTests
             if (kind == "plugin_script")
             {
                 var action = item.GetString("action");
-                lifecycle.Add((action, item.GetString("isolate"), item.GetString("run"),
-                    item.GetString("run_vm_context"), item["run_vm_epoch"]?.GetValue<long>() ?? 0,
-                    item.GetBoolean("run_vm"), action == "start" && JsonValues.ParseObject(item.GetString("payload")).GetBoolean("reuse")));
-                var result = scripts.Step(item, timeout.Token);
-                if (result.GetBoolean("done")) eligibility.Add(result.GetBoolean("hot_eligible"));
-                port!.Reply(new() { ["id"] = item.GetString("id"), ["result"] = result });
+                ScriptProtocolFixtures.InlinePayload(port!, item);
+                if (action != "chunk")
+                    lifecycle.Add((action, item.GetString("isolate"), item.GetString("run"),
+                        item.GetString("run_vm_context"), item["run_vm_epoch"]?.GetValue<long>() ?? 0,
+                        item.GetBoolean("run_vm"), action == "start" && JsonValues.ParseObject(item.GetString("payload")).GetBoolean("reuse")));
+                var isolate = item.GetString("isolate");
+                var result = scripts.Step(item, timeout.Token, port.TakeBinary, (id, bytes) =>
+                {
+                    if (action == "chunk")
+                    {
+                        if (!stagedResults.TryGetValue(isolate, out var buffer))
+                            stagedResults[isolate] = buffer = new MemoryStream();
+                        buffer.Write(bytes, 0, bytes.Length);
+                    }
+                    port.WriteBinary(id, bytes);
+                });
+                if (action == "chunk" && result.GetBoolean("chunkDone"))
+                {
+                    var completed = JsonValues.ParseObject(Encoding.UTF8.GetString(stagedResults[isolate].ToArray()));
+                    stagedResults[isolate].SetLength(0);
+                    if (completed.GetBoolean("done")) eligibility.Add(completed.GetBoolean("hot_eligible"));
+                }
+                else if (action != "chunk" && result.GetBoolean("done")) eligibility.Add(result.GetBoolean("hot_eligible"));
+                port.Reply(new() { ["id"] = item.GetString("id"), ["result"] = result });
                 return;
             }
             if (kind != "http_request") return;
@@ -746,7 +852,7 @@ public sealed class CodeModeTests
                         const info = await api.Skills.inspect("Alpha");
                         const guide = await api.Skills.inspect("CodeMode");
                         await using db = await api.Library.read(info.documentation);
-                        const method = await db.get("methods", "same");
+                        const method = await db.get("actions", "same");
                         const a = (await api.Skills.open('Alpha')).same({input: "a"});
                         const b = (await api.Skills.open('Beta')).same({input: "b"});
                         const values = await Promise.all([a, b]);

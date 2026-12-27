@@ -130,7 +130,7 @@ class EnsemblePresenceFlowTest {
             override fun getContentResolver(): ContentResolver = resolver
         }
         directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json").writeText("""
-            {"name":"Presence fixture","chat_mode":"ensemble","agentic_search":false,
+            {"name":"Presence fixture","chat_mode":"ensemble","search_enabled":false,
              "appearance":{"character_avatars":{"cedar":{"id":"$avatar","mime":"image/png"}}},
              "ensemble":{
              "agents":[{"id":"ada","name":"Ada"},{"id":"bryn","name":"Bryn"},{"id":"cedar","name":"Cedar"},{"id":"dara","name":"Dara"},

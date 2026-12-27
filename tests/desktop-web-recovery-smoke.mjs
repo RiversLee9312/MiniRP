@@ -230,7 +230,13 @@ try {
   await page.getByText("Finished fixture response.").waitFor();
 
   await send("Show a card");
-  const frame = page.locator("iframe.open-ui").last();
+  const card = page.locator(".open-ui-card").last();
+  await card.waitFor();
+  // OpenUI mounts its iframe lazily through IntersectionObserver, so the
+  // fixture must bring the new card into view instead of waiting offscreen.
+  await card.scrollIntoViewIfNeeded();
+  const frame = card.locator("iframe.open-ui");
+  await frame.waitFor();
   try { await frame.contentFrame().getByText("Card fixture", { exact: true }).waitFor(); }
   catch (error) {
     throw new Error(JSON.stringify({
@@ -247,8 +253,24 @@ try {
   assert(await page.locator(".reply-code").getByRole("button", { name: "Copy", exact: true }).isVisible());
 
   const search = page.getByRole("searchbox", { name: "Search chats" });
+  const searchResponsePromise = page.waitForResponse(response => {
+    if (response.request().method() !== "POST" || !response.url().endsWith("/api/command")) return false;
+    const command = response.request().postDataJSON();
+    return command?.op === "search_chats" && command?.query === "Finished after reload";
+  });
   await search.fill("Finished after reload");
-  await page.locator(".room-list").getByRole("button", { name: "Wait across reload", exact: true }).waitFor();
+  const searchResponse = await searchResponsePromise;
+  assert.ok(searchResponse.ok());
+  const searchResult = await searchResponse.json();
+  assert.equal(searchResult.kind, "chat_search");
+  assert.equal(searchResult.items.length, 1);
+  assert.equal(searchResult.items[0].untitled_branch, false);
+  assert.equal(searchResult.items[0].ensemble, false);
+  const currentSearchRow = page.locator("nav.room-list .room-row[data-current=true]");
+  await currentSearchRow.waitFor();
+  assert.equal(await page.locator("nav.room-list .room-row").count(), 1);
+  assert.equal(await currentSearchRow.locator(".room-select").getAttribute("aria-current"), "page");
+  assert.ok((await currentSearchRow.locator(".choice-label").textContent()).length > 0);
   const archive = await page.request.post("/api/export", { data: { type: "preset", preset: first } });
   assert(archive.ok());
   const unchanged = await page.request.post("/api/import/preset", { multipart: {

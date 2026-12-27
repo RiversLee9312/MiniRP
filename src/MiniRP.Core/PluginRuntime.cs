@@ -30,6 +30,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     {
         internal CancellationToken Admission { get; init; }
         internal bool StreamAction { get; init; }
+        internal JsonObject? TaskReturn { get; init; }
         internal bool SkillTool => SkillSource is not null;
         internal HarnessExecution Execution { get; } = HarnessExecution.Plugin(Package);
         internal HarnessExecution Caller { get; } = Upstream ?? HarnessExecution.Host();
@@ -73,7 +74,28 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         isolates.Retire(former, installed, assets.Revoke);
     }
 
-    public JsonArray List(string? locale = null) => new(catalog.Current.Select(package => (JsonNode?)Descriptor(package, locale)).ToArray());
+    public JsonArray List(string? locale = null)
+    {
+        lock (PackageGate)
+        {
+            var items = new JsonArray(catalog.Current.Select(package => (JsonNode?)Descriptor(package, locale)).ToArray());
+            foreach (var (path, identity) in catalog.BlockedArchives)
+            {
+                // Use the installed archive filename for removal, never an untrusted manifest path.
+                var id = Path.GetFileNameWithoutExtension(path);
+                if (!PluginPackage.SafeIdentifier(id) || id is "base" or "licenses" ||
+                    catalog.Current.Any(package => package.Id == id)) continue;
+                var name = identity.Name.Trim();
+                items.AddNode(new JsonObject
+                {
+                    ["id"] = id, ["name"] = name.Length is > 0 and <= 120 ? name : identity.PackageName,
+                    ["packageName"] = identity.PackageName, ["signer"] = identity.Signer, ["version"] = identity.Version,
+                    ["presetId"] = identity.PresetId, ["enabled"] = false, ["compatibilityDisabled"] = true
+                });
+            }
+            return items;
+        }
+    }
 
     internal Dictionary<string, long> RoomLoadingLimits(string preset, IEnumerable<string> participants)
     {
@@ -97,6 +119,8 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         ["builtIn"] = package.BuiltIn, ["enabled"] = package.Enabled, ["generation"] = package.Generation,
         ["scope"] = Scope(package).Describe(),
         ["permissions"] = package.Manifest.GetArray("permissions").DeepClone(),
+        ["deniedPermissions"] = new JsonArray(package.DeniedPermissions
+            .Where(package.DeclaresPermission).Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()),
         ["network"] = new JsonArray(package.Manifest.GetArray("network").Select(value =>
             (JsonNode?)MiniRP.Protocol.WebUrl.Parse(JsonValues.GetText(value))?.ToJson()).ToArray()),
         ["attachments"] = package.LocalizedManifest(locale).GetArray("attachments").DeepClone(),

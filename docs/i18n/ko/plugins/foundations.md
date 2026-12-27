@@ -113,7 +113,7 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 ```
 
 - `stateFlow(field)`에는 `current()`가 있습니다. 첫 반복에서 기존 상태를 읽고, 이후 같은 값은 합칩니다. 느린 소비자에게는 최신 상태만 전달됩니다.
-- `sharedFlow(field)`는 처음으로 다음 항목을 요청할 때부터 새 값을 받습니다. 중복은 유지하며 현재 상태를 다시 보내지 않습니다. 반복자마다 64개 값을 별도로 버퍼링하고, 버퍼가 가득 차면 가장 오래된 값을 버립니다.
+- `sharedFlow(field)`는 처음으로 다음 항목을 요청할 때부터 새 값을 받습니다. 중복은 유지하며 현재 상태를 다시 보내지 않습니다. 반복자마다 64개 값을 별도로 버퍼링하며 원래 순서와 접두사를 보존합니다. 버퍼가 가득 찬 뒤 새 값이 들어오면 버퍼링된 접두사를 모두 소비한 뒤 `FlowGapError`(`code: "flow_gap"`, `needsResync: true`, `skipped`는 건너뛴 값의 수)를 던지고 해당 반복자를 닫으며, 누락을 업무 값으로 yield하지 않습니다. `stateFlow`는 계속 최신 상태로 합칩니다.
 - `break` 또는 반복자의 `return()`으로 소비를 끝냅니다. 플러그인 호출 또는 한 번의 `exec`가 끝나면 호스트가 남은 읽기를 해제합니다. 핫 스트림은 자체적으로 끝나지 않습니다.
 
 `current()`는 최신 상태를 읽으며 첫 발행 전에는 `undefined`입니다. `next()`는 새 값을 기다립니다. `api.Hooks.stateFlow(field)`는 현재 상태와 합쳐진 변경을, `api.Hooks.sharedFlow(field)`는 중복을 포함한 새 이벤트를 전달합니다. 턴 간 알림에는 호스트가 지원하는 Flow를 `api.Communications.subscribeFlow({flow})`에 전달하고, `unsubscribeFlow({id})`에 사용할 `id`를 보관합니다. 같은 세션을 다시 열면 구독이 복원됩니다. 새 알림은 권한과 일시 정지 조건에 따라 에이전트를 깨웁니다.
@@ -124,6 +124,8 @@ const flow = api.Hooks.sharedFlow(reports.ready)
 const {id} = await api.Communications.subscribeFlow({flow})
 return id
 ```
+
+Room 또는 Preset Library의 `Library.watch` Shared 구독에서 관찰 기록이 보존 창을 벗어나거나 epoch가 재설정되거나 기록이 불연속이면 Inbox로 위치 정보만 담은 갭 알림이 전달됩니다. `kind: "gap"`, `needsResync: true`, `reason`은 `"retention"`, `"epoch"` 또는 `"discontinuity"`입니다. 업무 페이로드는 포함되지 않으며 `flows` Library에도 해당 갭의 가짜 값이 없습니다. 호스트는 알림을 발행한 뒤 해당 구독 커서를 현재 리비전으로 진행합니다. 호출자는 현재 Library를 다시 읽은 다음 이후 이벤트를 소비합니다. Hook journal의 전역 `seq`가 서로 다른 소스 사이에서 건너뛰는 것은 정상이며 숫자가 연속되지 않는다는 이유만으로 갭을 오보고하지 않습니다.
 
 ## 인수와 반환값의 유형 구분하기
 
@@ -141,7 +143,7 @@ interface Inspector {
 
 ## 정적 구독
 
-수신 플러그인의 `actions.subscriptions`에서 필드 URL을 해당 패키지에 선언된 Action에 연결합니다. 서비스 이름과 필드 URL은 문서 Library의 `methods` 저장소에서 찾으며 이 예에서 필드 키는 `event:ready`입니다. 예제의 `receive(input: {line: string}): Promise<void>`는 수신자의 `archive` 서비스에 속합니다. 이 서비스에도 자체 Skill, 접근 규칙, 문서가 필요합니다. 기본형 값과 배열은 `{value: T}`로 Action에 전달합니다.
+수신 플러그인의 `actions.subscriptions`에서 필드 URL을 해당 패키지에 선언된 Action에 연결합니다. 필드 URL과 계약은 문서 Library의 `hooks/<fieldName>`에서 찾으며 이 예의 필드 키는 `hooks/ready`입니다. 예제의 `receive(input: {line: string}): Promise<void>`는 수신자의 `archive` 서비스에 속합니다. 이 서비스에도 자체 Skill, 접근 규칙, 문서가 필요합니다. 기본형 값과 배열은 `{value: T}`로 Action에 전달합니다.
 
 ```json
 [{
@@ -150,17 +152,17 @@ interface Inspector {
 }]
 ```
 
-런타임은 플러그인별 전달 큐, 제한 시간, 예외를 관리합니다. 큐가 가득 차면 해당 정적 전달을 건너뜁니다. 구독을 추가해도 발행자의 RPC 권한이나 추가 Asset 권한은 생기지 않습니다.
+런타임은 플러그인별 전달 큐, 제한 시간, 예외를 관리합니다. 정적 Hook 알림을 발행하기 전에 전달 대상인 모든 리스너의 큐 공간을 예약합니다. 어느 큐든 가득 차면 발행은 효과를 내기 전에 실패하므로 호출자가 재시도할 수 있으며, 알림이 수락된 뒤 정적 구독을 건너뛰는 일은 더 이상 없습니다. 구독을 추가해도 발행자의 RPC 권한이나 추가 Asset 권한은 생기지 않습니다.
 
 호스트 수명 주기 이벤트도 `actions.subscriptions`로 수신 패키지의 `Promise<void>` 반환 Action에 연결합니다. 예를 들어 `minirp://hooks/minirp.app/chat-loaded`를 `observe(input: {name: string})`에 연결합니다. 호스트는 현재 프리셋 범위와 권한으로 접근 가능한 필드를 정하고, 처리 메서드의 매개변수에 따라 전달합니다. 기존 매니페스트의 `hooks` 바인딩은 로컬 콜백에 계속 쓸 수 있습니다. 한 이벤트에 두 바인딩이 모두 있으면 타입이 지정된 구독을 우선합니다.
 
 ## 필요한 문서 읽기
 
-문서 Library는 `documentation` 저장소의 `root` 레코드에 비어 있지 않은 설명을 넣어야 합니다. 예를 들어 `{"body":"갱신 후 ready 이벤트로 구독자에게 알립니다."}`를 적습니다. 사용법, 제약, 예제도 이 Library에 둡니다. 게시 시 호스트는 TypeScript 인터페이스, JSDoc, Hook 참조를 서명 사본의 `methods` 저장소에 쓰고 작성자가 만든 다른 저장소는 보존합니다. `methods`는 컴파일러 용도로 둡니다. RPC는 메서드 이름으로, Hook은 `event:ready` 같은 키로 조회합니다.
+문서 Library는 네 저장소를 씁니다. `documentation/root`에는 비어 있지 않은 안내를, `actions/<actionName>`에는 Action 계약을, `hooks/<fieldName>`에는 `event:` 접두사가 없는 Hook 계약을, `properties/<propertyName>`에는 로컬 읽기 전용 속성을 둡니다. 작성자는 `description`, 선택적 `usage`, 문자열 배열 `examples`를 제공하며 게시 시 패키저가 컴파일된 TypeScript 서비스에서 계약 필드를 채웁니다. 누락, 추가, 개명 또는 불일치 레코드는 거부됩니다. 버전 3은 이전 `methods` 저장소를 읽지 않습니다.
 
 ```ts
 await using doc = await api.Library.read(skill.documentation)
-return await doc.get("methods", "report")
+return await doc.get("actions", "report")
 ```
 
 Library 범위는 `await using`으로 관리합니다. 읽기는 `api.Library.read(url)`, 편집은 `api.Library.transform(url)`을 사용합니다. 범위를 벗어나면 `await using`이 자동으로 `finish()`를 호출하여 성공한 편집을 확정합니다. Library 작업 실패 시 트랜잭션을 롤백합니다. URL은 `api.Storage.getLibrary(kind, scope)` 또는 문서 참조에서 얻습니다. 호스트는 사용할 때마다 권한을 다시 확인합니다.

@@ -45,18 +45,18 @@ macOS ARM64 的打包工具在内存中读取 PFX。请使用只含目标签名�
 
 ## 归属预设
 
-预设自己的插件在签名前把 `presetId` 写入 `manifest.library`，值为预设的小写 UUID。通过预设委派创建的插件由宿主填写该字段。预设包和存档包均携带归属该预设的原始签名包，导入时重新验签，新装插件的作用域默认为该预设。归属决定插件随哪个预设导出，运行作用域继续由宿主管理。旧版已发布草稿可由本地部署记录核对归属和签名。
+预设自己的插件在签名前把 `presetId` 写入 `manifest.library`，值为预设的小写 UUID。由 PresetAgent 在插件项目中创建和发布的插件由宿主填写该字段。预设包和存档包均携带归属该预设的原始签名包，导入时重新验签，新装插件的作用域默认为该预设。归属决定插件随哪个预设导出，运行作用域继续由宿主管理。旧版已发布草稿可由本地部署记录核对归属和签名。
 
 ## 调试与发布
 
-PluginAgent 先检查 `await api.Skills.listActive()` 是否包含 `name === "plugin-dev"`。如需激活，单独调用 `activateSkill` 并传入 `{"names":["plugin-dev"]}`，在下一次模型请求中执行以下代码。先关闭所有草稿句柄，避免调试时与编辑操作争用文件。
+PresetAgent 用 `PluginDev.projectList`、`projectOpen` 或 `projectCreate` 管理当前预设的草稿。如需激活，单独调用 `activateSkill` 并传入 `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/PluginDev"}]}`，在下一次模型请求中打开要处理的草稿。关闭草稿文件句柄后再切换项目或运行以下检查。
 
 ```js
 const dev = await api.Skills.open("PluginDev")
 return await dev.pluginDebug({})
 ```
 
-该调用签名、校验并加载草稿。加载成功只能证明入口可加载，还要实际调用服务验证业务行为。调试内部处理函数时，传入草稿声明的 Hook URL 作为 `handler`，并在 `event` 中放入该处理器读取的字段。省略事件名时默认为 `actions.invoke`。返回的 `result` 是这次直接调用处理器的结果。验证服务 API 时，在已获授权的插件中打开 Skill 并调用其 Stub，或由角色匹配的 Agent 激活 Skill 后在 Code Mode 中调用。示例见[第一次接手草稿](getting-started.md#pluginagent-第一次接手草稿)。
+该调用签名、校验并加载草稿。加载成功只能证明入口可加载，还要实际调用服务验证业务行为。调试内部处理函数时，传入草稿声明的 Hook URL 作为 `handler`，并在 `event` 中放入该处理器读取的字段。省略事件名时默认为 `actions.invoke`。返回的 `result` 是这次直接调用处理器的结果。验证服务 API 时，在已获授权的插件中打开 Skill 并调用其 Stub，或由角色匹配的 Agent 激活 Skill 后在 Code Mode 中调用。示例见[在预设的插件项目中开发](getting-started.md#在预设的插件项目中开发)。
 
 调试调用的 `handler` 必须是本包已声明处理器的 HookURL。请使用 `parseURL("minirp://hooks/<owner>/<handler>", "hook")`，替换为实际包名和处理器 ID，或使用已取得的同一 HookURL 对象。宿主会把调试事件的 `event.url` 填为 HookURL 对象。
 
@@ -68,7 +68,7 @@ return await dev.pluginDebug({})
 
 ### 验证已部署的插件
 
-1. 委派要求部署时，调用 `pluginPublish`。有可独立执行的测试时，传入在草稿中验证过的 `handler`、`event` 和 `expectedResultJson`。宿主用隔离数据测试签名草稿，通过后才安装。省略 `handler` 时，宿主验证脚本能加载。更新保留已有设置，尤其要确认当前预设可以使用这个插件。
+1. 用户明确要求发布时，调用 `pluginPublish`。有可独立执行的测试时，传入在草稿中验证过的 `handler`、`event` 和 `expectedResultJson`。宿主用隔离数据测试签名草稿，通过后才安装。省略 `handler` 时，宿主验证脚本能加载。更新保留已有设置，尤其要确认当前预设可以使用这个插件。
 
    第一次用 `pluginDebug` 省略预期结果，核对实际返回是否满足业务要求。如果回执为 `{"ok":true,"result":{"count":2}}`，发布时传 `"expectedResultJson":"{\"count\":2}"`。宿主解析这段 JSON，再精确比较字段、类型和数组顺序。已有调用也可以用 `expectedResult` 直接传 JSON 值，一次只传其中一个字段。
 2. 选一个用户实际会用的入口和一组测试数据。例如技能声明给 ChatAgent 时，在目标预设的测试聊天里让角色报告「已交班」再显示状态卡，看工具轨迹及卡片文字。声明给 PresetAgent 的技能，可由 PresetAgent 激活后调用一次。带 `plugin.command` 的插件可在 Android 或桌面 WebUI 的插件详情中点按「运行」。设置、附件或宿主事件则分别打开设置、选择测试附件、触发相应事件。
@@ -76,9 +76,9 @@ return await dev.pluginDebug({})
 
 发布返回插件的 `id`、`packageName`、`enabled`、`scope` 和 `verification`。安装后宿主会用新隔离数据复跑同一项检查，在 `verification` 中报告实际测试的 `generation` 和结果。`verification.ok:false` 表示插件已安装，但安装后的检查失败。用 `pluginVerify` 提交同样的参数，可对当前安装版本复测。它读取已安装的代码，也遵守草稿调试的隔离限制。
 
-结果不匹配时，回执会标明失败的阶段，并列出预期和实际 JSON 的类型及内容摘要。核对字段、类型和数组顺序。如果显示预期为字符串、实际为对象或数组，检查是否把序列化文本传给了 `expectedResult`。要查看超长结果的完整内容，用同一组参数调用 `pluginDebug` 或 `pluginVerify`，省略预期结果字段。
+结果不匹配时，回执会标明失败的阶段，并完整列出预期和实际 JSON 的类型及内容，不截断诊断。核对字段、类型和数组顺序。如果显示预期为字符串、实际为对象或数组，检查是否把序列化文本传给了 `expectedResult`。在 `exec` 中把错误作为结果返回时，只有 `exec` 向模型投影才按预算压缩并提供完整结果的 Asset URL。
 
-PluginAgent 的会话提供内置插件技能。把部署结果和真实入口的测试步骤交给 PresetAgent。PresetAgent 可以直接验证自己能用的入口。若入口属于其他角色或需要点按客户端，就说明应在哪个对话或界面操作、预期会看到什么。报告中把等待实测的行为标为待验证。若实测出现偏差，将实际返回值或界面现象交回原 PluginAgent，使它能在同一项目修复并复测。
+部署和项目修复都由同一预设中的 PresetAgent 完成。PresetAgent 可以直接验证自己能用的入口。若入口属于其他角色或需要点按客户端，就说明应在哪个对话或界面操作、预期会看到什么。报告中把等待实测的行为标为待验证。若实测出现偏差，在同一插件项目中按实际返回值或界面现象修复并复测。
 
 ### 手动排查
 
@@ -88,9 +88,17 @@ PluginAgent 的会话提供内置插件技能。把部署结果和真实入口�
 
 ## 升级旧插件
 
-打包器在签名清单写入 `skillContractVersion: 2`。旧签名包停用，通过内置升级入口打开草稿，核对标准 Skill 契约、类型化 URL、回调绑定和权限。重新编译、运行验证，再用原证书重签。原始签名包和旧数据保留。旧订阅若缺少当前契约或可验证的授权，需要在会话里用标准 Flow 重新登记，已经入箱的消息保留。
+打包器始终在签名清单写入 `skillContractVersion: 3`；普通运行时和包读取在解析旧 guide 或执行 JavaScript 前直接拒绝更低版本。原签名包和签名身份保持不变。若要从可信旧签名包得到可编辑的 v3 草稿，在旧插件保持停用时使用显式离线迁移命令：
 
-先检查原项目的源码、包名、签名和预设作用域。让原 PluginAgent 在草稿中修复并运行最小调试用例。旧包保持禁用，不能通过执行旧入口来迁移自身。旧清单损坏或与新清单冲突时，用 ContainerFS 查看、备份并修复，解决冲突前构建会失败。缺少源码或签名时明确报告缺项，保留原包，不要换签或扩大授权来绕过校验。
+```sh
+dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]
+```
+
+只有这个显式入口读取旧 guide；它拒绝坏签名、损坏 guide 和已占用目标，且从不执行旧 JavaScript。使用原签名者打包并验证草稿，异签会被拒绝。保留原始签名包与数据。旧订阅若缺少当前契约或可验证授权，需要在会话中用标准 Flow 重新登记；已入箱消息保留。旧插件停用期间，该预设的修复和设置入口仍可用，其他预设不受影响。
+
+旧 `PluginAgent` 工作进程及其记录只保留为只读历史，不能继续消息、恢复、归档或重新创建，旧 `agent-plugin` 模板也不能用于创建子代理。宿主将可识别的旧草稿登记为副本，保留原包名、源码、签名材料和部署记录，原工作进程目录保持不变。PresetAgent 用 `PluginDev.projectList()` 查找标有 `legacy: true` 的项目，再打开草稿修复。
+
+先检查原项目的源码、包名、签名和预设作用域。旧包保持禁用，不能通过执行旧入口来迁移自身。旧 `manifest.json` 可解析时会转换为 `manifest.library`；清单损坏，或与已有的 `manifest.library` 冲突时，用 ContainerFS 查看、备份并修复，解决冲突前构建会失败。缺少源码时宿主会在登记副本中建立最小修复起点；缺少签名材料时明确报告缺项，保留原包，不要换签或扩大授权来绕过校验。继续使用项目保存的原签名者；发布回到同一插件 ID 和包身份，保留其他插件、用户数据、世界和历史。
 
 引入破坏性变更时，按插件和预设分别迁移。验证新版可读、旧数据可恢复、安装后入口可用，再恢复依赖它的功能。测试应包含损坏包与正常包并存、更新过程中退出和同一升级重复执行。
 

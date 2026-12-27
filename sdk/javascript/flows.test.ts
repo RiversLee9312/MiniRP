@@ -1,4 +1,4 @@
-import type { HookField, MiniRPApi, PluginManifestIdentity, SkillAccess } from "./index.js"
+import type { HookField, MiniRPApi, PluginManifestIdentity, SkillAccess, TaskController, ValueTask } from "./index.js"
 import { parseURL } from "./index.js"
 
 const identity = {id: "probe", packageName: "example.probe", groupId: "example.media"} satisfies PluginManifestIdentity
@@ -32,6 +32,23 @@ interface Preview {
     render(input: { text: string } | { image: Blob }): Promise<{ kind: "text"; value: string } | { kind: "image"; value: Blob }>
 }
 
+interface QueueController extends TaskController {
+    acknowledge(input: { note: string }): Promise<{ accepted: boolean }>
+}
+
+interface Queue {
+    start(): Promise<{ task: ValueTask<QueueController, { progress: number }> }>
+}
+
+export async function taskStub(api: MiniRPApi) {
+    const queue = api.Actions.stub<Queue>(parseURL("minirp://actions/test.example/queue", "action"))
+    const {task} = await queue.start()
+    const first = await task.readHistory({limit: 1})
+    first.items[0]?.progress.toFixed()
+    const {accepted} = await task.controller.acknowledge({note: "fixture"})
+    return accepted && (await task.controller.cancel()).requested
+}
+
 export async function nativeCommands(api: MiniRPApi, url: import("./index.js").AssetURL) {
     const input = { args: ["-version"], readAssets: [url], seconds: 10 }
     for (const command of [await api.Skills.open("Curl"), api.FFmpeg, api.FFprobe]) {
@@ -52,14 +69,20 @@ export async function workspace(api: MiniRPApi) {
     const result = await workspace.shell({ command: "pwd", seconds: 10, memoryMiB: 512 })
     result.exitCode?.toFixed()
     result.output?.trim()
-    if (!workspace.startShell || !workspace.watchShell || !workspace.waitShell || !workspace.cancelShell) return
-    const { id } = await workspace.startShell({command: "pwd"})
-    for await (const update of workspace.watchShell({id})) {
-        update.exitCode?.toFixed()
+    if (!workspace.startShell) return
+    const task = await workspace.startShell({command: "pwd"})
+    const history = await task.readHistory({cursor: "0", limit: 1})
+    history.items[0]?.exitCode?.toFixed()
+    for await (const update of await task.watch()) {
+        update.output?.trim()
         update.assetUrl?.href.trim()
+        if (update.status !== "running") break
     }
-    await workspace.waitShell({id})
-    await workspace.cancelShell({id})
+    await task.controller.cancel()
+    // @ts-expect-error old job management is not part of the ValueTask contract
+    await workspace.waitShell({id:"task"})
+    // @ts-expect-error old job management is not part of the ValueTask contract
+    workspace.watchShell({id:"task"})
     // @ts-expect-error background execution has a dedicated action
     await workspace.shell({ command: "pwd", async: true })
     const sessions = await api.Skills.open("Sessions")

@@ -20,12 +20,19 @@ internal sealed class TranscriptProjection(Func<Workspace> currentWorkspace, Fun
 
     public void Reset() => transcripts.Reset();
 
-    internal static string TranscriptPane(JsonObject block) => block.GetString("agent") switch
+    internal static string TranscriptPane(JsonObject block)
     {
-        "env" or "EnvAgent" => "env",
-        "preset" or "PresetAgent" or "plugin" or "PluginAgent" => "preset",
-        _ => "chat"
-    };
+        // Worker trace storage is preset-scoped, including workers started by a
+        // room agent. Live updates and paging must use the same activity panel.
+        if (PluginRunId(block).Length > 0 || block.GetString("plugin_agent").Length > 0 || block.GetString("plugin_status").Length > 0)
+            return "preset";
+        return block.GetString("agent") switch
+        {
+            "env" or "EnvAgent" => "env",
+            "preset" or "PresetAgent" or "plugin" or "PluginAgent" => "preset",
+            _ => "chat"
+        };
+    }
 
     public JsonArray ProjectRoom(Workspace workspace, PresetConversation conversation, JsonObject? history,
         bool android = false, string? switchPane = null)
@@ -53,9 +60,16 @@ internal sealed class TranscriptProjection(Func<Workspace> currentWorkspace, Fun
         return result;
     }
 
-    public JsonArray ProjectPreset(Workspace workspace, PresetConversation conversation, JsonObject? history)
+    public JsonArray ProjectPreset(Workspace workspace, PresetConversation conversation, JsonObject? history, bool android = false)
     {
         if (history is null) return new JsonArray(conversation.Blocks.OfType<JsonObject>().Select(RenderStoredBlock).ToArray());
+        if (android)
+        {
+            var source = transcripts.Project(workspace, "preset", "", conversation.Blocks, messagesOnly: false);
+            var (page, older) = ReadAndroidPage(source, conversation.Blocks.Count, initial: true);
+            history["preset"] = older;
+            return new JsonArray(page);
+        }
         var result = new JsonArray();
         ProjectPane(workspace, "preset", conversation.Blocks, history, result);
         return result;

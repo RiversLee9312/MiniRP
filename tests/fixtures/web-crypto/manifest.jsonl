@@ -5,7 +5,7 @@
 {"path":["packageName"],"value":"test.web_crypto"}
 {"path":["name"],"value":"Web Crypto probe"}
 {"path":["apiVersion"],"value":2}
-{"path":["skillContractVersion"],"value":2}
+{"path":["skillContractVersion"],"value":3}
 {"path":["entry"],"value":"index.js"}
 {"path":["actions"],"value":{"handlers":{"probe":"probe"}}}
 {"path":["assets"],"value":[{"id":"probe","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":{"handler":"probe"}}]}

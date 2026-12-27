@@ -7,6 +7,7 @@ import { brotliCompressSync, constants } from "node:zlib"
 import { createContext, runInContext } from "node:vm"
 import { deepStrictEqual } from "node:assert"
 import { resourceCompiler, resourcePrelude } from "./resource-management.mjs"
+import { codecOutputSource, consoleOutputSource, executeOutputSource, interpreterOutputSource, optionsOutputSource, sessionOutputSource } from "./output-runtime.mjs"
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)))
 const output = "../../src/MiniRP.Core/Vendor"
@@ -161,7 +162,7 @@ const portablePatterns = {
         }))
         builder.onLoad({ filter: /psychoscript[\\/]dist[\\/](?:runtime[\\/](?:model|globals)|snapshot[\\/]codec)\.js$/ }, async ({ path }) => ({
             contents: path.endsWith("codec.js")
-                ? executionBoundaryCodec(guestSymbols(disposableSymbols["codec.js"](await readFile(path, "utf8")), "codec.js"))
+                ? codecOutputSource(executionBoundaryCodec(guestSymbols(disposableSymbols["codec.js"](await readFile(path, "utf8")), "codec.js")))
                 : guestSymbols(disposableSymbols[path.split(/[\\/]/).pop()](await readFile(path, "utf8")), path.split(/[\\/]/).pop()), loader: "js"
         }))
         builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]stdlib[\\/]object\.js$/ }, async ({ path }) => ({
@@ -224,10 +225,19 @@ export const hasCircularReference = (container, value, seen) => {
         builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]prelude[\\/]source\.js$/ }, async ({ path }) => ({
             contents: replaceOnce(await readFile(path, "utf8"), "export const code = String.raw `", "export const code = String.raw `" + resourcePrelude), loader: "js"
         }))
+        builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]stdlib[\\/]console\.js$/ }, async ({ path }) => ({
+            contents: consoleOutputSource(await readFile(path, "utf8")), loader: "js"
+        }))
+        builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]runtime[\\/]options\.js$/ }, async ({ path }) => ({
+            contents: optionsOutputSource(await readFile(path, "utf8")), loader: "js"
+        }))
+        builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]runtime[\\/]interpreter\.js$/ }, async ({ path }) => ({
+            contents: interpreterOutputSource(await readFile(path, "utf8")), loader: "js"
+        }))
         // A Run-scoped Code Mode session can skip restore only when the trusted
         // runtime can establish that its host globals and saved graph are reusable.
         builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]runtime[\\/]session\.js$/ }, async ({ path }) => ({
-            contents: replaceOnce(replaceOnce(sessionAdapter(await readFile(path, "utf8")),
+            contents: replaceOnce(replaceOnce(sessionOutputSource(sessionAdapter(await readFile(path, "utf8"))),
                 "        this.hostNames = hostNames;", `        this.hostNames = hostNames;
         if (globalThis.__minirpRunVmGuard === true)
             this.minirpHostBindings = new Map([...hostNames].map(name => [name, ctx.globalScope.get(name)?.value]));`),
@@ -253,10 +263,10 @@ export const hasCircularReference = (container, value, seen) => {
             const portable = source.replace(pattern.source, () => ranges)
             // Code Mode treats the top-level cell as an async body. Keep
             // Acorn's existing restrictions inside switch clauses.
-            return { contents: replaceOnce(portable, 'const Limited = class extends Base {', `const Limited = class extends Base {
+            return { contents: executeOutputSource(replaceOnce(portable, 'const Limited = class extends Base {', `const Limited = class extends Base {
         get allowUsing() {
             return super.allowUsing || this.scopeStack.length === 1;
-        }`), loader: "js" }
+        }`)), loader: "js" }
         })
     }
 }

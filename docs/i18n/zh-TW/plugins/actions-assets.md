@@ -10,7 +10,7 @@
 
 ## Actions & Hooks
 
-公開結果欄位採用 camelCase。使用 `api.Text.read` 傳回的 `nextOffset` 讀取下一頁，直到值為 `null`。`api.Pdf.renderPage` 以 `sourceWidth` 和 `sourceHeight` 表示原始尺寸。`api.Actions.publishOutput` 傳回長輸出的 `assetUrl`。Code Mode 的 `api.Skills.inspect` 會傳回 `displayName`。
+公開結果欄位採用 camelCase。使用 `api.Text.read` 傳回的 `nextOffset` 讀取下一頁，直到值為 `null`。`api.Pdf.renderPage` 以 `sourceWidth` 和 `sourceHeight` 表示原始尺寸。`api.Actions.publishOutput` 對所有輸入在 `output` 傳回完整文字，不按大小改存 Asset；只有 `exec` 向模型投影時才會按大小儲存完整結果並傳回 Asset。Code Mode 的 `api.Skills.inspect` 會傳回 `displayName`。
 
 所有 TypeScript 服務都透過有文件的 Skill 公開，包括僅供外掛使用的服務。Stub 同時包含傳回 Promise 的方法和唯讀的 Hook 事件來源。本機處理函式保持私有。宿主會在每次呼叫及傳送事件時檢查權限。
 
@@ -40,7 +40,7 @@ const events = api.Hooks.sharedFlow(reports.ready)
 
 ### 長工具輸出
 
-可將網頁本文或紀錄和標題、結束碼、來源 URL 一同回傳。Code Mode 腳本會收到完整結果，可先篩選或合併。`exec` 的最終結果超出模型預算時會回傳預覽。工作階段可存取 Asset 時，宿主也會儲存完整結果並回傳可用 `api.Ripgrep.search` 查詢的 URL。超過 8 MiB 的 JSON 結果需要先篩選。
+可將網頁本文或紀錄和標題、結束碼、來源 URL 一同回傳。Code Mode 指令碼會收到完整結果，可先篩選或合併再回傳。`api.Actions.publishOutput` 同樣直接傳回 `{output}` 完整文字，不按大小改存 Asset。`exec` 的最終結果超出模型預算時會回傳預覽；工作階段可存取 Asset 時，宿主也會儲存完整結果並回傳可用 `api.Ripgrep.search` 查詢的 URL。模型可見的結果預覽不同於持久化的 `exec` 輸出（exec output）：後者是依產生順序排列的 JSONL（`log.verbose`、`log.err`、`err`、`result`），保存在工作階段資料庫中 7 天。超長區塊或區段從同一投影回傳短預覽和唯讀 Asset URL；完整內容可用既有唯讀 `api.Ripgrep.search` 或獲准的 `api.Assets.openRead` 逐段讀取，讀取會檢查所屬工作階段、已提交範圍、權限和壽命。詳見 [Code Mode 指南](codemode.md)。
 
 ```js
 return {
@@ -49,7 +49,7 @@ return {
 };
 ```
 
-A streaming Action returns progress as `AsyncIterable<T>`. Use `for await` to collect in this execution. Host jobs that continue beyond it return an individual receipt and can be observed through a registered Flow.
+串流 Action 以 `AsyncIterable<T>` 回傳進度，在本次執行中用 `for await` 收集。標準 Action 也可以直接回傳 `StateFlow<T>` 或 `SharedFlow<T>`，Flow 繫結目前執行，結束迭代器只釋放讀取器；一般 AsyncIterable 不能當作可恢復的 Flow。
 
 <a id="topic-4"></a>
 
@@ -108,7 +108,7 @@ interface Notes {
 
 宿主在可寫 Asset 的新版本提交成功後投遞 `asset.changed`。動態 Asset 的所有者可以在更新資料後呼叫 `await api.Assets.notifyChanged(api.Assets.url("summary"))`。只有宣告的動態 Asset 可手動通知。該事件源由宿主生成事件。
 
-Action 收到 `url`、`source`、`sender`、`assets.asset` 及 `reason`。寫入的原因是 `write`，並帶新內容的 `size`。動態通知的原因是 `invalidate`。事件攜帶資源 URL，讀取時會取得對應預設的目前內容。宿主使用變更發生時的預設和語言投遞，只允許該預設中獲准讀取 Asset 的訂閱方接收。通知使用有界事件佇列，佇列滿時跳過該訂閱方。`notifyChanged` 返回成功入隊的訂閱方數量。
+Action 收到 `url`、`source`、`sender`、`assets.asset` 及 `reason`。寫入的原因是 `write`，並帶新內容的 `size`。動態通知的原因是 `invalidate`。事件攜帶資源 URL，讀取時會取得對應預設的目前內容。宿主使用變更發生時的預設和語言投遞，只允許該預設中獲准讀取 Asset 的訂閱方接收。投遞前會為所有待通知的靜態訂閱方預留佇列位置；任一佇列已滿時通知發布失敗，不會只略過該訂閱方。`notifyChanged` 成功時返回已入隊的訂閱方數量。
 
 <a id="topic-6"></a>
 
@@ -130,7 +130,7 @@ globalThis.handlers = {
 };
 ```
 
-釋出後，負責該專案的 PluginAgent 啟用 `Assets`，用 `api.Ripgrep.search` 開啟 `minirp://assets/com.example.notes/summary` 並匹配 `Ready`。讀取會執行目前預設中已安裝的資源處理器。專案自檢入口只開放本專案已安裝的公開資源。
+釋出後，PresetAgent 在目前外掛專案中用 `api.Ripgrep.search` 開啟 `minirp://assets/com.example.notes/summary` 並匹配 `Ready`。讀取會執行目前預設中已安裝的資源處理器。Assets 對獲准使用的 Agent 預設啟用，專案自檢入口只開放本專案已安裝的公開資源。
 
 | API | 參數與結果 |
 | --- | --- |
@@ -143,7 +143,7 @@ globalThis.handlers = {
 
 智能體可在 Markdown 回答裡連結到已獲授權的 Asset，點選後開啟系統儲存視窗。OpenUI 的 `Link` 支援相同的下載方式，`Image` 可以載入 PNG、JPEG、GIF、WebP、AVIF 等柵格圖片。讀取範圍限定在對應的回覆或卡片。會話自建檔案和已分享的檔案版本隨 Room 或存檔匯出。
 
-`search` 和 `SearchFull` 為抓取頁和搜尋條目提供私有 Asset URL。頁正文是 Markdown，條目是 JSON，兩者都能透過 `Assets` 檢視和編輯。目前會話透過工具結果獲得授權，分支從其快照解析對應的版本。暫存候選只在研究輪次可用，快取後的資源隨 Room 或預設存檔匯出。宿主按內容雜湊儲存正文，並在匯入時驗證。
+`Search` 為擷取頁和搜尋條目提供受管搜尋快取的唯讀 Asset URL。頁正文是 Markdown，條目是 JSON。快取保存在目前 Room 或預設的 `searchCache` 唯讀 Library 中，宿主透過標準 Library 交易寫入完整記錄，分支和存檔保留對應的資料庫快照。歷史 `research` 位址和舊研究 Asset 仍可讀取。快取資源隨 Room 或預設存檔匯出。宿主按內容雜湊儲存正文，並在匯入時驗證。
 
 <a id="topic-7"></a>
 
@@ -153,7 +153,7 @@ globalThis.handlers = {
 
 預設儲存在 `appearance` 中。`background_url` 是已宣告的 Asset URL，`background_blur` 預設開啟，`theme_color` 可用 `#RRGGBB` 覆蓋從背景提取的主題色。動圖和影片使用預覽影格取色，播放時主題色保持穩定。`background_url` 或 `theme_color` 傳空字串可清除對應設定。Android 12 及以上支援背景模糊。聊天頁還會按淺色或深色模式調整背景明暗。背景資源也會隨其所屬外掛一起匯出。
 
-**HEIF → JPEG** 僅適用於新建且只有背景的草稿。啟用 FFmpeg、PluginDev、Library 和 Assets，填入附件的實際 AssetURL。先偵錯，獲授權後再發佈，核對預設目錄中的安裝網址。
+**HEIF → JPEG** 本例只適用於背景專用的外掛。請 PresetAgent 建立新專案或開啟指定的背景專案。由 PresetAgent 在目前專案中啟用 FFmpeg、PluginDev、Library 和 Assets，填入附件的實際 AssetURL。先偵錯，獲授權後再發佈，核對預設目錄中的安裝網址。
 
 ```js
 async function installBackgroundFile(src) {
@@ -234,7 +234,7 @@ Picker 返回 `{files:[{id,name,mime}]}`。使用者取消時 `files` 為空。�
 
 公開知識目錄 `getLibrary("catalog")` 的 `entries` 倉庫使用 AssetURL 物件作為鍵，每筆記錄包括 `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description` 和 `writable`。將條目的 `assetUrl` 物件直接用於讀取、搜尋或已授權的編輯；`library` 指向所屬 Library 的索引 Asset。
 
-Research cache 沿用搜尋工作階段原有的 Room 或預設範圍。透過 `api.Storage.getLibrary("research")` 開啟 Library，將搜尋結果存入 `queries`，網頁存入 `pages`。
+`searchCache` 沿用搜尋快取原有的 Room 或預設範圍，對 Agent 和插件唯讀。用 `await api.Library.read(await api.Storage.getLibrary("searchCache"))` 開啟；`queries` 按搜尋詞保存完整結果記錄，`pages` 按 WebURL 保存完整網頁記錄，記錄中的 `assetUrl` 指向對應研究 Asset。舊 `research` 位址仍可唯讀讀取。宿主以標準 Library 交易所寫入新搜尋結果。
 
 以子代理 ID 作為 `to`，透過 `api.Communications.sendMessage` 傳送後續指示。使用目前獲准的 `chatSend` 發布聊天訊息。 `chatSend` 與 `sendMessage` 的選用 `attachments` 參數為已授權的 `AssetURL[]`，例如 `[assetUrl]`，其中每個項目都是 `{type:"asset",href:...}` 物件，並授予收件者讀取權。本文 `text` 仍是文字，需要 Markdown 連結時使用 `assetUrl.href`。
 

@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,7 +84,7 @@ internal fun QuoteAttachmentCard(quote: QuoteAttachment) {
     }
     if (expanded) {
         FullSheet(label, onDismiss = { expanded = false }, heightLimit = 420.dp) {
-            SelectionContainer(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            SelectionContainer(Modifier.weight(1f).fillMaxWidth().fadingVerticalScroll(rememberScrollState())) {
                 Text(quote.text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }

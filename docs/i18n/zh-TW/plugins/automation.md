@@ -22,7 +22,7 @@
 
 展開 `report` 的工具軌跡可以看見本次上報內容和實際儲存值。它們由兩個只讀卡片顯示，原始參數和結果仍可複製。卡片接收該次工具呼叫的資料，見[工具軌跡展示](skills-settings.md#topic-3)。
 
-把範例原始碼打包、簽名，再在預設中啟用。想由智能體做，可以請 PresetAgent 委派 PluginAgent 閱讀本篇、建立專案、除錯並按你的要求部署。手動打包入口見 [開發指南](packaging.md)。
+把範例原始碼打包、簽名，再在預設中啟用。也可以請 PresetAgent 閱讀本篇，在目前的預設中開啟或建立草稿、進行除錯，並按你的要求發佈。手動打包入口見 [開發指南](packaging.md)。
 
 範例透過 `manifest.library` 的 `i18n` 提供簡體中文的設定、卡片標題和技能文字，執行時根據回呼的 `api.environment.locale` 生成狀態輸入錯誤。見[清單和執行時本地化](runtime.md#topic-6)。
 
@@ -59,14 +59,14 @@ return await db.get("state", "station")
 
 ## 在草稿中除錯卡片
 
-PluginAgent 啟用 `PluginDev` 後，可以在 Android 上獨立完成下列迴圈。
+PresetAgent 在目前外掛專案中啟用 `PluginDev` 後，可以在 Android 上獨立完成下列迴圈。
 
 1. 從 `(await api.Skills.inspect("OpenUI")).catalog` 開啟唯讀 Library。`catalog` 儲存區的 `root` 記錄在 `text` 中提供 Android 算繪器的元件簽章。請先檢查 `available`。
 2. 把卡片寫進草稿的 `manifest.library`，再用 `api.OpenUI.preview({id})` 預覽宣告的卡片。預覽會簽名並載入草稿，返回 OpenUI 診斷、渲染文字、尺寸、橫向溢位和控制項列表。可以指定 `width` 和 `dark` 檢查不同佈局和深淺色。
 3. 將 `handler` 設成此套件處理函式的 HookURL（例如 `parseURL("minirp://hooks/<owner>/<handler>", "hook")`，換成實際識別碼）並傳入 `event`，可先執行草稿回呼並寫入測試資料。 普通會話使用相同的虛擬 Chat 和 Room ID，`ensemble: true` 使用不同的 ID。每次預覽從獨立的臨時儲存開始。
 4. 從預覽結果取控制項標籤，用 `steps` 重放最多六個步驟。省略 `value` 時點選控制項，支援直接指定值的原生輸入也可傳入 `value`。逐項核對互動結果、渲染內容和狀態。提交表單或開啟連結時，預覽記錄操作和參數，以便檢查實際載荷。
 5. 支援影像輸入的模型可以傳 `screenshot: true`。宿主擷取互動結束後的卡片，把 PNG 作為下一次模型請求的圖片附件。長卡片擷取第一個畫面，結果包含 `cropped`。
-6. 用 `PluginDev` 取得原始碼的 Asset URL，透過 `Assets` 修正原始碼並重跑同一組預覽。委派要求部署時，把能獨立執行的 Action 測試隨 `pluginPublish` 一起提交。在目標預設的聊天中用對應 Skill 顯示卡片，再觀察一次真實互動。測試角色和入口見[驗證已部署的外掛](packaging.md#topic-6)。
+6. 用 `await api.Storage.getContainer("pluginDraft")` 定位目前外掛專案，再用 `api.ContainerFS.getFile` 取得原始碼的 PathURL，按需用 `api.Ripgrep.search` 和 `api.Ripgrep.replace` 定位、修改並重跑同一組預覽。需要發佈時，把能獨立執行的 Action 測試隨 `pluginPublish` 一起提交。在目標預設的聊天中用對應 Skill 顯示卡片，再觀察一次真實互動。測試角色和入口見[驗證已部署的外掛](packaging.md#topic-6)。
 
 預覽複用聊天中的 Android WebView 和 OpenUI 元件。它在離線環境中返回結構化結果，遠端圖片和地圖底圖依賴正式使用時的網路載入。桌面 WebUI 在瀏覽器中開啟互動預覽。
 
@@ -103,4 +103,4 @@ PluginAgent 啟用 `PluginDev` 後，可以在 Android 上獨立完成下列迴�
 
 測試至少覆蓋一次正常更新、重複輸入、併發寫入、無房間上下文、同一 Room 的兩條 Chat 同名狀態鍵、撤銷外掛作用域，以及已有聊天重新開啟。驗證實際狀態和可見結果，避免把「已排隊」當成「已執行」。涉及群像時，用同一 Room 下的兩條 Chat 和至少一個只加入其中一條的角色檢驗邊界。
 
-群像角色及其可選的 SearchAgent 併發準備。在 Room 開放期間，角色持續處理已加入場景中的訊息，使用者切換或退出場景檢視時仍可觸發相應工具。準備和開場需要的共享狀態由清單宣告，或由首次使用該狀態的工具冪等初始化。`Hooks.onRoomLoaded` 在開場完成後非同步投遞，適合此時才應啟動的操作。透過修訂編號處理共享狀態的併發衝突，各角色的開始和結束事件可以按不同順序抵達。
+群像角色併發準備。在 Room 開放期間，角色持續處理已加入場景中的訊息，使用者切換或退出場景檢視時仍可觸發相應工具。準備和開場需要的共享狀態由清單宣告，或由首次使用該狀態的工具冪等初始化。`Hooks.onRoomLoaded` 在開場完成後非同步投遞，適合此時才應啟動的操作。透過修訂編號處理共享狀態的併發衝突，各角色的開始和結束事件可以按不同順序抵達。

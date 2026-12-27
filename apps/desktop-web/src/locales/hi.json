@@ -25,6 +25,6 @@
   "permission_http": "नेटवर्क अनुरोध भेजें",
   "permission_model": "मॉडल कॉल करें",
   "permission_picker": "फ़ाइल और मीडिया चुनने के विकल्प खोलें",
-  "permission_secrets": "प्लगइन की गोपनीय जानकारी सहेजें और पढ़ें",
+  "permission_secrets": "सेट किए गए क्रेडेंशियल का इस्तेमाल करें",
   "permission_settings": "प्लगइन की सेटिंग प्रबंधित करें"
 }

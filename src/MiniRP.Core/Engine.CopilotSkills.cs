@@ -16,7 +16,7 @@ public sealed partial class Engine
                 lock (world.RoomGate)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (closed || !world.CopilotEnabled || Question is not null || readiness.WaitingForCharacters)
+                    if (closed || !world.CopilotEnabled || QuestionBlocked || readiness.WaitingForCharacters)
                         throw new UnauthorizedAccessException("Copilot is waiting for the player or the room's characters.");
                     if (acting && responseState.IsActive && !responseState.Started)
                         throw new InvalidOperationException("Process the latest message from the player before replying or taking an in-story action.");
@@ -32,8 +32,7 @@ public sealed partial class Engine
             var actions = new List<SkillAction>
             {
                 EnsembleChatsSkill.MethodSendMessage.BindSync((input, token) => Run(token, () => SendMessage(input))),
-                RoomDecisionsSkill.MethodAskQuestion.BindSync((input, token) => Run(token, () => Ask(input), acting: false),
-                    terminal: true, guidance: "Pause the room for a consequential decision. Acknowledge the choice with a private update, then call resumeRoom." + RoomPacing.QuestionGuidance),
+                EnsembleChatsSkill.MethodAskQuestion.Bind((input, token) => engine.AskQuestionAsAgent("copilot", session, input, token, Scene)),
                 PlayerChatsSkill.MethodUpdateCopilotStatus.BindSync((input, token) => Run(token, () =>
                     UpdateStatus(input.Text, input.ResponseId ?? "", input.Style ?? "temporary"))),
                 PlayerChatsSkill.MethodResumeRoom.BindSync((input, token) => Run(token, () => ResumeRoom(input.ResponseId)))
@@ -56,7 +55,7 @@ public sealed partial class Engine
                 (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, world.RoomGate, Read, token,
                     historyStart: ensemble is null ? null : id => CanRead(id) ? 0 :
                         throw new UnauthorizedAccessException("Chat access changed."), defaultChat: () => ensemble is null ? Room : Scene,
-                    roomPath: world.ChatRoot, audience: audience, member: ensemble?.PlayerId ?? ""), TrackPostAudience);
+                    roomPath: world.ChatRoot, audience: audience, member: ensemble?.PlayerId ?? "", workspace: world), TrackPostAudience);
         }
 
         private void TrackPostAudience(string name, JsonObject args)
@@ -147,20 +146,6 @@ public sealed partial class Engine
             EmitState();
         }
 
-        private DecisionReceipt Ask(RoomDecision input)
-        {
-            if (responseState.IsActive)
-                throw new InvalidOperationException("Finish the current response and call resumeRoom before asking another question.");
-            if (world.Pacing.Question is not null)
-                throw new InvalidOperationException("There is already a question waiting for the player.");
-            var question = world.Pacing.CreateQuestion(input, Scene);
-            state["question"] = question;
-            world.Save();
-            world.Pacing.Changed();
-            ended = true;
-            EmitState();
-            return new(true, question.GetString("id"), "When the player answers, reply privately before taking any in-story action.");
-        }
 
         private JsonObject Move(string chat, bool join, string note)
         {
@@ -182,7 +167,13 @@ public sealed partial class Engine
 
         private MailReceipt SendMessage(AgentMail input)
         {
-            var result = MailReceipt.From(engine.SendRoomAgentMessage(PlayerId, input.To, EnsembleConversation.RequireText(input.Text)));
+            var text = EnsembleConversation.RequireText(input.Text);
+            MailReceipt result;
+            if (engine.subagents.TrySendToSubagent(session.Db.Path, world.PresetId, PlayerId, input.To, text,
+                    item => engine.Record(item, workerOwner: engine.presetConversation), out var receipt))
+                result = receipt;
+            else
+                result = MailReceipt.From(engine.SendRoomAgentMessage(PlayerId, input.To, text));
             if (responseState.IsActive)
             {
                 responseState.MarkRoomEffect();

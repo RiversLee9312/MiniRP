@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,7 +60,7 @@ internal fun ModelSettingsSheet(
         SheetHeading(stringResource(R.string.model_settings), onBack = null, actions = {}, close = close)
         Column(
             Modifier.align(Alignment.CenterHorizontally).widthIn(max = ModelSettingsWidth)
-                .fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                .fillMaxWidth().weight(1f).fadingVerticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp)
                 .testTag("model-editor-fields"),
             verticalArrangement = Arrangement.spacedBy(20.dp),

@@ -6,9 +6,19 @@ namespace MiniRP.Core;
 // Keep the original bytes for rollback. Never fall back to stale JSON on errors.
 internal static class PresetLibrary
 {
-    private const string Store = "preset";
+    private const string Store = PresetStore.Store;
     private static readonly Lock[] Gates = Enumerable.Range(0, 64).Select(_ => new Lock()).ToArray();
     private static Lock Gate(string path) => Gates[StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetFullPath(path)) & 63];
+
+    internal static T Locked<T>(string path, Func<T> action)
+    {
+        lock (Gate(path)) return action();
+    }
+
+    internal static void Locked(string path, Action action)
+    {
+        lock (Gate(path)) action();
+    }
 
     internal static string Location(string root, string id) =>
         Path.Combine(root, "presets", WorkspaceIds.Require(id) + ".library");
@@ -34,72 +44,78 @@ internal static class PresetLibrary
                 if (legacy.ContainsKey("id") && legacy.GetString("id") != id)
                     throw new InvalidDataException("The preset identifier does not match the file.");
                 AgentTemplate.RemoveRetiredTitle(legacy);
+                AgentTemplate.RetireSearchRoles(legacy);
+                AgentTemplate.MigrateSearchSwitch(legacy);
                 NormalizeUrls(legacy);
                 Create(path, legacy);
                 return legacy;
             }
             JsonObject config;
+            JsonObject working;
+            JsonObject rawRunnable;
+            bool hasRunnable;
             using (var db = new LibraryDb(path, writable: false))
             {
-                db.Begin([Store], "readonly");
-                config = ReadRoot(db);
-                db.Commit();
+                var stores = db.Schema().GetObject("stores");
+                if (!stores.ContainsKey(Store)) throw new InvalidDataException("Missing preset document.");
+                hasRunnable = stores.ContainsKey(PresetStore.RunnableStore);
+                db.Begin(hasRunnable ? [Store, PresetStore.RunnableStore] : [Store], "readonly");
+                try
+                {
+                    working = db.Get(Store, PresetStore.Key) as JsonObject
+                        ?? throw new InvalidDataException("Missing preset document.");
+                    config = hasRunnable
+                        ? db.Get(PresetStore.RunnableStore, PresetStore.Key) as JsonObject
+                            ?? throw new InvalidDataException("Missing runnable preset document.")
+                        : (JsonObject)working.DeepClone();
+                    rawRunnable = (JsonObject)config.DeepClone();
+                    db.Commit();
+                }
+                catch { db.Abort(); throw; }
             }
             var retired = AgentTemplate.RemoveRetiredTitle(config);
-            if (NormalizeUrls(config) || retired)
-                Publish(path, config, replace: true, backup: path + (retired ? ".before-title-retirement" : ".before-url-objects"));
+            var searchMigrated = AgentTemplate.RetireSearchRoles(config);
+            searchMigrated |= AgentTemplate.MigrateSearchSwitch(config);
+            var normalized = NormalizeUrls(config);
+            var templateMigrated = PresetTemplateStore.MigrateConfig(root, id, config);
+            if (normalized || retired || searchMigrated || templateMigrated)
+            {
+                var backup = path + (retired ? ".before-title-retirement" :
+                    normalized ? ".before-url-objects" :
+                    searchMigrated ? ".before-search-migration" :
+                    PresetTemplateStore.PresetMigrationBackupSuffix);
+                var nextWorking = JsonNode.DeepEquals(working, rawRunnable) || JsonNode.DeepEquals(working, config)
+                    ? (JsonObject)config.DeepClone()
+                    : LegacyTurnEdits.Rebase(config, rawRunnable, working);
+                PresetStore.ReplaceWithBackupCopy(path, nextWorking, config, hasRunnable, backup);
+            }
             return config;
         }
     }
 
-    private static JsonObject ReadRoot(LibraryDb db) =>
-        db.Get(Store, "root") as JsonObject ?? throw new InvalidDataException("Missing preset document.");
-
     internal static void Create(string path, JsonObject config)
     {
         AgentTemplate.RemoveRetiredTitle(config);
-        Publish(path, config, replace: false);
+        AgentTemplate.RetireSearchRoles(config);
+        AgentTemplate.MigrateSearchSwitch(config);
+        MigrateTemplatesForPath(path, config);
+        PresetStore.WriteNew(path, config, config);
     }
 
-    // Android's platform SQLite and the embedded SQLite engine have separate
-    // connection pools. Publish a closed, verified file to readers of either.
-    private static void Publish(string path, JsonObject config, bool replace, string? backup = null)
+    private static void MigrateTemplatesForPath(string path, JsonObject config)
     {
-        var temporary = path + "." + WorkspaceIds.New() + ".tmp";
-        try
-        {
-            if (replace)
-            {
-                using (var current = new LibraryDb(path, writable: false))
-                {
-                    current.Begin([Store], "readonly");
-                    var unchanged = JsonNode.DeepEquals(config, ReadRoot(current));
-                    current.Commit();
-                    if (unchanged) return;
-                }
-                File.Copy(path, temporary);
-                using var writer = new LibraryDb(temporary, writable: true);
-                writer.Begin([Store], "readwrite");
-                writer.Put(Store, "root", config);
-                writer.Commit();
-            }
-            else
-            {
-                using var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                output.Write(LibraryDb.Document(Store, config));
-                output.Flush(flushToDisk: true);
-            }
-            using (var verify = new LibraryDb(temporary, writable: false))
-            {
-                verify.Begin([Store], "readonly");
-                if (!JsonNode.DeepEquals(config, ReadRoot(verify)))
-                    throw new InvalidDataException("Preset Library verification failed.");
-                verify.Commit();
-            }
-            if (backup is not null && !File.Exists(backup)) File.Replace(temporary, path, backup);
-            else File.Move(temporary, path, overwrite: replace);
-        }
-        finally { File.Delete(temporary); }
+        var full = Path.GetFullPath(path);
+        var presets = Path.GetDirectoryName(full);
+        var root = presets is null ? null : Path.GetDirectoryName(presets);
+        if (presets is null || root is null || !Path.GetFileName(presets).Equals("presets", StringComparison.OrdinalIgnoreCase)) return;
+        var id = config.GetString("id", Path.GetFileNameWithoutExtension(full));
+        if (!WorkspaceIds.IsValid(id)) return;
+        PresetTemplateStore.MigrateConfig(root, id, config);
+    }
+
+    internal static void EnsureEditing(string root, string id)
+    {
+        PresetStore.EnsureStructure(Location(root, id));
     }
 
     internal static void Write(string root, string id, JsonObject config)
@@ -107,8 +123,16 @@ internal static class PresetLibrary
         var path = Location(root, id);
         PrincipalGroup.FromPreset(id, config);
         AgentTemplate.RemoveRetiredTitle(config);
+        AgentTemplate.RetireSearchRoles(config);
+        AgentTemplate.MigrateSearchSwitch(config);
         NormalizeUrls(config);
-        lock (Gate(path)) Publish(path, config, replace: File.Exists(path));
+        var templateMigrated = PresetTemplateStore.MigrateConfig(root, id, config);
+        if (templateMigrated && File.Exists(path))
+        {
+            var backup = path + PresetTemplateStore.PresetMigrationBackupSuffix;
+            if (!File.Exists(backup)) File.Copy(path, backup);
+        }
+        PresetStore.WriteHost(path, config);
     }
 
     internal static string AssetReference(JsonObject fields, string key, string fallback = "") =>
@@ -153,6 +177,14 @@ internal static class PresetLibrary
                 File.Move(path + ".before-url-objects", Path.Combine(target, "preset.library.before-url-objects"));
             if (File.Exists(path + ".before-title-retirement"))
                 File.Move(path + ".before-title-retirement", Path.Combine(target, "preset.library.before-title-retirement"));
+            if (File.Exists(path + ".before-search-migration"))
+                File.Move(path + ".before-search-migration", Path.Combine(target, "preset.library.before-search-migration"));
+            if (File.Exists(path + PresetTemplateStore.PresetMigrationBackupSuffix))
+                File.Move(path + PresetTemplateStore.PresetMigrationBackupSuffix, Path.Combine(target, "preset.library.before-template-assets"));
+            if (File.Exists(path + PresetStore.EditingBackupSuffix))
+                File.Move(path + PresetStore.EditingBackupSuffix, Path.Combine(target, "preset.library.before-preset-editing"));
+            if (File.Exists(path + PresetStore.RepairBackupSuffix))
+                File.Move(path + PresetStore.RepairBackupSuffix, Path.Combine(target, "preset.library.before-repair"));
         }
     }
 }

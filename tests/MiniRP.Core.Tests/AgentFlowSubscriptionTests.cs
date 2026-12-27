@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using MiniRP.Desktop;
+using MiniRP.Protocol;
 using static MiniRP.Core.Tests.ExtensionTestFixtures;
 
 namespace MiniRP.Core.Tests;
@@ -217,7 +218,27 @@ public sealed class AgentFlowSubscriptionTests
             reopened.ReadAgentHooks();
             var pending = reopened.PendingSteers().ToArray();
             CollectionAssert.AreEquivalent(ids, pending.Select(item => item.Input.GetString("_flow_subscription")).ToArray());
-            foreach (var item in pending) StringAssert.Contains(item.Input.GetString("content"), "\"value\":2");
+            foreach (var item in pending)
+            {
+                var locator = JsonValues.ParseObject(item.Input.GetString("content").Split('\n', 2)[1]);
+                Assert.AreEqual(item.Id, locator.GetString("id"));
+                Assert.IsFalse(locator.ContainsKey("value"));
+                StringAssert.Contains(item.Input.GetString("content"), "minirp://hooks/test.publisher/tick");
+                Assert.IsFalse(item.Input.GetString("content").Split('\n', 2)[1].Contains("\"value\"", StringComparison.Ordinal));
+            }
+            var library = reopened.HookBus!.FlowValuesResource(reopened);
+            using (var db = library.Open())
+            {
+                db.Begin([AgentFlowLibrary.ValuesStore, AgentFlowLibrary.NotificationsStore], "readonly");
+                foreach (var item in pending)
+                    Assert.AreEqual(2, db.Get(AgentFlowLibrary.ValuesStore, item.Id)?.GetValue<int>());
+                var record = db.Get(AgentFlowLibrary.NotificationsStore, pending[0].Id) as JsonObject;
+                Assert.IsNotNull(record);
+                Assert.AreEqual(pending[0].Id, record.GetString("id"));
+                Assert.AreEqual("state", record.GetString("mode"));
+                Assert.AreEqual(2, record["value"]?.GetValue<int>());
+                db.Commit();
+            }
 
             var fork = Path.Combine(root.FullName, "branch.sqlite");
             reopened.Db.SnapshotSession(fork, branchHistory: true);
@@ -236,7 +257,16 @@ public sealed class AgentFlowSubscriptionTests
             CollectionAssert.IsSubsetOf(pending.Select(item => item.Id).ToArray(), afterRestart.Select(item => item.Id).ToArray());
             var latest = afterRestart.Single(item => !pending.Any(earlier => item.Id == earlier.Id));
             Assert.AreEqual(ids[0], latest.Input.GetString("_flow_subscription"));
-            StringAssert.Contains(latest.Input.GetString("content"), "\"value\":3");
+            var latestLocator = JsonValues.ParseObject(latest.Input.GetString("content").Split('\n', 2)[1]);
+            Assert.AreEqual(latest.Id, latestLocator.GetString("id"));
+            Assert.IsFalse(latestLocator.ContainsKey("value"));
+            var flowLibrary = restarted.FlowValuesResource(restored);
+            using (var db = flowLibrary.Open())
+            {
+                db.Begin([AgentFlowLibrary.ValuesStore], "readonly");
+                Assert.AreEqual(3, db.Get(AgentFlowLibrary.ValuesStore, latest.Id)?.GetValue<int>());
+                db.Commit();
+            }
 
             restarted.SetScope("publisher", PluginScope.Include(WorkspaceIds.New()));
             restarted.SetScope("publisher", PluginScope.Global);

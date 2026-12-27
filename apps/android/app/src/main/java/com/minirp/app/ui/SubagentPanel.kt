@@ -3,7 +3,6 @@ package com.minirp.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -309,7 +308,7 @@ private fun SubagentSheet(
                 val owner = page.toRoute<AgentPanelRoute.Subagents>().owner
                 val children = workers.at(owner)
                 currentPanelPage(stringResource(R.string.subagents), owner.isEmpty(), { navigation.popPage(page) }, {}) {
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                    FadingLazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                         if (children.isEmpty()) item {
                             Text(stringResource(R.string.ensemble_no_trace), Modifier.padding(16.dp))
                         }

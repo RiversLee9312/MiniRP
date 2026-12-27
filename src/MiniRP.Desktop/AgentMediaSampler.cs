@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using MiniRP.Protocol;
@@ -12,6 +13,9 @@ internal static class AgentMediaSampler
 {
     private const string MediaFormats = "mov,matroska,webm,mp3,wav,aac,ogg,flac,mpeg,mpegts,avi,flv,asf";
     private const string ImageFormats = "image2,png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,tiff_pipe,gif,mov";
+    internal const int MaxProcessOutputBytes = 16 * 1024 * 1024;
+    internal const long MaxSampleAssetBytes = 128L * 1024 * 1024;
+    private const long PreviewWebpThreshold = 10_000_000;
     public static async Task<JsonObject> Sample(string directory, JsonObject request, CancellationToken ct)
     {
         var input = PathFor(directory, request.GetString("source"), "asset-source-");
@@ -109,7 +113,7 @@ internal static class AgentMediaSampler
             int Pixels(int points) => Math.Clamp((int)Math.Round(points * scale), 1, limit);
             await RunPdf(["render", input, page, output, Number(region.X), Number(region.Y), Number(region.Width),
                 Number(region.Height), Number(Pixels(region.Width)), Number(Pixels(region.Height))], ct);
-            return await FinishPreview(output, pageWidth, pageHeight, ct);
+            return await FinishPreview(output, pageWidth, pageHeight, ct, preservePng: true);
         }
         var metadata = await Run("pdfinfo", ["-f", page, "-l", page, "-box", input], ct);
         var size = Regex.Match(metadata, @"^Page(?:\s+\d+)?\s+size:\s+([0-9.]+) x ([0-9.]+) pts", RegexOptions.Multiline);
@@ -136,10 +140,11 @@ internal static class AgentMediaSampler
             File.Move(png, output);
         }
         finally { File.Delete(png); }
-        return await FinishPreview(output, sourceWidth, sourceHeight, ct);
+        return await FinishPreview(output, sourceWidth, sourceHeight, ct, preservePng: true);
     }
 
-    private static async Task<JsonObject> FinishPreview(string output, int sourceWidth, int sourceHeight, CancellationToken ct)
+    internal static async Task<JsonObject> FinishPreview(string output, int sourceWidth, int sourceHeight, CancellationToken ct,
+        bool preservePng = false)
     {
         byte[] header = new byte[24];
         await using (var png = File.OpenRead(output)) await png.ReadExactlyAsync(header, ct);
@@ -147,8 +152,11 @@ internal static class AgentMediaSampler
         var height = BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(20));
         if (width is < 1 or > ImageViewport.MaxSide || height is < 1 or > ImageViewport.MaxSide)
             throw new IOException("Invalid image preview dimensions.");
+        var length = new FileInfo(output).Length;
+        if (preservePng && length > MaxSampleAssetBytes)
+            throw new IOException("The rendered PDF page PNG exceeds the 128 MiB Asset size limit.");
         var mime = "image/png";
-        if (new FileInfo(output).Length > 10_000_000)
+        if (!preservePng && length > PreviewWebpThreshold)
         {
             var webp = output + ".webp";
             try
@@ -204,22 +212,108 @@ internal static class AgentMediaSampler
     {
         if (OperatingSystem.IsMacOS()) return JsonValues.ParseObject(await RunPdf(["metadata", input], ct));
         var details = await Run("pdfinfo", ["-enc", "UTF-8", input], ct);
+        return ParsePdfMetadata(details);
+    }
+
+    private static readonly (string Label, string Prefix, string? Key, bool Multiline)[] PdfInfoFields = CreatePdfInfoFields();
+
+    private static (string Label, string Prefix, string? Key, bool Multiline)[] CreatePdfInfoFields()
+    {
+        static (string Label, string Prefix, string? Key, bool Multiline) Field(string label, string? key, bool multiline) =>
+            (label, (label + ":").PadRight(17), key, multiline);
+        return
+        [
+            Field("Title", "title", true),
+            Field("Subject", "subject", true),
+            Field("Keywords", null, true),
+            Field("Author", "author", true),
+            Field("Creator", "creator", true),
+            Field("Producer", "producer", true),
+            Field("CreationDate", null, true),
+            Field("ModDate", null, true),
+            Field("Custom Metadata", null, false),
+            Field("Metadata Stream", null, false),
+            Field("Tagged", null, false),
+            Field("UserProperties", null, false),
+            Field("Suspects", null, false),
+            Field("Form", null, false),
+            Field("JavaScript", null, false),
+            Field("Pages", "page_count", false),
+            Field("Encrypted", "encrypted", false),
+            Field("Page size", "page_size", false),
+            Field("Page rot", null, false),
+            Field("File size", null, false),
+            Field("Optimized", "linearized", false),
+            Field("PDF version", "pdf_version", false),
+        ];
+    }
+
+    internal static JsonObject ParsePdfMetadata(string details)
+    {
         var result = new JsonObject();
-        var keys = new Dictionary<string, string>(StringComparer.Ordinal)
+        var rawLines = details.Split('\n');
+        var lineCount = rawLines.Length - (details.EndsWith('\n') ? 1 : 0);
+        var lines = new string[lineCount];
+        for (var i = 0; i < lineCount; i++)
         {
-            ["Title"] = "title", ["Author"] = "author", ["Subject"] = "subject", ["Creator"] = "creator",
-            ["Producer"] = "producer", ["Pages"] = "page_count", ["Page size"] = "page_size",
-            ["PDF version"] = "pdf_version", ["Encrypted"] = "encrypted", ["Optimized"] = "linearized",
-        };
-        foreach (var line in details.Split('\n'))
-        {
-            var split = line.IndexOf(':');
-            if (split < 0 || !keys.TryGetValue(line[..split], out var key)) continue;
-            var value = line[(split + 1)..].Trim();
-            result[key] = int.TryParse(value, CultureInfo.InvariantCulture, out var number) && key == "page_count"
-                ? JsonValue.Create(number) : JsonValue.Create(value[..Math.Min(512, value.Length)]);
+            var line = rawLines[i];
+            lines[i] = line.EndsWith('\r') ? line[..^1] : line;
         }
+        var padded = lines.Any(line => PdfInfoFields.Any(field => line.StartsWith(field.Prefix, StringComparison.Ordinal)));
+        var pending = new StringBuilder();
+        string? pendingKey = null;
+        void Flush()
+        {
+            if (pendingKey is null) return;
+            var text = pending.ToString();
+            if (!padded) text = text.Trim();
+            result[pendingKey] = pendingKey == "page_count" &&
+                int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
+                ? JsonValue.Create(number) : JsonValue.Create(text);
+            pending.Clear();
+            pendingKey = null;
+        }
+        foreach (var line in lines)
+        {
+            if (MatchPdfInfoField(line, padded) is { } field)
+            {
+                Flush();
+                var value = padded
+                    ? line[field.Prefix.Length..]
+                    : line[(field.Label.Length + 1)..];
+                if (field.Multiline)
+                {
+                    if (field.Key is not null)
+                    {
+                        pendingKey = field.Key;
+                        pending.Append(value);
+                    }
+                    continue;
+                }
+                if (field.Key is null) continue;
+                var text = value.Trim();
+                result[field.Key] = field.Key == "page_count" &&
+                    int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count)
+                    ? JsonValue.Create(count) : JsonValue.Create(text);
+                continue;
+            }
+            if (pendingKey is not null) pending.Append('\n').Append(line);
+        }
+        Flush();
         return result;
+    }
+
+    private static (string Label, string Prefix, string? Key, bool Multiline)? MatchPdfInfoField(string line, bool padded)
+    {
+        foreach (var field in PdfInfoFields)
+        {
+            if (padded)
+            {
+                if (line.StartsWith(field.Prefix, StringComparison.Ordinal)) return field;
+            }
+            else if (line.StartsWith(field.Label + ":", StringComparison.Ordinal)) return field;
+        }
+        return null;
     }
 
     private static async Task<JsonObject> MediaMetadata(string kind, string input, CancellationToken ct)
@@ -270,7 +364,7 @@ internal static class AgentMediaSampler
         (string Input, string? Output)? assets = null)
     {
         var start = new ProcessStartInfo(program) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true,
-            RedirectStandardOutput = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
+            RedirectStandardOutput = true };
         if (assets is { } media)
         {
             var executable = AssetCommandHost.Executable(program);
@@ -306,22 +400,81 @@ internal static class AgentMediaSampler
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            var details = process.StandardError.ReadToEndAsync(timeout.Token);
-            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            try { await process.WaitForExitAsync(timeout.Token); }
+            var token = timeout.Token;
+            var details = ReadBoundedAsync(process.StandardError.BaseStream, program + " standard error", MaxProcessOutputBytes, token);
+            var output = ReadBoundedAsync(process.StandardOutput.BaseStream, program + " standard output", MaxProcessOutputBytes, token);
+            try
+            {
+                var exit = process.WaitForExitAsync(token);
+                while (!exit.IsCompleted)
+                {
+                    var waiting = new List<Task> { exit };
+                    if (!details.IsCompleted) waiting.Add(details);
+                    if (!output.IsCompleted) waiting.Add(output);
+                    var completed = await Task.WhenAny(waiting);
+                    if (completed != exit) await completed;
+                }
+                await exit;
+                var errorBytes = await details;
+                var outputBytes = await output;
+                if (process.ExitCode != 0)
+                {
+                    var message = System.Text.Encoding.UTF8.GetString(errorBytes).Trim();
+                    throw new IOException(message.Length > 0 ? message : $"{program} exited with code 0x{process.ExitCode:X8}.");
+                }
+                return System.Text.Encoding.UTF8.GetString(outputBytes);
+            }
             catch (OperationCanceledException)
             {
-                if (!process.HasExited) process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
+                await StopProcess(process);
                 ct.ThrowIfCancellationRequested();
                 throw new IOException("The media sampler timed out.");
             }
-            if (process.ExitCode != 0)
+            catch
             {
-                var message = (await details).Trim();
-                throw new IOException(message.Length > 0 ? message : $"{program} exited with code 0x{process.ExitCode:X8}.");
+                await StopProcess(process);
+                throw;
             }
-            return await output;
+            finally
+            {
+                await StopProcess(process);
+                await Observe(details);
+                await Observe(output);
+            }
         }
+    }
+
+    internal static async Task<byte[]> ReadBoundedAsync(Stream source, string name, int limit, CancellationToken ct)
+    {
+        if (limit < 0) throw new ArgumentOutOfRangeException(nameof(limit));
+        using var output = new MemoryStream();
+        var buffer = new byte[(int)Math.Min(8192, (long)limit + 1)];
+        while (true)
+        {
+            var count = await source.ReadAsync(buffer, ct);
+            if (count == 0) return output.ToArray();
+            if (output.Length + count > limit)
+                throw new IOException($"{name} exceeded the {limit}-byte output limit.");
+            output.Write(buffer, 0, count);
+        }
+    }
+
+    private static async Task StopProcess(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
+        }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException or Win32Exception) { }
+    }
+
+    private static async Task Observe(Task task)
+    {
+        try { await task; }
+        catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException) { }
     }
 }

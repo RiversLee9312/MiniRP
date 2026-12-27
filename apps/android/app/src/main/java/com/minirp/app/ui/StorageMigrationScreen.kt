@@ -2,7 +2,6 @@ package com.minirp.app.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,12 +20,12 @@ internal fun StorageMigrationScreen(migration: StorageMigration?, error: String?
         Box(Modifier.fillMaxSize().windowInsetsPadding(appSafeInsets), contentAlignment = Alignment.Center) {
             if (migration == null) {
                 if (error == null) LoadingStatus(stringResource(R.string.running))
-                else Text(error, Modifier.verticalScroll(rememberScrollState()).padding(24.dp))
+                else Text(error, Modifier.fadingVerticalScroll(rememberScrollState()).padding(24.dp))
                 return@Box
             }
             val failed = migration.failed > 0
             Column(
-                Modifier.widthIn(max = 440.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                Modifier.widthIn(max = 440.dp).fillMaxWidth().fadingVerticalScroll(rememberScrollState())
                     .padding(24.dp).testTag("storage-migration"),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(20.dp),

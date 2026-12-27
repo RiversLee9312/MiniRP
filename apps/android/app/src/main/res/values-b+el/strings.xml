@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Το απόσπασμα είναι πολύ μεγάλο.</string>
     <string name="attachment_type_unsupported">Αυτό το πρωτόκολλο μοντέλου δεν μπορεί να στείλει αυτόν τον τύπο συνημμένου.</string>
     <string name="attachment_read_failed">Δεν ήταν δυνατή η ανάγνωση του συνημμένου.</string>
-    <string name="agentic_search">Αναζήτηση μέσω πράκτορα</string>
-    <string name="agentic_search_hint">Όταν είναι απενεργοποιημένη, το μοντέλο συνομιλίας αναλαμβάνει απευθείας την αναζήτηση.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d ενέργεια</item>
         <item quantity="other">%1$d ενέργειες</item>
@@ -185,6 +183,21 @@
     <string name="remove_plugin">Κατάργηση εγκατάστασης</string>
     <string name="plugin_enabled">Ενεργό</string>
     <string name="plugin_disabled">Ανενεργό</string>
+    <string name="plugin_compatibility_disabled">Απενεργοποιήθηκε για λόγους συμβατότητας</string>
+    <string name="plugin_compatibility_detail">Δεν είναι δυνατή η εκτέλεση αυτής της έκδοσης. Ζητήστε από τον πράκτορα της προρύθμισης να την ενημερώσει ή καταργήστε την παρακάτω.</string>
+    <string name="plugin_base_detail">Παρέχει τις ενσωματωμένες λειτουργίες του MiniRP. Η αναζήτηση χρησιμοποιεί τις ρυθμίσεις έρευνάς σας.</string>
+    <string name="plugin_package">Πακέτο</string>
+    <string name="plugin_version">Έκδοση</string>
+    <string name="plugin_fingerprint">Αποτύπωμα υπογραφής</string>
+    <string name="plugin_permissions">Δικαιώματα</string>
+    <string name="permission_db">Αποθήκευση δεδομένων πρόσθετου</string>
+    <string name="permission_harness_read">Ανάγνωση δεδομένων χώρου εργασίας</string>
+    <string name="permission_harness_write">Αλλαγή δεδομένων χώρου εργασίας</string>
+    <string name="permission_http">Αποστολή αιτημάτων δικτύου</string>
+    <string name="permission_model">Κλήση μοντέλων</string>
+    <string name="permission_picker">Άνοιγμα επιλογέων αρχείων και πολυμέσων</string>
+    <string name="permission_secrets">Χρήση ρυθμισμένων διαπιστευτηρίων</string>
+    <string name="permission_settings">Διαχείριση ρυθμίσεων πρόσθετου</string>
     <string name="uninstall_plugin_title">Κατάργηση εγκατάστασης του %1$s;</string>
     <string name="built_in">Ενσωματωμένο</string>
     <string name="plugin_resource_request">Το %1$s θέλει να επιλέξετε αρχεία</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">Αδυναμία φόρτωσης λεπτομερειών</string>
     <string name="storage_migration_title">Ενημέρωση αποθηκευμένων δεδομένων</string>
     <string name="storage_migration_failed">Δεν ήταν δυνατή η ενημέρωση των αποθηκευμένων δεδομένων</string>
+    <string name="plugin_projects">Έργα πρόσθετων</string>
+    <string name="plugin_project_choose">Επιλογή έργου πρόσθετου</string>
+    <string name="plugin_project_new">Νέο έργο πρόσθετου</string>
+    <string name="plugin_project_name">Όνομα έργου</string>
+    <string name="plugin_project_create">Δημιουργία έργου</string>
+    <string name="plugin_project_empty">Δεν υπάρχουν ακόμη έργα πρόσθετων</string>
+    <string name="plugin_project_legacy">Μεταφερμένο προσχέδιο</string>
 </resources>

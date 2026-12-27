@@ -6,9 +6,9 @@
 [简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · [English](../../en/project/agent-container.md) · **日本語** · [한국어](../../ko/project/agent-container.md) · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Windows、Linux、macOS はヘッドレス QEMU、Android は単一 APK 内の PRoot を使用する。4 プラットフォームは ARM64 Alpine 3.25 ユーザー空間と LayerFS のファイル版管理を共有する。各作業領域の永続ディレクトリはデスクトップでは VirtIO 9p、Android では PRoot からアクセスする。 ChatAgent、PresetAgent、PluginAgent は `Workspace` を有効にできる。PresetAgent と配下の PluginAgent はプリセットの作業領域と許可済み Asset を共有する。`workspace.execute` を宣言したプラグインは `api.Storage.getContainer("workspace")` で現在の Linux コンテナの ContainerURL を取得できる。ホストの FFmpeg と cURL は仮想マシンを必要とせず、多くの場合高速で、FFmpeg はハードウェア支援を利用できる場合もある。
+Windows、Linux、macOS はヘッドレス QEMU、Android は単一 APK 内の PRoot を使用する。4 プラットフォームは ARM64 Alpine 3.25 ユーザー空間と LayerFS のファイル版管理を共有する。各作業領域の永続ディレクトリはデスクトップでは VirtIO 9p、Android では PRoot からアクセスする。 ChatAgent、PresetAgent は `Workspace` を有効にできる。PresetAgent はプリセット共有の作業領域と許可済み Asset を使う。`workspace.execute` を宣言したプラグインは `api.Storage.getContainer("workspace")` で現在の Linux コンテナの ContainerURL を取得できる。ホストの FFmpeg と cURL は仮想マシンを必要とせず、多くの場合高速で、FFmpeg はハードウェア支援を利用できる場合もある。
 
-`Workspace.shell(input)` は現在の実行内で結果を待ちます。バックグラウンドで実行するには `Workspace.startShell(input)` を使い、戻り値の `id` を `watchShell({id})` または `waitShell({id})` に渡します。Agent は `Communications.subscribeFlow({flow})` でセッションの Inbox に Flow を購読できます。読み取りを終えるとリーダーが解放されます。ジョブ自体の取り消しには `cancelShell({id})` を使います。出力の AssetURL にも権限が適用されます。
+`Workspace.shell(input)` は現在の実行内で結果を待ち、stdout と stderr を統合してゲストの出力上限まで完全に届けます。上限を超えると明確に失敗します。`Workspace.startShell(input)` は `ValueTask<ShellController,ShellOutput>` を返します。Shell のジョブは起動したセッションの Outbox が管理し、作成した `exec` が終了しても取り消されません。`task.watch()` で `SharedFlow<ShellOutput>` を、`task.readHistory({cursor?,limit?})` で履歴を（引数を省略すると既定の履歴）、`task.controller.cancel()` でキャンセル要求を扱います。`const outbox = await api.Skills.open("Outbox")` の後、`outbox.listTasks()` と `outbox.getTask({id})` で同じタスク参照を取得できます。終態には作成時に決まり完全な出力を書き込む固有の AssetURL があり、リソース権限の対象です。出力値はサイズによって Asset に置き換わりません。旧 `waitShell`、`watchShell`、`cancelShell` は削除され、`startShell` は `StateFlow` を公開しなくなりました。
 
 `shell`、`Curl`、`FFmpeg`、`FFprobe` の `seconds` は任意の制限時間。省略すると完了またはキャンセルまで実行する。
 - イメージには Alpine の `apk`、BusyBox、Bash、curl、Node.js、npm、Python 3、pip、Git、jq、ripgrep（`rg`）、`sqlite3`、`pdftotext`、`unzip`、`zstd`、GNU diffutils がある。デスクトップ QEMU は共通のユーザーモードネットワーク、Android PRoot はホストネットワークを使用します。ツール引数は共通です。
@@ -68,7 +68,7 @@ await api.FFmpeg.run({args, readAssets, writeAssets})
 await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url.href], readAssets: [url]})
 ```
 
-ホストに FFmpeg があれば ChatAgent、EnvAgent、PresetAgent、SearchAgent、BrowserAgent、PluginAgent、およびプラグインが作成した TemporaryAgent が両スキルを利用できる。TemporaryAgent は標準出力からセッション内に一時 Asset を作成できる。
+ホストに FFmpeg があれば ChatAgent、EnvAgent、PresetAgent、TemporaryAgent が両スキルを利用できる。TemporaryAgent は標準出力からセッション内に一時 Asset を作成できる。
 
 `image2` 入力の `minirp:frame-%d` はゼロから始まり、`readAssets` の宣言順に画像を読む。JPEG 1 枚の書き出しは `image2` の出力に宣言済みの書き込み可能な Asset を指定する。`lavfi` はテスト画像・音声を生成できる。
 

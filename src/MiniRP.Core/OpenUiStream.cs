@@ -6,13 +6,12 @@ namespace MiniRP.Core;
 /// <summary>Separates a ChatAgent reply into Markdown and progressively rendered OpenUI documents.</summary>
 internal sealed class OpenUiStream(string agent, string firstTextId, Action<JsonObject> emit)
 {
-    private const int MaxProgramLength = 64 * 1024;
     private readonly StringBuilder probe = new();
     private string? textId = firstTextId;
     private string? surfaceId;
     private bool readingBody;
     private string markdownFence = "";
-    private int programLength;
+    private bool programStarted;
     private bool collapsed;
     private const string Syntax = "```openui-lang";
 
@@ -73,7 +72,7 @@ internal sealed class OpenUiStream(string agent, string firstTextId, Action<Json
         {
             EndText(interrupted: false);
             surfaceId = JsonValues.NewId();
-            programLength = 0;
+            programStarted = false;
             collapsed = line != Syntax;
             return;
         }
@@ -91,11 +90,9 @@ internal sealed class OpenUiStream(string agent, string firstTextId, Action<Json
         if (text.IsEmpty) return;
         if (surfaceId is not null)
         {
-            var count = Math.Min(text.Length, MaxProgramLength - programLength);
-            if (count == 0) return;
-            programLength += count;
-            var delta = new JsonObject { ["kind"] = "open_ui_delta", ["agent"] = agent, ["block"] = surfaceId, ["text"] = text[..count].ToString() };
-            if (collapsed && programLength == count) delta["open_ui_collapsed"] = true;
+            var delta = new JsonObject { ["kind"] = "open_ui_delta", ["agent"] = agent, ["block"] = surfaceId, ["text"] = text.ToString() };
+            if (collapsed && !programStarted) delta["open_ui_collapsed"] = true;
+            programStarted = true;
             emit(delta);
         }
         else
@@ -114,9 +111,10 @@ internal sealed class OpenUiStream(string agent, string firstTextId, Action<Json
 
     private void EndSurface(bool interrupted = false)
     {
-        if (surfaceId is not null && programLength > 0)
+        if (surfaceId is not null && programStarted)
             emit(new() { ["kind"] = "open_ui_end", ["agent"] = agent, ["block"] = surfaceId, ["interrupted"] = interrupted });
         surfaceId = null;
+        programStarted = false;
     }
 
     private void EndText(bool interrupted)

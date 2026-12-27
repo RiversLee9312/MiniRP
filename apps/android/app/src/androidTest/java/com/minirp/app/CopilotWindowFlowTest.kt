@@ -3,6 +3,7 @@ package com.minirp.app
 import android.content.ContextWrapper
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -10,11 +11,10 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -24,8 +24,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
@@ -42,6 +45,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -57,6 +61,9 @@ import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.data.Preferences
+import com.minirp.app.ui.AgentConversation
+import com.minirp.app.ui.AgentEditorDraft
+import com.minirp.app.ui.ChatState
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.MiniRP
 import com.minirp.app.ui.AgentRole
@@ -66,7 +73,9 @@ import com.minirp.app.ui.CopilotHistorySheet
 import com.minirp.app.ui.CopilotQuestion
 import com.minirp.app.ui.CopilotState
 import com.minirp.app.ui.CopilotUpdate
+import com.minirp.app.ui.EnsembleActivityRoster
 import com.minirp.app.ui.MiniRPTheme
+import com.minirp.app.ui.PageScaffold
 import java.net.InetAddress
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -95,6 +104,38 @@ class CopilotWindowFlowTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
+    private val frameSpeed: Int?
+        get() = InstrumentationRegistry.getArguments().getString("copilotFrameSpeed")?.toInt()
+
+    private fun framePhase(name: String, action: () -> Unit) {
+        val speed = frameSpeed
+        if (speed == null) action()
+        else profileFrames(compose.activity.packageName, "MiniRPCopilotMotion", "speed=$speed phase=$name", action)
+    }
+
+    @Composable
+    private fun FixtureWindow(compact: Boolean, content: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            val viewport = if (compact) Modifier.widthIn(max = 420.dp).heightIn(max = 440.dp)
+                else Modifier.fillMaxSize()
+            Box(viewport) { content() }
+        }
+    }
+
+    private fun replyLayout(): String =
+        listOf("copilot-status-full", "copilot-status-full-header", "copilot-status-full-scroll",
+            "copilot-status-full-toggle", "composer-card", "composer", "send", "ensemble-thinking").joinToString("; ") { tag ->
+            val matches = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true)
+            val nodes = matches.fetchSemanticsNodes()
+            if (nodes.isEmpty()) "$tag: absent"
+            else nodes.mapIndexed { index, node ->
+                val scroll = node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+                "$tag: displayed=${matches[index].isDisplayed()}, size=${node.size}, " +
+                    "position=${node.positionInRoot}, bounds=${node.boundsInRoot}" +
+                    (scroll?.let { ", scroll=${it.value()}/${it.maxValue()}" } ?: "")
+            }.joinToString(" / ")
+        }
+
     @Test
     fun singleChatFollowsRepeatedCopilotPostsAndChatAgentReplies() {
         val app = compose.activity.application
@@ -102,7 +143,7 @@ class CopilotWindowFlowTest {
         val workspace = object : ContextWrapper(app) { override fun getFilesDir() = directory }
         val preset = UUID.randomUUID().toString()
         directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json").writeText(
-            """{"name":"Coastal walk","agentic_search":false,"copilot":{"enabled":true}}"""
+            """{"name":"Coastal walk","search_enabled":false,"copilot":{"enabled":true}}"""
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val failure = AtomicReference<Throwable>()
@@ -186,7 +227,11 @@ class CopilotWindowFlowTest {
     fun updatesUseOnePanelAndRemainVisibleAfterResume() {
         val info = mutableStateOf(CopilotState(enabled = true, working = true, awaitingStatus = true))
         compose.setContent { MiniRPTheme { CopilotChoices(info.value, answer = { _, _ -> false }) } }
+        val replyLabel = compose.activity.getString(R.string.copilot_replying)
         compose.onNodeWithTag("copilot-response-placeholder").assertExists()
+        compose.onNode(hasContentDescription(replyLabel) and
+            hasAnyAncestor(hasTestTag("copilot-response-placeholder"))).assertExists()
+        assertEquals(0, compose.onAllNodesWithText(replyLabel, useUnmergedTree = true).fetchSemanticsNodes().size)
         fun update(id: String, text: String) {
             compose.runOnIdle {
                 info.value = info.value.copy(status = text, responseAcknowledged = true,
@@ -204,16 +249,17 @@ class CopilotWindowFlowTest {
         update("c", "Here is the route.")
         compose.runOnIdle { info.value = info.value.copy(awaitingStatus = true, responseAcknowledged = false) }
         compose.onNodeWithTag("copilot-response-placeholder").assertExists()
+        assertEquals(0, compose.onAllNodesWithText(replyLabel, useUnmergedTree = true).fetchSemanticsNodes().size)
         update("d", "I’ll check the bridge.")
     }
 
     @Test
     fun ensembleQuestionRevealsTextWithoutMovingItsOptions() {
-        val label = "Check under the bench"
+        val optionText = "Check under the bench — look between the bench and the wall before opening the cabinet."
         val question = mutableStateOf(CopilotQuestion("fixture", "Where should we look for the missing key?",
-            listOf(CopilotChoice(label, "Look between the bench and the wall before opening the cabinet.", 30_000, 30_000)),
-            revealMs = 30_000, startedAt = SystemClock.elapsedRealtime()))
-        var selected = -1
+            listOf(CopilotChoice("bench", optionText, 30_000)),
+            revealMs = 30_000, startedAt = SystemClock.elapsedRealtime(), conversation = "lab"))
+        var selected = ""
         compose.setContent {
             MiniRPTheme(darkTheme = false) {
                 CopilotChoices(CopilotState(enabled = true, question = question.value), { _, option ->
@@ -222,17 +268,17 @@ class CopilotWindowFlowTest {
                 })
             }
         }
-        val option = compose.onNodeWithTag("copilot-choice-0")
+        val option = compose.onNodeWithTag("copilot-choice-bench")
         val prompt = compose.onNodeWithTag("copilot-question-text")
         val before = option.fetchSemanticsNode().boundsInRoot
         val partial = prompt.captureToImage().asAndroidBitmap()
-        compose.onNodeWithText(label, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(optionText, useUnmergedTree = true).assertExists()
         compose.runOnIdle { question.value = question.value.copy(startedAt = SystemClock.elapsedRealtime() - 30_000) }
         val complete = prompt.captureToImage().asAndroidBitmap()
         assertEquals(before, option.fetchSemanticsNode().boundsInRoot)
         assertFalse(partial.sameAs(complete))
         option.performClick()
-        compose.runOnIdle { assertEquals(0, selected) }
+        compose.runOnIdle { assertEquals("bench", selected) }
     }
 
     @Test
@@ -262,28 +308,78 @@ class CopilotWindowFlowTest {
     @Test
     fun longFullReplyScrollsAndCollapsesInsideTheComposer() {
         val reply = (1..36).joinToString("\n") { "Report $it from the second deck." }
+        val message = "Check the second deck."
+        val draft = AgentEditorDraft(null, null).apply { text.value = message }
+        val submitted = AtomicReference<String>()
+        val state = ChatState(ready = true, preset = "fixture", chatId = "room",
+            copilot = CopilotState(enabled = true, update = CopilotUpdate("full-test", reply)))
+        compose.runOnIdle { compose.activity.configureMiniRPWindow() }
         compose.setContent {
             MiniRPTheme {
-                Box(Modifier.fillMaxSize()) {
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 420.dp)) {
-                        CopilotChoices(CopilotState(update = CopilotUpdate("full-test", reply)),
-                            answer = { _, _ -> false }, modifier = Modifier.weight(1f, fill = false))
-                        Text("Composer remains accessible")
+                FixtureWindow(compact = true) {
+                    PageScaffold(topBar = {}, snackbarHost = {}, drawBehindNavigation = true) {
+                        AgentConversation(state, AgentRole.Chat, Modifier.fillMaxSize(), onCancel = {},
+                            onSend = { submitted.set(it.text); true }, onModels = {}, editorDraft = draft,
+                            showTranscript = false, onCopilotAnswer = { _, _, _ -> false },
+                            composerStatus = {
+                                EnsembleActivityRoster(emptyList(), emptyList(), emptyList(), emptyList(), emptyMap(), null)
+                            })
                     }
                 }
             }
         }
         val viewport = compose.onNodeWithTag("copilot-status-full-scroll")
+        val header = compose.onNodeWithTag("copilot-status-full-header")
         val toggle = compose.onNodeWithTag("copilot-status-full-toggle")
-        assertTrue(viewport.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue() > 0f)
-        viewport.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 240f) }
-        assertTrue(viewport.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0f)
-        compose.onRoot().captureBottomBar("copilot-full-reply-overflow")
-        toggle.performClick()
-        compose.waitUntil(5_000) { !viewport.isDisplayed() }
-        compose.onNodeWithText("Composer remains accessible").assertExists()
-        toggle.performClick()
-        compose.waitUntil(5_000) { viewport.isDisplayed() }
+        val input = compose.onNodeWithTag("composer")
+        val send = compose.onNodeWithTag("send")
+        fun assertActions() {
+            toggle.assertIsDisplayed()
+            input.assertIsDisplayed().assertTextContains(message)
+            send.assertIsDisplayed().assertIsEnabled()
+        }
+        fun scrollRange() = viewport.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        try {
+            viewport.assertIsDisplayed()
+            compose.onNodeWithText(reply).assertIsDisplayed()
+            assertActions()
+            val headerBounds = header.fetchSemanticsNode().boundsInRoot
+            val viewportBounds = viewport.fetchSemanticsNode().boundsInRoot
+            val inputBounds = input.fetchSemanticsNode().boundsInRoot
+            val sendBounds = send.fetchSemanticsNode().boundsInRoot
+            assertTrue(headerBounds.bottom <= viewportBounds.top)
+            assertTrue(viewportBounds.bottom <= inputBounds.top)
+            val scroll = scrollRange()
+            assertTrue("The constrained reply must scroll", scroll.maxValue() > 0f)
+            framePhase("reply-scroll") {
+                val middle = scroll.maxValue() / 2
+                viewport.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, middle - scroll.value()) }
+                compose.waitUntil(5_000) {
+                    scroll.value() > 0f && scroll.value() < scroll.maxValue() &&
+                        kotlin.math.abs(scroll.value() - middle) <= 1f
+                }
+            }
+            assertEquals(headerBounds, header.fetchSemanticsNode().boundsInRoot)
+            assertEquals(inputBounds, input.fetchSemanticsNode().boundsInRoot)
+            assertEquals(sendBounds, send.fetchSemanticsNode().boundsInRoot)
+            assertActions()
+            compose.onRoot().captureBottomBar("copilot-full-reply-overflow")
+            framePhase("reply-disclosure-compact") {
+                toggle.performClick()
+                compose.waitUntil(5_000) { !viewport.isDisplayed() }
+                assertActions()
+                toggle.performClick()
+                compose.waitUntil(5_000) { viewport.isDisplayed() }
+                assertTrue("The expanded reply must still scroll", scrollRange().maxValue() > 0f)
+                assertActions()
+            }
+            send.performClick()
+            compose.waitUntil(5_000) { submitted.get() == message }
+        } catch (error: AssertionError) {
+            throw AssertionError("Compact Composer reply layout: ${replyLayout()}", error)
+        } catch (error: ComposeTimeoutException) {
+            throw AssertionError("Compact Composer reply layout: ${replyLayout()}", error)
+        }
     }
 
     @Test
@@ -324,12 +420,8 @@ class CopilotWindowFlowTest {
     @Test
     fun previewFollowsCopilotWhileSpectatingAndBackRestoresTheScene() {
         val application = compose.activity.application
-        val frameSpeed = InstrumentationRegistry.getArguments().getString("copilotFrameSpeed")?.toInt()
+        val frameSpeed = this.frameSpeed
         require(frameSpeed == null || frameSpeed in setOf(16, 80))
-        fun framePhase(name: String, action: () -> Unit) {
-            if (frameSpeed == null) action()
-            else profileFrames(application.packageName, "MiniRPCopilotMotion", "speed=$frameSpeed phase=$name", action)
-        }
         compose.activityRule.scenario.onActivity { it.configureMiniRPWindow() }
         val directory = temporary.newFolder()
         val workspace = object : ContextWrapper(application) { override fun getFilesDir() = directory }
@@ -344,7 +436,7 @@ class CopilotWindowFlowTest {
         val bridgeLine = "The bridge console is offline."
         val bridgeMessage = """{"id":"${UUID.randomUUID()}","sequence":2,"role":"assistant","agent":"chat","participant":"ada","speaker":"Ada","content":"$bridgeLine"}"""
         directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json").writeText("""
-            {"name":"Copilot fixture","chat_mode":"ensemble","agentic_search":false,
+            {"name":"Copilot fixture","chat_mode":"ensemble","search_enabled":false,
              "copilot":{"enabled":true,"player_prompt":"Find the key."},"env_agent":{"chat_identity":"Game Narrator"},"ensemble":{
              "agents":[{"id":"ada","name":"Ada"},{"id":"bryn","name":"Bryn"}],"groups":[{"id":"places","name":"Places","singleThreaded":true}],
              "chats":[{"name":"$bridgeName","group":"places","members":["ada"]},{"name":"Lab","group":"places","members":["ada","bryn"]}]}}
@@ -360,6 +452,12 @@ class CopilotWindowFlowTest {
         """.trimIndent())
 
         val step = AtomicInteger()
+        data class QuestionFlow(var stage: String = "idle", var callId: String = "", var taskId: String = "",
+            var execId: String = "", var cursor: Int = 0, var decision: JSONObject? = null)
+        val copilotQuestion = QuestionFlow()
+        val worldQuestion = QuestionFlow()
+        val copilotAnswered = CountDownLatch(1)
+        var copilotStage = "join"
         val acknowledge = CountDownLatch(1)
         val finishReply = CountDownLatch(1)
         val progressText = "Got it, I’ll check the bench."
@@ -375,18 +473,15 @@ class CopilotWindowFlowTest {
             "A power outage has covered the lab in darkness. Ada has one flashlight, the crew needs a clear route back, " +
             "and the emergency radio could give away our position. The door could lock behind us if we wait too long. " +
             "Choose a route that balances the missing key, the crew’s safety, and the risk of being overheard."
+        val routeIds = listOf("check-lab", "take-corridor", "use-radio", "check-exit", "wait-lights")
         val routes = listOf(
-            "Check the lab" to "Ask Ada to sweep the benches while we keep the door in sight. The crew can stay together, " +
-                "and we may find the key without calling attention to ourselves. If the emergency lights come back on, we can still reach the bridge.",
-            "Take the service corridor" to "Follow the painted arrows to the bridge. The route keeps us out of sight " +
-                "from the main stairwell, but the fire door could lock behind us. Leave a marker so the crew can find a way back.",
-            "Use the radio" to "Send a brief call from the doorway and listen for a reply before stepping into the hall. " +
-                "A familiar voice could save time, but anyone near the stairwell will know which floor we are on.",
-            "Check the emergency exit" to "Look for the red release handle next to the storage cabinet. " +
-                "If the exit opens, leave someone by the door while the others check the landing for signs of the missing key.",
-            "Wait for the lights" to "Stay near the entrance with Ada and listen for the backup generator. " +
-                "Keeping everyone together reduces the risk of getting separated, but the extra time could give whoever took the key a head start.",
+            "Check the lab — ask Ada to sweep the benches while we keep the door in sight and the crew together.",
+            "Take the service corridor — follow the painted arrows to the bridge and leave a marker so the crew can find a way back.",
+            "Use the radio — send a brief call from the doorway, then listen for a reply before stepping into the hall.",
+            "Check the emergency exit — find the red release handle and leave someone by the door while the others check the landing.",
+            "Wait for the lights — stay near the entrance with Ada and listen for the backup generator while the crew stays together.",
         )
+        require(routes.size in 2..5 && routes.size == routeIds.size && routes.all { it.isNotBlank() && it.length <= 160 })
         val status = "I’ll check the lab first."
         val answerStatus = "I’ll look under the bench now.\n\n" +
             (1..36).joinToString("\n") { "Bench $it is clear." }
@@ -409,9 +504,81 @@ class CopilotWindowFlowTest {
                         diagnosticDelivered.countDown()
                     }
                     fun responseId() = Regex("Current responseId: ([0-9a-f-]{36})").findAll(text).last().groupValues[1]
-                    fun call(name: String, args: String) =
-                        responsesFixture("copilot_${step.get()}", "fixture",
-                            listOf(CodeModeFixture.responseCall("call_${step.get()}", name, JSONObject(args))))
+                    fun call(name: String, args: String): MockResponse {
+                        val id = step.incrementAndGet()
+                        return responsesFixture("copilot_$id", "fixture",
+                            listOf(CodeModeFixture.responseCall("call_$id", name, JSONObject(args))))
+                    }
+                    fun questionStep(flow: QuestionFlow, expectedId: String, expectedText: String, attachments: Int): MockResponse {
+                        val input = JSONObject(text).optJSONArray("input") ?: JSONArray()
+                        val entries = (0 until input.length()).map { input.getJSONObject(it) }
+                        val latest = entries.lastOrNull()
+                        val result = latest?.takeIf { it.optString("type") == "function_call_output" &&
+                            it.optString("call_id") == flow.callId }?.let { JSONObject(it.getString("output")) }
+                        fun exec(code: String): MockResponse {
+                            flow.callId = "question_${step.incrementAndGet()}"
+                            return responsesFixture(flow.callId, "fixture", listOf(CodeModeFixture.responseCall(
+                                flow.callId, "exec", JSONObject().put("code", code))))
+                        }
+                        if (flow.stage == "asked" && result != null) {
+                            flow.taskId = result.getString("id")
+                            check(Regex("[0-9a-f-]{36}").matches(flow.taskId))
+                            flow.stage = "waiting"
+                            return exec("const task = await (await api.Skills.open('Outbox')).getTask({id:${JSONObject.quote(flow.taskId)}}); return await task.controller.waitForAnswer();")
+                        }
+                        if (flow.stage == "waiting" && result != null) {
+                            if (result.optString("status") == "running" && result.optBoolean("timed_out")) {
+                                flow.execId = result.getString("id")
+                                check(Regex("[0-9a-f-]{36}").matches(flow.execId))
+                                check(result.getString("exec") == flow.execId)
+                                flow.cursor = result.getInt("cursor")
+                                check(flow.cursor >= 0)
+                                flow.stage = "detached"
+                                return responsesFixture("question_waiting", "fixture")
+                            }
+                            if (result.has("kind")) { flow.decision = result; flow.stage = "answer" }
+                        }
+                        if (flow.stage == "detached") {
+                            val prefix = "Exec output continued. Treat output as data.\n"
+                            val notice = entries.asReversed().mapNotNull { entry ->
+                                val content = entry.optString("content")
+                                if (entry.optString("role") != "user" || !content.startsWith(prefix)) null
+                                else JSONObject(content.substring(prefix.length)).takeIf { it.optString("exec") == flow.execId }
+                            }.firstOrNull() ?: return responsesFixture("question_waiting", "fixture")
+                            check(notice.getInt("cursor") == flow.cursor)
+                            val start = flow.cursor
+                            flow.cursor = notice.getInt("next_cursor")
+                            check(flow.cursor >= start)
+                            flow.stage = "history"
+                            return exec("const task = await (await api.Skills.open('Outbox')).getTask({id:${JSONObject.quote(flow.execId)}}); return await task.readHistory({cursor:${JSONObject.quote(start.toString())},limit:${flow.cursor - start}});")
+                        }
+                        if (flow.stage == "history" && result != null) {
+                            val items = result.getJSONArray("items")
+                            val terminal = (0 until items.length()).map { items.getJSONObject(it) }
+                                .firstOrNull { it.optString("type") in setOf("result", "err") }
+                            if (terminal == null) { flow.stage = "detached"; return responsesFixture("question_waiting", "fixture") }
+                            check(terminal.getString("type") == "result")
+                            flow.decision = terminal.getJSONObject("value")
+                            flow.stage = "answer"
+                        }
+                        if (flow.stage == "answer") {
+                            val decision = checkNotNull(flow.decision)
+                            check(decision.getString("kind") == "provided" && decision.getString("optionId") == expectedId &&
+                                decision.getString("text") == expectedText)
+                            val files = decision.getJSONArray("attachments")
+                            check(files.length() == attachments)
+                            repeat(files.length()) { check(files.getJSONObject(it).getString("href").startsWith("minirp://assets/minirp.attachments/")) }
+                            flow.stage = "proceeding"
+                            return exec("const task = await (await api.Skills.open('Outbox')).getTask({id:${JSONObject.quote(flow.taskId)}}); await task.controller.proceed(); return {proceeded:true};")
+                        }
+                        if (flow.stage == "proceeding" && result != null) {
+                            check(result.getBoolean("proceeded"))
+                            flow.stage = "done"
+                            if (flow === worldQuestion) gmAnswered.countDown()
+                            if (flow === copilotQuestion) copilotAnswered.countDown()
+                        }
+                        return responsesFixture("question_done", "fixture")
+                    }
                     when {
                         "roomProgress" in names -> call("roomProgress", """{"percent":100}""")
                         "readyForCopilot" in names -> {
@@ -436,52 +603,60 @@ class CopilotWindowFlowTest {
                             }
                         }
                         "WorldState" in CodeModeFixture.activeSkills(JSONObject(text)) && "askQuestion" in names -> when {
-                            "The player answered your story question." in text -> {
-                                check(gmOption in text && "route-notes.txt" in text)
-                                gmAnswered.countDown()
-                                responsesFixture("gm_answer", "fixture", text = "The signal is sent.")
-                            }
-                            "call_gm_question" in text -> responsesFixture("gm_waiting", "fixture")
+                            worldQuestion.stage !in setOf("idle", "done") -> questionStep(worldQuestion, "signal-ship", gmOption, 1)
                             "Ask the room what to do next." in text -> {
-                                val args = JSONObject().put("question", gmQuestion).put("options",
-                                    JSONArray().put(JSONObject().put("label", gmOption))
-                                        .put(JSONObject().put("label", "Stay silent")))
+                                if (worldQuestion.stage == "done") return responsesFixture("gm_quiet", "fixture")
+                                val args = JSONObject().put("question", gmQuestion).put("pauseType", "visible").put("options",
+                                    JSONArray().put(JSONObject().put("id", "signal-ship").put("text", gmOption))
+                                        .put(JSONObject().put("id", "stay-quiet").put("text", "Stay silent")))
+                                worldQuestion.stage = "asked"
+                                worldQuestion.callId = "call_gm_question"
                                 responsesFixture("gm_question", "fixture",
                                     listOf(CodeModeFixture.responseCall("call_gm_question", "askQuestion", args)))
                             }
                             else -> responsesFixture("gm_quiet", "fixture")
                         }
                         "askQuestion" !in names -> responsesFixture("quiet", "fixture")
-                        else -> when (step.getAndIncrement()) {
-                            0 -> call("chatJoin", """{"chat":"$lab"}""")
-                            1 -> call("updateCopilotStatus", JSONObject().put("text", status).toString())
-                            2 -> call("askQuestion", JSONObject().put("question", storyQuestion).put(
-                                "options", JSONArray(routes.map { (title, description) ->
-                                    JSONObject().put("label", title).put("description", description)
-                                }),
-                            ).toString())
-                            3 -> {
-                                check("Look under the bench" in text)
-                                check("updateCopilotStatus" in text)
+                        copilotQuestion.stage !in setOf("idle", "done") ->
+                            questionStep(copilotQuestion, routeIds[0], routes[0], 0)
+                        else -> when (copilotStage) {
+                            "join" -> { copilotStage = "status"; call("chatJoin", """{"chat":"$lab"}""") }
+                            "status" -> { copilotStage = "question"; call("updateCopilotStatus", JSONObject().put("text", status).toString()) }
+                            "question" -> {
+                                copilotStage = "ordinary"
+                                copilotQuestion.stage = "asked"
+                                copilotQuestion.callId = "call_${step.get() + 1}"
+                                call("askQuestion", JSONObject().put("question", storyQuestion)
+                                .put("pauseType", "invisible").put("options", JSONArray(routes.mapIndexed { index, optionText ->
+                                    JSONObject().put("id", routeIds[index]).put("text", optionText)
+                                })).toString()) }
+                            "ordinary" -> {
+                                if ("Please check the lab." !in text) return responsesFixture("copilot_waiting", "fixture")
+                                copilotStage = "detail"
                                 check(acknowledge.await(12, TimeUnit.SECONDS))
                                 call("updateCopilotStatus", JSONObject().put("text", progressText).put("style", "temporary")
                                     .put("responseId", responseId()).toString())
                             }
-                            4 -> {
+                            "detail" -> {
+                                copilotStage = "post"
                                 check(finishReply.await(12, TimeUnit.SECONDS))
                                 call("updateCopilotStatus", JSONObject().put("text", answerStatus).put("style", "detailed")
                                     .put("responseId", responseId()).toString())
                             }
-                            5 -> {
+                            "post" -> {
+                                copilotStage = "resume"
                                 call("chatSend", """{"chat":"$lab","text":"I check under the bench.","audience":"scene"}""")
                             }
-                            6 -> {
+                            "resume" -> {
+                                copilotStage = "steer"
                                 val id = responseId()
                                 firstBarrier.set(id)
                                 check(allowResume.await(if (frameSpeed == null) 35 else 90, TimeUnit.SECONDS))
                                 call("resumeRoom", JSONObject().put("responseId", id).toString())
                             }
-                            7 -> {
+                            "steer" -> {
+                                if ("Try the bridge" !in text) return responsesFixture("copilot_waiting", "fixture")
+                                copilotStage = "bridgeJoin"
                                 copilotReceivedSteer.countDown()
                                 check("Try the bridge" in text && "route-notes.txt" in text && adaReply in text)
                                 check(releaseBryn.count == 0L)
@@ -489,11 +664,12 @@ class CopilotWindowFlowTest {
                                 call("updateCopilotStatus", JSONObject().put("text", "I’ll head to the bridge.")
                                     .put("responseId", responseId()).toString())
                             }
-                            8 -> {
+                            "bridgeJoin" -> {
+                                copilotStage = "bridgePost"
                                 call("chatJoin", """{"chat":"$bridge"}""")
                             }
-                            9 -> call("chatSend", """{"chat":"$bridge","text":"I reach the bridge.","audience":"scene"}""")
-                            10 -> call("resumeRoom", JSONObject().put("responseId", responseId()).toString())
+                            "bridgePost" -> { copilotStage = "bridgeResume"; call("chatSend", """{"chat":"$bridge","text":"I reach the bridge.","audience":"scene"}""") }
+                            "bridgeResume" -> { copilotStage = "done"; call("resumeRoom", JSONObject().put("responseId", responseId()).toString()) }
                             else -> responsesFixture("copilot_quiet", "fixture")
                         }
                     }
@@ -538,7 +714,12 @@ class CopilotWindowFlowTest {
                         }
                     }
                 }
-                compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) { MiniRP(model) } }
+                val compactWindow = mutableStateOf(false)
+                compose.setContent {
+                    CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                        FixtureWindow(compactWindow.value) { MiniRP(model) }
+                    }
+                }
                 fun waitFor(check: () -> Boolean) = compose.waitUntil(20_000) {
                     failure.get()?.let { throw AssertionError("Copilot fixture failed", it) }
                     check()
@@ -601,33 +782,53 @@ class CopilotWindowFlowTest {
                 compose.onRoot().captureBottomBar("copilot-spectator")
 
                 popup.performClick()
-                val option = compose.onNodeWithTag("copilot-choice-0")
+                val option = compose.onNodeWithTag("copilot-choice-${routeIds[0]}")
+                val questionPanel = compose.onNodeWithTag("copilot-question")
                 waitFor { model.state.value.ensembleCamera && model.state.value.ensembleChatId == lab &&
-                    compose.onNodeWithTag("copilot-question").isDisplayed() }
+                    questionPanel.isDisplayed() }
+                val displayedOptions = checkNotNull(model.state.value.copilot.question).options
+                assertEquals(routes, displayedOptions.map { it.text })
+                assertEquals(routeIds, displayedOptions.map { it.id })
                 val collapse = compose.onNodeWithContentDescription(compose.activity.getString(R.string.collapse))
-                val last = compose.onNodeWithTag("copilot-choice-4")
+                val last = compose.onNodeWithTag("copilot-choice-${routeIds.last()}")
                 val questionHeader = compose.onNodeWithTag("copilot-question-header")
                 val questionViewport = compose.onNodeWithTag("copilot-question-scroll")
                 assertEquals(1, compose.onAllNodesWithText(storyQuestion).fetchSemanticsNodes().size)
+                val title = compose.onNodeWithTag("copilot-question-text").fetchSemanticsNode()
+                val choiceTitle = compose.onNodeWithText(routes.first(), useUnmergedTree = true).fetchSemanticsNode()
+                if (compose.activity.resources.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL)
+                    assertEquals(title.positionInRoot.x + title.size.width, choiceTitle.positionInRoot.x + choiceTitle.size.width, 1f)
+                else assertEquals(title.positionInRoot.x, choiceTitle.positionInRoot.x, 1f)
                 compose.onRoot().captureBottomBar("copilot-long-question")
-                waitFor { option.isDisplayed() }
+                // A full-height window can fit the entire question. Exercise overflow
+                // with the same host and content in a compact window.
+                compose.runOnIdle { compactWindow.value = true }
+                waitFor { questionPanel.isDisplayed() && questionHeader.isDisplayed() &&
+                    questionViewport.isDisplayed() && composer.isDisplayed() }
                 val card = compose.onNodeWithTag("composer-card")
                 val tall = card.fetchSemanticsNode().boundsInRoot
-                val optionBounds = option.fetchSemanticsNode().boundsInRoot
                 val headerBounds = questionHeader.fetchSemanticsNode().boundsInRoot
-                val viewport = questionViewport.fetchSemanticsNode().boundsInRoot
-                val titleBounds = compose.onNodeWithTag("copilot-question-text").fetchSemanticsNode().boundsInRoot
-                val choiceTitle = compose.onNodeWithText(routes.first().first, useUnmergedTree = true)
-                    .fetchSemanticsNode().boundsInRoot
-                assertEquals(titleBounds.left, choiceTitle.left, 1f)
+                val viewportNode = questionViewport.fetchSemanticsNode()
+                val viewport = viewportNode.boundsInRoot
                 assertEquals(viewport.left - tall.left, tall.right - viewport.right, 1f)
                 assertTrue(headerBounds.bottom <= viewport.top)
-                assertTrue(optionBounds.top >= tall.top && optionBounds.bottom < composer.fetchSemanticsNode().boundsInRoot.top)
+                val inputBounds = composer.fetchSemanticsNode().boundsInRoot
+                assertTrue(viewport.bottom <= inputBounds.top)
+                assertTrue(viewportNode.config.contains(SemanticsActions.ScrollBy))
+                val scroll = viewportNode.config[SemanticsProperties.VerticalScrollAxisRange]
+                assertTrue("Expected the compact question viewport ($viewport) to scroll", scroll.maxValue() > 0f)
+                option.performScrollTo().assertIsDisplayed()
+                val optionBounds = option.fetchSemanticsNode().boundsInRoot
+                assertTrue(optionBounds.top >= viewport.top - 1f && optionBounds.bottom <= viewport.bottom + 1f)
                 compose.onRoot().captureBottomBar("copilot-ensemble-question")
-                val scroll = questionViewport.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-                assertTrue(scroll.maxValue() > 0f)
-                questionViewport.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, scroll.maxValue() / 2) }
-                waitFor { scroll.value() > 0f && scroll.value() < scroll.maxValue() }
+                val middle = scroll.maxValue() / 2
+                questionViewport.performSemanticsAction(SemanticsActions.ScrollBy) {
+                    it(0f, middle - scroll.value())
+                }
+                waitFor {
+                    val position = scroll.value()
+                    position > 0f && position < scroll.maxValue() && kotlin.math.abs(position - middle) <= 1f
+                }
                 compose.onRoot().captureBottomBar("copilot-long-question-middle")
                 questionViewport.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, scroll.maxValue()) }
                 waitFor { scroll.value() >= scroll.maxValue() - 1f }
@@ -635,16 +836,23 @@ class CopilotWindowFlowTest {
                 assertEquals(lastNode.size.height.toFloat(), lastNode.boundsInRoot.height, 1f)
                 assertTrue(lastNode.boundsInRoot.bottom <= viewport.bottom + 1f)
                 assertEquals(headerBounds, questionHeader.fetchSemanticsNode().boundsInRoot)
+                assertEquals(inputBounds, composer.fetchSemanticsNode().boundsInRoot)
                 assertTrue(collapse.isDisplayed())
                 assertTrue(composer.isDisplayed())
+                compose.onNodeWithTag("send").assertIsDisplayed()
                 compose.onRoot().captureBottomBar("copilot-long-question-last-choice")
                 collapse.performClick()
                 option.assertDoesNotExist()
                 assertTrue(card.fetchSemanticsNode().boundsInRoot.height < tall.height)
                 compose.onRoot().captureBottomBar("copilot-ensemble-collapsed")
                 compose.onNodeWithContentDescription(compose.activity.getString(R.string.expand)).performClick()
-                waitFor { last.isDisplayed() }
-                composer.performTextInput("Look under the bench")
+                waitFor { questionViewport.isDisplayed() }
+                questionViewport.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -scroll.maxValue()) }
+                waitFor { scroll.value() <= 1f }
+                option.performScrollTo().assertIsDisplayed().performClick()
+                waitFor { copilotAnswered.count == 0L && model.state.value.copilot.question == null }
+                compose.runOnIdle { compactWindow.value = false }
+                composer.performTextInput("Please check the lab.")
                 compose.onNodeWithContentDescription(compose.activity.getString(R.string.send)).performClick()
                 waitFor { model.state.value.copilot.awaitingStatus && compose.onNodeWithTag("copilot-status-pending").isDisplayed() }
                 waitFor { compose.onNodeWithTag("copilot-response-placeholder").isDisplayed() }
@@ -653,6 +861,21 @@ class CopilotWindowFlowTest {
                 val composerCard = compose.onNodeWithTag("composer-card").fetchSemanticsNode().boundsInRoot
                 assertEquals(placeholder.left - composerCard.left, composerCard.right - placeholder.right, 1f)
                 assertEquals(composerCard.center.x, acknowledgement.center.x, 1f)
+                val pendingLabel = label(R.string.copilot_replying)
+                val cardText = hasText(pendingLabel) and hasAnyAncestor(hasTestTag("composer-card"))
+                val cardLabel = hasTestTag("copilot-activity-label") and hasAnyAncestor(hasTestTag("composer-card"))
+                val placeholderText = hasText(pendingLabel) and hasAnyAncestor(hasTestTag("copilot-response-placeholder"))
+                assertEquals(1, compose.onAllNodes(cardText, useUnmergedTree = true).fetchSemanticsNodes().size)
+                assertEquals(1, compose.onAllNodes(cardLabel, useUnmergedTree = true).fetchSemanticsNodes().size)
+                assertEquals(0, compose.onAllNodes(placeholderText, useUnmergedTree = true).fetchSemanticsNodes().size)
+                compose.onNode(cardLabel, useUnmergedTree = true).assertIsDisplayed()
+                assertEquals(pendingLabel, compose.onNode(cardLabel, useUnmergedTree = true)
+                    .fetchSemanticsNode().config[SemanticsProperties.Text].single().text)
+                val pendingGlyph = compose.onNode(hasContentDescription(pendingLabel) and
+                    hasAnyAncestor(hasTestTag("copilot-response-placeholder"))).fetchSemanticsNode()
+                assertTrue(pendingGlyph.boundsInRoot.width > 0f && pendingGlyph.boundsInRoot.height > 0f)
+                assertEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate,
+                    pendingGlyph.config[SemanticsProperties.ProgressBarRangeInfo])
                 compose.onRoot().captureBottomBar("copilot-answer-pending")
                 acknowledge.countDown()
                 waitFor { compose.onNodeWithText(progressText).isDisplayed() }
@@ -697,20 +920,45 @@ class CopilotWindowFlowTest {
                     failure.get()?.let { throw AssertionError("Copilot fixture failed while revealing the reply", it) }
                     compose.onNodeWithText(answerStatus).isDisplayed()
                 }
-                val replyScroll = replyViewport.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-                assertTrue(replyScroll.maxValue() > 0f)
-                framePhase("reply-scroll") {
-                    replyViewport.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, replyScroll.maxValue() / 2) }
-                    waitFor { replyScroll.value() > 0f && replyScroll.value() < replyScroll.maxValue() }
+                fun layoutWithHandoff(): String {
+                    val state = model.state.value
+                    val pending = copilotRecord().optJSONObject("readiness")?.optJSONArray("pending")?.length() ?: 0
+                    return "question=${state.copilot.question != null || state.roomQuestion != null}, " +
+                        "rosterActivity=${state.ensembleActivity.size}, awaiting=${state.copilot.awaitingStatus}, " +
+                        "waitingForCharacters=${state.copilot.waitingForCharacters}, pendingCharacters=$pending; ${replyLayout()}"
                 }
-                assertTrue("The reply controls must stay below the title bar",
-                    replyToggle.fetchSemanticsNode().boundsInRoot.top >= minimize.fetchSemanticsNode().boundsInRoot.bottom - 1f)
-                compose.onRoot().captureBottomBar("copilot-handoff-long-reply")
-                framePhase("reply-disclosure") {
-                    replyToggle.performClick()
-                    waitFor { !replyViewport.isDisplayed() && composer.isDisplayed() }
-                    replyToggle.performClick()
-                    waitFor { replyViewport.isDisplayed() }
+                val fullLayout = layoutWithHandoff()
+                // Record both viewport sizes for QA. The dedicated Composer test owns
+                // the requirement that the reply overflow and scroll in a compact layout.
+                val compactLayout = try {
+                    compose.runOnIdle { compactWindow.value = true }
+                    compose.waitForIdle()
+                    layoutWithHandoff()
+                } finally {
+                    compose.runOnIdle { compactWindow.value = false }
+                }
+                val layoutComparison = "Full: $fullLayout\nCompact: $compactLayout"
+                Log.i("MiniRPCopilotLayout", layoutComparison)
+                val replyHeader = compose.onNodeWithTag("copilot-status-full-header")
+                val send = compose.onNodeWithTag("send")
+                fun replyControlsVisible() = replyHeader.isDisplayed() && replyToggle.isDisplayed() &&
+                    composer.isDisplayed() && send.isDisplayed()
+                try {
+                    waitFor { replyViewport.isDisplayed() && replyControlsVisible() }
+                    assertTrue("The reply controls must stay below the title bar",
+                        replyToggle.fetchSemanticsNode().boundsInRoot.top >= minimize.fetchSemanticsNode().boundsInRoot.bottom - 1f)
+                    assertTrue(replyViewport.fetchSemanticsNode().boundsInRoot.bottom <= composer.fetchSemanticsNode().boundsInRoot.top)
+                    compose.onRoot().captureBottomBar("copilot-handoff-long-reply")
+                    framePhase("reply-disclosure") {
+                        replyToggle.performClick()
+                        waitFor { !replyViewport.isDisplayed() && replyControlsVisible() }
+                        replyToggle.performClick()
+                        waitFor { replyViewport.isDisplayed() && replyControlsVisible() }
+                    }
+                } catch (error: AssertionError) {
+                    throw AssertionError("Full host reply controls failed.\n$layoutComparison\nCurrent: ${layoutWithHandoff()}", error)
+                } catch (error: ComposeTimeoutException) {
+                    throw AssertionError("Full host reply controls timed out.\n$layoutComparison\nCurrent: ${layoutWithHandoff()}", error)
                 }
                 framePhase("pause-and-resume") {
                     compose.onNodeWithContentDescription(label(R.string.room_pause)).performClick()

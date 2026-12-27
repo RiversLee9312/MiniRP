@@ -25,6 +25,6 @@
   "permission_http": "ส่งคำขอเครือข่าย",
   "permission_model": "เรียกใช้โมเดล",
   "permission_picker": "เปิดตัวเลือกไฟล์และสื่อ",
-  "permission_secrets": "จัดเก็บและอ่านข้อมูลลับของปลั๊กอิน",
+  "permission_secrets": "ใช้ข้อมูลประจำตัวที่กำหนดไว้",
   "permission_settings": "จัดการการตั้งค่าปลั๊กอิน"
 }

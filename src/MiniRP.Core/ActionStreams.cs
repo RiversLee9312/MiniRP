@@ -14,13 +14,16 @@ internal sealed class ActionStreams(CancellationToken token) : IAsyncDisposable
         internal Task<JsonNode?>? Pull { get; set; }
         internal CursorState State { get; set; }
         internal TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal Action<AgentRun.TerminalStatus>? FinishTrace { get; init; }
+        internal AgentRun.TerminalStatus Status { get; set; } = AgentRun.TerminalStatus.Cancelled;
     }
 
     private readonly Dictionary<int, Cursor> cursors = [];
     private readonly Lock gate = new();
     private bool closed;
 
-    internal Task<JsonNode?> Next(int id, Func<CancellationToken, IAsyncEnumerable<JsonNode?>>? open)
+    internal Task<JsonNode?> Next(int id, Func<CancellationToken, IAsyncEnumerable<JsonNode?>>? open,
+        Func<Action<AgentRun.TerminalStatus>>? startTrace = null)
     {
         lock (gate)
         {
@@ -31,7 +34,11 @@ internal sealed class ActionStreams(CancellationToken token) : IAsyncDisposable
                 if (cursors.Count >= 32 || cursors.ContainsKey(id))
                     throw new InvalidOperationException("Too many or duplicate streaming Actions.");
                 var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-                try { cursors.Add(id, new(open(lifetime.Token).GetAsyncEnumerator(lifetime.Token), lifetime)); }
+                try
+                {
+                    var reader = open(lifetime.Token).GetAsyncEnumerator(lifetime.Token);
+                    cursors.Add(id, new(reader, lifetime) { FinishTrace = startTrace?.Invoke() });
+                }
                 catch { lifetime.Dispose(); throw; }
             }
             if (!cursors.TryGetValue(id, out var cursor) || cursor.State != CursorState.Ready || cursor.Pull is { IsCompleted: false })
@@ -56,11 +63,14 @@ internal sealed class ActionStreams(CancellationToken token) : IAsyncDisposable
                 return item;
             }
         }
-        catch
+        catch (Exception error)
         {
+            cursor.Status = error is OperationCanceledException
+                ? AgentRun.TerminalStatus.Cancelled : AgentRun.TerminalStatus.Failed;
             await EndRead(id, cursor);
             throw;
         }
+        if (!cursor.Lifetime.IsCancellationRequested) cursor.Status = AgentRun.TerminalStatus.Completed;
         await EndRead(id, cursor);
         return new JsonObject { ["done"] = true };
     }
@@ -81,6 +91,7 @@ internal sealed class ActionStreams(CancellationToken token) : IAsyncDisposable
         try { await cursor.Reader.DisposeAsync(); }
         catch (Exception error)
         {
+            if (error is not OperationCanceledException) cursor.Status = AgentRun.TerminalStatus.Failed;
             cursor.Closed.TrySetException(error);
             throw;
         }
@@ -89,6 +100,7 @@ internal sealed class ActionStreams(CancellationToken token) : IAsyncDisposable
             cursor.Lifetime.Dispose();
             lock (gate) cursors.Remove(id);
             cursor.Closed.TrySetResult();
+            cursor.FinishTrace?.Invoke(cursor.Status);
         }
     }
 

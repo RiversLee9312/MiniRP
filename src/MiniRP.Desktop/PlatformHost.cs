@@ -25,7 +25,7 @@ internal sealed class PlatformHost(Action<JsonObject> send, Func<string, byte[]?
     };
     private readonly ConcurrentDictionary<string, CancellationTokenSource> requests = new();
     private readonly List<Task> work = [];
-    private readonly PluginScripts scripts = new();
+    private readonly PluginScripts scripts = new(send);
     private readonly ContainerHost container = new(workspace);
     private readonly AssetCommandHost assetCommands = new(workspace);
     private readonly DesktopSecretStorage secrets = secretStorage ?? new(workspace);

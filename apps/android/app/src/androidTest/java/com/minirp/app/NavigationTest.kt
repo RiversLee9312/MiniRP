@@ -285,8 +285,9 @@ class NavigationTest : NavigationFixture() {
         fun text(resource: Int) = compose.onNodeWithText(label(resource))
         openSettingsCategory(R.string.research_apis)
         settingRow(R.string.fetch_mode).performClick()
-        text(R.string.fetch_browser).performClick()
-        compose.waitUntil(5_000) { model.state.value.fetchMode == "local" }
+        text(R.string.fetch_browser).assertDoesNotExist()
+        text(R.string.fetch_api).performClick()
+        compose.waitUntil(5_000) { model.state.value.fetchMode == "api" }
         settingRow(R.string.providers).performClick()
         text(R.string.research_search_provider).performClick()
         compose.onNodeWithText("Brave Search").performClick()
@@ -402,9 +403,6 @@ class NavigationTest : NavigationFixture() {
         compose.waitUntil(10_000) { heading.isDisplayed() }
         heading.performClick()
         compose.waitUntil(10_000) { presetTitle.isDisplayed() }
-        compose
-            .onNodeWithText(compose.activity.getString(R.string.agentic_search))
-            .assertDoesNotExist()
         compose.onNodeWithTag("composer").performTextInput("Unsaved preset draft")
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.add_attachment)).performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.choose_files)).performClick()

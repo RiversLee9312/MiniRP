@@ -98,7 +98,7 @@ async function run(program, cadence) {
 
   await mkdir(join(workspace, "presets"), { recursive: true });
   await writeFile(join(workspace, "presets", preset + ".json"), JSON.stringify({
-    name: "Benchmark station", chat_mode: "ensemble", agentic_search: false,
+    name: "Benchmark station", chat_mode: "ensemble", search_enabled: false,
     chat_agent: { greeting_system_message: "Give a short station greeting." },
     ensemble: { agents: [{ id: "ada", name: "Ada" }, { id: "bryn", name: "Bryn" }], loading_messages: [],
       chats: [{ id, name: "Bridge", members: ["ada"] }, { id: randomUUID(), name: "Lab", members: ["bryn"] }] },

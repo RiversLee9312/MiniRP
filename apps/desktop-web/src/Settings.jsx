@@ -341,7 +341,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
     <section ref={pane} tabIndex={-1} aria-label={title} className="settings-page page-motion" key={key}>
       {problem && <p className="setting-error" role="alert">{problem}</p>}
       {kind === "declared" && item?.loadingPage && !problem && <LoadingStatus title={t("running")} />}
-      {kind === "declared" && !item?.loadingPage && <PluginMarkdown item={item} preset={preset} />}
+      {kind === "declared" && !item?.loadingPage && <PluginMarkdown item={item} preset={preset} settings={declaredSettings} />}
       {!item?.loadingPage && nodes?.length > 0 && <div className="setting-group" data-license-index={item?.plugin === "base" && key === "notices" || undefined}>
         {item?.plugin === "base" && key === "notices" ? nodes.map((node) =>
           <button type="button" key={node.key} data-route={node.key} className="settings-row settings-link"

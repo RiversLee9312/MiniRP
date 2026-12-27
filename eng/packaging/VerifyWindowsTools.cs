@@ -41,7 +41,7 @@ try
     var directory = Directory.CreateDirectory(Path.Combine(scratch.FullName, "ffmpeg-runs", run));
     File.Copy("asset-source-video", Path.Combine(directory.FullName, "input"));
     var commands = host.GetType("MiniRP.Desktop.AssetCommandHost", true)!;
-    var instance = Activator.CreateInstance(commands, scratch.FullName);
+    var instance = Activator.CreateInstance(commands, scratch.FullName, null);
     var probe = new JsonObject
     {
         ["run"] = run, ["tool"] = "ffprobe", ["seconds"] = 15,

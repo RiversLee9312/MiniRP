@@ -13,8 +13,9 @@ internal sealed record HarnessExecution(string Subject, string Kind, string Name
     internal static HarnessExecution Host() => new(WorkspaceIds.Named("principal/host"), "host", "Harness", WorkspaceIds.New()) { Group = PrincipalGroup.Host };
     internal static HarnessExecution Plugin(PluginPackage package) =>
         new(WorkspaceIds.Named("principal/plugin/" + package.StorageKey), "plugin", package.PackageName, WorkspaceIds.New()) { Group = package.BuiltIn || package.Signed ? PrincipalGroup.Plugin(package) : null };
+    internal static string AgentSubject(string instance) => WorkspaceIds.Named("principal/agent/" + instance);
     internal static HarnessExecution Agent(string instance, string role) =>
-        new(WorkspaceIds.Named("principal/agent/" + instance), "agent", role, WorkspaceIds.New());
+        new(AgentSubject(instance), "agent", role, WorkspaceIds.New());
 
     internal PrincipalGroup? Group { get; init; }
     internal HarnessExecution? Upstream { get; init; }

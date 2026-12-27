@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Lainaus on liian pitkä.</string>
     <string name="attachment_type_unsupported">Tämä malliprotokolla ei voi lähettää tämän tyyppistä liitettä.</string>
     <string name="attachment_read_failed">Liitettä ei voitu lukea.</string>
-    <string name="agentic_search">Agenttihaku</string>
-    <string name="agentic_search_hint">Kun se ei ole käytössä, keskustelumalli hoitaa haun suoraan.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d toiminto</item>
         <item quantity="other">%1$d toimintoa</item>
@@ -185,6 +183,21 @@
     <string name="remove_plugin">Poista asennus</string>
     <string name="plugin_enabled">Käytössä</string>
     <string name="plugin_disabled">Ei käytössä</string>
+    <string name="plugin_compatibility_disabled">Poistettu käytöstä yhteensopivuuden vuoksi</string>
+    <string name="plugin_compatibility_detail">Tätä versiota ei voi käyttää. Pyydä esiasetuksen agenttia päivittämään se tai poista se alla.</string>
+    <string name="plugin_base_detail">Tarjoaa MiniRP:n sisäänrakennetut toiminnot. Haku käyttää tutkimusasetuksiasi.</string>
+    <string name="plugin_package">Paketti</string>
+    <string name="plugin_version">Versio</string>
+    <string name="plugin_fingerprint">Allekirjoituksen sormenjälki</string>
+    <string name="plugin_permissions">Käyttöoikeudet</string>
+    <string name="permission_db">Tallenna lisäosan tietoja</string>
+    <string name="permission_harness_read">Lue työtilan tietoja</string>
+    <string name="permission_harness_write">Muokkaa työtilan tietoja</string>
+    <string name="permission_http">Lähetä verkkopyyntöjä</string>
+    <string name="permission_model">Kutsu malleja</string>
+    <string name="permission_picker">Avaa tiedosto- ja mediavalitsimet</string>
+    <string name="permission_secrets">Käytä määritettyjä tunnistetietoja</string>
+    <string name="permission_settings">Hallitse lisäosan asetuksia</string>
     <string name="uninstall_plugin_title">Poistetaanko %1$s?</string>
     <string name="built_in">Sisäänrakennettu</string>
     <string name="plugin_resource_request">%1$s haluaa sinun valitsevan tiedostoja</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">Tietojen lataaminen epäonnistui</string>
     <string name="storage_migration_title">Päivitetään tallennettuja tietoja</string>
     <string name="storage_migration_failed">Tallennettujen tietojen päivitys epäonnistui</string>
+    <string name="plugin_projects">Lisäosaprojektit</string>
+    <string name="plugin_project_choose">Valitse lisäosaprojekti</string>
+    <string name="plugin_project_new">Uusi lisäosaprojekti</string>
+    <string name="plugin_project_name">Projektin nimi</string>
+    <string name="plugin_project_create">Luo projekti</string>
+    <string name="plugin_project_empty">Ei vielä lisäosaprojekteja</string>
+    <string name="plugin_project_legacy">Siirretty luonnos</string>
 </resources>

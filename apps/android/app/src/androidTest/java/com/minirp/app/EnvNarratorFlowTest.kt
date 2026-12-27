@@ -50,7 +50,7 @@ class EnvNarratorFlowTest {
         val identity = "Game Narrator"
         val announcement = "The tower bell rings."
         directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json").writeText("""
-            {"name":"Narrator fixture","chat_mode":"tabletop","agentic_search":false,"env_agent":{"chat_identity":"$identity"}}
+            {"name":"Narrator fixture","chat_mode":"tabletop","search_enabled":false,"env_agent":{"chat_identity":"$identity"}}
         """.trimIndent())
         directory.resolve("workspace/conversations/$preset").apply { mkdirs() }.resolve("$room.json")
             .writeText("""{"id":"$room","name":"Game room","messages":[],"blocks":[]}""")

@@ -4,7 +4,7 @@
 [简体中文](../../../project/macos.md) · [繁體中文](../../zh-TW/project/macos.md) · **English** · [日本語](../../ja/project/macos.md) · [한국어](../../ko/project/macos.md) · [Español](../../es/project/macos.md) · [Français](../../fr/project/macos.md) · [Deutsch](../../de/project/macos.md)
 <!-- /doc-languages -->
 
-MiniRP's ARM64 macOS desktop build uses a native .NET host and the NativeAOT core, with the shared React WebUI, SQLite Libraries and ClearScript V8. The application window uses Cocoa and WebKit. BrowserAgent uses a verified Chromium runtime.
+MiniRP's ARM64 macOS desktop build uses a native .NET host and the NativeAOT core, with the shared React WebUI, SQLite Libraries and ClearScript V8. The application window uses Cocoa and WebKit. Local page fetching uses a verified Chromium runtime.
 
 ## Build from source
 
@@ -41,7 +41,7 @@ The bundle entry point is `Contents/MacOS/minirp`. Native libraries are in `Cont
 
 ## Browser and optional tools
 
-- The application window uses macOS WebKit. By default, BrowserAgent looks for full Google Chrome, Microsoft Edge and Chromium installations in `/Applications` and then `~/Applications`, followed by optionally bundled Playwright Chromium and the Playwright cache. Set `MINIRP_BROWSER` to `chrome`, `msedge` or `chromium` to prefer that family. Each candidate must pass the Chromium 135+ version check and sandboxed MCP probe. The default `.app` does not bundle a third-party browser. Install a system browser separately, or explicitly set `MINIRP_MACOS_BUNDLE_CHROMIUM=1` to bundle Playwright Chromium and verify its original signatures and the completed app bundle.
+- The application window uses macOS WebKit. By default, local page fetching looks for full Google Chrome, Microsoft Edge and Chromium installations in `/Applications` and then `~/Applications`, followed by optionally bundled Playwright Chromium and the Playwright cache. Set `MINIRP_BROWSER` to `chrome`, `msedge` or `chromium` to prefer that family. Each candidate must pass the Chromium 135+ version check and sandboxed MCP probe. The default `.app` does not bundle a third-party browser. Install a system browser separately, or explicitly set `MINIRP_MACOS_BUNDLE_CHROMIUM=1` to bundle Playwright Chromium and verify its original signatures and the completed app bundle.
 - PDF metadata, page and region rendering, and image-to-PDF conversion use the native CoreGraphics and ImageIO tool built with the application. Poppler and img2pdf are unnecessary.
 - Linux Workspace uses ARM64 QEMU TCG, VirtIO 9p with mapped-xattr and the shared Alpine image. Set `MINIRP_CONTAINER_IMAGE`, `MINIRP_QEMU_RUNTIME` and `MINIRP_LAYERFS_RUNTIME` to the verified image, emulator and signed LayerFS tools. See the [container guide](agent-container.md) and [LayerFS guide](../../../../eng/container/layerfs/README.md).
 - With Python, Ninja, pkg-config, GLib, Pixman and libslirp installed, you can also build verified QEMU 11.1.4 source with `sh eng/container/build-qemu.sh macos <source-dir> <build-dir>`. For local development, set `MINIRP_QEMU` to `<build-dir>/macos/qemu-system-aarch64` and run `node eng/container/verify-macos.mjs "$MINIRP_QEMU"` to check QMP, TCG and the network device. Distribution requires collecting and verifying the linked dependencies and their licenses.
@@ -64,4 +64,4 @@ node tests/desktop-macos-app-smoke.mjs ./artifacts/installers/MiniRP.app/Content
 
 The WebUI smoke test uses a temporary workspace and a local mock model. Set `MINIRP_TEST_BROWSER=chrome` to use an installed Chrome. Verify first calls to packaged native libraries and tools on the target Mac, covering SQLite, V8, browser retrieval, attachments, Curl, FFmpeg and the Linux workspace with both available and unavailable runtime dependencies.
 
-Run `node eng/media/macos/verify-browser.mjs <runtime directory containing node_modules> <absolute browser executable>` to verify sandboxed MCP navigation, evaluation and closure on `about:blank` with an isolated profile. Run `dotnet run --project tests/MiniRP.Core.Tests -- --filter FullyQualifiedName~BrowserTests.PlaywrightCapturesFullLongPageWithoutReplacingItWithSummary` to check actual BrowserAgent system-browser discovery and complete capture of a local long page.
+Run `node eng/media/macos/verify-browser.mjs <runtime directory containing node_modules> <absolute browser executable>` to verify sandboxed MCP navigation, evaluation and closure on `about:blank` with an isolated profile. Run `dotnet run --project tests/MiniRP.Core.Tests -- --filter FullyQualifiedName~BrowserTests.PlaywrightCapturesFullLongPageWithoutReplacingItWithSummary` to check actual system-browser discovery and complete capture of a local long page.

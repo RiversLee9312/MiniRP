@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 
 namespace MiniRP.Core.Tests;
 
@@ -6,7 +6,7 @@ namespace MiniRP.Core.Tests;
 public sealed class ResearchLibraryTests
 {
     [TestMethod]
-    public async Task ResearchCommitIsAtomicAcrossStoresAndIndependentOfFinalReply()
+    public async Task SearchCacheHostWritesFullRecordsAndKeepsTheLibraryReadOnly()
     {
         var root = Directory.CreateTempSubdirectory();
         try
@@ -15,97 +15,66 @@ public sealed class ResearchLibraryTests
             world.Select(world.InitialPreset().Id, null);
             var model = new ModelClient(new HostPort(_ => throw new AssertFailedException()),
                 () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("https://fixture.invalid")!, "", "fixture"));
-            using var session = TestAgentSession.Open("search", Path.Combine(root.FullName, "test.sqlite"), model, _ => { });
+            using var session = TestAgentSession.Open("chat", Path.Combine(root.FullName, "test.sqlite"), model, _ => { });
             var turn = new SearchTurn("search", "query", world, session);
-            var authorized = true;
-            using var bridge = new AgentLibraryBridge((_, token) => Task.FromResult(turn.OpenResearch(write =>
-            {
-                if (write && !authorized) throw new UnauthorizedAccessException();
-            }, token)));
-            var scoped = new LibraryProjectionFixture.Invocation(bridge, ResearchAssets.Library);
-            var Call = scoped.Call;
-            async Task Start()
-            {
-                await scoped.Start("readwrite", "queries", "pages");
-                await Call("put", new() { ["store"] = "queries", ["key"] = "query",
-                    ["value"] = new JsonArray(new JsonObject { ["title"] = "Fixture", ["url"] = WebUrl.Parse("https://fixture.invalid")!.ToJson() }) });
-            }
-            await Start();
             const string page = "https://fixture.invalid/page";
-            await Call("put", new() { ["store"] = "pages", ["key"] = WebUrl.Parse(page)!.ToJson(), ["value"] = new JsonObject { ["ref"] = "foreign" } });
-            await Assert.ThrowsExactlyAsync<ArgumentException>(scoped.Finish);
-            Assert.IsNull(world.State["search_cache"]?["query"]);
-            await Start();
-            authorized = false;
-            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(scoped.Finish);
-            Assert.IsNull(world.State["search_cache"]?["query"]);
-            authorized = true;
-            await Start();
-            await Call("put", new() { ["store"] = "pages", ["key"] = WebUrl.Parse(page)!.ToJson(),
-                ["value"] = new JsonObject { ["title"] = "Fixture", ["content"] = new string('x', 8192) } });
-            await scoped.Finish();
-            async Task<JsonNode?> ReadPage()
+            var text = new string('x', 8192);
+            var pageUrl = turn.Assets.Draft(new JsonObject
             {
-                await scoped.Start("readonly", "pages");
-                var preview = await Call("get", new() { ["store"] = "pages", ["key"] = WebUrl.Parse(page)!.ToJson() });
-                await scoped.Finish();
-                return preview;
-            }
-            await scoped.Start("readonly", "pages");
-            await Assert.ThrowsExactlyAsync<ArgumentException>(() => Call("get",
-                new() { ["store"] = "pages", ["key"] = page }));
-            var saved = await ReadPage();
-            Assert.AreEqual(512, saved.GetString("content").Length);
-            Assert.IsFalse(string.IsNullOrEmpty(saved.GetString("ref")));
-            await scoped.Start("readwrite", "queries");
-            await Call("put", new() { ["store"] = "queries", ["key"] = "unrelated", ["value"] = new JsonArray() });
-            await scoped.Finish();
-            Assert.IsTrue(JsonNode.DeepEquals(saved, await ReadPage()));
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => SearchWorkflowSkill.Bind(turn, "chat", required: true));
-            var actions = new AgentSkill.Turn([SearchWorkflowSkill.Bind(turn, "search", required: true)]);
-            Assert.IsFalse(actions.Offers("fail_request"));
-            foreach (var action in SearchWorkflowSkill.ActionNames)
+                ["title"] = "Fixture", ["url"] = page, ["content"] = text
+            }, page: true);
+            var resultUrl = turn.Assets.Draft(new JsonObject
             {
-                var behavior = actions.Behavior(action, "SearchWorkflow");
-                Assert.IsTrue(behavior.SessionState && behavior.Terminal);
-            }
-            var workflow = new SearchWorkflowSkill.Stub(actions);
-            await Assert.ThrowsAsync<OperationCanceledException>(() => workflow.SubmitSearchResults(new([]), new(true)));
-            Assert.IsNull(turn.Answer);
-            var failure = await workflow.FailRequest(new("stopped"), default);
-            Assert.AreEqual("stopped", failure.Error);
-            Assert.IsTrue(turn.Failed);
-            Assert.AreEqual(1, world.State.GetObject("search_cache").GetArray("query").Count);
-            var address = AssetUrlValue.Read(world.State.GetObject("pages")[page]);
-            Assert.AreEqual(8192, turn.Assets.DocumentAt(address).GetString("content").Length);
-            var projection = turn.OpenResearch(_ => { }, default);
-            Assert.IsEmpty(projection.Image);
-            var patch = new JsonObject { ["edits"] = new JsonArray(new JsonObject { ["store"] = "pages", ["key"] = WebUrl.Parse(page)!.ToJson(),
-                ["pointer"] = "/title", ["find"] = "Fixture", ["replace"] = "Edited" }), ["dryRun"] = true };
-            var invalid = (JsonObject)patch.DeepClone();
-            var change = invalid.GetArray("edits")[0]!;
-            change["pointer"] = "/url";
-            change["find"] = page;
-            change["replace"] = "https://example.org/different";
-            await Assert.ThrowsExactlyAsync<ArgumentException>(() => projection.Ripgrep(invalid, true, default));
-            Assert.AreEqual(address, AssetUrlValue.Read(world.State.GetObject("pages")[page]));
-            await projection.Ripgrep(patch, true, default);
-            Assert.AreEqual(address, AssetUrlValue.Read(world.State.GetObject("pages")[page]));
-            patch["dryRun"] = false;
-            await projection.Ripgrep(patch, true, default);
-            var edited = turn.Assets.DocumentAt(AssetUrlValue.Read(world.State.GetObject("pages")[page]));
-            Assert.AreEqual("Edited", edited.GetString("title"));
-            Assert.AreEqual(8192, edited.GetString("content").Length);
-            await Start();
-            var concurrent = (JsonObject)world.State.DeepClone();
-            concurrent["search_cache"]!["query"] = new JsonArray();
-            world.Commit(concurrent);
-            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Call("commit"));
-            Assert.AreEqual(0, world.State.GetObject("search_cache").GetArray("query").Count);
-        }
-        finally { root.Delete(true); }
-    }
+                ["title"] = "Result", ["url"] = page, ["snippet"] = "Snippet"
+            }, page: false);
+            turn.RetainCache(new() { ["page"] = true, ["key"] = page, ["urls"] = new JsonArray(AssetUrlValue.Write(pageUrl)) });
+            turn.RetainCache(new() { ["key"] = "query", ["urls"] = new JsonArray(AssetUrlValue.Write(resultUrl)) });
+            var cache = turn.SearchCache;
+            var record = cache.GetPage(page)!;
+            Assert.AreEqual(text, record.GetString("content"));
+            Assert.AreEqual("Fixture", record.GetString("title"));
+            Assert.AreEqual(page, WebUrl.Read(record["url"])?.Href);
+            Assert.AreEqual(pageUrl, AssetUrlValue.Read(record["assetUrl"]));
+            var query = cache.GetQuery("query")!;
+            Assert.HasCount(1, query);
+            Assert.AreEqual("Result", query[0]!.GetString("title"));
+            Assert.AreEqual(resultUrl, AssetUrlValue.Read(query[0]!["assetUrl"]));
+            Assert.IsNotNull(cache.TryGetAsset(pageUrl));
+            Assert.AreEqual("Fixture", turn.Assets.DocumentAt(pageUrl).GetString("title"));
 
+            Assert.IsFalse(world.State.ContainsKey("search_cache"));
+            Assert.IsFalse(world.State.ContainsKey("pages"));
+            Assert.IsFalse(world.State.ContainsKey(ResearchAssets.Index));
+
+            await using var plugins = new PluginRuntime(root.FullName, new HostPort(_ => { }), _ => { }, (_, _, _, _, _) => throw new NotSupportedException());
+            var config = new JsonObject
+            {
+                ["preset"] = world.PresetId, ["room"] = world.ChatId, ["chat"] = world.ChatId, ["agent"] = "chat"
+            };
+            var assets = new AgentAssets(plugins, session.Db, Path.Combine(root.FullName, "attachments"),
+                () => config, () => world, role: "chat");
+            var url = await assets.LibraryResource(SearchCache.Library, default);
+            Assert.AreEqual(SearchCache.Policy, url.Policy);
+            Assert.AreEqual("chat", url.Role);
+            Assert.IsNull(url.Validate);
+            Assert.IsNull(url.PublishProjection);
+            Assert.IsFalse(url.DirectWrite);
+            using var agent = url.Open();
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => agent.Begin(["pages"], "readwrite"));
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => agent.Begin(["assets"], "readonly"));
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => agent.Begin([], "versionchange", 2));
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => agent.Image());
+            agent.Begin(["pages", "queries"], "readonly");
+            Assert.AreEqual(text, agent.Get("pages", WebUrl.Parse(page)!.ToJson())!.GetString("content"));
+            Assert.AreEqual(1, agent.Get("queries", "query")!.AsArray().Count);
+            agent.Commit();
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => assets.PrepareWrite(SearchCache.Library));
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => assets.Edit("ripgrep", SearchCache.Library, new(), default));
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => assets.Ripgrep(new() { ["asset"] = AssetUrlValue.Write(SearchCache.Library),
+                ["edits"] = new JsonArray() }, true, default));
+        }
+        finally { root.Delete(recursive: true); }
+    }
     [TestMethod]
     public void PresetResearchMigratesLegacyReferencesInPlaceOnceWithoutChangingTheirTargets()
     {
@@ -138,7 +107,7 @@ public sealed class ResearchLibraryTests
     }
 
     [TestMethod]
-    public async Task SearchResultPayloadsStoreTypedUrlsAndKeepLegacyBytesWhenAnEditIsRejected()
+    public async Task SearchResultPayloadsStoreTypedUrlsAndRetainedAssetsStayImmutable()
     {
         var root = Directory.CreateTempSubdirectory("minirp-research-typed-payload-");
         try
@@ -166,7 +135,9 @@ public sealed class ResearchLibraryTests
             rejected["url"] = WebUrl.Parse("https://fixture.invalid/different")!.ToJson();
             Assert.ThrowsExactly<ArgumentException>(() => assets.WriteEntry(legacy, new() { ["body"] = rejected.ToJsonString() }, default));
             Assert.AreEqual(hash, state.GetObject(ResearchAssets.Index).GetObject(legacy).GetString("hash"));
-            assets.WriteEntry(legacy, new() { ["body"] = edit.ToJsonString() }, default);
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => assets.WriteEntry(legacy, new() { ["body"] = edit.ToJsonString() }, default));
+            Assert.AreEqual(hash, state.GetObject(ResearchAssets.Index).GetObject(legacy).GetString("hash"));
+            Assert.IsFalse(assets.Open(legacy).Writable);
             CollectionAssert.AreEqual(bytes, File.ReadAllBytes(backup));
 
             var fresh = assets.Retain(raw, page: false);
@@ -175,11 +146,11 @@ public sealed class ResearchLibraryTests
             {
                 var payload = await LibraryDb.ReadBytes(reopened.Open(address), 4096, default);
                 var saved = JsonValues.ParseObject(ResearchLibrary.Utf8.GetString(payload));
-                Assert.AreEqual(source, WebUrl.Read(saved["url"])?.Href);
-                Assert.AreEqual(resolved, WebUrl.Read(saved["resolved_url"])?.Href);
+                Assert.AreEqual(source, WebUrl.Read(saved["url"])?.Href ?? saved.GetString("url"));
+                Assert.AreEqual(resolved, WebUrl.Read(saved["resolved_url"])?.Href ?? saved.GetString("resolved_url"));
                 Assert.AreEqual(source, reopened.DocumentAt(address).GetString("url"));
             }
-            Assert.AreEqual("Edited", reopened.DocumentAt(legacy).GetString("title"));
+            Assert.AreEqual("Tidal ice", reopened.DocumentAt(legacy).GetString("title"));
         }
         finally { root.Delete(recursive: true); }
     }

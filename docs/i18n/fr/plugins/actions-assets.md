@@ -10,7 +10,7 @@
 
 ## Actions & Hooks
 
-Les champs publics utilisent camelCase. Utilisez `nextOffset` de `api.Text.read` comme position de départ de la lecture suivante jusqu’à obtenir `null`. `api.Pdf.renderPage` renvoie les dimensions d’origine dans `sourceWidth` et `sourceHeight`. Pour les sorties longues, `api.Actions.publishOutput` renvoie `assetUrl`. En Code Mode, `api.Skills.inspect` renvoie `displayName`.
+Les champs publics utilisent camelCase. Utilisez `nextOffset` de `api.Text.read` comme position de départ de la lecture suivante jusqu’à obtenir `null`. `api.Pdf.renderPage` renvoie les dimensions d’origine dans `sourceWidth` et `sourceHeight`. `api.Actions.publishOutput` renvoie le texte intégral dans `output` pour toute entrée sans le convertir en Asset selon sa taille ; seule la projection de `exec` vers le modèle stocke les résultats surdimensionnés en Asset. En Code Mode, `api.Skills.inspect` renvoie `displayName`.
 
 Chaque service TypeScript est exposé par un Skill documenté, même si seuls des plugins y ont accès. Le Stub regroupe des méthodes qui renvoient une Promise et des Hooks en lecture seule qui émettent des événements. Les gestionnaires locaux restent privés. L’hôte vérifie les droits à chaque appel et à chaque livraison.
 
@@ -40,7 +40,7 @@ Si l’émetteur ou le destinataire perd l’accès à un préréglage, le syst�
 
 ### Sorties d’outil volumineuses
 
-Renvoyez le texte des pages ou les journaux avec leur titre, code de sortie ou URL source. Code Mode reçoit le résultat intégral et peut le filtrer ou le combiner. Si le résultat final de `exec` dépasse le budget du modèle, l’hôte renvoie un aperçu. Les sessions qui ont accès aux Assets reçoivent aussi une URL permettant de consulter le résultat complet avec `Assets`. Réduisez les résultats JSON de plus de 8 Mio avant de les renvoyer.
+Renvoyez le texte des pages ou les journaux avec leur titre, code de sortie ou URL source. Code Mode reçoit le résultat intégral et peut le filtrer ou le combiner. `api.Actions.publishOutput` renvoie également le texte intégral dans `{output}` sans le convertir en Asset selon sa taille. Si le résultat final de `exec` dépasse le budget du modèle, l’hôte renvoie un aperçu ; les sessions ayant accès aux Assets reçoivent aussi une URL du résultat complet, consultable avec `api.Ripgrep.search`. Cet aperçu visible par le modèle est distinct de la sortie `exec` persistante (exec output) : un JSONL ordonné par ordre de production (`log.verbose`, `log.err`, `err`, `result`) conservé 7 jours dans la base de données de la session. Les blocs ou segments très longs renvoient un court aperçu et une URL d’Asset en lecture seule issus de la même projection ; le contenu complet se lit segment par segment avec `api.Ripgrep.search` en lecture seule ou `api.Assets.openRead` autorisé, en vérifiant la session propriétaire, la plage validée, les autorisations et l’expiration. Voir le [guide de Code Mode](codemode.md).
 
 ```js
 return {
@@ -49,7 +49,7 @@ return {
 };
 ```
 
-A streaming Action returns progress as `AsyncIterable<T>`. Use `for await` to collect in this execution. Host jobs that continue beyond it return an individual receipt and can be observed through a registered Flow.
+Une Action de flux renvoie la progression sous forme d’`AsyncIterable<T>` ; utilisez `for await` pour la recueillir dans cette exécution. Une Action standard peut aussi renvoyer directement un `StateFlow<T>` ou un `SharedFlow<T>` ; le Flow est lié à l’exécution courant et terminer l’itérateur ne libère que son lecteur. Un AsyncIterable ordinaire n’est pas un Flow restaurable.
 
 <a id="topic-4"></a>
 
@@ -108,7 +108,7 @@ interface Notes {
 
 Après validation d’une nouvelle version d’un Asset accessible en écriture, l’hôte livre `asset.changed`. Le propriétaire d’un Asset dynamique peut appeler `await api.Assets.notifyChanged(api.Assets.url("summary"))` après une mise à jour. Seuls les Assets dynamiques déclarés autorisent une notification manuelle. L’hôte génère les événements de cette source.
 
-L’Action reçoit `url`, `source`, `sender`, `assets.asset` et `reason`. Une écriture a pour motif `write` et fournit le `size` du nouveau contenu. Une notification dynamique a pour motif `invalidate`. L’événement indique l’URL ; une lecture obtient le contenu actuel du scénario concerné. L’hôte conserve pour la livraison le scénario et la langue au moment du changement. Seuls les abonnés autorisés à y lire l’Asset reçoivent l’événement. La file est bornée : un abonné dont la file est pleine est ignoré. `notifyChanged` renvoie le nombre d’abonnés mis en file.
+L’Action reçoit `url`, `source`, `sender`, `assets.asset` et `reason`. Une écriture a pour motif `write` et fournit le `size` du nouveau contenu. Une notification dynamique a pour motif `invalidate`. L’événement indique l’URL ; une lecture obtient le contenu actuel du scénario concerné. L’hôte conserve pour la livraison le scénario et la langue au moment du changement. Seuls les abonnés autorisés à y lire l’Asset reçoivent l’événement. Avant la livraison, l’hôte réserve une place dans la file pour chaque abonné statique à prévenir ; si une file est pleine, la publication de la notification échoue au lieu d’ignorer uniquement cet abonné. En cas de succès, `notifyChanged` renvoie le nombre d’abonnés mis en file.
 
 <a id="topic-6"></a>
 
@@ -130,7 +130,7 @@ globalThis.handlers = {
 };
 ```
 
-Après publication, le PluginAgent du projet active `Assets`, utilise `api.Ripgrep.search` pour ouvrir `minirp://assets/com.example.notes/summary` et recherche `Ready`. La lecture exécute le gestionnaire installé dans le scénario courant. Le point d’autovérification n’expose que les ressources publiques installées de ce projet.
+Après publication, PresetAgent ouvre `minirp://assets/com.example.notes/summary` avec `api.Ripgrep.search` dans le projet d’extension actif et vérifie `Ready`. La lecture exécute le gestionnaire installé dans le scénario courant. Assets est actif par défaut pour les agents autorisés ; le point d’autovérification du projet n’expose que les ressources publiques installées de ce projet.
 
 | API | Paramètres et résultat |
 | --- | --- |
@@ -143,7 +143,7 @@ Un agent peut passer des Asset URL autorisées à un outil de Skill. Dans cet ap
 
 L’agent peut lier un Asset autorisé dans une réponse Markdown ; le clic ouvre la boîte de sauvegarde système. `Link` dans OpenUI prend en charge ce téléchargement ; `Image` peut charger des images PNG, JPEG, GIF, WebP, AVIF et autres formats matriciels. La lecture est limitée à la réponse ou à la carte associée. Les fichiers créés en session et les versions partagées sont exportés avec le Room ou la sauvegarde.
 
-`search` et `SearchFull` fournissent des Asset URL privées pour les pages récupérées et les résultats de recherche. Les pages sont en Markdown et les entrées en JSON ; `Assets` permet de les consulter et de les modifier. La session obtient l’autorisation via les résultats d’outils ; les branches retrouvent la version de leur instantané. Les candidats provisoires ne sont disponibles que pour le tour de recherche ; les ressources mises en cache sont exportées avec le Room ou la sauvegarde du scénario. L’hôte stocke les corps par hachage de contenu et les vérifie à l’importation.
+`Search` fournit des Asset URL en lecture seule de la caché de recherche gérée pour les pages récupérées et les résultats. Les pages sont en Markdown et les entrées en JSON. La caché réside dans la Library `searchCache` en lecture seule du Room ou du scénario actuel ; l’hôte écrit les enregistrements complets dans des transactions Library standard, et les branches et sauvegardes conservent l’instantané de base de données correspondant. Les adresses historiques `research` et les anciens Assets de recherche restent lisibles. Les ressources en cache sont exportées avec le Room ou la sauvegarde du scénario. L’hôte stocke les corps par hachage de contenu et les vérifie à l’importation.
 
 <a id="topic-7"></a>
 
@@ -153,7 +153,7 @@ Déclarez une image, un GIF ou une courte vidéo comme Asset dans l’extension 
 
 Le scénario stocke ces réglages dans `appearance`. `background_url` est l’Asset URL déclarée ; `background_blur` est activé par défaut. `theme_color` accepte `#RRGGBB` pour remplacer la couleur de thème extraite du fond. Pour les animations et vidéos, la couleur vient de l’image d’aperçu et reste stable pendant la lecture. Une chaîne vide pour `background_url` ou `theme_color` efface le réglage correspondant. Le flou d’arrière-plan exige Android 12 ou ultérieur. Le chat ajuste aussi la luminosité au thème clair ou sombre. La ressource est exportée avec son extension.
 
-**HEIF → JPEG** Dans un nouveau brouillon réservé au fond, activez FFmpeg, plugin-dev, library et assets. Insérez l’AssetURL de la pièce jointe. Testez avant de publier avec autorisation et vérifiez l’URL dans le catalogue du préréglage.
+**HEIF → JPEG** Réservez cet exemple aux extensions qui ne contiennent qu’un arrière-plan. Demandez à PresetAgent de créer un projet ou d’ouvrir le projet prévu à cet effet. Dans ce projet, PresetAgent active FFmpeg, PluginDev, Library et Assets puis insère l’AssetURL de la pièce jointe. Testez avant de publier avec autorisation et vérifiez l’URL installée dans le catalogue du préréglage.
 
 ```js
 async function installBackgroundFile(src) {
@@ -234,7 +234,7 @@ Les plugins signés peuvent déclarer des Libraries et des entrées publiques. `
 
 Le catalogue public de connaissances obtenu avec `getLibrary("catalog")` utilise des objets AssetURL comme clés dans le store `entries`. Chaque enregistrement contient `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description` et `writable`. Passez directement l’objet `assetUrl` de l’entrée pour lire, rechercher ou modifier le contenu autorisé. Le champ `library` identifie l’Asset d’index de la Library à laquelle appartient l’entrée.
 
-Le cache de recherche conserve la portée Room ou preset de la session. Ouvrez `api.Storage.getLibrary("research")`, puis stockez les résultats dans `queries` et les pages dans `pages`.
+`searchCache` conserve la portée Room ou preset de la recherche et reste en lecture seule pour les Agents et les plugins. Ouvrez-le avec `await api.Library.read(await api.Storage.getLibrary("searchCache"))` ; `queries` stocke les enregistrements complets des résultats par texte de requête et `pages` les enregistrements complets des pages par WebURL. L’`assetUrl` de chaque enregistrement identifie son Asset de recherche. L’ancienne adresse `research` reste disponible comme alias en lecture seule. L’hôte écrit les nouveaux résultats dans des transactions Library standard.
 
 Envoyez les instructions complémentaires via `api.Communications.sendMessage` en indiquant l’identifiant du sous-agent dans `to`. Publiez dans le chat via le `chatSend` actuellement autorisé. Le paramètre facultatif `attachments` de `chatSend` et `sendMessage` est un tableau `AssetURL[]` autorisé, par exemple `[assetUrl]`, où chaque élément est un objet `{type:"asset",href:...}` et accorde un accès en lecture aux destinataires. Le corps `text` reste textuel. Utilisez `assetUrl.href` pour un lien Markdown dans ce corps.
 

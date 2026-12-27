@@ -42,7 +42,9 @@ try {
     child.once("error", (error) => { clearTimeout(timer); reject(error); });
   });
   assert.equal((await fetch(new URL(url).origin + "/api/settings")).status, 401);
-  browser = await chromium.launch(process.env.MINIRP_TEST_BROWSER ? { channel: process.env.MINIRP_TEST_BROWSER } : {});
+  const launch = process.env.MINIRP_TEST_BROWSER ? { channel: process.env.MINIRP_TEST_BROWSER } : {};
+  if (process.env.MINIRP_TEST_HEADED === "1") launch.headless = false;
+  browser = await chromium.launch(launch);
   const context = await browser.newContext({ baseURL: new URL(url).origin, locale: "en-US", acceptDownloads: true });
   const page = await context.newPage();
   const errors = [];

@@ -25,6 +25,6 @@
   "permission_http": "Netwerkverzoeken verzenden",
   "permission_model": "Modellen aanroepen",
   "permission_picker": "Bestands- en mediakiezers openen",
-  "permission_secrets": "Plug-ingeheimen opslaan en lezen",
+  "permission_secrets": "Ingestelde inloggegevens gebruiken",
   "permission_settings": "Plug-ininstellingen beheren"
 }

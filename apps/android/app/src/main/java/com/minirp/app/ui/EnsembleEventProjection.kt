@@ -8,10 +8,15 @@ internal fun JSONObject.roomQuestion(previous: CopilotQuestion?) = optJSONObject
     val now = SystemClock.elapsedRealtime()
     previous?.takeIf { it.id == id } ?: CopilotQuestion(id, question.getString("question"),
         question.getJSONArray("options").objects().map { option ->
-            CopilotChoice(option.getString("label"), option.optString("description"),
-                option.optInt("label_reveal_ms"), option.optInt("description_reveal_ms"))
+            val reveal = when {
+                option.has("reveal_ms") -> option.optInt("reveal_ms")
+                option.has("text_reveal_ms") -> option.optInt("text_reveal_ms")
+                else -> option.optInt("label_reveal_ms")
+            }
+            CopilotChoice(option.getString("id"), option.getString("text"), reveal)
         }, question.optInt("reveal_ms"),
-        now - question.optLong("reveal_elapsed_ms").coerceIn(0, (now - 1).coerceAtLeast(0)))
+        now - question.optLong("reveal_elapsed_ms").coerceIn(0, (now - 1).coerceAtLeast(0)),
+        question.optString("conversation"))
 }
 
 internal fun projectCopilotState(current: ChatState, event: JSONObject): ChatState {

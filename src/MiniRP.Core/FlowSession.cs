@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 
 namespace MiniRP.Core;
+
+internal sealed record FlowGap(long Skipped);
 
 // One in-memory source per signed installation, preset and exported field.
 // Producers never run guest code or wait for a reader.
@@ -9,6 +12,7 @@ internal sealed class FlowTopic
 {
     private enum SourceState { Open, Completed, Retired }
 
+    internal const int SharedCapacity = 64;
     internal sealed record State(JsonNode? Value, PluginAsset? Asset, string? Revision);
     private readonly Lock gate = new();
     private readonly HashSet<Reader> readers = [];
@@ -20,6 +24,8 @@ internal sealed class FlowTopic
     {
         private readonly Queue<State> buffer = new();
         private State? previous;
+        private long skipped;
+        private bool faulted;
         internal void Offer(State value)
         {
             if (matches?.Invoke(value.Asset) == false) return;
@@ -27,18 +33,44 @@ internal sealed class FlowTopic
             {
                 buffer.Clear();
             }
-            else if (mode == "shared" && buffer.Count == 64) buffer.Dequeue();
+            else if (mode == "shared")
+            {
+                // Keep the buffered prefix in order and remember every value
+                // that cannot be appended. Reporting a gap is explicit; dropping
+                // the oldest value would silently change the sequence.
+                if (faulted) return;
+                if (skipped != 0 || buffer.Count == SharedCapacity)
+                {
+                    skipped++;
+                    return;
+                }
+            }
             else if (mode == "next" && buffer.Count != 0) return;
             buffer.Enqueue(value);
             wake();
         }
 
-        internal bool Read(out State? value)
+        internal bool Read(out State? value, out FlowGap? gap)
         {
+            gap = null;
+            FlowGap? pending = null;
             lock (topic.gate)
             {
                 if (topic.state == SourceState.Retired) throw new InvalidOperationException("The source was unloaded.");
-                if (!buffer.TryDequeue(out value) && mode != "current") return false;
+                if (mode == "shared" && buffer.Count == 0 && skipped != 0)
+                {
+                    pending = new FlowGap(skipped);
+                    skipped = 0;
+                    faulted = true;
+                    value = null;
+                }
+                else if (!buffer.TryDequeue(out value) && mode != "current") return false;
+            }
+            if (pending is not null)
+            {
+                authorize(null);
+                gap = pending;
+                return true;
             }
             authorize(value?.Asset);
             if (mode == "state")
@@ -49,8 +81,18 @@ internal sealed class FlowTopic
             return true;
         }
 
+        internal bool Read(out State? value)
+        {
+            if (!Read(out value, out var gap)) return false;
+            if (gap is not null) throw FlowGapException(gap);
+            return true;
+        }
+
+        internal static InvalidOperationException FlowGapException(FlowGap gap) =>
+            new($"The SharedFlow missed {gap.Skipped} value(s); resynchronize it.");
+
         internal void Cancel() => wake();
-        internal bool Completed { get { lock (topic.gate) return topic.state == SourceState.Completed && buffer.Count == 0; } }
+        internal bool Completed { get { lock (topic.gate) return (topic.state == SourceState.Completed && buffer.Count == 0 && skipped == 0) || faulted; } }
         public void Dispose() { lock (topic.gate) topic.readers.Remove(this); }
     }
 
@@ -101,16 +143,11 @@ internal sealed class FlowTopic
 
 // Readers are owned by one plugin invocation or Code Mode exec. Register before
 // dispatching RPCs in the same batch, then wait only if no other reply can run.
-internal sealed class FlowSession(Func<string, FlowSession.Binding> resolve,
-    Func<string, FlowSession.Binding>? resolveShell = null,
-    Func<string, FlowSession.Binding>? resolveLibrary = null,
-    Func<string, FlowSession.Binding>? resolveSubagent = null,
-    Func<string, FlowSession.Binding>? resolveCommand = null,
-    Func<string, FlowSession.Binding>? resolveLifecycle = null,
-    Func<string, CancellationToken, ValueTask<FlowSession.Binding>>? resolveProjectedLibrary = null) : IDisposable
+internal sealed class FlowSession : IDisposable, IAsyncDisposable
 {
     internal sealed record Binding(FlowTopic Topic, Action<PluginAsset?> Authorize, Action<string>? Admit = null,
         FlowOrigin? Durable = null, Predicate<PluginAsset?>? Matches = null, Func<FlowTopic.State?, JsonNode?>? Project = null);
+
     internal sealed record Source(string Type, string Value)
     {
         internal static Source Read(JsonNode? value)
@@ -120,7 +157,7 @@ internal sealed class FlowSession(Func<string, FlowSession.Binding> resolve,
             var href = source.GetString("href");
             return type switch
             {
-                "shellJob" => new(type, WorkspaceIds.Require(source.GetString("id"))),
+                "actionFlow" => new(type, WorkspaceIds.Require(source.GetString("id"))),
                 "subagentRun" => new(type, WorkspaceIds.Require(source.GetString("id"))),
                 "sessionCommand" => new(type, WorkspaceIds.Require(source.GetString("id"))),
                 "roomLifecycle" => new(type, WorkspaceIds.Require(source.GetString("id"))),
@@ -136,11 +173,85 @@ internal sealed class FlowSession(Func<string, FlowSession.Binding> resolve,
     {
         internal int? Waiting;
     }
+
+    private static readonly AsyncLocal<FlowSession?> current = new();
+    internal static FlowSession? Current => current.Value is { disposed: false } session ? session : null;
+
+    private readonly Func<string, Binding> resolve;
+    private readonly Func<string, Binding>? resolveLibrary;
+    private readonly Func<string, Binding>? resolveSubagent;
+    private readonly Func<string, Binding>? resolveCommand;
+    private readonly Func<string, Binding>? resolveLifecycle;
+    private readonly Func<string, CancellationToken, ValueTask<Binding>>? resolveProjectedLibrary;
     private readonly Dictionary<int, Cursor> cursors = new();
+    private readonly ConcurrentDictionary<string, Binding> actionFlows = new(StringComparer.Ordinal);
+    private readonly List<Func<CancellationToken, Task>> cleanups = [];
+    private readonly Lock cleanupGate = new();
     private readonly Channel<byte> changed = Channel.CreateBounded<byte>(1);
+    private readonly FlowSession? previous;
+    private Task? disposing;
+    private bool disposed;
+
+    public FlowSession(Func<string, Binding> resolve,
+        Func<string, Binding>? resolveLibrary = null,
+        Func<string, Binding>? resolveSubagent = null,
+        Func<string, Binding>? resolveCommand = null,
+        Func<string, Binding>? resolveLifecycle = null,
+        Func<string, CancellationToken, ValueTask<Binding>>? resolveProjectedLibrary = null)
+    {
+        this.resolve = resolve;
+        this.resolveLibrary = resolveLibrary;
+        this.resolveSubagent = resolveSubagent;
+        this.resolveCommand = resolveCommand;
+        this.resolveLifecycle = resolveLifecycle;
+        this.resolveProjectedLibrary = resolveProjectedLibrary;
+        previous = current.Value;
+        current.Value = this;
+    }
+
+    internal string Export(FlowTopic topic, string mode, Action<PluginAsset?>? authorize = null, Action? authorizeRead = null)
+    {
+        if (disposed) throw new InvalidOperationException("The execution has ended.");
+        var id = WorkspaceIds.New();
+        Action<string> admit = mode switch
+        {
+            "state" => value =>
+            {
+                if (value is not ("state" or "current" or "next"))
+                    throw new ArgumentException("An Action state Flow uses StateFlow.");
+            },
+            "shared" => value =>
+            {
+                if (value is not ("shared" or "next"))
+                    throw new ArgumentException("An Action shared Flow uses SharedFlow.");
+            },
+            _ => throw new ArgumentException("Invalid Flow mode.")
+        };
+        var binding = new Binding(topic, authorize ?? (_ => { }), value =>
+        {
+            admit(value);
+            authorizeRead?.Invoke();
+        });
+        if (!actionFlows.TryAdd(id, binding)) throw new InvalidOperationException("The Flow is unavailable.");
+        return id;
+    }
+
+    private Binding ResolveActionFlow(string id) =>
+        actionFlows.TryGetValue(id, out var binding) && !disposed
+            ? binding : throw new UnauthorizedAccessException("This Flow is unavailable.");
+
+    internal void RegisterCleanup(Func<CancellationToken, Task> cleanup)
+    {
+        lock (cleanupGate)
+        {
+            if (disposed) throw new InvalidOperationException("The execution has ended.");
+            cleanups.Add(cleanup);
+        }
+    }
 
     internal async ValueTask<JsonArray> Register(JsonArray requests, CancellationToken token = default)
     {
+        if (disposed) throw new InvalidOperationException("The execution has ended.");
         var replies = new JsonArray();
         foreach (var item in requests)
         {
@@ -163,7 +274,7 @@ internal sealed class FlowSession(Func<string, FlowSession.Binding> resolve,
                     if (cursors.Count >= 128) throw new InvalidOperationException("Too many concurrent flow readers.");
                     var binding = source.Type switch
                     {
-                        "shellJob" => (resolveShell ?? throw new UnauthorizedAccessException("This Shell job is unavailable."))(source.Value),
+                        "actionFlow" => ResolveActionFlow(source.Value),
                         "library" => resolveProjectedLibrary is not null ? await resolveProjectedLibrary(source.Value, token) :
                             (resolveLibrary ?? throw new UnauthorizedAccessException("This Library Flow is unavailable."))(source.Value),
                         "subagentRun" => (resolveSubagent ?? throw new UnauthorizedAccessException("This subagent run is unavailable."))(source.Value),
@@ -207,12 +318,24 @@ internal sealed class FlowSession(Func<string, FlowSession.Binding> resolve,
         if (cursor.Waiting is not int id) return;
         try
         {
-            if (!cursor.Reader.Read(out var state))
+            if (!cursor.Reader.Read(out var state, out var gap))
             {
                 if (cursor.Reader.Completed) Close(key, replies);
                 return;
             }
             cursor.Waiting = null;
+            if (gap is not null)
+            {
+                Close(key, replies);
+                replies.AddNode(new JsonObject
+                {
+                    ["flow"] = id,
+                    ["present"] = false,
+                    ["gap"] = new JsonObject { ["skipped"] = gap.Skipped },
+                    ["needsResync"] = true
+                });
+                return;
+            }
             var value = cursor.Binding.Project is { } project ? project(state) : state?.Value?.DeepClone();
             replies.AddNode(new JsonObject { ["flow"] = id, ["present"] = state is not null, ["value"] = value });
             if (cursor.Mode is "current" or "next") Close(key, replies);
@@ -229,7 +352,7 @@ internal sealed class FlowSession(Func<string, FlowSession.Binding> resolve,
     {
         while (true)
         {
-            foreach (var (key, cursor) in cursors) Collect(key, cursor, replies);
+            foreach (var (key, cursor) in cursors.ToArray()) Collect(key, cursor, replies);
             if (actions is not null)
             {
                 var retained = 0;
@@ -263,10 +386,38 @@ internal sealed class FlowSession(Func<string, FlowSession.Binding> resolve,
         }
     }
 
-    public void Dispose()
+    private Task BeginDispose()
     {
-        foreach (var cursor in cursors.Values) cursor.Reader.Dispose();
-        cursors.Clear();
-        changed.Writer.TryComplete();
+        lock (cleanupGate)
+        {
+            if (disposing is not null) return disposing;
+            disposed = true;
+            if (ReferenceEquals(current.Value, this)) current.Value = previous;
+            return disposing = DisposeCoreAsync();
+        }
     }
+
+    private async Task DisposeCoreAsync()
+    {
+        Func<CancellationToken, Task>[] tasks;
+        lock (cleanupGate)
+        {
+            tasks = cleanups.ToArray();
+            cleanups.Clear();
+        }
+        foreach (var cleanup in tasks)
+        {
+            try { await cleanup(CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                System.Diagnostics.Trace.TraceError("Flow cleanup failed: {0}", error.Message);
+            }
+        }
+        foreach (var (_, binding) in actionFlows) binding.Topic.Retire();
+        actionFlows.Clear();
+    }
+
+    public void Dispose() => BeginDispose().GetAwaiter().GetResult();
+
+    public async ValueTask DisposeAsync() => await BeginDispose().ConfigureAwait(false);
 }

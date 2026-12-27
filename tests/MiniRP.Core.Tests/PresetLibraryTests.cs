@@ -37,12 +37,59 @@ public sealed class PresetLibraryTests
             Assert.IsTrue(ready.GetBoolean("upgrade_required"));
             Assert.HasCount(1, world.Presets());
             world.UsePreset(valid);
-            foreach (var role in new[] { "preset", "plugin" })
+            foreach (var role in AgentTemplate.Roles)
                 Assert.AreEqual(AgentTemplate.BaseUrl(role),
                     (await AgentTemplate.Assigned(role, world, world.Config, null, default)).Url);
             Assert.AreEqual(url, AssetUrlValue.Read(world.Config.GetObject("agentTemplates")["preset"]));
             Assert.IsFalse(File.Exists(PresetLibrary.Location(root, duplicate)));
             Assert.AreEqual(4096L, new FileInfo(library).Length);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task LegacyPluginRoleAndTemplateRetireWhilePluginGenerationRemainsAvailable()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var root = directory.FullName;
+            Directory.CreateDirectory(Path.Combine(root, "presets"));
+            var workspace = new Workspace(root, seedDefaultPreset: false);
+            var id = WorkspaceIds.New();
+            var legacy = new JsonObject
+            {
+                ["id"] = id, ["name"] = "Legacy plugin template", ["chat_mode"] = "character",
+                ["agentTemplates"] = new JsonObject
+                {
+                    ["plugin"] = AgentTemplate.BaseUrl("plugin"),
+                    ["preset"] = AgentTemplate.BaseUrl("preset")
+                },
+                ["agentTemplateAssets"] = new JsonObject
+                {
+                    [AgentTemplate.BaseUrl("plugin")] = new JsonObject
+                    {
+                        ["url"] = AgentTemplate.BaseUrl("plugin"), ["role"] = "plugin",
+                        ["name"] = "Legacy", ["instructions"] = "Run old code."
+                    }
+                },
+                ["plugin_agent"] = new JsonObject { ["system_prompt"] = "Old behavior." }
+            };
+            File.WriteAllText(Path.ChangeExtension(PresetLibrary.Location(root, id), ".json"), legacy.ToJsonString());
+            workspace.UsePreset(id);
+            Assert.IsFalse(AgentTemplate.Roles.Contains("plugin"));
+            Assert.IsTrue(AgentTemplate.Roles.Contains("plugin-generation"));
+            Assert.IsFalse(workspace.Config.GetObject("agentTemplates").ContainsKey("plugin"));
+            Assert.IsTrue(workspace.Config.GetObject("agentTemplates").ContainsKey("preset"));
+            Assert.IsFalse(workspace.Config.ContainsKey("plugin_agent"));
+            Assert.IsFalse(workspace.Config.GetObject("agentTemplateAssets").Any(item =>
+                AssetUrlValue.Read(item.Value) == AgentTemplate.BaseUrl("plugin") ||
+                item.Value.GetString("role") == "plugin"));
+            Assert.ThrowsExactly<KeyNotFoundException>(() => AgentTemplate.BuiltIn("plugin"));
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+                AgentTemplate.Resolve(AgentTemplate.BaseUrl("plugin"), workspace, workspace.Config, null, default));
+            Assert.AreEqual("plugin-generation", (await AgentTemplate.Resolve(
+                AgentTemplate.BaseUrl("plugin-generation"), workspace, workspace.Config, null, default)).Role);
         }
         finally { directory.Delete(true); }
     }

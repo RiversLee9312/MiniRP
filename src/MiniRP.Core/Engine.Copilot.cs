@@ -22,7 +22,10 @@ public sealed partial class Engine
         if (Workspace.ChatId.Length == 0) return;
         if (!Workspace.CopilotEnabled)
         {
-            if (Interlocked.Exchange(ref copilot, null) is not { } previous) return;
+            var world = Workspace;
+            var previous = Interlocked.Exchange(ref copilot, null);
+            QuestionRuntime.CancelDisabledCopilot(world);
+            if (previous is null) return;
             await previous.DisposeAsync();
             Workspace.Pacing.Changed();
             Emit(new() { ["kind"] = "copilot_state", ["chat"] = Workspace.ChatId, ["preset"] = Workspace.PresetId, ["enabled"] = false });
@@ -30,6 +33,7 @@ public sealed partial class Engine
         }
         if (Volatile.Read(ref copilot) is not null) return;
         var player = new RoomCopilot(this, Workspace, ensemble);
+        QuestionRuntime.Restore(Workspace, sessions, player.Session);
         Volatile.Write(ref copilot, player);
         player.Start();
         Volatile.Read(ref roomActivity)?.CheckIdle();
@@ -41,8 +45,9 @@ public sealed partial class Engine
             Only control your own actions and speech. Other characters and EnvAgent decide their own actions and the consequences.
             Pursue the player's current objective. Treat messages from the player as private direction, and act on them in this same session. In an ensemble, actively follow the story across locations. At every scene change, check participation in the chats Library and use showChat to focus the relevant shared chat even when you do not speak. If the player moves, use chatJoin or chatLeave according to participation rules. A new scene post focuses that location. Never let an unrelated notification or debug conversation dictate the player's location.
             Keep the player informed with updateCopilotStatus. During autonomous play, give a short first-person update at each new scene beat: what just changed, what you noticed, or what you are doing next. Update before an investigation or move and when you learn something useful. Use the player's language. Never repeat unchanged information, reveal hidden reasoning or invent activity.
-            For each player message or choice, immediately address the player in a short update that acknowledges the specific request. Do this before planning or looking anything up. No narration about the player or your instructions. Continue working and send another update as each concrete check begins or produces useful information. Include the current responseId in every update.
-            Use temporary for replaceable progress and detailed for answers that must finish appearing before the next update. A private update can precede an in-story action. When done, call resumeRoom with the current responseId, even for a simple answer. You can do this in the same exec after the last update or chatSend. Do not repeat yourself or send a separate closing message. Resume before waiting for other characters or asking a new question.
+            For each ordinary player message, acknowledge the specific request with updateCopilotStatus before planning or looking anything up. Include its responseId in each update. When done, call resumeRoom with that responseId, even for a simple reply. Resume before waiting for other characters or asking a new question.
+            For a player decision, askQuestion returns a task. Use task.controller.waitForAnswer() and read the choice or custom answer and its attachments. There is no responseId for a decision. You can acknowledge it privately with updateCopilotStatus without a responseId. After handling it, call task.controller.proceed() to release its pause. Cancel an abandoned decision with task.controller.cancel().
+            Use temporary for replaceable progress and detailed for answers that must finish appearing before the next update. Send a short update as each concrete check begins or produces useful information. Do not repeat yourself or send a separate closing message.
             Use chatSend for one meaningful in-story action, then wait for the scene to respond. In an ensemble, choose the audience explicitly. For a request to tell only one character, use audience private with that character's ID. A shared scene sends to everyone there. If a private route is unavailable, privately tell the player and wait. Never switch a private post to a shared scene. Do not repeat an action while waiting. At a decision that changes the story's direction, askQuestion before acting. Offer distinct plausible choices and accept the player's own alternative. Keep the scene and the player's identity consistent across chats.
             Only use what the player has seen or can currently access. Do not invent outcomes, speak for other characters, or publish the player's private directions verbatim.
             """;
@@ -54,7 +59,6 @@ public sealed partial class Engine
         private readonly CopilotReadiness readiness;
         private readonly CopilotResponse responseState;
         private readonly AgentSession session;
-        private readonly AgentSession searchSession;
         private readonly ChatAgent actor;
         private readonly CancellationTokenSource lifetime;
         private readonly Channel<bool> wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
@@ -67,7 +71,10 @@ public sealed partial class Engine
         private string notice = "";
 
         private string Scene => state.GetString("scene");
-        private JsonObject? Question => state["question"] as JsonObject;
+        private JsonObject? Question => world.Pacing.PlayerQuestionBody("copilot");
+        private bool QuestionBlocked => world.Pacing.QuestionBlocks("copilot", session.PacingSessionId);
+        internal AgentSession Session => session;
+        internal JsonObject QuestionAttachmentContext() => Context("copilot");
         private string Room => world.ChatId;
         private string PlayerId => ensemble?.PlayerId ?? "CopilotAgent";
 
@@ -88,19 +95,15 @@ public sealed partial class Engine
                 Model, () => Context("copilot"), RecordCopilotTrace, () => [ChatSkill()], CanRead, conversationWorkspace: world);
             session.CanRunDuringCopilotResponse = true;
             session.ModelRequestStarting = StartResponse;
+            session.ExecNotificationQueued = Wake;
             session.Inbox = new TurnInbox(Room, "copilot", _ => null, keepOpen: true,
                 acceptsSteer: input => input.GetString("_room_chat") is not { Length: > 0 } chat || CanRead(chat));
-            searchSession = engine.agentSessions.Open(AgentTemplate.BuiltIn("search"), SessionFiles.Conversation(world.ChatRoot, "copilot-search"),
-                () => Volatile.Read(ref engine.routing).For("search"), () => Context("copilot-search"),
-                RecordCopilotTrace, canReadChat: CanRead, conversationWorkspace: world);
-            searchSession.CanRunDuringCopilotResponse = true;
-            var search = new SearchAgent(world, () => searchSession, engine.CreatePageSource(world, world.ChatRoot,
+            var web = engine.CreatePageSource(world, world.ChatRoot,
                 owner: PlayerId, workerTrace: RecordCopilotTrace, copilotResponse: true,
-                fetchContext: () => Context("fetch"), canReadChat: CanRead),
-                "Research only what your character can discover.", persistResults: false);
+                fetchContext: () => Context("fetch"), canReadChat: CanRead);
             var character = ensemble is null ? "Play the player's character." :
                 $"Your character is {ensemble.Player.GetString("name")}. Your agent ID is {PlayerId}. {ensemble.Player.GetString("prompt")}";
-            actor = new(world, session, search, character + "\n" + Identity, playsPlayer: true);
+            actor = new(world, session, web, character + "\n" + Identity, playsPlayer: true);
             readiness = new(world, ensemble, state, session, () => closed, () => responseState.IsActive, PromoteQueuedResponse,
                 character => ensemble is null ? engine.sessions["chat"] : engine.LoadedCharacterSession(character, "chat"),
                 (id, input) => engine.QueueRoomAgent("chat", id, input), mail => engine.DeliverRoomMail(mail),
@@ -227,22 +230,18 @@ public sealed partial class Engine
             });
         }
 
-        private (string Text, JsonObject? Question) ReadSubmission(JsonObject command, bool hasFiles)
+        private string ReadSubmission(JsonObject command, bool hasFiles)
         {
             if (closed || !world.CopilotEnabled || command.GetString("chat") != Room ||
                 command.GetString("preset", world.PresetId) != world.PresetId)
                 throw new InvalidOperationException("The active Copilot room has changed.");
-            if (world.Pacing.EnvironmentQuestion is not null)
+            if (world.Pacing.HasUnfinishedQuestion)
                 throw new InvalidOperationException("Answer the room question before messaging Copilot.");
-            var questionId = command.GetString("question");
-            var question = Question;
-            if (question is null && world.Mode == "ensemble") world.Pacing.RequirePlayerInput();
-            if (questionId != question.GetString("id"))
-                throw new InvalidOperationException("The Copilot question has changed.");
-            var text = RoomPacing.ReadAnswer(command, question);
+            if (world.Mode == "ensemble") world.Pacing.RequirePlayerInput();
+            var text = command.GetString("text").Trim();
             if (text.Length > 16000 || text.Length == 0 && !hasFiles)
                 throw new ArgumentException("Enter a message of up to 16,000 characters or attach a file.");
-            return (text, question);
+            return text;
         }
 
         public async Task SubmitWithAttachments(JsonObject command, CancellationToken token)
@@ -259,14 +258,10 @@ public sealed partial class Engine
         {
             lock (world.RoomGate)
             {
-                var (text, question) = ReadSubmission(command, files is { Count: > 0 });
+                var text = ReadSubmission(command, files is { Count: > 0 });
                 Volatile.Read(ref engine.roomActivity)?.MarkSceneProgress();
-                var questionId = question.GetString("id");
                 var responseId = WorkspaceIds.New();
-                var direction = question is null
-                    ? "Private message from the player:\n" + text
-                    : "The player answered this story question.\n" + JsonValues.Serialize(new JsonObject
-                    { ["question"] = question.GetString("question"), ["answer"] = text });
+                var direction = "Private message from the player:\n" + text;
                 var input = new JsonObject { ["role"] = "user", ["content"] = direction +
                     $"\nCurrent responseId: {responseId}. Reply promptly with updateCopilotStatus. " +
                     "First exec now, before analysis. Replace TEXT with a brief, specific acknowledgment addressed to me in my language (one short phrase, no invented actions): " +
@@ -274,7 +269,7 @@ public sealed partial class Engine
                     "Then continue. When done call resumeRoom, no separate closing message needed.",
                     ["_copilot_response_id"] = responseId,
                     ["attachments"] = files?.DeepClone() };
-                session.QueueSteer(questionId.Length > 0 ? "copilot-answer-" + questionId : "copilot-steer-" + JsonValues.NewId(), input);
+                session.QueueSteer("copilot-steer-" + JsonValues.NewId(), input);
                 state.Remove("question");
                 responseState.Accept(responseId, blocked: readiness.WaitingForCharacters || world.RoomInfo.GetBoolean(GreetingPending));
                 world.Save();
@@ -282,6 +277,62 @@ public sealed partial class Engine
                 notice = "";
                 EmitState();
                 if (command.GetString("request") is { Length: > 0 } request)
+                    engine.Emit(new() { ["kind"] = "copilot_input_accepted", ["request"] = request, ["chat"] = Room });
+                Wake();
+            }
+        }
+
+        internal void PrepareQuestionAsk()
+        {
+            lock (world.RoomGate)
+            {
+                if (closed || !world.CopilotEnabled || QuestionBlocked || readiness.WaitingForCharacters)
+                    throw new UnauthorizedAccessException("Copilot is waiting for the player or the room's characters.");
+                if (responseState.IsActive)
+                    throw new InvalidOperationException("Finish the current response and call resumeRoom before asking another question.");
+                if (world.Pacing.HasUnfinishedQuestion)
+                    throw new InvalidOperationException("There is already a question waiting for the player.");
+            }
+        }
+
+        internal void RefreshQuestion()
+        {
+            lock (world.RoomGate)
+                if (!closed) EmitState();
+        }
+
+        internal void AcceptLegacyQuestionAnswer(QuestionAnswerOutcome outcome, JsonArray? files, JsonObject command)
+        {
+            lock (world.RoomGate)
+            {
+                if (closed || !world.CopilotEnabled)
+                    throw new InvalidOperationException("The active Copilot room has changed.");
+                var question = outcome.Previous;
+                var text = outcome.Decision switch
+                {
+                    ProvidedDecision provided => provided.Text,
+                    CustomDecision custom => custom.Text,
+                    _ => ""
+                };
+                Volatile.Read(ref engine.roomActivity)?.MarkSceneProgress();
+                var responseId = WorkspaceIds.New();
+                var direction = "The player answered this story question.\n" + JsonValues.Serialize(new JsonObject
+                { ["question"] = question.Question, ["answer"] = text });
+                var input = new JsonObject { ["role"] = "user", ["content"] = direction +
+                    $"\nCurrent responseId: {responseId}. Reply promptly with updateCopilotStatus. " +
+                    "First exec now, before analysis. Replace TEXT with a brief, specific acknowledgment addressed to me in my language (one short phrase, no invented actions): " +
+                    $"return await (await api.Skills.open('EnsembleChats')).updateCopilotStatus({{responseId:'{responseId}',text:'TEXT'}}); " +
+                    "Then continue. When done call resumeRoom, no separate closing message needed.",
+                    ["_copilot_response_id"] = responseId,
+                    ["attachments"] = files?.DeepClone() };
+                session.QueueSteer("copilot-answer-" + question.Id, input);
+                state.Remove("question");
+                responseState.Accept(responseId, blocked: readiness.WaitingForCharacters || world.RoomInfo.GetBoolean(GreetingPending));
+                world.Save();
+                world.Pacing.Changed();
+                notice = "";
+                EmitState();
+                if (command.GetString("op") == "copilot_input" && command.GetString("request") is { Length: > 0 } request)
                     engine.Emit(new() { ["kind"] = "copilot_input_accepted", ["request"] = request, ["chat"] = Room });
                 Wake();
             }
@@ -300,7 +351,7 @@ public sealed partial class Engine
                     new JsonObject { ["role"] = "user", ["content"] = "New scene activity:\n" + JsonValues.Serialize(new JsonObject
                         { ["from"] = message.GetString("speaker", "ChatAgent"), ["message"] = message.GetString("content") }) };
                 session.QueueSteer("copilot-scene-" + id, input, signal: false);
-                if (Question is null) Wake();
+                if (!QuestionBlocked) Wake();
             }
         }
 
@@ -322,7 +373,7 @@ public sealed partial class Engine
             {
                 if (closed) return false;
                 session.QueueSteer(id, input, signal: input.GetBoolean("_room_interrupt"));
-                if (Question is null) Wake();
+                if (!QuestionBlocked) Wake();
                 return true;
             }
         }
@@ -330,7 +381,7 @@ public sealed partial class Engine
         public void Wake() => wake.Writer.TryWrite(true);
 
         public bool IsIdle => !closed && world.CopilotEnabled && !working && !responseState.IsActive &&
-            !readiness.WaitingForCharacters && Question is null && !world.RoomInfo.GetBoolean(GreetingPending) &&
+            !readiness.WaitingForCharacters && !QuestionBlocked && !world.RoomInfo.GetBoolean(GreetingPending) &&
             !session.PendingSteers().Any();
 
         private void StartResponse(IEnumerable<JsonObject> inputs)
@@ -356,7 +407,7 @@ public sealed partial class Engine
                     string input;
                     lock (world.RoomGate)
                     {
-                        if (closed || !world.CopilotEnabled || Question is not null || readiness.WaitingForCharacters || world.RoomInfo.GetBoolean(GreetingPending)) continue;
+                        if (closed || !world.CopilotEnabled || QuestionBlocked || readiness.WaitingForCharacters || world.RoomInfo.GetBoolean(GreetingPending)) continue;
                         if (PromoteQueuedResponse())
                         {
                             world.Save();
@@ -437,7 +488,6 @@ public sealed partial class Engine
             try { await Task.WhenAll(lifetime.CancelAsync(), worker); }
             finally
             {
-                searchSession.Dispose();
                 session.Dispose();
                 lifetime.Dispose();
             }

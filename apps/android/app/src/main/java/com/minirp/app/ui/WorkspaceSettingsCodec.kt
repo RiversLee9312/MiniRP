@@ -18,7 +18,7 @@ internal fun restoreWorkspaceSettings(current: ChatState, profiles: JSONArray, o
     fun savedSelection(ref: JSONObject): SavedModel? =
         saved.find { it.provider == ref.optString("provider") && it.choice.id == ref.optString("id") }
     val assignments =
-        AgentRole.entries
+        AgentRole.entries.filter { it.assignable }
             .mapNotNull { role ->
                 val ref = options.optJSONObject("assignments")?.optJSONObject(role.id)
                 val selection =
@@ -55,14 +55,15 @@ internal fun restoreWorkspaceSettings(current: ChatState, profiles: JSONArray, o
         professionalMode = options.optBoolean("professional_mode"),
         readingSpeed = options.optInt("reading_speed", 16).coerceIn(4, 80),
         ensembleReadingAnimation = options.optBoolean("ensemble_reading_animation", true),
-        fetchMode = options.optString("fetch", "api_then_local"),
+        // Android has no isolated browser profile; local fetch is always API-only.
+        fetchMode = "api",
         research = decodeResearchSettings(options),
     )
 }
 
 internal fun workspaceSettings(current: ChatState, reopenEditor: Boolean): Pair<JSONArray, JSONObject> {
     val assignments = JSONObject()
-    current.assignments.forEach { (role, model) ->
+    current.assignments.filterKeys { it.assignable }.forEach { (role, model) ->
         assignments.put(role.id, encodeModel(model))
     }
     val tiers = JSONObject()

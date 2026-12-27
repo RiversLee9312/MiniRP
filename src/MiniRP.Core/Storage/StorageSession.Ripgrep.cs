@@ -106,6 +106,8 @@ internal sealed partial class StorageSession
     {
         var path = args.GetString("path");
         var asset = args.GetString("asset");
+        if (SearchCache.IsManagedLibraryUrl(asset) || AgentLibraryBridge.IsLocator(asset))
+            throw new UnauthorizedAccessException("This managed Library is only available through Library scopes.");
         if (args.ContainsKey("path") == args.ContainsKey("asset") || (path.Length == 0 && asset.Length == 0) ||
             args.ContainsKey("string") || args.ContainsKey("blob"))
             throw new ArgumentException("Specify exactly one AssetURL or PathURL.");

@@ -25,6 +25,6 @@
   "permission_http": "Send nettverksforespørsler",
   "permission_model": "Kall modeller",
   "permission_picker": "Åpne fil- og medievelgere",
-  "permission_secrets": "Lagre og les programtilleggets hemmeligheter",
+  "permission_secrets": "Bruk konfigurerte påloggingsopplysninger",
   "permission_settings": "Administrer programtilleggets innstillinger"
 }

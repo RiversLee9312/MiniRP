@@ -84,20 +84,18 @@ public sealed class ConversationFlowTests
         var original = (await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId })).Single(IsLoaded).GetObject("chat").GetString("id");
         await Run(engine, new() { ["op"] = "rename", ["name"] = "Original" });
         await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Before world turn" }, "Before world reply.");
-        await Run(engine, scripts, new() { ["op"] = "message", ["text"] = "Before chat turn" },
-            "activate_search", "search_before", "submitSearchResults", "Before chat reply.");
+        await Run(engine, new() { ["op"] = "message", ["text"] = "Before chat turn" }, "Before chat reply.");
         await Write(engine, "env", "fact", "before");
-        await Write(engine, "search", "query", "before");
+        await WriteSearchCache(engine, "before");
         var turn = await Run(engine, new() { ["op"] = "message", ["text"] = "Continue the story" }, "Reply");
         var checkpoint = turn.Single(item => item.GetString("kind") == "user");
         Assert.IsFalse(string.IsNullOrEmpty(checkpoint.GetString("version")));
 
         await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Update the world" }, "add_fact", "Added.");
-        await Run(engine, scripts, new() { ["op"] = "message", ["text"] = "After chat turn" },
-            "activate_search", "search_after", "submitSearchResults", "After chat reply.");
+        await Run(engine, new() { ["op"] = "message", ["text"] = "After chat turn" }, "After chat reply.");
         await Run(engine, new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Shared preset edit" }, "Preset updated.");
         await Write(engine, "env", "fact", "after", 1);
-        await Write(engine, "search", "query", "after", 1);
+        await WriteSearchCache(engine, "after");
         await Write(engine, "preset", "shared", "same preset");
 
         var events = await Run(engine, new() { ["op"] = "branch", ["chat"] = original,
@@ -114,7 +112,6 @@ public sealed class ConversationFlowTests
         Assert.IsFalse(branch.GetArray("blocks").Any(item => item.GetString("content") == "Update the world"));
         Assert.IsFalse(new RoomFacts(engine.Workspace).Entries().Any());
         Assert.AreEqual("before", await Read(engine, "env", "fact"));
-        Assert.AreEqual("before", await Read(engine, "search", "query"));
         Assert.AreEqual("same preset", await Read(engine, "preset", "shared"));
         var branchChat = ReadHistory(engine, "chat");
         StringAssert.Contains(branchChat, "Before chat reply.");
@@ -123,9 +120,6 @@ public sealed class ConversationFlowTests
         var branchEnv = ReadHistory(engine, "env");
         StringAssert.Contains(branchEnv, "Before world turn");
         Assert.IsFalse(branchEnv.Contains("Update the world", StringComparison.Ordinal));
-        var branchSearch = ReadHistory(engine, "search");
-        StringAssert.Contains(branchSearch, "before checkpoint");
-        Assert.IsFalse(branchSearch.Contains("after checkpoint", StringComparison.Ordinal));
         await Write(engine, "env", "fact", "branch only", 1);
         var resumed = await Run(engine, new() { ["op"] = "message", ["text"] = "Continue with a different ending" }, "Branch reply");
         var request = JsonValues.ParseObject(resumed.First(item => item.GetString("kind") == "http_request").GetString("body"));
@@ -134,8 +128,6 @@ public sealed class ConversationFlowTests
 
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId, ["id"] = original });
         Assert.AreEqual("after", await Read(engine, "env", "fact"));
-        Assert.AreEqual("after", await Read(engine, "search", "query"));
-        StringAssert.Contains(ReadHistory(engine, "search"), "after checkpoint");
         Assert.AreEqual("new fact", new RoomFacts(engine.Workspace).Entries().Single().Body);
         Assert.AreEqual("same preset", await Read(engine, "preset", "shared"));
     }
@@ -428,27 +420,36 @@ public sealed class ConversationFlowTests
     }
 
     [TestMethod]
-    public async Task DisabledSearchAgentExposesResearchToChatThroughCodeMode()
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task SearchSwitchControlsTheSearchSkillWhileCacheStaysReadable(bool enabled)
     {
         await using var engine = new Engine(NewRoot());
         Configure(engine);
         var config = (JsonObject)engine.Workspace.Config.DeepClone();
-        config["agentic_search"] = false;
+        config["search_enabled"] = enabled;
         engine.Workspace.CommitConfig(config);
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
         var events = await Run(engine, new() { ["op"] = "message", ["text"] = "Find it" }, "read_cache", "I checked the cache.");
         var requests = events.Where(item => item.GetString("kind") == "http_request").Select(item => JsonValues.ParseObject(item.GetString("body"))).ToArray();
-        CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" },
-            requests[0].GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray());
-        foreach (var tool in new[] { "search", "openUrl", "realSearch", "realFetch" })
-            Assert.IsTrue(ExtensionTestFixtures.OffersInBody(requests[0], tool), tool);
-        foreach (var tool in new[] { "virtual_search", "cache_search_results", "cache_page", "submitSearchResults", "submitPage", "failRequest", "finishSearch", "finishFetch" })
-            Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[0], tool), tool);
-        var prompt = requests[0].GetArray("messages")[0].GetString("content");
-        StringAssert.Contains(prompt, "SearchFull");
-        Assert.IsFalse(prompt.Contains("direct-research", StringComparison.Ordinal));
-        Assert.IsTrue(requests.All(request => request.GetString("model") != "search-fixture"));
         Assert.IsTrue(requests.Length >= 2);
+        Assert.IsTrue(requests.All(request => request.GetString("model") != "search-fixture"));
+        if (enabled)
+        {
+            Assert.IsTrue(ExtensionTestFixtures.OffersInBody(requests[0], "search"));
+            Assert.IsTrue(ExtensionTestFixtures.OffersInBody(requests[0], "openUrl"));
+            StringAssert.Contains(requests[0].GetArray("messages")[0].GetString("content"), "Search Skill");
+        }
+        else
+        {
+            Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[0], "search"));
+            Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[0], "openUrl"));
+            Assert.IsFalse(requests[0].GetArray("messages")[0].GetString("content").Contains("Search Skill", StringComparison.Ordinal));
+        }
+        foreach (var tool in new[] { "realSearch", "realFetch", "virtual_search", "cache_search_results", "cache_page",
+            "submitSearchResults", "submitPage", "failRequest", "finishSearch", "finishFetch" })
+            Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[0], tool), tool);
+        Assert.IsFalse(requests[0].GetString("body").Contains("SearchFull", StringComparison.Ordinal));
         var cacheRead = requests[1].GetArray("messages").Last(item => item.GetString("role") == "tool");
         Assert.AreEqual("0", cacheRead.GetString("content"));
     }
@@ -669,7 +670,12 @@ public sealed class ConversationFlowTests
             var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
             Assert.AreEqual(1, messages.Count(message => message.GetString("content") == "Unique initial request"));
             Assert.IsFalse(messages.Any(message => message.GetString("content") is "Parent answer" or "Child answer"));
-            if (role == "preset") Assert.AreNotEqual(original, engine.Workspace.PresetId);
+            if (role == "preset")
+            {
+                Assert.AreNotEqual(original, engine.Workspace.PresetId);
+                var opened = events.Single(item => item.GetString("kind") == "preset_opened");
+                Assert.IsNull(opened["draft"], "Retry input must not appear in the editor's draft.");
+            }
             else Assert.AreNotEqual(parent, engine.Workspace.ChatId);
             owners.Add(role == "preset" ? engine.Workspace.PresetId : engine.Workspace.ChatId);
             foreach (var kind in new[] { "user", "reply_end" })
@@ -849,6 +855,21 @@ public sealed class ConversationFlowTests
     private static async Task Write(Engine engine, string role, string key, string body, int revision = 0) =>
         await Memory(engine, role, "db_write", new() { ["key"] = key, ["content"] = body, ["expected_revision"] = revision });
 
+    private static Task WriteSearchCache(Engine engine, string query)
+    {
+        var cache = SearchCache.ForRoom(engine.Workspace);
+        cache.EnsureMigrated();
+        var text = "# " + query + "\n\nCached body " + query;
+        var asset = new SearchCache.CacheAsset(SearchCache.NewAssetUrl(),
+            ResearchAssets.Hash(ResearchLibrary.Utf8.GetBytes(text)), true,
+            new JsonObject { ["title"] = query, ["url"] = WebUrl.Parse("https://fixture.invalid/" + query)!.ToJson() }, text);
+        var record = SearchCache.PublicRecord(asset);
+        cache.WriteRetained([asset], new Dictionary<string, JsonObject>(StringComparer.Ordinal) { ["https://fixture.invalid/" + query] = record },
+            new Dictionary<string, JsonArray>(StringComparer.Ordinal));
+        engine.Workspace.Save();
+        return Task.CompletedTask;
+    }
+
     private static async Task<string> Read(Engine engine, string role, string key) =>
         (await Memory(engine, role, "db_read", new() { ["key"] = key })).GetString("content");
 
@@ -929,14 +950,14 @@ public sealed class ConversationFlowTests
                     var text = responses[response];
                     var tool = text switch
                     {
-                        "activate_search" => ("activateSkill", """{"name":"SearchFull"}"""),
+                        "activate_search" => ("activateSkill", """{"name":"Search"}"""),
                         "activate_assets" => ("activateSkill", """{"name":"Assets"}"""),
                         "fixture_asset" => ("create_asset", """{"name":"fixture.txt","text":"Synthetic trace"}"""),
                         "search_before" => ("search", """{"query":"before checkpoint"}"""),
                         "search_after" => ("search", """{"query":"after checkpoint"}"""),
                         "submitSearchResults" => ("submitSearchResults", """{"refs":[]}"""),
                         "checkpoint_note" => ("exec", new JsonObject { ["code"] = "const u=await api.Storage.getLibrary('memory'); await using d=await api.Library.transform(u); await d.put('notes',{content:'first'},'result'); await d.finish();" }.ToJsonString()),
-                        "add_fact" => ("exec", new JsonObject { ["code"] = "await using d=await api.Library.transform(await api.Storage.getLibrary('facts')); await d.put('facts',{title:'Fact',category:'World facts',body:'new fact'},'7d63ff44-cd10-466e-903b-4f6ac6e58b44'); await d.finish();" }.ToJsonString()),
+                        "add_fact" => ("exec", new JsonObject { ["code"] = "await using d=await api.Library.transform(await api.Storage.getLibrary('knowledge')); await d.put('entries',{title:'Fact',category:'World facts',body:'new fact'},'7d63ff44-cd10-466e-903b-4f6ac6e58b44'); await d.finish();" }.ToJsonString()),
                         "preset_subtitle" => ("exec", PresetScript.Edit("doc.subtitle = 'A branched subtitle';").ToJsonString()),
                         "preset_default_room_name" => ("exec", PresetScript.Edit("doc.default_room_name = 'The orchard';").ToJsonString()),
                         "read_cache" => ("exec", new JsonObject { ["code"] = "await using d=await api.Library.read(await api.Storage.getLibrary('research')); return await d.count('queries');" }.ToJsonString()),

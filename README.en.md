@@ -24,7 +24,7 @@ The player asks for a harder crossing.
 
 > Start each round with three measures of lamp oil and the boat two stretches from port. When I tell Lan to light the lamp, spend one measure and move one stretch closer. Only let the boat dock when it reaches port.
 
-The player also wants a record of the previous crossing. The preset agent delegates the rules to the plugin agent, which writes a lamp-oil plugin and tests an early docking attempt. The boat stays put. A second read still shows three measures of oil and two stretches to go. The tested plugin is then installed for this preset.
+The player also wants a record of the previous crossing. In the earlier version shown here, a dedicated plugin agent wrote a lamp-oil plugin and tested an early docking attempt. The boat stayed put. A second read still showed three measures of oil and two stretches to go. The tested plugin was then installed for this preset. Today, PresetAgent develops plugins directly with `PluginDev`.
 
 <p>
 <img src="docs/screenshots/en/tide-preset.webp" width="32%" alt="Creating a preset on Android: the agent lists the saved character, radio restriction and opening." />
@@ -55,7 +55,7 @@ On the desktop you can pass an existing workspace path to keep using its convers
 
 ## Conversations and gameplay
 
-- **Research.** Characters can ask a search agent to find sources. Expand the tool trace to see which pages it searched or read.
+- **Research.** Characters can use the unified `Search` Skill to search the web or read links. Expand the tool trace to see which pages were searched or read.
 - **Change the world.** Tell the agent in the world panel, “The port has lost power. Advance to the next shift.” It updates facts and story progress according to the preset rules.
 - **Use interactive interfaces.** Android and desktop WebUI can display OpenUI components directly inside a reply to check state, fill out forms or adjust values.
 - **Try another storyline.** Branch from a message with a snapshot to continue with the world and agent state as they were then. You can stop a reply at any point during generation. On Android and the desktop WebUI, Retry generates another reply from the state before you sent the message. Use the arrows beside the counter to switch between local retries without calling the model again. An explicit branch gets a localized name based on the current conversation or preset title, such as “Branch of Harbor.” Retry variants share one sidebar entry, and you can still switch between them using the arrows at the original message.
@@ -64,16 +64,14 @@ On the desktop you can pass an existing workspace path to keep using its convers
 
 ## How the agents share the work
 
-- **ChatAgent** carries the main conversation and calls agentic search and web tools. Its system prompt is configurable per preset and supports `{date}`.
+- **ChatAgent** carries the main conversation and searches the web or reads links through the `Search` Skill. Its system prompt is configurable per preset and supports `{date}`.
 - **EnvAgent** decides when to advance the story based on dialogue, established facts and preset rules. It can edit facts, world state and the story date, then commit the changes.
 - **PresetAgent** edits presets with precise tools and reads setting documents and character cards to organize characters, world rules and openings. Use the attachment picker in the preset conversation on Android or desktop. Opening an unfinished preset returns you to PresetAgent until it completes setup through its tool.
-- **SearchAgent** handles one search or page request per turn. It chooses whether and how many rounds to search, which pages to retrieve, and what to recall, edit or cache. There is no fixed limit on final result count.
-- **BrowserAgent** is a temporary browser agent. It operates pages, collects full text, refines Markdown in the DB and submits the body and a separate summary.
-- **PluginAgent** handles plugin development delegated by PresetAgent. It writes, debugs, signs and deploys plugins belonging to the preset.
+- **Plugin development:** Tell PresetAgent which plugin to create or change. It uses `PluginDev` to open the matching draft or create a new one, debug the plugin and, with your approval, sign and publish it.
 
 Agents share `AgentSession` streaming events, tool loops, cancellation, context compaction and memory tools. Expanding or collapsing a trace affects only what is displayed. It does not change reasoning settings in the model request.
 
-ChatAgent, PresetAgent and PluginAgent can activate `Workspace` to run ARM64 Alpine 3.25 commands and transfer data between Assets and guest files. PresetAgent and PluginAgent within a preset share Asset URLs and a container working directory. Android and Windows x64 bundle the runtime and image. The working directory follows branches and saves. Prepare the common [agent container image and platform runtimes](docs/i18n/en/project/agent-container.md) before building.
+ChatAgent and PresetAgent can activate `Workspace` to run commands on ARM64 Alpine 3.25 and transfer data between Assets and files in the Linux environment. PresetAgent uses the preset’s shared working directory and authorized Assets. Android uses PRoot. Desktop builds use QEMU with VirtIO 9p. LayerFS manages the persistent working directory, branches and saves on all four platforms. Prepare the common [agent container image and platform runtimes](docs/i18n/en/project/agent-container.md) before building.
 
 Agents can separately activate `FFprobe` and `FFmpeg` to read media metadata or transcode and trim media. Both Skills run on the host and exchange session Assets directly. [Host media skills](docs/i18n/en/project/agent-container.md#topic-2)
 
@@ -131,7 +129,7 @@ Both Windows and Linux build scripts accept `MINIRP_WEB_PREBUILT` for a prebuilt
 
 Linux ARM64 output is under `linux-arm64`. The build includes prepared Alpine Room images and standalone curl for Linux. Override their locations with `MINIRP_CONTAINER_IMAGE`, `MINIRP_QEMU_RUNTIME` and `MINIRP_CURL_RUNTIME`. Linux can use system `qemu-system-aarch64`. See [agent container](docs/i18n/en/project/agent-container.md) for image and curl preparation.
 
-WebUI windows and BrowserAgent share a verified browser binary. Each window and retrieval task has its own browser profile, cookies and cache. Windows prefers WebView2 Evergreen, then system Chrome or Edge. Linux prefers full Playwright Chromium, then system Chromium, Chrome or Edge, including a working Snap Chromium installation. A standalone headless shell cannot provide an app window. Launch as an ordinary Linux user for browser sandboxing.
+WebUI windows and local page fetching share a verified browser binary. Each window and retrieval task has its own browser profile, cookies and cache. Windows prefers WebView2 Evergreen, then system Chrome or Edge. Linux prefers full Playwright Chromium, then system Chromium, Chrome or Edge, including a working Snap Chromium installation. A standalone headless shell cannot provide an app window. Launch as an ordinary Linux user for browser sandboxing.
 
 If no suitable runtime is available, MiniRP first looks for compatible local CEF. Before its first download it explains the purpose and size. After confirmation it displays progress and allows cancellation at any time. Successful verification stores the runtime in a versioned user cache and resumes the interrupted operation. Choose Later to reconsider next time. Linux uses Zenity for graphical installation prompts. `MINIRP_BROWSER` sets a preference. `MINIRP_BROWSER=cef` selects CEF directly. Portable setups can set the cache root with the absolute-path environment variable `MINIRP_BROWSER_DATA_DIR`.
 
@@ -187,38 +185,25 @@ Web search supports DeepSeek, Tavily, Exa and Brave Search. Page retrieval suppo
 
 Choose services and enter keys in the desktop research settings, or select services with `MINIRP_SEARCH_PROVIDER` and `MINIRP_FETCH_PROVIDER`. Key variables are `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` and `MINIRP_BRAVE_SEARCH_API_KEY` respectively.
 
-Search and retrieval keys are optional. When the selected service is unconfigured, fails or returns no results, `realSearch` tries [Mwmbl’s keyless search API](https://developer.mwmbl.org/). If Mwmbl also has no usable results, BrowserAgent tries search sites in order using the existing local browser. In mainland China it tries Baidu and Bing. Elsewhere it tries Google, DuckDuckGo and Bing. All sources use the same result format. The default page retrieval strategy uses local browser Fetch when an API is unavailable.
+Search and retrieval keys are optional. When the selected search provider is unconfigured or fails, `search` tries [Mwmbl’s keyless search API](https://developer.mwmbl.org/). The host never drives search engines through the local browser. The default page retrieval strategy uses the model-free local browser when the API fails, returns empty text or explicitly reports truncation; Android has no isolated browser profile and uses the API only.
 
 <a id="topic-11"></a>
 
-## Web search and retrieval
+## Web search
 
-The preset’s `agentic_search` defaults to on. When enabled, ChatAgent’s `Search` Skill delegates through `search` and `openUrl` to SearchAgent. EnvAgent, PresetAgent and PluginAgent also receive only these two tools, using search and web cache in their respective scopes. With it disabled, ChatAgent uses `SearchFull` to research independently. EnvAgent can supply additional search guidance for the current world.
+The preset-wide `search_enabled` boolean controls web search for the whole preset and defaults to on. When enabled, chat characters, EnvAgent and PresetAgent share the unified `Search` Skill. When disabled, the `Search` Skill, `search` and `openUrl` are unavailable while existing search caches remain readable.
 
-`realFetch({ url, backend })` uses the same tool interface across strategies:
+Search calls only the configured search API (DeepSeek, Tavily, Exa or Brave Search), then tries [Mwmbl’s keyless search API](https://developer.mwmbl.org/) when the provider is unconfigured or fails. The host does not rewrite the query and never drives search engines through the local browser. `search({ query, limit? })` returns complete result records; `limit` only bounds the number of hits (1–50, default 8).
 
-- `api` calls only the selected retrieval API.
-- `local` explicitly uses a temporary BrowserAgent, for example to refetch a possibly truncated page.
-- `api_then_local` uses the local browser on API error, timeout or empty body.
-- `auto` uses the configured default strategy.
+`openUrl({ url, backend? })` reads page Markdown. `auto` first reuses the cache and then follows host policy by preferring the configured fetch API (DeepSeek, Tavily or Exa); only when the API fails, returns empty text or explicitly reports truncation does it fall back to the model-free local browser. `backend` explicitly selects `api`, `local` or `api_then_local`. The local browser executes page JavaScript and captures complete content; no model clicks, scrolls, drives a search engine or fabricates page text. Local capture waits a bounded time for the body DOM and same-origin embedded frames to stabilize; unreadable embedded frames are marked `partial` and wait timeouts are marked `unknown`. The desktop app uses isolated browser profiles; Android currently provides none, uses the API only and rejects explicit `local`. Desktop local capture uses Defuddle 0.19.13 to remove template noise while preserving GFM tables, absolute links and full long articles; same-origin embedded frame bodies are appended to the result.
 
-If the API lacks a reliable completeness field, record `unknown`. Local capture has no body character cap. The original is archived in full and the editable version stored in `page/markdown`. Read long content through DB pagination. Summaries have a separate field. Inaccessible embedded frames are marked so a capture is not incorrectly labeled complete.
-
-Use `api.Library.read(await api.Storage.getLibrary("research"))` to locate the current session’s research cache. Read candidates and edit permitted records. SearchAgent submits selected results through `SearchWorkflow`. Branches and archives retain the cache version.
-
-BrowserAgent uses `Browser` to operate and capture the current page. Fetch tasks submit bodies through `BrowserFetchWorkflow`, and results-page tasks submit results through `BrowserSearchWorkflow`. BrowserAgent can also call configured APIs or check caches through `SearchFull`. The current browser task handles local page operations.
+`search` and `openUrl` write complete records and bodies into the current Room or preset read-only `searchCache` Library and managed Assets through standard Library transactions. Agents and plugins can only read the cache; the legacy `research` address and old research Assets remain readable. Branches and archives retain the matching cache version.
 
 Agents can create and manage session files with `api.ContainerFS` / `api.Assets` and provide Markdown download links in replies. Android OpenUI cards also support Asset images and download links.
 
-Browser tools locate page content using element references in snapshots: `browserNavigate`, `browserSnapshot`, `browserClick`, `browserType`, `browserPressKey`, `browserScroll` and `browserWait`, followed by `capturePage` / `finishFetch` to submit. Desktop reuses official Playwright MCP and the C# MCP SDK. Android implements the same platform interface with WebView. Only fixed capture code executes page JavaScript. Models have no tool for executing host code.
-
-Design references: [Playwright MCP](https://playwright.dev/mcp/introduction), [snapshots and references](https://playwright.dev/mcp/snapshots), [agent-browser](https://github.com/vercel-labs/agent-browser), [browser-use](https://docs.browser-use.com/open-source/tools), [Microsoft UFO MCP](https://microsoft.github.io/UFO/mcp/overview/) and [OpenAI computer-use drivers](https://developers.openai.com/api/docs/guides/tools-computer-use-sdk-drivers).
-
-<a id="topic-12"></a>
-
 ## Context and storage
 
-ChatAgent, EnvAgent and SearchAgent have separate sessions and SQLite DBs under `conversations/<preset>/<chat>/agents`. PresetAgent’s session and DB under `preset_sessions/<preset>` are shared by conversations in that preset. A temporary BrowserAgent stores its DB in the conversation’s `fetch` directory.
+ChatAgent and EnvAgent have separate sessions and SQLite DBs under `conversations/<preset>/<chat>/agents`. PresetAgent’s session and DB under `preset_sessions/<preset>` are shared by conversations in that preset.
 
 Get the current agent’s memory URL with `api.Storage.getLibrary("memory")`. Open it with `api.Library.read(url)` to access `notes`. The `messages` store in `history` is read-only. Prefer `api.Ripgrep.search` to locate records and `api.Ripgrep.replace` to edit writable fields. Committed changes survive cancellation and Code Mode resets.
 
@@ -239,14 +224,14 @@ Conversations in the old Python format are imported automatically. Originals are
 - Open Chat settings in the upper-right More options menu to choose a picture or restore the default. Each regular chat and each group chat in an ensemble room has its own picture. The sidebar chat list displays the title and other list information. Pictures remain available in messages and other relevant views.
 - In ensemble rooms on Android and desktop WebUI, use bubbles to preview other group chats where you are present. Turn off Copilot to reply directly. On Android, turn on the overlay and allow MiniRP to display over other apps to keep using the same floating controls in the background. You’ll see all group chats where you’re present, or just Copilot when it’s enabled. New message notifications have a separate switch and require notification permission.
 - In Professional mode, select ⓘ next to Branch for Reply details or open Conversation details at the top right. Token usage adds up across model requests. Cached input and reasoning are already included in input and output respectively. The context window shows the most recent request’s input, with estimates marked.
-- In an ordinary or ensemble Android chat, use More options to export a JSONL transcript. The download button on world, preset and plugin subagent transcript pages also exports. Plugin subagent export uses the selected run. If a reply or tool in the transcript is still running, wait for it or stop it before exporting. On desktop run `/export-transcript 文件名.jsonl` in the current conversation or panel.
+- To export a JSONL transcript on Android or in the desktop WebUI, choose Export transcript in the conversation menu or export the chat from Share room. On world and preset pages, use the export control where available. For legacy plugin subagent history, the export includes only the selected run. If a reply or tool is still running, wait for it to finish or stop it before exporting.
 - JSONL uses UTF-8. The first line records the transcript type and source. Each following line records one message, reasoning trace, tool call or receipt, card or subagent status. Attachments include only filename and media type. Check transcripts before sharing as they may contain private conversations.
 - Long-press a Room in the Android chat list to export it. Ensemble exports include every chat in the Room.
 - Long-press a preset in Android’s preset list to export the preset or a save. A preset file includes configuration and its owned plugins. A save also includes Rooms, sessions, attachments, branch snapshots and scoped plugin data.
 - In Android or desktop WebUI, open the preset selector and choose Import… at the bottom to select a file type or view instructions. Desktop WebUI can import `.minirp-room` chat archives directly.
-- On desktop, select a preset or Room and run `/export-room <文件>`, `/export-preset <文件>` or `/export-save <文件>`. Restore with `/import-preset <文件>` or `/import-save <文件>`.
+- In the desktop WebUI, choose **Export chat** from a regular room’s sidebar menu. For an ensemble room, open **Share room** from the conversation menu. The conversation menu also opens preset management, where you can export a preset or full save. To restore, choose **Import…** in the preset picker.
 
-Import preserves original UUIDs and plugin signatures. Conflicting contents with the same identifier stop the import and leave local data intact. Sharing a save can share private chats and attachments. App provider credentials, plugin signing keys and unpublished drafts are excluded.
+Import preserves original UUIDs and plugin signatures. Conflicting contents with the same identifier stop the import and leave local data intact. A full save can contain private chats, attachments and editable plugin drafts. Review these before sharing. MiniRP excludes the provider credentials and private plugin signing keys it manages. Updating a draft with a deployment record still requires its original signing material.
 
 <a id="topic-14"></a>
 

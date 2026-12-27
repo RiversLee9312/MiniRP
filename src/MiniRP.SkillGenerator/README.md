@@ -34,7 +34,7 @@ internal sealed class Example : IExample
 
 1. 会话工厂用当前真实角色调用 `ExampleSkill.Bind(new Example(), role)`，将结果交给已有 Skill 目录。按调用方的作用域创建实例，避免在不同预设或分支之间复用事件源。
 2. 调用方用 `new ExampleSkill.Stub(turn)`。方法经 `AgentSkill.Turn.Invoke` 检查激活状态、参数和取消。用 `await foreach (var report in client.Changed.Read(token))` 接收订阅之后的新事件。只读客户端不能发布事件。
-3. Code Mode 激活后通过 `skills.Example.analyze(...)` 或 `api.Actions.stub((await api.Skills.inspect("Example")).service)` 调用。完整签名和事件声明写入文档 Library 的 `methods` 仓库。事件键是 `event:changed`。
+3. Code Mode 激活后通过 `skills.Example.analyze(...)` 或 `api.Actions.stub((await api.Skills.inspect("Example")).service)` 调用。完整签名和事件声明写入文档 Library v3 的 `actions/<名称>`、`hooks/<名称>` 和 `properties/<名称>` 仓库，`documentation/root` 保存说明，成员记录补充用法与示例。Hook 字段按字段名读取。
 4. 角色列表限制 Agent 调用方。插件策略通过 `ExampleSkill.Contract.AllowsPlugin(caller, owner)` 检查经过验证的签名身份。Private 仅限同一存储身份，Protected 需要相同组、签名及内置属性，Public 允许已签名插件。契约不会自动向所有插件暴露当前会话，需要宿主在已有授权、作用域和资源检查之后显式绑定。
 
 ## 调度和副作用

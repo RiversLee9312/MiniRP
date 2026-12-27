@@ -14,6 +14,7 @@ public sealed partial class Engine
 
     private async Task CloseRoomAgents()
     {
+        QuestionRuntime.SuspendQuestions(Workspace);
         Workspace.Pacing.StopObserving();
         var player = Interlocked.Exchange(ref copilot, null);
         var mail = Interlocked.Exchange(ref roomAgentMail, null);

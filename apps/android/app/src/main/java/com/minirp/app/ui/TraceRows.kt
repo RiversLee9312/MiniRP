@@ -11,14 +11,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,7 +29,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -72,6 +73,7 @@ internal fun PinnedTraceHeader(
     modifier: Modifier,
     pinned: Boolean,
     onExit: () -> Unit,
+    fadeBottom: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalTraceBarColors.current ?: chatToolbarColors(false).let { TraceBarColors(it.containerColor, it.titleContentColor) }
@@ -82,8 +84,21 @@ internal fun PinnedTraceHeader(
         if (!pinned) finished()
     }
     Box(modifier) {
-        Box(Modifier.matchParentSize().graphicsLayer { alpha = opacity.value }
-            .background(colors.background))
+        Box(Modifier.matchParentSize().drawWithCache {
+            val fadeHeight = 16.dp.toPx()
+            val fade = Brush.verticalGradient(
+                listOf(colors.background, colors.background.copy(alpha = 0f)),
+                startY = size.height,
+                endY = size.height + fadeHeight,
+            )
+            onDrawBehind {
+                val alpha = opacity.value
+                drawRect(colors.background, alpha = alpha)
+                if (fadeBottom) {
+                    drawRect(fade, topLeft = Offset(0f, size.height), size = Size(size.width, fadeHeight), alpha = alpha)
+                }
+            }
+        })
         CompositionLocalProvider(LocalPinnedHeading provides true,
             LocalContentColor provides colors.foreground) { content() }
     }
@@ -183,7 +198,7 @@ internal fun TraceStep(
                             listOf(step.reasoning, result).filter(String::isNotBlank).joinToString("\n\n"),
                             Modifier.padding(start = 12.dp, bottom = 6.dp)
                                 .heightIn(max = tracePayloadMaxHeight)
-                                .verticalScroll(rememberScrollState()),
+                                .fadingVerticalScroll(rememberScrollState()),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -298,7 +313,7 @@ private fun TracePayload(raw: String, label: String, tag: String, expanded: Bool
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(vertical = 6.dp, horizontal = 8.dp)
                     .heightIn(max = tracePayloadMaxHeight)
-                    .verticalScroll(rememberScrollState())
+                    .fadingVerticalScroll(rememberScrollState())
                     .testTag("trace-payload-body:$tag"),
             ) {
                 if (json != null && !preview) {

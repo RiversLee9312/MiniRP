@@ -177,9 +177,18 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   await page.waitForFunction((element) => element.dataset.following === "true" &&
     element.scrollHeight - element.clientHeight - element.scrollTop < 3, await scrolling.elementHandle());
   await page.setViewportSize({ width: 420, height: 590 });
+  const footer = page.locator(".chat-body .composer-region");
+  const previousFooterHeight = await footer.evaluate(region => region.offsetHeight);
   await message.fill(Array.from({ length: 25 }, (_, index) => "Draft line " + index).join("\n"));
   assert.equal(await message.evaluate((element) => element.scrollHeight > element.clientHeight && element.clientHeight <= 160), true);
   await page.waitForFunction(atBottom, await scrolling.elementHandle());
+  await page.waitForFunction(({ list, previousHeight }) => {
+    const region = list.closest(".chat-body").querySelector(".composer-region");
+    const styles = getComputedStyle(list);
+    return region.offsetHeight > previousHeight &&
+      styles.getPropertyValue("--fade-end-length").includes(`${region.offsetHeight}px`) &&
+      Number(styles.getPropertyValue("--fade-bottom-bar-opacity")) === 1;
+  }, { list: await scrolling.elementHandle(), previousHeight: previousFooterHeight });
   await message.press("Control+Home");
   await message.hover();
   await page.mouse.wheel(0, 185);
@@ -199,6 +208,7 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   await actions.getByRole("menuitem", { name: "World", exact: true }).click();
   const worldPrompt = "The dock crew has finished unloading.";
   await message.fill(worldPrompt);
+  await page.locator(".composer .send-action:enabled").waitFor();
   await message.press("Enter");
   await page.locator(".transcript").getByText("The next watch has begun.", { exact: true }).waitFor();
   const branchEnv = page.waitForRequest((request) => request.url().endsWith("/api/command") &&
@@ -213,6 +223,7 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   await home.getByRole("button", { name: "Greeting fixture", exact: true }).click();
   const presetPrompt = "Hold this preset edit.";
   await message.fill(presetPrompt);
+  await page.locator(".composer .send-action:enabled").waitFor();
   await message.press("Enter");
   await page.locator(".transcript").getByText("The preset edit is complete.", { exact: true }).waitFor();
   const branchPreset = page.waitForRequest((request) => request.url().endsWith("/api/command") &&
@@ -287,6 +298,7 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   await actions.getByRole("menuitem", { name: "World", exact: true }).click();
   await page.getByRole("heading", { name: "World", exact: true, level: 1 }).waitFor();
   await message.fill("Update the room title from the older transcript.");
+  await page.locator(".composer .send-action:enabled").waitFor();
   await message.press("Enter");
   await page.locator(".transcript").getByText("The room title is saved.", { exact: true }).waitFor();
   await stop.waitFor({ state: "hidden" });
@@ -301,6 +313,7 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   await stop.waitFor({ state: "hidden" });
   const untitledMessage = "Private words for the new branch draft.";
   await message.fill(untitledMessage);
+  await page.locator(".composer .send-action:enabled").waitFor();
   await message.press("Enter");
   await page.locator(".user-message").getByText(untitledMessage, { exact: true }).waitFor();
   await page.locator(".transcript .assistant-reply").getByText("The untitled fixture turn is complete.", { exact: true }).waitFor();
@@ -338,6 +351,7 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   await page.getByRole("heading", { name: manualName, exact: true, level: 1 }).waitFor();
   const manualFirstMessage = "A first turn in the already named manual fixture.";
   await message.fill(manualFirstMessage);
+  await page.locator(".composer .send-action:enabled").waitFor();
   await message.press("Enter");
   await page.locator(".user-message").getByText(manualFirstMessage, { exact: true }).waitFor();
   await page.locator(".transcript .assistant-reply").getByText("The manually named fixture turn is complete.", { exact: true }).waitFor();

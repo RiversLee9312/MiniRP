@@ -80,10 +80,10 @@ class RoomNetworkFlowTest {
         val agent = """{"id":"ada","name":"Ada"}"""
         val group = """{"id":"places","name":"Places","singleThreaded":false}"""
         val config = if (ensemble) """
-            {"name":"Recovery fixture","chat_mode":"ensemble","agentic_search":false,
+            {"name":"Recovery fixture","chat_mode":"ensemble","search_enabled":false,
              "copilot":{"enabled":true,"player_prompt":"Look around the lab."},
              "ensemble":{"agents":[$agent],"groups":[$group],"chats":[{"name":"Lab","group":"places","members":["ada"]}]}}
-        """.trimIndent() else """{"name":"Recovery fixture","chat_mode":"single","agentic_search":false}"""
+        """.trimIndent() else """{"name":"Recovery fixture","chat_mode":"single","search_enabled":false}"""
         val ensembleState = if (ensemble) ""","ensemble":{"agents":[$agent],"groups":[$group],"opened_characters":["ada"],
             "chats":[{"id":"$scene","name":"Lab","group":"places","members":{"ada":{}},"messages":[],"blocks":[]}]}""" else ""
         directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json").writeText(config)

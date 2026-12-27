@@ -46,6 +46,7 @@
 .composer-model-label > :is(span, small) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-model-label > small { color: var(--variant); font-size: .6875rem; }
 .composer .send-action:disabled { background: var(--surface-highest); color: var(--variant); }
+.composer textarea:disabled { opacity: .6; cursor: default; }
 .composer-actions .text-button { padding-inline: 10px; }
 .model-picker { display: flex; align-items: center; flex-wrap: wrap; min-inline-size: 0; max-inline-size: 100%; gap: 6px; font-size: var(--label); color: var(--variant); }
 .model-picker > :is(select, .select-trigger) { min-block-size: 36px; max-inline-size: min(100%, 28rem); padding-block: 4px; }

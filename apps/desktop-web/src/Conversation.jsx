@@ -5,7 +5,7 @@ import { ReplySelectionMenu } from "./ReplySelectionMenu.jsx";
 import { TranscriptRuler } from "./TranscriptRuler.jsx";
 import { groupTraceRows } from "./trace-groups.js";
 import { transcriptTurns } from "./transcript-turns.js";
-import { Icon, IconButton } from "./ui.jsx";
+import { Icon, IconButton, useScrollEdgeFade } from "./ui.jsx";
 
 import { TraceGroup } from "./ConversationTrace.jsx";
 import { MessageBlock } from "./MessageBlock.jsx";
@@ -230,6 +230,7 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
   const pages = useMemo(() => [...history?.pages ?? [], blocks], [history?.pages, blocks]);
   const expansion = useMemo(() => new Map(), [contextKey]);
   const list = useRef(null);
+  useScrollEdgeFade(list, "vertical");
   const column = useRef(null);
   const visited = useMemo(() => new Set(), [contextKey, pane, history?.version,
     view.scope?.preset, view.scope?.room, view.scope?.conversation, view.scope?.agent, view.scope?.run]);
@@ -396,7 +397,7 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
   }
   return <div className="transcript-shell" onPointerDownCapture={navigate} onWheelCapture={navigate}
     onKeyDownCapture={navigate} onTouchStartCapture={navigate}>
-    <div id={controls} className="transcript" ref={list} role="region" aria-label={t("conversations")}
+    <div id={controls} className="transcript scroll-fade-y" ref={list} role="region" aria-label={t("conversations")}
       aria-busy={loadingOlder} tabIndex={0} data-following={following}
       onClick={(event) => {
         if (event.defaultPrevented || !follow.current) return;

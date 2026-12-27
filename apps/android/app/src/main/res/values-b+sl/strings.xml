@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">Citat je predolg.</string>
     <string name="attachment_type_unsupported">Protokol tega modela ne podpira pošiljanja te vrste priloge.</string>
     <string name="attachment_read_failed">Priloge ni bilo mogoče prebrati.</string>
-    <string name="agentic_search">Iskalni agent</string>
-    <string name="agentic_search_hint">Če je izklopljeno, išče neposredno model za klepet.</string>
     <string name="latest_message">Najnovejše sporočilo</string>
     <string name="steer">Usmeri odgovor</string>
     <string name="send_as_system">Pošlji kot sistemsko sporočilo</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">Odstrani</string>
     <string name="plugin_enabled">Omogočeno</string>
     <string name="plugin_disabled">Onemogočeno</string>
+    <string name="plugin_compatibility_disabled">Onemogočeno zaradi združljivosti</string>
+    <string name="plugin_compatibility_detail">Te različice ni mogoče zagnati. Prosite agenta prednastavitve, da jo posodobi, ali pa jo odstranite spodaj.</string>
+    <string name="plugin_base_detail">Zagotavlja vgrajene funkcije MiniRP. Iskanje uporablja vaše nastavitve raziskovanja.</string>
+    <string name="plugin_package">Paket</string>
+    <string name="plugin_version">Različica</string>
+    <string name="plugin_fingerprint">Prstni odtis podpisa</string>
+    <string name="plugin_permissions">Dovoljenja</string>
+    <string name="permission_db">Shranjevanje podatkov vtičnika</string>
+    <string name="permission_harness_read">Branje podatkov delovnega prostora</string>
+    <string name="permission_harness_write">Spreminjanje podatkov delovnega prostora</string>
+    <string name="permission_http">Pošiljanje omrežnih zahtev</string>
+    <string name="permission_model">Klicanje modelov</string>
+    <string name="permission_picker">Odpiranje izbirnikov datotek in predstavnosti</string>
+    <string name="permission_secrets">Uporaba nastavljenih poverilnic</string>
+    <string name="permission_settings">Upravljanje nastavitev vtičnika</string>
     <string name="uninstall_plugin_title">Želite odstraniti %1$s?</string>
     <string name="built_in">Vgrajeno</string>
     <string name="plugin_resource_request">%1$s vas prosi, da izberete datoteke</string>
@@ -385,4 +398,11 @@
     <string name="details_load_failed">Podrobnosti ni bilo mogoče naložiti</string>
     <string name="storage_migration_title">Posodabljanje shranjenih podatkov</string>
     <string name="storage_migration_failed">Shranjenih podatkov ni bilo mogoče posodobiti</string>
+    <string name="plugin_projects">Projekti vtičnikov</string>
+    <string name="plugin_project_choose">Izberi projekt vtičnika</string>
+    <string name="plugin_project_new">Nov projekt vtičnika</string>
+    <string name="plugin_project_name">Ime projekta</string>
+    <string name="plugin_project_create">Ustvari projekt</string>
+    <string name="plugin_project_empty">Ni še projektov vtičnikov</string>
+    <string name="plugin_project_legacy">Prenesen osnutek</string>
 </resources>

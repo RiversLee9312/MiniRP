@@ -33,17 +33,17 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 
 ## Methodensignaturen lesen
 
-Im Speicher `methods` findest du unter dem Methodennamen deren Zweck und vollständige Signatur. In Signaturen genannte SDK-Typen stehen in derselben Library im Feld `types` des Datensatzes `root` im Speicher `documentation`. Zum Beispiel listet `types.NativeCommand` die Felder für FFmpeg-Befehle auf.
+Unter `actions/<actionName>` findest du Zweck und vollständige Signatur einer Action; lokale schreibgeschützte Eigenschaften stehen unter `properties/<propertyName>`. In Signaturen genannte SDK-Typen stehen in derselben Library im Feld `types` des Datensatzes `root` im Speicher `documentation`. Zum Beispiel listet `types.NativeCommand` die Felder für FFmpeg-Befehle auf.
 
 ```ts
 const info = (await api.Skills.list()).find(s => s.url.href === "minirp://skills/minirp.api/FFprobe")
 if (info) {
     await using doc = await api.Library.read(info.documentation)
-    return await doc.get("methods", "run")
+    return await doc.get("actions", "run")
 }
 ```
 
-Der eingebaute Skill `Hooks` stellt Lebenszyklusereignisse des Hosts über schreibgeschützte Felder wie `onChatLoaded` bereit. Zeige verfügbare Felder mit `api.Skills.inspect("Hooks")` an oder lies Einträge wie `event:onChatLoaded` im Store `methods` der Dokumentations-Library. Das Feld `url` im Eintrag entspricht `hooks.onChatLoaded.url` aus der Reflexion in Form eines HookURL-Objekts `{type:"hook",href:...}`. Nutze es als `source` eines Eintrags in `actions.subscriptions` für eine Action im Skill deines Pakets, die `Promise<void>` zurückgibt.
+Der eingebaute Skill `Hooks` stellt Lebenszyklusereignisse des Hosts über schreibgeschützte Felder wie `onChatLoaded` bereit. Zeige verfügbare Felder mit `api.Skills.inspect("Hooks")` an oder lies `hooks/onChatLoaded` in der Dokumentations-Library. Die `url` des Eintrags entspricht `hooks.onChatLoaded.url` aus der Reflexion als HookURL-Objekt `{type:"hook",href:...}`, und `event` nennt das Host-Ereignis wie `chat.loaded`. Nutze es als `source` eines Eintrags in `actions.subscriptions` für eine Action im Skill deines Pakets, die `Promise<void>` zurückgibt.
 
 Beim Upgrade eines älteren Pakets kann der Packager unterstützte alte Deklarationen im obersten Feld `hooks` umwandeln. Eine beibehaltene Bindung verbindet ein registriertes Lebenszyklusereignis des Hosts mit einem Callback desselben Pakets. Nutzen ein Standardabonnement und ein lokaler Callback dasselbe Ereignis, stellt der Host es dem Standardabonnement zu.
 
@@ -51,7 +51,7 @@ Agents können das Verzeichnis über das Thema `api` in `api.Storage.getLibrary(
 
 ```js
 await using db = await api.Library.read({type:"asset", href:"minirp://assets/minirp.api/ffprobe"})
-return await db.get("methods", "run")
+return await db.get("actions", "run")
 ```
 
 FFmpeg und cURL laufen ohne Linux-Arbeitsbereich direkt auf dem Host. FFmpeg kann Hardwarebeschleunigung verwenden, sofern Gerät und Format dies unterstützen. Für den Netzwerkzugriff müssen die erlaubten Origins im Manifest stehen.

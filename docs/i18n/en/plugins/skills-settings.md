@@ -18,7 +18,7 @@ Pass the URL from `api.Skills.list()` in the model tool’s `names` array. Plugi
 
 An unambiguous direct property such as `api.Ripgrep` refers to the same Stub as `await api.Skills.open("Ripgrep")` or opening its SkillURL. A Skill with a service also returns that Stub from `api.Actions.stub(service)`. Use the full SkillURL when short names conflict.
 
-The reflected `kind` describes how a member is called. Ordinary RPC Actions return a Promise, streaming Actions return an AsyncIterable, and declared StateFlow or SharedFlow members follow their respective Flow contracts. Local SDK helpers such as `Actions.stub` are synchronous. The SDK marks capabilities that depend on role, activation, providers or permissions as optional. Check them through `Skills.open`, `Skills.inspect` or member presence before calling. `Workspace.watchShell()` returns an AsyncIterable and authorized background jobs can still be subscribed to through `Communications.subscribeFlow`.
+The reflected `kind` describes how a member is called. Ordinary RPC Actions return a Promise, streaming Actions return an AsyncIterable, and declared StateFlow or SharedFlow members follow their respective Flow contracts. A standard Action can also return a Flow: its result type records `format: "action-flow"` and `resultFlow`, and scripts receive a StateFlow or SharedFlow bound to the current execution; an ordinary AsyncIterable is not a Flow. A standard Action can also use the unified Task contract: `Task<Controller>` or `ValueTask<Controller, State>`; all tasks provide `task.controller.cancel()`, and only stateful tasks provide `task.watch()` and `task.readHistory({cursor?,limit?})`. `kind` is an open registered task type. The public Outbox operations are only `api.Outbox.listTasks()` and `api.Outbox.getTask({id})`: `listTasks()` returns the complete `Task[]` including extension-registered tasks, and `getTask({id})` returns the same callable Task reference without embedding state or history arrays. History `items` and the `SharedFlow` expose the same State type. Generic States are `ShellOutput`, `ExecOutput` and `SubagentOutput`. `Workspace.startShell()` returns `ValueTask<ShellController,ShellOutput>` and no longer exposes a `StateFlow`; the former `Communications.outboxStatus`/`cancelCall` and `Subagents` `watchRun`/`cancelRun` APIs are no longer public. Local SDK helpers such as `Actions.stub` are synchronous. The SDK marks capabilities that depend on role, activation, providers or permissions as optional. Check them through `Skills.open`, `Skills.inspect` or member presence before calling.
 
 Harness and built-in plugins use the owning Skill to register and bind public Actions and Hooks. Discovery, documentation, binding, dispatch and subscriptions use the same registered contract. Host shortcuts must use the same authorized binding. See [Plugins and Skills](foundations.md).
 
@@ -32,7 +32,7 @@ Use one sentence in `description` to say when the Skill applies. Add a few short
 - The behavior most likely to cause confusion, such as when an accepted request completes.
 - Constraints that affect how to use it, such as scope, side effects or permissions. Use `important` for a critical reminder.
 
-Put the public documentation Library’s AssetURL in `documentation`. The host supplies it with the active Skill. Document each Action and Hook in the Library, with signatures, inputs, return values or event payloads, and examples. Write member descriptions in TypeScript JSDoc. Publishing generates `methods` records keyed by Action name or `event:<fieldName>` for a Hook.
+Put the public documentation Library?s AssetURL in `documentation`. The host supplies it with the active Skill. Document each Action, Hook and local property under `actions/<actionName>`, `hooks/<fieldName>` and `properties/<propertyName>`, with `description`, optional `usage` and `examples`; add the guide in `documentation/root`. Write member descriptions in TypeScript JSDoc. Publishing fills the contract fields from the TypeScript service and rejects missing, extra or mismatched records.
 
 ```json
 {
@@ -51,7 +51,7 @@ In Agent Code Mode, call `activateSkill` with `{"names":[{"type":"skill","href":
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("methods", "report")
+return await db.get("actions", "report")
 ```
 
 

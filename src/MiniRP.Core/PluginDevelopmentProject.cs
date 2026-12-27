@@ -40,9 +40,9 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
                 var card = PluginPackage.Identifier(args.GetString("id"));
                 return await draft.WithClosedFiles(() => Build(draft, false, args, ct, card, imageOutput), ct);
             case "pluginUninstall":
-                runtime.RemoveDevelopment(PackageId, DeploymentSigner());
+                var removed = runtime.RemoveDevelopment(PackageId, DeploymentSigner(), preset);
                 changed();
-                return new JsonObject { ["removed"] = true, ["id"] = PackageId };
+                return new JsonObject { ["removed"] = removed, ["id"] = PackageId };
             default:
                 throw new ArgumentException("Unknown plugin development command.");
         }
@@ -73,15 +73,22 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
             }
             if (manifest.GetString("presetId") != preset)
                 throw new InvalidDataException("Keep the draft's assigned presetId.");
-            var fingerprint = await runtime.PackDevelopment(source, artifact, Path.Combine(root, "signer.json"), ct);
+            var signerPath = Path.Combine(root, "signer.json");
+            var deploymentPath = Path.Combine(root, "deployment.json");
+            var formerSigner = File.Exists(deploymentPath) ? DeploymentSigner() : null;
+            if (formerSigner is not null && !File.Exists(signerPath))
+                throw new InvalidOperationException("This project needs its original signing material to build an update.");
+            var fingerprint = await runtime.PackDevelopment(source, artifact, signerPath, ct);
+            if (formerSigner is not null && !formerSigner.Equals(fingerprint, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The draft was not signed with its original deployment identity.");
             var tested = await runtime.Debug(artifact, preview, preset, handler,
                 args.GetObject("event"), ct, card, args, imageOutput);
             if (card is not null) return tested;
             RequireExpectedResult(args, tested, publish ? "Draft check before installation" : "Draft Action check");
             if (!publish) return new JsonObject { ["ok"] = true, ["result"] = tested };
             ct.ThrowIfCancellationRequested();
-            AtomicFile.Write(Path.Combine(root, "deployment.json"), JsonValues.Serialize(new JsonObject { ["signer"] = fingerprint }));
             var package = runtime.Deploy(artifact, preset);
+            AtomicFile.Write(deploymentPath, JsonValues.Serialize(new JsonObject { ["signer"] = fingerprint }));
             changed();
             var deployment = runtime.Descriptor(package);
             try
@@ -108,7 +115,10 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
         var deployment = Path.Combine(root, "deployment.json");
         if (!File.Exists(deployment))
             throw new InvalidOperationException("This project has no deployment. Use pluginPublish before testing the installed plugin.");
-        return JsonValues.ParseObject(File.ReadAllText(deployment)).GetString("signer");
+        var signer = JsonValues.ParseObject(File.ReadAllText(deployment)).GetString("signer");
+        if (signer.Length != 64 || signer.Any(value => !char.IsAsciiHexDigit(value)))
+            throw new InvalidDataException("The project deployment has no valid signing identity.");
+        return signer.ToUpperInvariant();
     }
 
     private async Task<JsonObject> Verify(PluginPackage package, string workspace, JsonObject args, CancellationToken ct)
@@ -142,14 +152,10 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
             result is JsonObject or JsonArray
             ? " Pass the JSON value directly to expectedResult, or serialize it into expectedResultJson."
             : " Check the fields, JSON types, and array order against the Action result.";
-        var actual = JsonValues.Serialize(result);
-        if (actual.Length > 512)
-            guidance += " Run the same fixture without an expected result to inspect the full result.";
         throw new InvalidDataException($"{stage} failed. The result differs from {field}. " +
-            $"Expected ({Kind(expected)}): {Preview(JsonValues.Serialize(expected))}. " +
-            $"Actual handler result ({Kind(result)}): {Preview(actual)}.{guidance}");
+            $"Expected ({Kind(expected)}): {JsonValues.Serialize(expected)}. " +
+            $"Actual handler result ({Kind(result)}): {JsonValues.Serialize(result)}.{guidance}");
 
-        static string Preview(string json) => json.Length <= 512 ? json : json[..512] + "…";
         static JsonValueKind Kind(JsonNode? node) => node?.GetValueKind() ?? JsonValueKind.Null;
     }
 }

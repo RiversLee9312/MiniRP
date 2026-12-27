@@ -36,16 +36,21 @@ public sealed class PluginAssetPresentationTests
         var root = NewRoot();
         using var signer = Certificate();
         var archive = PackService(root, "report", signer,
-            "write(): Promise<{inlineCorrect:boolean,publishedAsset:boolean,output:string}>", "write", """
+            "write(): Promise<{smallComplete:boolean,largeComplete:boolean,emptyComplete:boolean,noAsset:boolean,output:string}>", "write", """
             {"id":"report","packageName":"test.longreport","name":"Report","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"write":"write"}},
              "skills":[{"name":"Reports","description":"Generate reports.","access":{"agents":["chat"]}}]}
             """, """
             globalThis.handlers = { async write(_, api) {
               const boundary = "😀".repeat(8192);
-              const inline = await api.Actions.publishOutput({text: boundary});
-              const published = await api.Actions.publishOutput({text: boundary + "\nlegacy line", name: "report.txt"});
-              return { inlineCorrect: inline.output === boundary, publishedAsset: published.assetUrl?.type === "asset" && !("asset_url" in published),
+              const smallText = "small report line";
+              const largeText = boundary + "\nlegacy line";
+              const small = await api.Actions.publishOutput({text: smallText});
+              const large = await api.Actions.publishOutput({text: largeText});
+              const empty = await api.Actions.publishOutput({text: ""});
+              return { smallComplete: small.output === smallText, largeComplete: large.output === largeText,
+                emptyComplete: empty.output === "",
+                noAsset: !("assetUrl" in small) && !("asset_url" in small) && !("assetUrl" in large) && !("asset_url" in large),
                 output: boundary + "\nfinal report line" };
             } };
             """);
@@ -60,7 +65,9 @@ public sealed class PluginAssetPresentationTests
         {
             ["code"] = """
                 const result = await (await api.Skills.open({type:'skill',href:'minirp://skills/test.longreport/Reports'})).write();
-                return { inlineCorrect: result.inlineCorrect, publishedAsset: result.publishedAsset, complete: result.output?.endsWith("\nfinal report line"),
+                return { smallComplete: result.smallComplete, largeComplete: result.largeComplete,
+                    emptyComplete: result.emptyComplete, noAsset: result.noAsset,
+                    complete: result.output?.endsWith("\nfinal report line"),
                     wrapped: Object.hasOwn(result, "asset_url") };
                 """
         });
@@ -68,8 +75,10 @@ public sealed class PluginAssetPresentationTests
         static JsonObject Result(JsonObject request) => JsonValues.ParseObject(JsonValues.ParseObject(request.GetString("body"))
             .GetArray("messages").Last(message => message.GetString("role") == "tool").GetString("content"));
         var projected = Result(next);
-        Assert.IsTrue(projected.GetBoolean("inlineCorrect"), projected.ToJsonString());
-        Assert.IsTrue(projected.GetBoolean("publishedAsset"), projected.ToJsonString());
+        Assert.IsTrue(projected.GetBoolean("smallComplete"), projected.ToJsonString());
+        Assert.IsTrue(projected.GetBoolean("largeComplete"), projected.ToJsonString());
+        Assert.IsTrue(projected.GetBoolean("emptyComplete"), projected.ToJsonString());
+        Assert.IsTrue(projected.GetBoolean("noAsset"), projected.ToJsonString());
         Assert.IsTrue(projected.GetBoolean("complete"), projected.ToJsonString());
         Assert.IsFalse(projected.GetBoolean("wrapped"));
         Assert.IsFalse(projected.ContainsKey("asset_url"));

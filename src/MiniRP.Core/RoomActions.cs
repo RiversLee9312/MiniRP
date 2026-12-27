@@ -19,9 +19,10 @@ internal sealed record PostReceipt(bool Sent, string? Chat = null, string? Id = 
     internal static PostReceipt From(JsonObject result) => new(result.GetBoolean("sent"), result["chat"]?.GetValue<string>(),
         result["id"]?.GetValue<string>(), result["to"]?.GetValue<string>(), result["resumed"]?.GetValue<bool>(), result["nextAction"]?.GetValue<string>());
 }
-internal sealed record MailReceipt(bool Accepted, string Id, string To)
+internal sealed record MailReceipt(bool Accepted, string Id, string To, string? Run = null)
 {
-    internal static MailReceipt From(JsonObject result) => new(result.GetBoolean("accepted"), result.GetString("id"), result.GetString("to"));
+    internal static MailReceipt From(JsonObject result) => new(result.GetBoolean("accepted"), result.GetString("id"),
+        result.GetString("to"), result["run"] is JsonValue run && run.TryGetValue<string>(out var id) ? id : null);
 }
 internal sealed record MoveReceipt(bool Changed, string Chat, string? Id)
 {
@@ -39,6 +40,9 @@ internal sealed record LifecycleRequest(string Request);
 [Skill("EnsembleChats", "Read your chats and send messages as your character.", SkillAccess.Private, "chat", "env", "copilot")]
 internal interface IEnsembleChats
 {
+    [Action("Show the player a consequential story question with two to five options. Both pause types show it to the player. Set pauseType to visible to notify other agents or invisible to pause without notifying them. Use the returned controller to waitForAnswer, then proceed to release this pause, or cancel the question.", Effect = RoomPacing.Effect.Question, Attachments = false)]
+    Task<SkillTask<QuestionController>> AskQuestion(AskQuestionInput input, CancellationToken token);
+
     [Action("Post your character's text to an authorized chat ID. Include authorized Asset URLs in attachments to share them. Returns sent and available chat or message IDs. Room pacing and membership can reject the post.", Effect = RoomPacing.Effect.Post, Communication = true, Attachments = true)]
     Task<PostReceipt> ChatSend(RoomPost input, CancellationToken token);
 

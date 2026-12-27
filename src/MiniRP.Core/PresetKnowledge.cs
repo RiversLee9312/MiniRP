@@ -3,69 +3,106 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
+// The preset seed is a managed knowledge Library. New rooms copy a frozen
+// snapshot of its readable entries; legacy JSON entry files remain in place
+// and are only read before the verified Library image is published.
 internal sealed class PresetKnowledge(string root, string preset, Action? wakeFlows = null)
 {
     internal const string Prefix = "minirp://assets/minirp.knowledge/";
     internal const string Folder = "library";
-    private const int MaxText = 65536;
-    private const int MaxTitle = 160;
-    private const int MaxCategory = 80;
+    private const int MaxText = KnowledgeLibrary.MaxText;
+    private const int MaxTitle = KnowledgeLibrary.MaxTitle;
+    private const int MaxCategory = KnowledgeLibrary.MaxCategory;
     internal const int MaxFileBytes = 6 * (MaxText + MaxTitle + MaxCategory) + 1024;
-    private static readonly object Writes = new();
+    private static readonly Lock[] Writes = Enumerable.Range(0, 64).Select(_ => new Lock()).ToArray();
 
-    internal string Library => Prefix + WorkspaceIds.Require(preset);
+    internal const string FileName = KnowledgeLibrary.FileName;
+    internal static LibraryPolicy Policy => KnowledgeLibrary.PresetPolicy;
+    internal string Library => KnowledgeLibrary.LibraryUrl(preset);
     private string DirectoryPath => Path.Combine(SessionFiles.PresetDirectory(root, WorkspaceIds.Require(preset)), Folder);
 
     internal sealed record Entry(string Url, string Title, string Category, string Body);
 
     internal static bool IsEntryFile(string file) => file.EndsWith(".json", StringComparison.Ordinal) && WorkspaceIds.IsValid(file[..^5]);
 
-    private const string Store = "entries";
-    internal string LibraryPath => Path.Combine(DirectoryPath, "knowledge.library");
+    private const string Store = KnowledgeLibrary.Store;
+    internal string LibraryPath => Path.Combine(DirectoryPath, KnowledgeLibrary.FileName);
 
     // Only the completed, verified image marks the switch. Retained JSON is never
     // read again, even if the last entry in the new library has been deleted.
     internal void EnsureMigrated(CancellationToken token)
     {
         WorkspaceTransfer.EnsureUnlinked(LibraryPath, root);
-        if (File.Exists(LibraryPath)) return;
-        lock (Writes)
+        if (File.Exists(LibraryPath))
         {
-            if (File.Exists(LibraryPath)) return;
+            KnowledgeLibrary.ValidatePresetFile(LibraryPath);
+            return;
+        }
+        var gate = Writes[(uint)StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetFullPath(LibraryPath)) % Writes.Length];
+        lock (gate)
+        {
+            if (File.Exists(LibraryPath))
+            {
+                KnowledgeLibrary.ValidatePresetFile(LibraryPath);
+                return;
+            }
             Directory.CreateDirectory(DirectoryPath);
             var staging = LibraryPath + "." + JsonValues.NewId();
             try
             {
                 var legacy = Directory.EnumerateFiles(DirectoryPath, "*.json")
-                    .Where(path => IsEntryFile(Path.GetFileName(path))).ToArray();
+                    .Where(path => IsEntryFile(Path.GetFileName(path)))
+                    .OrderBy(path => path, StringComparer.Ordinal)
+                    .ToArray();
+                var entries = new List<(string Id, JsonObject Record)>(legacy.Length);
+                foreach (var path in legacy)
+                {
+                    token.ThrowIfCancellationRequested();
+                    WorkspaceTransfer.EnsureUnlinked(path, root);
+                    entries.Add((Path.GetFileNameWithoutExtension(path), LegacyRecord(path)));
+                }
+                using (var created = new LibraryDb(staging, true))
+                {
+                    created.Begin([], "versionchange", 1);
+                    created.CreateStore(Store, new());
+                    created.Commit();
+                }
                 using (var db = new LibraryDb(staging, true))
                 {
-                    db.Begin([], "versionchange", 1);
-                    db.CreateStore(Store, new());
-                    foreach (var path in legacy)
+                    db.ConfigurePolicy(KnowledgeLibrary.PresetPolicy, KnowledgeLibrary.HostRole);
+                    db.Begin([Store], "readwrite");
+                    foreach (var (id, record) in entries)
                     {
                         token.ThrowIfCancellationRequested();
-                        WorkspaceTransfer.EnsureUnlinked(path, root);
-                        db.Put(Store, Path.GetFileNameWithoutExtension(path), LegacyRecord(path), add: true);
+                        db.Put(Store, id, record, add: true);
                     }
                     db.Commit();
+                    db.ObserveCommits(_ => { });
                 }
-                using (var check = new LibraryDb(staging, false))
-                {
-                    check.Begin([Store], "readonly");
-                    foreach (var path in legacy)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        if (!JsonNode.DeepEquals(check.Get(Store, Path.GetFileNameWithoutExtension(path)), LegacyRecord(path)))
-                            throw new InvalidDataException("Knowledge migration verification failed.");
-                    }
-                    check.Commit();
-                }
+                var stored = KnowledgeLibrary.ReadRecordsFile(staging, token);
+                if (stored.Count != entries.Count ||
+                    entries.Any(entry => !stored.Any(pair => pair.Id == entry.Id &&
+                        JsonNode.DeepEquals(pair.Record, entry.Record))))
+                    throw new InvalidDataException("Knowledge migration verification failed.");
                 token.ThrowIfCancellationRequested();
                 File.Move(staging, LibraryPath);
             }
             finally { File.Delete(staging); }
         }
+    }
+
+    internal void Capture(string versionPath)
+    {
+        EnsureMigrated(default);
+        if (!File.Exists(LibraryPath)) return;
+        var snapshot = versionPath + ".tmp";
+        try
+        {
+            using (var database = MemoryDb.ReadOnly(LibraryPath)) database.Snapshot(snapshot);
+            using var input = File.OpenRead(snapshot);
+            VersionBlocks.Save(versionPath, input);
+        }
+        finally { File.Delete(snapshot); }
     }
 
     internal LibraryDb OpenLibrary(bool write, CancellationToken token = default)
@@ -74,6 +111,7 @@ internal sealed class PresetKnowledge(string root, string preset, Action? wakeFl
         var db = new LibraryDb(LibraryPath, write);
         try
         {
+            db.ConfigurePolicy(KnowledgeLibrary.PresetPolicy, KnowledgeLibrary.HostRole);
             if (write) ObserveLibrary(db);
             return db;
         }
@@ -129,6 +167,26 @@ internal sealed class PresetKnowledge(string root, string preset, Action? wakeFl
         db.Commit();
     }
 
+    internal static List<(string Id, JsonObject Record)> SnapshotEntries(string root, string preset,
+        CancellationToken token, Action? wakeFlows = null)
+    {
+        var knowledge = new PresetKnowledge(root, preset, wakeFlows);
+        if (!Directory.Exists(knowledge.DirectoryPath)) return [];
+        knowledge.EnsureMigrated(token);
+        var result = new List<(string Id, JsonObject Record)>();
+        foreach (var (id, record) in KnowledgeLibrary.ReadRecordsFile(knowledge.LibraryPath, token, requireObservation: false))
+        {
+            token.ThrowIfCancellationRequested();
+            result.Add((id, new JsonObject
+            {
+                ["title"] = record.GetString("title"),
+                ["category"] = record.GetString("category", KnowledgeLibrary.GeneralCategory),
+                ["body"] = record.GetString("body")
+            }));
+        }
+        return result;
+    }
+
     internal IEnumerable<Entry> Entries(CancellationToken token, string query = "") =>
         Records(token, query).Select(pair => ToEntry(pair.Id, pair.Record));
 
@@ -147,7 +205,7 @@ internal sealed class PresetKnowledge(string root, string preset, Action? wakeFl
     internal bool Import(IReadOnlyDictionary<string, string> entries, CancellationToken ct)
     {
         if (entries.Count == 0) return false;
-        lock (Writes)
+        lock (Writes[(uint)StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetFullPath(LibraryPath)) % Writes.Length])
         {
             using var db = Begin(true, ct);
             var changed = false;
@@ -221,7 +279,7 @@ internal sealed class PresetKnowledge(string root, string preset, Action? wakeFl
     {
         if (value is not JsonObject record) throw new FileNotFoundException("The knowledge entry is unavailable.");
         Validate(record);
-        return new(Url(id), record.GetString("title"), record.GetString("category", "General"), record.GetString("body"));
+        return new(Url(id), record.GetString("title"), record.GetString("category", KnowledgeLibrary.GeneralCategory), record.GetString("body"));
     }
 
     internal static PluginRuntime.AssetContent TextAsset(string text, string name)

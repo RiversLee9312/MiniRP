@@ -9,7 +9,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
@@ -146,8 +145,8 @@ private fun ActivityRosterContent(
         Text(stringResource(R.string.room_character_activity),
             Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 400.dp)
-            .fadingScrollEdges(scroll).testTag("room-character-roster"), state = scroll,
+        FadingLazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 400.dp)
+            .testTag("room-character-roster"), state = scroll,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
             if (participants.isEmpty() && "EnvAgent" !in active) item(key = "empty", contentType = "empty") {
                 Text(stringResource(R.string.ensemble_no_trace), Modifier.padding(horizontal = 16.dp))

@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Цитата задовга.</string>
     <string name="attachment_type_unsupported">Цей протокол моделі не підтримує надсилання вкладень такого типу.</string>
     <string name="attachment_read_failed">Не вдалося прочитати вкладення.</string>
-    <string name="agentic_search">Пошук агента</string>
-    <string name="agentic_search_hint">Коли вимкнено, модель чату виконує пошук безпосередньо.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d дія</item>
         <item quantity="few">%1$d дії</item>
@@ -189,6 +187,21 @@
     <string name="remove_plugin">Видалити</string>
     <string name="plugin_enabled">Увімкнено</string>
     <string name="plugin_disabled">Вимкнено</string>
+    <string name="plugin_compatibility_disabled">Вимкнено через несумісність</string>
+    <string name="plugin_compatibility_detail">Цю версію не можна запустити. Попросіть агента шаблону оновити її або видаліть її нижче.</string>
+    <string name="plugin_base_detail">Надає вбудовані функції MiniRP. Пошук використовує ваші налаштування дослідження.</string>
+    <string name="plugin_package">Пакет</string>
+    <string name="plugin_version">Версія</string>
+    <string name="plugin_fingerprint">Відбиток підпису</string>
+    <string name="plugin_permissions">Дозволи</string>
+    <string name="permission_db">Зберігати дані плагіна</string>
+    <string name="permission_harness_read">Читати дані робочої області</string>
+    <string name="permission_harness_write">Змінювати дані робочої області</string>
+    <string name="permission_http">Надсилати мережеві запити</string>
+    <string name="permission_model">Викликати моделі</string>
+    <string name="permission_picker">Відкривати засоби вибору файлів і медіа</string>
+    <string name="permission_secrets">Використовувати налаштовані облікові дані</string>
+    <string name="permission_settings">Керувати налаштуваннями плагіна</string>
     <string name="uninstall_plugin_title">Видалити %1$s?</string>
     <string name="built_in">Вбудовано</string>
     <string name="plugin_resource_request">%1$s просить вибрати файли</string>
@@ -385,4 +398,11 @@
     <string name="details_load_failed">Не вдалося завантажити відомості</string>
     <string name="storage_migration_title">Оновлення збережених даних</string>
     <string name="storage_migration_failed">Не вдалося оновити збережені дані</string>
+    <string name="plugin_projects">Проєкти плагінів</string>
+    <string name="plugin_project_choose">Вибрати проєкт плагіна</string>
+    <string name="plugin_project_new">Новий проєкт плагіна</string>
+    <string name="plugin_project_name">Назва проєкту</string>
+    <string name="plugin_project_create">Створити проєкт</string>
+    <string name="plugin_project_empty">Ще немає проєктів плагінів</string>
+    <string name="plugin_project_legacy">Перенесена чернетка</string>
 </resources>

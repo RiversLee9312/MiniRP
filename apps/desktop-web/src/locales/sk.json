@@ -25,6 +25,6 @@
   "permission_http": "Odosielať sieťové požiadavky",
   "permission_model": "Volať modely",
   "permission_picker": "Otvárať výber súborov a médií",
-  "permission_secrets": "Ukladať a čítať tajné údaje doplnku",
+  "permission_secrets": "Používať nastavené prihlasovacie údaje",
   "permission_settings": "Spravovať nastavenia doplnku"
 }

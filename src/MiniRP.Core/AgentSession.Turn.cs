@@ -10,14 +10,21 @@ public sealed partial class AgentSession
         bool checkpointBranch, Func<bool>? finishAfterTool, bool taskSkillsOnly, string? inputId, InteractiveRun? interaction)
     {
         var locale = bindings.Locale();
+        string? instructionRevision = null;
         if (!checkpointBranch)
         {
-            if (AssignedTemplate is not null) Template = await AssignedTemplate(ct);
+            string? character = null;
+            if (AssignedTemplate is not null) (Template, character) = await AssignedTemplate(ct);
             var guidance = FormatTemplate?.Invoke(Template.Instructions) ?? Template.Instructions;
             if (system.Contains(TemplateSlot, StringComparison.Ordinal))
                 system = system.Replace(TemplateSlot, guidance, StringComparison.Ordinal);
             else if (guidance.Length > 0 && !system.Contains(guidance, StringComparison.Ordinal))
                 system += "\n" + guidance;
+            if (character is not null)
+            {
+                instructionRevision = ContextUsage.Fingerprint(JsonValues.Serialize(new JsonArray(Template.Url, Template.Instructions, character)));
+                system += "\n" + (FormatTemplate?.Invoke(character) ?? character);
+            }
         }
         if (profile.LanguageGuidance is { } languageGuidance)
             system += "\n" + languageGuidance(locale);
@@ -25,7 +32,9 @@ public sealed partial class AgentSession
             historyInput, historySubmission, ct);
         var run = ActiveRun!;
         var tools = new TurnTools(this, run, context.Budget, checkpointBranch, submitted, finishAfterTool, interaction);
-        using var toolQueue = new TurnToolQueue(tools, run, context.Working, ct);
+        var execAuthority = new Func<AgentSkill.Turn>(() =>
+            CurrentAuthorizedExecTurn(run, !checkpointBranch));
+        using var toolQueue = new TurnToolQueue(tools, run, context.Working, ct, this, execAuthority);
         AgentSkill.Turn? previousSkills = null;
         var retry = new TurnNetworkRetry(context.Model.Port);
 
@@ -37,7 +46,8 @@ public sealed partial class AgentSession
             {
                 ct.ThrowIfCancellationRequested();
                 if (!retry.Recovering && Pacing is { } pacing)
-                    await pacing.WaitForRoom(ct, CanRunDuringCopilotResponse, RunsWhileRoomPaused);
+                    await pacing.WaitForRoom(ct, CanRunDuringCopilotResponse, RunsWhileRoomPaused, actorRole: PacingRole,
+                        actorSession: PacingSessionId);
                 toolQueue.AppendSamples();
                 var firstRequest = previousSkills is null;
                 var enabled = checkpointBranch
@@ -54,14 +64,14 @@ public sealed partial class AgentSession
                 await context.DrainSteers();
                 previousSkills = enabled;
                 var definitions = enabled.ModelDefinitions();
-                var (messages, estimatedInput) = await context.PreparePrompt(system, enabled, definitions, firstRequest);
+                var (messages, estimatedInput) = await context.PreparePrompt(system, enabled, definitions, firstRequest, instructionRevision);
 
                 var modelWait = LabTrace.Begin();
                 var receive = context.ReceiveReply(messages, enabled, definitions, estimatedInput,
                     recovering: retry.Recovering);
                 if (!receive.IsCompleted && definitions.Any(definition =>
                     definition.GetObject("function").GetString("name") == CodeMode.Name))
-                    run.WarmCodeVm(context.Model.Port, enabled, ct);
+                    WarmExecVm(context.Model.Port, enabled, ct);
                 var (message, networkError) = await receive;
                 LabTrace.Record("core.model_wait", modelWait);
                 if (networkError is not null)
@@ -69,13 +79,14 @@ public sealed partial class AgentSession
                     // An unfinished model response has no executed tools. Replay from the same
                     // inputs and completed tool results, retaining this turn across manual retry.
                     if (await retry.TryAgain(checkpointBranch ? null : Pacing?.Network, ct)) continue;
-                    if (!checkpointBranch && profile.Name == "PluginAgent")
+                    if (!checkpointBranch && profile.Name == "TemporaryAgent")
                         await context.Commit(definitions, enabled.SavedActivations);
                     throw networkError;
                 }
                 if (message is null) continue;
                 retry.Succeeded();
-                if (Pacing is { } continuation) await continuation.WaitForRoom(ct, CanRunDuringCopilotResponse, RunsWhileRoomPaused);
+                if (Pacing is { } continuation) await continuation.WaitForRoom(ct, CanRunDuringCopilotResponse, RunsWhileRoomPaused,
+                    actorRole: PacingRole, actorSession: PacingSessionId);
                 context.MarkInterruptionsProcessed();
                 // A tool may publish the reply itself. Only reject blank model finals
                 // for interactive conversations that require a visible answer.
@@ -129,6 +140,7 @@ public sealed partial class AgentSession
         bool taskSkillsOnly, Action<JsonObject> addSample)
     {
         if (!taskSkillsOnly || taskSkills.Count > 0) yield return run.Communications();
+        yield return run.Outbox();
         if (!taskSkillsOnly && profile.Memory)
             yield return SessionLibrary(false);
         foreach (var skill in taskSkills) yield return skill;

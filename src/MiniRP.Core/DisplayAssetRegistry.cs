@@ -35,9 +35,12 @@ internal sealed class DisplayAssetRegistry(PluginRuntime plugins)
             throw new UnauthorizedAccessException("This Asset is unavailable in the displayed reply.");
 
         var content = reference["attachment"] is JsonObject file ? plugins.OpenAttachmentAsset(file) :
-            reference["research"] is JsonObject research ? ResearchAssets.OpenPublished(workspace.Root, preset, research) :
-            reference.GetBoolean("room_facts") && room.Length > 0 ? new RoomFacts(workspace).Open(url) :
-            reference.GetBoolean("preset_knowledge") ? new PresetKnowledge(workspace.Root, preset).Open(url) :
+            reference["research"] is JsonObject research ? SearchCache.OpenPublished(workspace.Root, preset, room, url, research) ??
+                ResearchAssets.OpenPublished(workspace.Root, preset, research) :
+            reference.GetBoolean("room_facts") && room.Length > 0 ? new KnowledgeLibrary(workspace).Open(url) :
+            reference.GetBoolean("preset_knowledge") ? (room.Length > 0
+                ? new KnowledgeLibrary(workspace).Open(url)
+                : new PresetKnowledge(workspace.Root, preset).Open(url)) :
             reference["plugin"] is JsonObject plugin ? plugins.OpenAgentAsset(url, plugin.GetString("package"), plugin.GetString("signer"),
                 DisplayAssetEnvironment(plugin, preset, room, links.Chat)) :
             throw new InvalidDataException("Invalid published Asset reference.");

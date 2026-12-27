@@ -25,6 +25,6 @@
   "permission_http": "Hálózati kérések küldése",
   "permission_model": "Modellek meghívása",
   "permission_picker": "Fájl- és médiaválasztók megnyitása",
-  "permission_secrets": "Bővítmény titkos adatainak tárolása és olvasása",
+  "permission_secrets": "Beállított hitelesítési adatok használata",
   "permission_settings": "Bővítmény beállításainak kezelése"
 }

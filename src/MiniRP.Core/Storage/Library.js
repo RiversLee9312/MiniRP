@@ -207,7 +207,25 @@ function createStorageApi(call, trackAssets) {
                     typeof input === "object" && !Array.isArray(input) && !("type" in input) && !("href" in input) ? input : exact(input);
                 const copyKey = key => Array.isArray(key) ? key.map(copyKey) :
                     key && typeof key === "object" ? { ...key } : key;
-                const scan = options => execute("scan", { options: { ...options, index } }).then(decode);
+                const scan = (options, keysOnly = false) => execute("scan", {
+                    options: { ...options, index, ...(keysOnly ? { keysOnly: true } : {}) }
+                }).then(decode);
+                async function* cursor(query, direction, keysOnly) {
+                    const bounds = JSON.parse(JSON.stringify(range(query)));
+                    let position, limit = 128;
+                    for (;;) {
+                        const rows = await scan({ ...bounds, direction, ...position, limit }, keysOnly);
+                        const scannedRevision = revision;
+                        for (const row of rows) {
+                            position = { afterKey: copyKey(row.key), afterPrimaryKey: copyKey(row.primaryKey) };
+                            yield row;
+                            if (revision !== scannedRevision) break;
+                        }
+                        if (revision !== scannedRevision) limit = 1;
+                        else if (rows.length < limit) break;
+                        else limit = Math.min(128, limit * 2);
+                    }
+                }
                 return {
                     async get(key) { return (await scan({ ...exact(key), limit: 1 }))[0]?.value; },
                     async getKey(key) { return (await scan({ ...exact(key), limit: 1 }))[0]?.primaryKey; },
@@ -221,22 +239,19 @@ function createStorageApi(call, trackAssets) {
                         }
                         return values;
                     },
-                    async *openCursor(query, direction = "next") {
-                        const bounds = JSON.parse(JSON.stringify(range(query)));
-                        let position, limit = 128;
-                        for (;;) {
-                            const rows = await scan({ ...bounds, direction, ...position, limit });
-                            const scannedRevision = revision;
-                            for (const row of rows) {
-                                position = { afterKey: copyKey(row.key), afterPrimaryKey: copyKey(row.primaryKey) };
-                                yield row;
-                                if (revision !== scannedRevision) break;
-                            }
-                            if (revision !== scannedRevision) limit = 1;
-                            else if (rows.length < limit) break;
-                            else limit = Math.min(128, limit * 2);
+                    async getAllKeys(query, count) {
+                        if (count === 0) {
+                            await execute("count", { options: { index } });
+                            return [];
                         }
+                        const keys = [];
+                        for await (const row of cursor(query, "next", true)) {
+                            keys.push(row.primaryKey);
+                            if (keys.length === count) break;
+                        }
+                        return keys;
                     },
+                    async *openCursor(query, direction = "next") { yield* cursor(query, direction, false); },
                     iterate(query, direction) { return this.openCursor(query, direction); },
                     search: (query, options) => scan({ ...options, query }),
                     nearest: (vector, limit) => execute("nearest", { index, vector: Array.from(vector), limit }).then(decode),
@@ -283,6 +298,7 @@ function createStorageApi(call, trackAssets) {
             get: (store, key) => objectStore(store).get(key),
             getKey: (store, key) => objectStore(store).getKey(key),
             getAll: (store, query, count) => objectStore(store).getAll(query, count),
+            getAllKeys: (store, query, count) => objectStore(store).getAllKeys(query, count),
             count: (store, query) => objectStore(store).count(query),
             finish,
             [asyncDispose]: finish,

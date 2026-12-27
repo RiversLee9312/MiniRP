@@ -90,10 +90,12 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
                 }
                 yield break;
             }
-            var members = selected.SelectMany(binding => binding.Methods.Select(method => method.Key)
-                .Concat(binding.Contract.GetObject("hooks").Select(hook => "event:" + hook.Key))).ToHashSet(StringComparer.Ordinal);
             var image = await LibraryDb.ReadBytes(new(asset.MimeType, null, _ => raw), MessageAttachments.MaxAssetBytes, ct);
-            var filtered = LibraryDb.ProjectSkillReference(image, members);
+            var actions = selected.SelectMany(binding => binding.Methods.Select(method => method.Key)).ToHashSet(StringComparer.Ordinal);
+            var hooks = selected.SelectMany(binding => binding.Contract.GetObject("hooks").Select(hook => hook.Key))
+                .ToHashSet(StringComparer.Ordinal);
+            var filtered = LibraryDb.ProjectSkillReferenceV3(image,
+                new(actions, hooks, new HashSet<string>(StringComparer.Ordinal)));
             await foreach (var chunk in ReadBytes(filtered, ct))
             {
                 Authorize();

@@ -15,11 +15,14 @@ export function observeTraceClipping(trace) {
         const header = card.firstElementChild;
         const body = header.nextElementSibling;
         const headerBounds = header.getBoundingClientRect();
-        if (!card.open && card.getBoundingClientRect().bottom <= headerBounds.bottom) continue;
-        const overlap = Math.max(0, headerBounds.bottom - body.getBoundingClientRect().top);
-        measurements.push([body, Math.ceil(overlap * devicePixelRatio) / devicePixelRatio + "px"]);
+        const cardBounds = card.getBoundingClientRect();
+        const pinned = card.open && headerBounds.top > cardBounds.top + .5;
+        const overlap = card.open || cardBounds.bottom > headerBounds.bottom
+          ? Math.max(0, headerBounds.bottom - body.getBoundingClientRect().top) : 0;
+        measurements.push([card, pinned, body, Math.ceil(overlap * devicePixelRatio) / devicePixelRatio + "px"]);
       }
-      for (const [body, inset] of measurements) {
+      for (const [card, pinned, body, inset] of measurements) {
+        card.toggleAttribute("data-trace-pinned", pinned);
         if (body.style.getPropertyValue("--trace-overlap") !== inset)
           body.style.setProperty("--trace-overlap", inset);
       }
@@ -30,7 +33,10 @@ export function observeTraceClipping(trace) {
     const intersection = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (entry.isIntersecting && observed.has(entry.target)) visible.add(entry.target);
-        else visible.delete(entry.target);
+        else {
+          visible.delete(entry.target);
+          entry.target.removeAttribute("data-trace-pinned");
+        }
       }
       schedule();
     }, { root: scroll, rootMargin: "64px 0px" });
@@ -47,6 +53,7 @@ export function observeTraceClipping(trace) {
         observed.delete(card);
         intersection.unobserve(card);
         size.unobserve(card);
+        card.removeAttribute("data-trace-pinned");
         body.style.removeProperty("--trace-overlap");
         if (observed.size) return;
         intersection.disconnect();

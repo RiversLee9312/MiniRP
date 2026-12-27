@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -99,7 +98,7 @@ internal fun SetupHelpDialog(initialTopic: SetupHelpTopic = SetupHelpTopic.Provi
             SheetHeading(stringResource(R.string.setup_help_title), onBack = null, actions = {}, close = dismiss,
                 titleMaxLines = 2)
             Column(
-                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+                Modifier.fillMaxWidth().weight(1f, fill = false).fadingVerticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {

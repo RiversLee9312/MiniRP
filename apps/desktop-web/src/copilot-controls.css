@@ -47,8 +47,10 @@
 .copilot-choice:first-child { border-start-start-radius: 1rem; border-start-end-radius: 1rem; }
 .copilot-choice:last-child { border-end-start-radius: 1rem; border-end-end-radius: 1rem; }
 .copilot-choice:hover:not(:disabled) { background: var(--surface-highest); }
+.copilot-choice:disabled { opacity: .48; cursor: default; }
 .copilot-choice:focus-visible { outline-offset: -3px; }
 .copilot-choice small { color: var(--variant); font-size: .875rem; }
+.copilot-paused-hint { margin: 0; padding: .5rem 1rem; color: var(--variant); font-size: .8125rem; line-height: 1.45; }
 .copilot-paced-line { display: grid; grid-template-columns: minmax(0, 1fr); }
 .copilot-paced-line > span { grid-area: 1 / 1; }
 .copilot-paced-line > span:first-child { visibility: hidden; }
@@ -99,6 +101,16 @@ button.room-thinking-bubble:hover { background: var(--surface-highest); }
   background: var(--surface);
   animation: panel-in 150ms both;
 }
+.preset-session-opening {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--surface);
+}
+.preset-session-opening .loading-status { inline-size: min(100%, 440px); }
 @media (prefers-reduced-motion: reduce) { .agent-session-opening { animation: none; } }
 .chat-body:has(+ .agent-session-opening) { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {

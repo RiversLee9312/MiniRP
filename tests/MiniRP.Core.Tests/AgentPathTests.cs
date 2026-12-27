@@ -19,7 +19,7 @@ public sealed class AgentPathTests
             runtime.Load();
             var preset = WorkspaceIds.New();
             using var db = new MemoryDb(Path.Combine(root, "drafts.sqlite"));
-            var assets = new AgentAssets(runtime, db, Path.Combine(root, "attachments"), () => new() { ["preset"] = preset, ["agent"] = "plugin" });
+            var assets = new AgentAssets(runtime, db, Path.Combine(root, "attachments"), () => new() { ["preset"] = preset, ["agent"] = "preset" });
             var id = legacyWorker ? JsonValues.NewId() : WorkspaceIds.New();
             using var draft = assets.BindProject(Path.Combine(root, id), id, preset, "Fixture");
             var container = await draft.Execute("getContainer", new(), default);

@@ -4,7 +4,7 @@
 [简体中文](../../../project/macos.md) · [繁體中文](../../zh-TW/project/macos.md) · [English](../../en/project/macos.md) · **日本語** · [한국어](../../ko/project/macos.md) · [Español](../../es/project/macos.md) · [Français](../../fr/project/macos.md) · [Deutsch](../../de/project/macos.md)
 <!-- /doc-languages -->
 
-macOS ARM64 のデスクトップビルドはネイティブ .NET ホストと NativeAOT コアを使用し、React WebUI、SQLite Library、ClearScript V8 を共有します。アプリウィンドウには macOS の Cocoa と WebKit を使い、BrowserAgent には検証済みの Chromium ランタイムを使用します。
+macOS ARM64 のデスクトップビルドはネイティブ .NET ホストと NativeAOT コアを使用し、React WebUI、SQLite Library、ClearScript V8 を共有します。アプリウィンドウには macOS の Cocoa と WebKit を使い、ローカルページ取得には検証済みの Chromium ランタイムを使用します。
 
 ## ソースからビルド
 
@@ -41,7 +41,7 @@ macOS では、Cocoa/WebKit ウィンドウは通常のデスクトッププロ�
 
 ## ブラウザとオプションのツール
 
-- アプリウィンドウには macOS の WebKit を使用します。BrowserAgent は既定で `/Applications`、`~/Applications` の順に Google Chrome、Microsoft Edge、Chromium の完全なインストールを探し、次に任意で同梱した Playwright Chromium と Playwright のキャッシュを確認します。`MINIRP_BROWSER=chrome`、`msedge`、`chromium` で対応する種類を優先できます。候補は Chromium 135 以上とサンドボックス付き MCP の動作確認を通過する必要があります。既定の `.app` にはサードパーティ製ブラウザを同梱しません。システムブラウザを別にインストールするか、明示的に `MINIRP_MACOS_BUNDLE_CHROMIUM=1` を設定し、元の署名とアプリ全体の整合性を確認してください。
+- アプリウィンドウには macOS の WebKit を使用します。ローカルページ取得は既定で `/Applications`、`~/Applications` の順に Google Chrome、Microsoft Edge、Chromium の完全なインストールを探し、次に任意で同梱した Playwright Chromium と Playwright のキャッシュを確認します。`MINIRP_BROWSER=chrome`、`msedge`、`chromium` で対応する種類を優先できます。候補は Chromium 135 以上とサンドボックス付き MCP の動作確認を通過する必要があります。既定の `.app` にはサードパーティ製ブラウザを同梱しません。システムブラウザを別にインストールするか、明示的に `MINIRP_MACOS_BUNDLE_CHROMIUM=1` を設定し、元の署名とアプリ全体の整合性を確認してください。
 - PDF のメタデータ、指定ページと領域の描画、画像の PDF 化には、アプリケーションとともにビルドされるネイティブの CoreGraphics と ImageIO ツールを使用します。Poppler や img2pdf の追加インストールは不要です。
 - Linux Workspace は ARM64 QEMU TCG、VirtIO 9p と mapped-xattr、共通 Alpine イメージを使用する。`MINIRP_CONTAINER_IMAGE`、`MINIRP_QEMU_RUNTIME`、`MINIRP_LAYERFS_RUNTIME` に検証済みイメージ、QEMU、署名済み LayerFS ツールを設定する。[コンテナ](agent-container.md) と [LayerFS](../../../../eng/container/layerfs/README.md) を参照する。
 - Python、Ninja、pkg-config、GLib、Pixman と libslirp を準備済みの場合、検証済み QEMU 11.1.4 ソースを `sh eng/container/build-qemu.sh macos <ソースディレクトリ> <ビルドディレクトリ>` でビルドできます。ローカル開発では `MINIRP_QEMU` を `<ビルドディレクトリ>/macos/qemu-system-aarch64` に設定し、`node eng/container/verify-macos.mjs "$MINIRP_QEMU"` で QMP、TCG、ネットワークデバイスを検証します。配布時はリンクされる依存関係とライセンスも収集・検証します。
@@ -64,4 +64,4 @@ node tests/desktop-macos-app-smoke.mjs ./artifacts/installers/MiniRP.app/Content
 
 WebUI のスモークテストは一時ワークスペースとローカル模擬モデルを使用します。`MINIRP_TEST_BROWSER=chrome` でインストール済みの Chrome を選べます。対象の Mac では SQLite、V8、ブラウザ取得、添付ファイル、Curl、FFmpeg、Linux ワークスペースの初回呼び出しを、依存関係が利用可能な場合と不足する場合の両方で検証します。
 
-`node eng/media/macos/verify-browser.mjs <node_modules を含む実際のランタイムディレクトリ> <ブラウザ実行ファイルの絶対パス>` で、隔離プロファイルとサンドボックス付き MCP による `about:blank` の遷移、評価、終了を確認します。`dotnet run --project tests/MiniRP.Core.Tests -- --filter FullyQualifiedName~BrowserTests.PlaywrightCapturesFullLongPageWithoutReplacingItWithSummary` では、BrowserAgent によるシステムブラウザの検出とローカルの長いページの完全取得を確認できます。
+`node eng/media/macos/verify-browser.mjs <node_modules を含む実際のランタイムディレクトリ> <ブラウザ実行ファイルの絶対パス>` で、隔離プロファイルとサンドボックス付き MCP による `about:blank` の遷移、評価、終了を確認します。`dotnet run --project tests/MiniRP.Core.Tests -- --filter FullyQualifiedName~BrowserTests.PlaywrightCapturesFullLongPageWithoutReplacingItWithSummary` では、システムブラウザの検出とローカルの長いページの完全取得を確認できます。

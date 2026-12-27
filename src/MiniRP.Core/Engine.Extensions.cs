@@ -45,6 +45,7 @@ public sealed partial class Engine
             return true;
         }
         var request = command.GetString("request");
+        if (TryExecutePluginProjects(command)) return true;
         switch (command.GetString("op"))
         {
             case "plugin_secret_configure":
@@ -129,9 +130,9 @@ public sealed partial class Engine
         if (preset.Length > 0) next.UsePreset(preset);
         foreach (var session in sessions.Values) session.Dispose();
         sessions.Clear();
+        subagents.ClearPresetProjects();
         trace.Clear();
         chat = null;
-        search = null;
         environment = null;
         presets = null;
         presetConversation = null;
@@ -183,6 +184,11 @@ public sealed partial class Engine
         // The receiving session has already persisted the notification.
         try { Volatile.Read(ref inbox)?.SteerSystemMessages(preset); }
         finally { QueuePresetNotifications(preset); }
+        if (preset != Workspace.PresetId) return;
+        Volatile.Read(ref roomAgentMail)?.Wake("chat");
+        Volatile.Read(ref roomAgentMail)?.Wake("env");
+        Volatile.Read(ref roomActivity)?.WakeAll(checkIdle: false);
+        Volatile.Read(ref copilot)?.Wake();
     }
 
     private void QueuePresetNotifications(string preset) =>

@@ -118,6 +118,15 @@ try {
     transcript.scrollTop += details.getBoundingClientRect().top - viewport.top + 180;
     return Math.abs(details.querySelector("summary").getBoundingClientRect().top - viewport.top) < 2;
   }), true);
+  const pinnedHeader = trace.locator(":scope > summary");
+  await page.waitForFunction(summary => summary.parentElement.hasAttribute("data-trace-pinned") &&
+    getComputedStyle(summary, "::after").backgroundImage.startsWith("linear-gradient") &&
+    getComputedStyle(summary, "::after").pointerEvents === "none", await pinnedHeader.elementHandle());
+  const pinnedScroll = await trace.evaluate(card => card.closest(".transcript").scrollTop);
+  await trace.evaluate(card => { card.closest(".transcript").scrollTop = 0; });
+  await page.waitForFunction(card => !card.hasAttribute("data-trace-pinned"), await trace.elementHandle());
+  assert.equal(await pinnedHeader.evaluate(summary => getComputedStyle(summary, "::after").content), "none");
+  await trace.evaluate((card, top) => { card.closest(".transcript").scrollTop = top; }, pinnedScroll);
   assert.equal(await trace.locator(".trace-reasoning").evaluate((text) =>
     getComputedStyle(text).fontFamily === getComputedStyle(document.body).fontFamily), true);
 

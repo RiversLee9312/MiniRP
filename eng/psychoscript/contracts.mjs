@@ -51,9 +51,9 @@ export function contract(source, id) {
     }
 
     let remaining = 1024
-    function schema(type, depth = 0) {
+    function schema(type, depth = 0, taskResults = false) {
         if (--remaining < 0 || depth > 12) invalid("Recursive or oversized RPC contract")
-        const nested = child => schema(child, depth + 1)
+        const nested = child => schema(child, depth + 1, taskResults)
         switch (type?.type) {
             case "TSStringKeyword": return { type: "string" }
             case "TSBooleanKeyword": return { type: "boolean" }
@@ -71,6 +71,8 @@ export function contract(source, id) {
             }
             case "TSArrayType": return { type: "array", items: nested(type.elementType) }
             case "TSTypeReference":
+                if (taskResults && ["Task", "ValueTask"].includes(type.typeName.name))
+                    return taskSchema(type, depth)
                 if (type.typeName.name === "TypedURL" && type.typeParameters?.params.length === 1) {
                     const kind = type.typeParameters.params[0].literal?.value
                     if (!typedUrlKinds.has(kind)) invalid("Expected one URL discriminator")
@@ -109,6 +111,72 @@ export function contract(source, id) {
 
     const methods = Object.create(null)
     const hooks = Object.create(null)
+    const cancelParameters = { type: "object", properties: {}, required: [], additionalProperties: false }
+    const cancelReturns = {
+        type: "object",
+        properties: { requested: { type: "boolean" } },
+        required: ["requested"],
+        additionalProperties: false
+    }
+    function controller(type, depth) {
+        let members
+        if (type?.type === "TSTypeLiteral") {
+            members = type.members
+        } else if (type?.type === "TSTypeReference" && !type.typeParameters) {
+            if (type.typeName.name === "TaskController" && !interfaces.has("TaskController"))
+                return { cancel: { parameters: cancelParameters, returns: cancelReturns } }
+            const node = interfaces.get(type.typeName.name)
+            if (!node || node.typeParameters) invalid("Expected a local, non-generic Task controller interface")
+            if (node.extends?.some(extension => extension.expression?.name !== "TaskController"))
+                invalid("Unsupported Task controller inheritance")
+            members = node.body.body
+        } else invalid("Expected a declared Task controller interface or type literal")
+        const result = { cancel: { parameters: cancelParameters, returns: cancelReturns } }
+        const names = new Set()
+        for (const member of members) {
+            if (member.type !== "TSMethodSignature" || member.kind !== "method" || member.optional ||
+                member.typeParameters || member.parameters.length > 1 ||
+                member.parameters.some(parameter => parameter.type !== "Identifier" || parameter.optional))
+                invalid("Expected a Task controller method with optional object arguments")
+            const key = name(member)
+            if (key.length > 48 || ["hooks", "activate", "activateSkill", "watch", "readHistory"].includes(key) || names.has(key))
+                invalid("Invalid or duplicate Task controller method: " + key)
+            names.add(key)
+            if (member.parameters.some(parameter => !camelCase(parameter.name))) invalid("Expected a camelCase RPC parameter name")
+            const answer = member.typeAnnotation?.typeAnnotation
+            if (answer?.type !== "TSTypeReference" || answer.typeName.name !== "Promise" ||
+                answer.typeParameters?.params.length !== 1)
+                invalid("Task controller methods must return Promise<Result>")
+            const returned = answer.typeParameters.params[0]
+            const returns = returned.type === "TSVoidKeyword" ? { type: "null" } : schema(returned, depth + 2)
+            if (key === "cancel") {
+                if (member.parameters.length || JSON.stringify(returns) !== JSON.stringify(cancelReturns))
+                    invalid("Task cancel must return Promise<{requested: boolean}> and take no arguments")
+                continue
+            }
+            const parameters = member.parameters.length
+                ? schema(member.parameters[0].typeAnnotation?.typeAnnotation, depth + 2)
+                : cancelParameters
+            if (parameters.type !== "object" || parameters.format) invalid("Task controller arguments must be an object")
+            result[key] = { parameters, returns }
+        }
+        if (Object.keys(result).length > 64) invalid("A task controller may have at most 64 members")
+        return result
+    }
+    function taskSchema(type, depth) {
+        const valueTask = type.typeName.name === "ValueTask"
+        const parameters = type.typeParameters?.params ?? []
+        const result = { type: "object", format: "action-task", version: 1 }
+        if (!valueTask && !parameters.length) return result
+        if (parameters.length !== (valueTask ? 2 : 1))
+            invalid("Expected Task<Controller> or ValueTask<Controller, State>")
+        result.controller = controller(parameters[0], depth)
+        if (valueTask) {
+            result.valueTask = true
+            result.state = schema(parameters[1], depth + 1)
+        }
+        return result
+    }
     function description(member) {
         const comment = member.leadingComments?.at(-1)
         return comment?.type === "CommentBlock" && comment.value.startsWith("*")
@@ -141,7 +209,7 @@ export function contract(source, id) {
         const parameters = method.parameters.length ? schema(method.parameters[0].typeAnnotation?.typeAnnotation) : object([])
         if (parameters.type !== "object" || parameters.format) invalid("RPC arguments must be an object")
         const output = result.typeParameters.params[0]
-        const returns = output.type === "TSVoidKeyword" ? { type: "null" } : schema(output)
+        const returns = output.type === "TSVoidKeyword" ? { type: "null" } : schema(output, 0, !stream)
         methods[key] = { parameters, returns, signature: source.slice(method.start, method.end), description: description(method),
             ...(stream && {kind: "stream"}) }
     }

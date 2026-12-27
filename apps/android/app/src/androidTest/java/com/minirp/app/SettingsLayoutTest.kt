@@ -236,7 +236,7 @@ class SettingsLayoutTest : NavigationFixture() {
         page("background", R.string.background_turns) { BackgroundTurnsSettingsScreen(true, {}, model.bubbles) }
         page("providers", R.string.providers) { ProvidersScreen(state, Modifier.fillMaxSize()) {} }
         page("provider", R.string.edit_provider) { ProviderEditor(provider, state.catalog, {}, {}, {}, asPage = true) }
-        page("research", R.string.research_apis) { ResearchSettingsScreen(state.research, state.fetchMode, {}) {} }
+        page("research", R.string.research_apis) { ResearchSettingsScreen(state.research, {}) {} }
         page("plugins", R.string.plugins) { PluginsScreen(state, model, Modifier.fillMaxSize()) {} }
         page("plugin", R.string.plugins, { plugin.name }) { PluginDetailsScreen(plugin, state, model, {}, {}, {}) }
         page("models-empty", R.string.models) { ModelsScreen(state.copy(providers = emptyList()), model, Modifier.fillMaxSize()) {} }

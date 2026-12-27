@@ -13,7 +13,9 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
- * Isolated, disposable WebViews expose semantic operations, never arbitrary model-supplied code.
+ * Disposable WebViews expose fixed semantic operations, never arbitrary model-supplied code.
+ * Android uses the application's shared WebView profile, not an isolated browser profile,
+ * so runtime configuration reports browser_isolated_profile=false and Search uses API mode.
  */
 class BrowserHost(private val context: Context) : AutoCloseable {
     private val pages = mutableMapOf<String, WebView>()
@@ -74,8 +76,21 @@ class BrowserHost(private val context: Context) : AutoCloseable {
                 evaluate(view, script)
                 val result = if (tool == "capture_page") {
                     evaluate(view, turndown)
-                    val metadata =
-                        JSONObject(evaluate(view, "JSON.stringify(window.minirp.capture())"))
+                    evaluate(view, "JSON.stringify(window.minirp.startWait())")
+                    var readiness: JSONObject? = null
+                    val waitStarted = System.nanoTime()
+                    while (readiness == null) {
+                        val state = evaluate(view, "JSON.stringify(window.minirp.waitState())")
+                        if (state.isNotBlank() && state != "null") readiness = JSONObject(state)
+                        else if (System.nanoTime() - waitStarted > 7_000_000_000L) {
+                            readiness = JSONObject().put("stable", false).put("timed_out", true)
+                        } else {
+                            delay(100)
+                        }
+                    }
+                    val metadata = JSONObject(
+                        evaluate(view, "JSON.stringify(window.minirp.capture(${readiness.toString()}))")
+                    )
                     val body = StringBuilder()
                     var offset = 0
                     val length = metadata.getInt("length")

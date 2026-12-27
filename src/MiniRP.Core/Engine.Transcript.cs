@@ -62,6 +62,7 @@ public sealed partial class Engine
     {
         lock (Workspace.RoomGate)
         foreach (var block in trace.Values.Where(block => block.GetBoolean("running") &&
+            !block.GetBoolean(ToolTrace.ExecutionOwned) &&
             (role.Length == 0 || TraceBelongsTo(block, role))).ToArray())
         {
             Record(new()

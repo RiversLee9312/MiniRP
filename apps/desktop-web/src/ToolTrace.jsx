@@ -1,6 +1,6 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { parseTree } from "jsonc-parser";
-import { DisclosureChevron, Icon, IconButton } from "./ui.jsx";
+import { DisclosureChevron, Icon, IconButton, useScrollEdgeFade } from "./ui.jsx";
 import { OpenUi } from "./OpenUi.jsx";
 
 const fieldLimit = 180;
@@ -66,6 +66,12 @@ function PresentedTool({ presentation, blockId, phase, view, t, fallback }) {
   </>;
 }
 
+function TraceJson({ children }) {
+  const scroll = useRef(null);
+  useScrollEdgeFade(scroll, "vertical");
+  return <div ref={scroll} className="trace-json scroll-fade-y" dir="ltr">{children}</div>;
+}
+
 export const ToolTrace = memo(function ToolTrace({ source, title, t, presentation, blockId, phase, view }) {
   const presentationKey = useMemo(() => presentation?.program
     && JSON.stringify([presentation.program, presentation.title, presentation.state]), [presentation]);
@@ -78,12 +84,12 @@ export const ToolTrace = memo(function ToolTrace({ source, title, t, presentatio
     }
     catch { return { text }; }
   }, [source]);
-  const fallback = <div className="trace-json" dir="ltr">
+  const fallback = <TraceJson>
       {node ? <JsonValue source={text} node={node} />
         : text.length > fieldLimit || text.split("\n").length > 4
           ? <FoldedField preview={text.replace(/\s+/g, " ").slice(0, 72) + "…"} render={() => <div dir="auto">{text}</div>} />
           : <div dir="auto">{text}</div>}
-  </div>;
+  </TraceJson>;
   return <section className="trace-tool" aria-label={title}>
     <div className="trace-tool-label">
       <span>{title}</span>

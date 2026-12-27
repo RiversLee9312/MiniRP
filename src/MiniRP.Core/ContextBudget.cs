@@ -130,7 +130,8 @@ internal sealed class ContextUsage(MemoryDb db)
 
     internal static string Route(Provider provider) => Fingerprint(JsonValues.Serialize(new JsonArray(provider.Id,
         provider.Protocol, provider.Url, provider.Model, provider.Thinking, provider.ReasoningEffort,
-        provider.ContextWindow, provider.MaxOutput)));
+        provider.ContextWindow, provider is { Protocol: "responses", UseProviderOutputDefault: true }
+            ? null : JsonValue.Create(provider.MaxOutput))));
 
     internal static string Fingerprint(string text) => Convert.ToHexString(XxHash128.Hash(Encoding.UTF8.GetBytes(text)));
 

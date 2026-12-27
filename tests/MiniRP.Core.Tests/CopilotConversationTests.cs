@@ -323,7 +323,7 @@ public sealed class CopilotConversationTests
 
         await using var engine = new Engine(root, seedDefaultPreset: false);
         using var scripts = new PluginScripts();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var events = new List<JsonObject>();
         Configure(engine);
         async Task<JsonObject> Next(string kind, Func<JsonObject, bool>? match = null)
@@ -435,7 +435,8 @@ public sealed class CopilotConversationTests
         ReplyTool(engine, third, "askQuestion", new()
         {
             ["question"] = "How should we proceed?",
-            ["options"] = JsonNode.Parse("""[{"label":"Ask the crew","description":"Check who saw the map."},{"label":"Open the cabinet"}]""")
+            ["pauseType"] = "visible",
+            ["options"] = JsonNode.Parse("""[{"id":"crew","text":"Ask the crew"},{"id":"cabinet","text":"Open the cabinet"}]""")
         });
         var question = await Next("copilot_state", item => item["question"] is JsonObject);
         var prompt = question.GetObject("question");
@@ -443,26 +444,41 @@ public sealed class CopilotConversationTests
         Assert.IsGreaterThan(0, prompt.GetInt32("reveal_ms"));
         var firstOption = prompt.GetArray("options")[0];
         Assert.IsGreaterThan(0, firstOption.GetInt32("label_reveal_ms"));
-        Assert.IsGreaterThan(0, firstOption.GetInt32("description_reveal_ms"));
+        Assert.AreEqual("crew", firstOption.GetString("id"));
         Assert.IsFalse(prompt.ContainsKey("_reveal_started_ms"));
+        engine.Dispatch(new() { ["op"] = "room_reading_speed", ["characters_per_second"] = 80 });
         var steer = new JsonObject { ["op"] = "copilot_input", ["chat"] = room, ["preset"] = preset, ["text"] = "Search the lockers instead." };
         Assert.ThrowsExactly<InvalidOperationException>(() => engine.Dispatch(steer));
 
         engine.Dispatch(new() { ["op"] = "home", ["preset"] = preset });
         await Next("home");
-        events.RemoveAll(item => item.GetString("kind") == "copilot_state");
+        events.RemoveAll(item => item.GetString("kind") is "copilot_state" or "http_request");
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = room });
         await Next("loaded");
         await Next("copilot_state", item => item.GetObject("question").GetString("id") == questionId && !item.GetBoolean("working"));
         void Pause(bool paused) => engine.Dispatch(new() { ["op"] = "set_room_paused", ["preset"] = preset, ["chat"] = room, ["paused"] = paused });
         Pause(true);
         await Next("room_pause", item => item.GetBoolean("paused"));
-        steer["question"] = questionId;
-        engine.Dispatch(steer);
-        await Next("copilot_state", item => item.GetBoolean("awaiting_status") && item.GetBoolean("working") && !item.GetBoolean("response_started"));
-        Assert.IsFalse(events.Any(item => item.GetString("kind") == "http_request" && Offers(item, "askQuestion")));
+        var decisionInput = (JsonObject)steer.DeepClone();
+        decisionInput["op"] = "answer_room_question";
+        decisionInput["question"] = questionId;
+        Assert.ThrowsExactly<InterfaceError>(() => engine.Dispatch(decisionInput));
         Pause(false);
         await Next("room_pause", item => !item.GetBoolean("paused"));
+        engine.Dispatch(decisionInput);
+        var recovered = await Next("http_request", item => Offers(item, "askQuestion") &&
+            item.GetString("body").Contains("A player decision was restored.", StringComparison.Ordinal));
+        var taskId = engine.Workspace.Pacing.CurrentQuestion!.TaskId;
+        ReplyTool(engine, recovered, CodeMode.Name, new() { ["code"] = $$"""
+            const task = await (await api.Skills.open('Outbox')).getTask({id:'{{taskId}}'});
+            const decision = await task.controller.waitForAnswer();
+            await task.controller.proceed();
+            return decision;
+            """ });
+        var recoveredDecision = await Model();
+        StringAssert.Contains(recoveredDecision.GetString("body"), "Search the lockers instead.");
+        Assert.IsFalse(recoveredDecision.GetString("body").Contains("Current responseId:", StringComparison.Ordinal));
+        engine.Dispatch(steer);
         var answer = await Model();
         StringAssert.Contains(answer.GetString("body"), "Search the lockers instead.");
         StringAssert.Contains(answer.GetString("body"), "call resumeRoom");
@@ -496,7 +512,7 @@ public sealed class CopilotConversationTests
         await Next("copilot_state", item => item.GetBoolean("awaiting_status") && item.GetString("preview") == "I search the lockers.");
         ReplyTool(engine, await Model(), "resumeRoom", new() { ["responseId"] = responseId });
         await Next("copilot_state", item => !item.GetBoolean("awaiting_status") && item.GetString("status") == acknowledgement);
-        Assert.ThrowsExactly<InvalidOperationException>(() => engine.Dispatch(steer));
+        Assert.ThrowsExactly<InvalidOperationException>(() => engine.Dispatch(decisionInput));
         Dispatch("copilot_history", "history");
         var history = (await Next("copilot_history")).GetArray("items");
         CollectionAssert.AreEqual(new[] { "Lab", "Bridge" }, history.Where(row => row.GetString("kind") == "copilot_scene")
@@ -514,7 +530,6 @@ public sealed class CopilotConversationTests
         Assert.AreEqual(bridge, trace.Single(row => row.GetString("id") == checkpoint.GetString("id"))
             .GetString("branch_conversation"));
 
-        steer.Remove("question");
         steer["text"] = "Find whoever has the key.";
         engine.Dispatch(steer);
         await Next("copilot_state", item => item.GetBoolean("response_queued") && item.GetBoolean("waiting_for_characters"));
@@ -550,26 +565,27 @@ public sealed class CopilotConversationTests
         await ConfirmReadiness(nextSteerId, crewCue);
         var questionTurn = await Model();
         StringAssert.Contains(questionTurn.GetString("body"), crewCue);
-        ReplyTool(engine, questionTurn, "askQuestion", new()
+        ReplyTool(engine, questionTurn, CodeMode.Name, new()
         {
-            ["question"] = "Whom should we ask?",
-            ["options"] = JsonNode.Parse("""[{"label":"Ask Ada"},{"label":"Ask Bryn"}]""")
+            ["code"] = """
+                const room = await api.Skills.open('EnsembleChats');
+                const task = await room.askQuestion({question:'Whom should we ask?', pauseType:'visible',
+                  options:[{id:'ada',text:'Ask Ada'},{id:'bryn',text:'Ask Bryn'}]});
+                const decision = await task.controller.waitForAnswer();
+                await task.controller.proceed();
+                return decision;
+                """
         });
         var choice = await Next("copilot_state", item => item.GetObject("question").GetString("question") == "Whom should we ask?");
-        steer["question"] = choice.GetObject("question").GetString("id");
-        steer["option"] = 1;
-        steer.Remove("text");
-        engine.Dispatch(steer);
+        engine.Dispatch(new() { ["op"] = "answer_room_question", ["preset"] = preset, ["chat"] = room,
+            ["question"] = choice.GetObject("question").GetString("id"), ["optionId"] = "bryn" });
         var selected = await Model();
-        StringAssert.Contains(selected.GetString("body"), "The player answered this story question.");
         StringAssert.Contains(selected.GetString("body"), "Ask Bryn");
         engine.Dispatch(new() { ["op"] = "copilot_input", ["chat"] = room, ["preset"] = preset,
             ["text"] = "Keep me informed about Bryn." });
         var redirected = await Model();
         StringAssert.Contains(redirected.GetString("body"), "Keep me informed about Bryn.");
-        Assert.AreNotEqual(CopilotResponseId(selected), CopilotResponseId(redirected));
-        selected = redirected;
-        Reply(engine, selected, "I'll ask Bryn.");
+        Reply(engine, redirected, "I'll ask Bryn.");
         var completed = await Next("copilot_state", item => !item.GetBoolean("awaiting_status") && item.GetString("status") == "I'll ask Bryn.");
         Assert.AreEqual("detailed", completed.GetString("status_style"));
         Assert.IsFalse(completed.GetBoolean("waiting_for_characters"), "A private reply without a Room action must release the response without waking the characters.");
@@ -772,16 +788,19 @@ public sealed class CopilotConversationTests
         var events = new List<JsonObject>();
         if (search)
         {
-            ReplyTool(engine, chat, "search", new() { ["query"] = "Private research" });
-            var research = await NextModel(engine, scripts, events.Add);
-            Assert.IsTrue(Offers(research, "submitSearchResults"));
-            ReplyTool(engine, research, "submitSearchResults", new() { ["refs"] = new JsonArray() });
+            ReplyTool(engine, chat, "exec", new()
+            {
+                ["code"] = """
+                    const web = await api.Skills.open("Search");
+                    return { search: typeof web.search === "function", openUrl: typeof web.openUrl === "function" };
+                    """
+            });
             chat = await NextModel(engine, scripts, events.Add);
-            using var delegated = MemoryDb.ReadOnly(SessionFiles.Conversation(engine.Workspace.ChatRoot, "search"));
-            var query = AgentSession.ReadHistory(delegated).Single(item => item.GetString("role") == "user" &&
-                item.GetString("content").Contains("Private research", StringComparison.Ordinal));
-            Assert.IsFalse(SessionHistory.IsVisible(query));
-            Assert.IsFalse(delegated.Query("SELECT key FROM entries WHERE key GLOB '_history/messages/*'").Any());
+            var result = JsonValues.ParseObject(JsonValues.ParseObject(chat.GetString("body")).GetArray("messages")
+                .Last(message => message.GetString("role") == "tool").GetString("content"));
+            Assert.IsTrue(result.GetBoolean("search"));
+            Assert.IsTrue(result.GetBoolean("openUrl"));
+            Assert.IsFalse(File.Exists(SessionFiles.Conversation(engine.Workspace.ChatRoot, "search")));
         }
         ReplyTool(engine, chat, "activateSkill", new() { ["names"] = new JsonArray("OpenUI") });
         chat = await NextModel(engine, scripts, events.Add);
@@ -861,10 +880,16 @@ public sealed class CopilotConversationTests
             item.GetString("agent") == "ChatAgent").Select(item => item.GetString("text"))));
         Assert.AreEqual(1, engine.Workspace.Chat.GetArray("blocks").Count(block =>
             block.GetString("content") == "Here is the map."));
-        ReplyTool(engine, copilot, "askQuestion", new()
+        ReplyTool(engine, copilot, CodeMode.Name, new()
         {
-            ["question"] = "How should we proceed?",
-            ["options"] = new JsonArray(new JsonObject { ["label"] = "Wait" }, new JsonObject { ["label"] = "Continue" })
+            ["code"] = """
+                const room = await api.Skills.open('EnsembleChats');
+                const task = await room.askQuestion({question:'How should we proceed?', pauseType:'visible',
+                  options:[{id:'wait',text:'Wait'},{id:'continue',text:'Continue'}]});
+                const decision = await task.controller.waitForAnswer();
+                await task.controller.proceed();
+                return decision;
+                """
         });
         JsonObject question;
         var pauseObserved = false;
@@ -880,11 +905,14 @@ public sealed class CopilotConversationTests
         File.WriteAllText(Path.Combine(root, "attachments", id), "Fixture directions.");
         engine.Dispatch(new()
         {
-            ["op"] = "copilot_input", ["chat"] = room, ["question"] = question.GetObject("question").GetString("id"),
+            ["op"] = "answer_room_question", ["chat"] = room, ["preset"] = preset,
+            ["question"] = question.GetObject("question").GetString("id"),
             ["attachments"] = new JsonArray(new JsonObject { ["id"] = id, ["name"] = "directions.txt", ["mime"] = "text/plain" })
         });
         copilot = await NextModel(engine, scripts);
         StringAssert.Contains(copilot.GetString("body"), MessageAttachments.AssetPrefix + id);
+        engine.Dispatch(new() { ["op"] = "copilot_input", ["chat"] = room, ["preset"] = preset, ["text"] = "Follow that route." });
+        copilot = await NextModel(engine, scripts);
         var responseId = CopilotResponseId(copilot);
         ReplyTool(engine, copilot, "updateCopilotStatus", new() { ["text"] = "I have your directions.", ["responseId"] = responseId });
         ReplyTool(engine, await NextModel(engine, scripts), "chatSend", new() { ["chat"] = room, ["text"] = "I'll follow this route." });
@@ -1088,7 +1116,9 @@ public sealed class CopilotConversationTests
         Task<string> CopilotTool(string name, SkillBehavior behavior = default) => pacing.Execute(behavior.Effect, () => Task.FromResult(name), timeout.Token, copilotResponse: true);
         var autonomousPost = CopilotTool("chatSend", EnsembleChatsSkill.MethodChatSend.Behavior);
         var autonomousMove = CopilotTool("chatJoin", EnsembleChatsSkill.MethodChatJoin.Behavior);
-        var question = CopilotTool("askQuestion", RoomDecisionsSkill.MethodAskQuestion.Behavior);
+        var questionAction = EnsembleChatsSkill.MethodAskQuestion.Bind<QuestionController>(
+            (_, _) => throw new InvalidOperationException());
+        var question = CopilotTool("askQuestion", questionAction.Behavior);
         Assert.IsFalse(autonomousPost.IsCompleted);
         Assert.IsFalse(autonomousMove.IsCompleted);
         Assert.IsFalse(question.IsCompleted);

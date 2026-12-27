@@ -2,7 +2,6 @@ package com.minirp.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
@@ -20,7 +19,7 @@ import com.minirp.app.data.ProviderUrl
 
 @Composable
 internal fun ProvidersScreen(state: ChatState, modifier: Modifier, edit: (String?) -> Unit) {
-    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)) {
+    FadingLazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)) {
         itemsIndexed(state.providers, key = { _, provider -> provider.id }) { index, provider ->
             SettingsRow(
                 index = index, count = state.providers.size,
@@ -65,7 +64,7 @@ internal fun ProviderEditor(
             "ollama" to "Ollama",
         )
     val form: @Composable ColumnScope.(() -> Unit) -> Unit = { close ->
-        LazyColumn(
+        FadingLazyColumn(
             Modifier.weight(1f).testTag("provider-editor-fields"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

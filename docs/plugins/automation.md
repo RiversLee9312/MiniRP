@@ -14,7 +14,7 @@
 
 展开 `report` 的工具轨迹可以看见本次上报内容和实际保存值。它们由两个只读卡片显示，原始参数和结果仍可复制。卡片接收该次工具调用的数据，见[工具轨迹展示](skills-settings.md#工具轨迹展示)。
 
-把示例源码打包、签名，再在预设中启用。想由智能体做，可以请 PresetAgent 委派 PluginAgent 阅读本篇、建立项目、调试并按你的要求部署。手动打包入口见 [开发指南](packaging.md)。
+把示例源码打包、签名，再在预设中启用。也可以请 PresetAgent 阅读本篇，由它新建或打开该预设的草稿、调试并按你的要求发布。手动打包入口见 [开发指南](packaging.md)。
 
 示例通过 `manifest.library` 的 `i18n` 提供简体中文的设置、卡片标题和技能文本，运行时根据回调的 `api.environment.locale` 生成状态输入错误。见[清单和运行时本地化](runtime.md#本地化)。
 
@@ -47,14 +47,14 @@ return await db.get("state", "station")
 
 ## 在草稿中调试卡片
 
-PluginAgent 激活 `PluginDev` 后，可以在 Android 上独立完成下列循环。
+PresetAgent 在当前插件项目中激活 `PluginDev` 后，可以在 Android 上独立完成下列循环。
 
 1. 从 `(await api.Skills.inspect("OpenUI")).catalog` 打开只读 Library。`catalog` 仓库里 `root` 记录的 `text` 包含 Android 渲染器提供的组件签名，先检查 `available`。
 2. 把卡片写进草稿的 `manifest.library`，再用 `api.OpenUI.preview({id})` 预览声明的卡片。预览会签名并加载草稿，返回 OpenUI 诊断、渲染文本、尺寸、横向溢出和控件列表。可以指定 `width` 和 `dark` 检查不同布局和深浅色。
 3. 将 `handler` 设为本包处理器的 HookURL（例如 `parseURL("minirp://hooks/<owner>/<handler>", "hook")`，替换实际标识）并传入 `event`，可先执行草稿回调并写入测试数据。 普通会话使用相同的虚拟 Chat 和 Room ID，`ensemble: true` 使用不同的 ID。每次预览从独立的临时存储开始。
 4. 从预览结果取控件标签，用 `steps` 重放最多六个步骤。省略 `value` 时点击控件，支持直接赋值的原生输入也可传入 `value`。逐项核对交互结果、渲染内容和状态。提交表单或打开链接时，预览记录操作和参数，以便检查实际载荷。
 5. 支持图像输入的模型可以传 `screenshot: true`。宿主截取交互结束后的卡片，把 PNG 作为下一次模型请求的图片附件。长卡片截取首屏，结果包含 `cropped`。
-6. 用 `await api.Storage.getContainer("pluginDraft")` 定位项目，再用 `api.ContainerFS.getFile` 取得源码的 PathURL，按需用 `api.Ripgrep.search` 和 `api.Ripgrep.replace` 定位、修改并重跑同一组预览。委派要求部署时，把能独立运行的 Action 测试随 `pluginPublish` 一起提交。在目标预设的聊天中用对应 Skill 显示卡片，再观察一次真实交互。测试角色和入口见[验证已部署的插件](packaging.md#验证已部署的插件)。
+6. 用 `await api.Storage.getContainer("pluginDraft")` 定位当前插件项目，再用 `api.ContainerFS.getFile` 取得源码的 PathURL，按需用 `api.Ripgrep.search` 和 `api.Ripgrep.replace` 定位、修改并重跑同一组预览。需要发布时，把能独立运行的 Action 测试随 `pluginPublish` 一起提交。在目标预设的聊天中用对应 Skill 显示卡片，再观察一次真实交互。测试角色和入口见[验证已部署的插件](packaging.md#验证已部署的插件)。
 
 预览复用聊天中的 Android WebView 和 OpenUI 组件。它在离线环境中返回结构化结果，远程图片和地图底图依赖正式使用时的网络加载。桌面 WebUI 在浏览器中打开交互预览。
 
@@ -85,7 +85,7 @@ PluginAgent 激活 `PluginDev` 后，可以在 Android 上独立完成下列循�
 
 测试至少覆盖一次正常更新、重复输入、并发写入、无房间上下文、同一 Room 的两条 Chat 同名状态键、撤销插件作用域，以及已有聊天重新打开。验证实际状态和可见结果，避免把「已排队」当成「已执行」。涉及群像时，用同一 Room 下的两条 Chat 和至少一个只加入其中一条的角色检验边界。
 
-群像角色及其可选的 SearchAgent 并发准备。在 Room 开放期间，角色持续处理已加入场景中的消息，用户切换或退出场景视图时仍可触发相应工具。准备和开场需要的共享状态由清单声明，或由首次使用该状态的工具幂等初始化。`Hooks.onRoomLoaded` 在开场完成后异步投递，适合此时才应启动的操作。通过修订号处理共享状态的并发冲突，各角色的开始和结束事件可以按不同顺序抵达。
+群像角色并发准备。在 Room 开放期间，角色持续处理已加入场景中的消息，用户切换或退出场景视图时仍可触发相应工具。准备和开场需要的共享状态由清单声明，或由首次使用该状态的工具幂等初始化。`Hooks.onRoomLoaded` 在开场完成后异步投递，适合此时才应启动的操作。通过修订号处理共享状态的并发冲突，各角色的开始和结束事件可以按不同顺序抵达。
 
 <!-- doc-languages -->
 **简体中文** · [繁體中文](../i18n/zh-TW/plugins/automation.md) · [English](../i18n/en/plugins/automation.md) · [日本語](../i18n/ja/plugins/automation.md) · [한국어](../i18n/ko/plugins/automation.md) · [Español](../i18n/es/plugins/automation.md) · [Français](../i18n/fr/plugins/automation.md) · [Deutsch](../i18n/de/plugins/automation.md)

@@ -10,7 +10,7 @@
 
 ## Actions & Hooks
 
-Public results use camelCase. Pass `nextOffset` from `api.Text.read` as the next offset until it is `null`. `api.Pdf.renderPage` returns the original dimensions in `sourceWidth` and `sourceHeight`. `api.Actions.publishOutput` returns `assetUrl` for long output. In Code Mode, `api.Skills.inspect` returns `displayName`.
+Public results use camelCase. Pass `nextOffset` from `api.Text.read` as the next offset until it is `null`. `api.Pdf.renderPage` returns the original dimensions in `sourceWidth` and `sourceHeight`. `api.Actions.publishOutput` returns the complete text in `output` for every input without converting it to an Asset; only the `exec` projection to the model stores oversized results as an Asset. In Code Mode, `api.Skills.inspect` returns `displayName`.
 
 A documented Skill exports a TypeScript service, including services for plugins alone. Its Stub contains Promise methods and readonly Hook event sources. Local handlers stay private. The host checks access for each call and event delivery.
 
@@ -40,7 +40,7 @@ If the publisher or recipient loses access to a preset, the host cancels undeliv
 
 ### Long tool output
 
-Return page bodies or logs alongside titles, exit codes, or source URLs. Code Mode receives the full result and can filter or combine it. A final `exec` result that exceeds the model’s budget returns a preview. Sessions with Asset access also receive an Asset URL for the full result, searchable with `api.Ripgrep.search`. Reduce JSON results larger than 8 MiB before returning them.
+Return page bodies or logs alongside titles, exit codes, or source URLs. Code Mode receives the full result and can filter or combine it. `api.Actions.publishOutput` likewise returns the complete text in `{output}` without converting it to an Asset by size. A final `exec` reply that exceeds the model’s budget returns a preview; sessions with Asset access also receive an Asset URL for the full result, searchable with `api.Ripgrep.search`. This model-facing result preview is separate from the durable `exec output`: ordered JSONL blocks (`log.verbose`, `log.err`, `err`, `result`) remain in the session database for 7 days. Long blocks or segments project to a short preview plus a read-only Asset URL from the same projection; read the complete content segment by segment with the existing read-only `api.Ripgrep.search` or authorized `api.Assets.openRead` methods. Reads check the owning session, committed range, permissions and expiry. See the [Code Mode guide](codemode.md).
 
 ```js
 return {
@@ -49,7 +49,7 @@ return {
 };
 ```
 
-A streaming Action returns progress as `AsyncIterable<T>`. Use `for await` to collect in this execution. Host jobs that continue beyond it return an individual receipt and can be observed through a registered Flow.
+A streaming Action returns progress as `AsyncIterable<T>`. Use `for await` to collect in this execution. A standard Action may also return a `StateFlow<T>` or `SharedFlow<T>` directly; the Flow is bound to the current execution and ending an iterator releases only its reader. An ordinary AsyncIterable is not a restorable Flow.
 
 <a id="topic-4"></a>
 
@@ -108,7 +108,7 @@ interface Notes {
 
 The host delivers `asset.changed` after a new version of a writable Asset has been committed. The owner of a dynamic Asset can call `await api.Assets.notifyChanged(api.Assets.url("summary"))` after updating the data. Only declared dynamic Assets support manual notification. The host generates events for this source.
 
-The Action receives `url`, `source`, `sender`, `assets.asset` and `reason`. A write has reason `write` and includes the new content’s `size`. Dynamic notifications use reason `invalidate`. The event carries a resource URL. Opening it reads the current content for the corresponding preset. Delivery uses the preset and language at the time of the change and reaches only subscribers authorized to read the Asset in that preset. A full event queue skips that subscriber. `notifyChanged` returns the number successfully queued.
+The Action receives `url`, `source`, `sender`, `assets.asset` and `reason`. A write has reason `write` and includes the new content’s `size`. Dynamic notifications use reason `invalidate`. The event carries a resource URL. Opening it reads the current content for the corresponding preset. Delivery uses the preset and language at the time of the change and reaches only subscribers authorized to read the Asset in that preset. Before delivery, the host reserves queue space for every static subscriber to be notified; if any queue is full, the notification fails to publish instead of skipping only that subscriber. On success, `notifyChanged` returns the number of subscribers queued.
 
 <a id="topic-6"></a>
 
@@ -130,7 +130,7 @@ globalThis.handlers = {
 };
 ```
 
-After publishing, the project’s PluginAgent activates `Assets`, opens `minirp://assets/com.example.notes/summary` using `api.Ripgrep.search` and checks for `Ready`. This executes the installed resource handler in the current preset. The project self-test entry point exposes only that project’s installed public resources.
+After publishing, PresetAgent in the current plugin project opens `minirp://assets/com.example.notes/summary` using `api.Ripgrep.search` and checks for `Ready`. This executes the installed resource handler in the current preset. Assets is active by default for authorized Agents. The project self-test entry point exposes only that project’s installed public resources.
 
 | API | Arguments and result |
 | --- | --- |
@@ -143,7 +143,7 @@ An agent can pass an authorized Asset URL to a Skill tool. In this call, `api.As
 
 Agents can link to authorized Assets in Markdown replies. Following a link opens the system save dialog. OpenUI’s `Link` supports the same downloads. `Image` loads raster images such as PNG, JPEG, GIF, WebP and AVIF. Read access is limited to the corresponding reply or card. Files created by the session and shared file versions are exported with the Room or save.
 
-`search` and `SearchFull` provide private Asset URLs for retrieved pages and search entries. Page bodies use Markdown and entries use JSON. Both can be viewed and edited through `Assets`. Tool results authorize the current session. Branches resolve the matching version from their snapshot. Staged candidates are available only during the research turn. Cached resources are exported with the Room or preset save. The host stores bodies by content hash and verifies them on import.
+`Search` provides managed search cache Asset URLs for retrieved pages and search entries, both read-only. Page bodies use Markdown and entries use JSON. The cache lives in the current Room or preset `searchCache` read-only Library; the host writes complete records in standard Library transactions, and branches and archives retain the matching database snapshot. Historical `research` addresses and old research Assets remain readable. Cached resources are exported with the Room or preset save. The host stores bodies by content hash and verifies them on import.
 
 <a id="topic-7"></a>
 
@@ -153,7 +153,7 @@ Declare an image, GIF or short video Asset in a signed plugin belonging to the p
 
 The preset stores these settings in `appearance`. `background_url` is the declared Asset URL. `background_blur` defaults to enabled. `theme_color` can override the theme color sampled from the background using `#RRGGBB`. Animated images and videos use a preview frame to keep the theme color stable during playback. Passing an empty string for `background_url` or `theme_color` clears the corresponding setting. Android 12 and later support background blur. The chat adjusts background brightness for light or dark mode. The background resource is exported with the owning plugin.
 
-**HEIF → JPEG** Use a new background-only draft. Activate FFmpeg, plugin-dev, library and assets. Substitute the actual attachment AssetURL. Debug before publishing with permission and verify the installed URL in the preset catalog.
+**HEIF → JPEG** This example is for plugins containing only a background. Ask PresetAgent to create a new project or open the intended background project. In that project, PresetAgent activates FFmpeg, PluginDev, Library and Assets and substitutes the actual attachment AssetURL. Debug before publishing with permission and verify the installed URL in the preset catalog.
 
 ```js
 async function installBackgroundFile(src) {
@@ -234,7 +234,7 @@ Signed plugins can declare public Libraries and entries. `access.read` and `acce
 
 The public knowledge catalog from `getLibrary("catalog")` uses AssetURL objects as keys in its `entries` store. Each record contains `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description` and `writable`. Pass an entry's `assetUrl` object directly to read, search or edit authorized content. The `library` field identifies the owning Library's index Asset.
 
-The research cache retains the search session’s Room or preset scope. Open `api.Storage.getLibrary("research")`; store search results in `queries` and pages in `pages`.
+The `searchCache` retains the Room or preset scope used by search and is read-only to Agents and plugins. Open it with `await api.Library.read(await api.Storage.getLibrary("searchCache"))`; `queries` holds complete result records keyed by search text, and `pages` holds complete page records keyed by WebURL. Each record’s `assetUrl` identifies its research Asset. The old `getLibrary("research")` address remains as a read-only alias. The host writes new search results in standard Library transactions; Agents and plugins cannot write the cache directly.
 
 Send follow-up instructions with `api.Communications.sendMessage` using the subagent ID as `to`. Publish chat messages with the currently authorized `chatSend`. The optional `attachments` parameter for `chatSend` and `sendMessage` is an authorized `AssetURL[]`, for example `[assetUrl]`, where each entry is a `{type:"asset",href:...}` object and grants recipients read access. The message body `text` stays textual. Use `assetUrl.href` for a Markdown link in that body.
 

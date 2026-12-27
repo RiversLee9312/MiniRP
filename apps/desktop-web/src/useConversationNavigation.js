@@ -7,6 +7,7 @@ export function useConversationNavigation({ workspace, sending, connected, local
   const { preset, chat, conversation, config, generating, busy } = workspace;
   const [selectedRole, setRole] = useState("chat");
   const [creatingPreset, setCreatingPreset] = useState(false);
+  const [presetOpening, setPresetOpening] = useState(null);
   const [opening, setOpening] = useState(null);
   const pending = useRef(null);
   const [presenceUpdating, setPresenceUpdating] = useState(false);
@@ -15,9 +16,9 @@ export function useConversationNavigation({ workspace, sending, connected, local
   const role = setupPending ? "preset" : selectedRole;
   const presetRunning = Boolean(generating.preset);
   const presetWorking = presetRunning || role === "preset" && sending;
-  const navigationBusy = !connected || !workspace.ready || busy || presetWorking || creatingPreset;
-  const presetExitLocked = !connected || creatingPreset;
-  const presetSwitchBusy = !connected || !workspace.ready || creatingPreset || sending || (busy && !presetRunning);
+  const navigationBusy = !connected || !workspace.ready || busy || presetWorking || creatingPreset || Boolean(presetOpening);
+  const presetExitLocked = !connected || creatingPreset || Boolean(presetOpening);
+  const presetSwitchBusy = !connected || !workspace.ready || creatingPreset || sending || Boolean(presetOpening) || (busy && !presetRunning);
   const context = (extra) => ({ preset, chat, conversation: role === "chat" ? conversation : "", ...extra });
 
   const homePresetAnchor = useRef(null);
@@ -44,6 +45,16 @@ export function useConversationNavigation({ workspace, sending, connected, local
     if (opened) setSidebar(false);
     seenOpened.current = workspace.opened;
   }, [workspace.opened, presetWorking]);
+  useLayoutEffect(() => {
+    if (!presetOpening) return;
+    if (workspace.presetRequest === presetOpening.request) {
+      setPresetOpening(null);
+    } else if (!connected || workspace.navigationFailure === presetOpening.request ||
+        preset !== presetOpening.preset || chat !== presetOpening.chat) {
+      homePresetAnchor.current = null;
+      setPresetOpening(null);
+    }
+  }, [presetOpening, connected, preset, chat, workspace.presetRequest, workspace.navigationFailure]);
   const cancelOpening = useCallback(() => {
     pending.current?.controller.abort();
     pending.current = null;
@@ -126,10 +137,24 @@ export function useConversationNavigation({ workspace, sending, connected, local
       finally { setCreatingPreset(false); }
     });
   }
-  const openPreset = () => run(() => send("open_preset", context({ locale })));
+  function requestPresetEditor(request, anchor) {
+    if (presetOpening) return;
+    homePresetAnchor.current = anchor;
+    const attempt = { preset, chat, request };
+    setPresetOpening(attempt);
+    return run(async () => {
+      try {
+        return await send("open_preset", context({ locale, request }));
+      } catch (error) {
+        homePresetAnchor.current = null;
+        setPresetOpening(current => current === attempt ? null : current);
+        throw error;
+      }
+    });
+  }
+  const openPreset = () => requestPresetEditor(crypto.randomUUID(), null);
   function openHomePreset(event, request) {
-    homePresetAnchor.current = event.currentTarget.getBoundingClientRect();
-    return run(() => send("open_preset", context({ locale, request })));
+    return requestPresetEditor(typeof request === "string" ? request : crypto.randomUUID(), event.currentTarget.getBoundingClientRect());
   }
   async function closeAgentPage() {
     // A draft has no playable home. Return to the preset list without
@@ -148,6 +173,6 @@ export function useConversationNavigation({ workspace, sending, connected, local
     }
     setRole("chat");
   }
-  return { role, setRole, presetSwitchBusy, setupPending, presetWorking, navigationBusy, presetExitLocked, roomPreset, context, opening, navigate,
+  return { role, setRole, presetSwitchBusy, setupPending, presetWorking, navigationBusy, presetExitLocked, roomPreset, context, opening, presetOpening, navigate,
     openScene, select, presenceUpdating, setPresence, startConversation, createPreset, openPreset, openHomePreset, closeAgentPage };
 }

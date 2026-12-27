@@ -8,12 +8,14 @@
 
 <a id="topic-2"></a>
 
-## A PluginAgent’s first draft
+## Develop in a preset plugin project
 
-Suppose PresetAgent asks you to let a character report duty status. Start with an observable check: a call with “ Handover complete ” should return “Handover complete”. Look up the contract, edit the source and test that call. If unsure about a field, read the relevant passage and try one input.
+In the preset conversation, tell PresetAgent which plugin to create, repair, update, or uninstall. It uses `PluginDev.projectList()` to find the preset’s projects, `projectOpen({id})` to open an existing or migrated draft, and `projectCreate({name})` to start a separate draft. Only PresetAgent can use `PluginDev`.
 
-1. **Inspect the contract.** Activate `Library`, then use `api.Storage.getLibrary("manual")` in the next `exec`. Read the required records from the `topics` store, such as `schema`, `state`, or `development`.
-2. **Open the assigned source.** `PluginDev` + `Assets` + `Library`
+Suppose you want a character in the preset to report duty status. Start with an observable check: a call with “ Handover complete ” should return “Handover complete”. Look up the contract, edit the source and test that call. If unsure about a field, read the relevant passage and try one input.
+
+1. **Inspect the contract.** In PresetAgent’s `exec`, run `return (await api.Skills.list()).map(({url,name,active}) => ({url,name,active}))`. Check `PluginDev`, `Assets` and `Library`, and activate missing items with `activateSkill`, for example `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/PluginDev"}]}`. Close all draft files before using `projectOpen` to switch projects.
+2. **Open the current plugin project’s source.** `PluginDev` + `Assets` + `Library`
 
    ```js
    const container = await api.Storage.getContainer("pluginDraft")
@@ -73,7 +75,7 @@ Suppose PresetAgent asks you to let a character report duty status. Start with a
    }
    ```
 
-6. **Verify the installed flow.** Close project handles with `api.ContainerFS.close(url)`. Run `await (await api.Skills.open("PluginDev")).pluginDebug({})` to check compilation, manifest, documentation and entry point loading. After publishing, open `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` from an authorized plugin. Call `report` on the returned Stub with valid and blank input. Check from a plugin signed with a different certificate that the Skill cannot be discovered or called. See [packaging and deployment](packaging.md).
+6. **Verify the installed flow.** Close project handles with `api.ContainerFS.close(url)`. Run `await (await api.Skills.open("PluginDev")).pluginDebug({})` to check compilation, manifest, documentation and entry point loading. After the user explicitly authorizes publication, call `pluginPublish`; it returns the deployment descriptor and `verification`. `verification.ok:false` means installation succeeded but the post-install check failed; retest the current installed version with `pluginVerify`. Then open `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` from an authorized plugin. Call `report` on the returned Stub with valid and blank input. Check from a plugin signed with a different certificate that the Skill cannot be discovered or called. See [packaging and deployment](packaging.md).
 
 <a id="topic-3"></a>
 
@@ -104,31 +106,43 @@ In an `index.mts` entry, import `format.ts` as `import {format} from "./format.j
 
 <a id="topic-7"></a>
 
-## Delegate plugin development in a preset
+## Use subagents for independent tasks
 
-In a preset conversation, PresetAgent uses `subagentSpawn` from `Subagents`. The required `template` is an Asset URL for a SQLite Library template. Built-in agents use the same template records. The role determines available access. Changing the name or instructions cannot widen it. Copilot uses the `copilot` role. In `agentTemplates`, declare public Assets from the package with MIME type `application/vnd.sqlite3`. Each template provides `role`, `name` and `instructions` in the `template` store’s `root` record. The built-in PluginAgent template is `minirp://assets/minirp.base/agent-plugin`.
+Plugin development happens directly in PresetAgent’s active plugin project and does not use subagents. For independent work that can run in parallel, PresetAgent can use `subagentSpawn` from `Subagents`. The required `template` is an authorized Asset URL for a SQLite Library template; the built-in temporary agent template is `minirp://assets/minirp.base/agent-temporary`. Templates supply instructions only; subagents always run with `temporary` permissions and cannot obtain the preset role, plugin projects or `PluginDev`. Copilot uses the separate `copilot` role. In `agentTemplates`, plugins declare public Assets from the package with MIME type `application/vnd.sqlite3`. Each template provides `role`, `name` and `instructions` in the `template` store’s `root` record. The old `agent-plugin` template and legacy plugin workers remain read-only history and cannot spawn subagents.
 
-Every operation that takes time must expose a Promise for its final result. By default, resolve on completion and reject on failure or cancellation. If a background operation returns a start receipt, also provide a wait method keyed by task ID. Document cancellation, repeated waits and already completed tasks. Progress Hooks are for updates only. Never require an agent to poll for completion.
+Every operation that takes time must expose a Promise for its final result. By default, resolve on completion and reject on failure or cancellation. Background and long-running work uses the unified Skill Action Task contract: return `Task<Controller>` or `ValueTask<Controller, State>`, with `task.controller.cancel()`, `task.watch()` returning a `SharedFlow`, and `task.readHistory({cursor?,limit?})`. `api.Outbox.listTasks()` returns the complete `Task[]` and `api.Outbox.getTask({id})` returns the same reference; States are `ShellOutput`, `ExecOutput` or `SubagentOutput`. Inbox only delivers notifications, not task tracking. `kind` is an open registered task type. The public Outbox operations are only `api.Outbox.listTasks()` and `api.Outbox.getTask({id})`; `getTask({id})` returns the complete callable Task (same reference) without embedding state or history arrays. Only stateful tasks provide `task.watch()` and `task.readHistory({cursor?,limit?})`, and history `items` and the `SharedFlow` expose the same State type. Document cancellation, repeated waits and already completed tasks. Progress Hooks are for updates only. Never require an agent to poll for completion.
 
-Await promises within the same `exec`. Use `Promise.all` for independent work. After activating `Subagents`, pass the `run` from `subagentSpawn` to `watchRun({run})`. The Flow replays a saved terminal report, including after reopening the same session, and ends after emitting it. Ending collection releases the reader. Use `cancelRun({run})` to cancel the work. Ordinary messages may arrive separately.
+Await promises within the same `exec`. Use `Promise.all` for independent work. Skill Actions use the unified Task contract: `Task<Controller>` or `ValueTask<Controller, State>`. After activating `Subagents`, `subagentSpawn` returns `ValueTask<SubagentController,SubagentOutput>`. Use `task.watch()` for a `SharedFlow`, `task.readHistory({cursor?,limit?})` for history, and `task.controller.cancel()` to request cancellation. `api.Outbox.listTasks()` returns the complete `Task[]` including extension-registered tasks, and `api.Outbox.getTask({id})` returns the same reference. Inbox delivers notifications, not parallel task tracking. Only stateful tasks provide `task.watch()` and `task.readHistory({cursor?,limit?})`; history `items` and the `SharedFlow` expose the same State type. Ordinary messages may still arrive separately.
 
 ```js
 const workers = await api.Skills.open("Subagents")
-const { run } = await workers.subagentSpawn({
-  template: {type:"asset", href:"minirp://assets/minirp.base/agent-plugin"},
-  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+const task = await workers.subagentSpawn({
+  template: {type:"asset", href:"minirp://assets/minirp.base/agent-temporary"},
+  name: "Calendar", message: "Read the notes and report three open questions. Do not modify any files."
 })
-for await (const update of workers.watchRun({run})) {
+const page = await task.readHistory()
+const initial = page.items[0]
+if (!initial) throw new Error("Subagent initial state is unavailable")
+await api.Communications.sendMessage({to: initial.id, text: "Please include your sources."})
+for await (const update of await task.watch()) {
   if (update.status !== "running") return update
 }
 ```
 
-PresetAgent calls `api.Storage.getContainer("preset")` to obtain the preset container. Read `catalog/root` in `catalog.library` for available templates. Write the selected URL in `agentTemplates[role]` in the `preset/root` record of `preset.library`. When editing `template/root` in `templates/<role>.library`, the host saves a copy in the current preset. Both agents use `api.Storage.getLibrary("manual")` from `Library`. The parent can receive the terminal report in its Inbox via `api.Communications.subscribeFlow({flow: workers.watchRun({run})})`.
+`task.id` is the run ID. The initial `SubagentOutput.id` is the worker ID used for messages; `SubagentOutput.run` is the run ID. You can also obtain the worker ID from `subagentList`.
+
+PresetAgent calls `api.Storage.getContainer("preset")` to obtain the preset container. Read `catalog/root` in the read-only `catalog.library` for available templates. Write the selected URL in `agentTemplates[role]` in the `preset/root` record of `preset.library`. The `preset` store in `preset.library` and the `template` store in `templates/<role>.library` are host-managed real working versions committed with standard `api.Library.transform`; when editing a template, the host saves a preset-owned copy in the current preset, validated commits take effect in the next turn, and unpublished diagnostics remain in `db.diagnostic` for continued repair. PresetAgent reads the bundled documentation through `api.Storage.getLibrary("manual")` with `Library`. `api.Outbox.getTask({id})` returns the same task reference and `api.Outbox.listTasks()` returns the complete list. Read progress and reports with `task.watch()` or `task.readHistory({cursor?,limit?})`; Inbox only delivers notifications, not parallel task tracking.
 
 Send follow-up instructions with `api.Communications.sendMessage` using the subagent ID as `to`. Publish chat messages with the currently authorized `chatSend`. The optional `attachments` parameter for `chatSend` and `sendMessage` is an authorized `AssetURL[]`, for example `[assetUrl]`, where each entry is a `{type:"asset",href:...}` object and grants recipients read access. The message body `text` stays textual. Use `assetUrl.href` for a Markdown link in that body.
 
-To add a file, use `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])`, then call `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → (await api.Assets.openRead(source)).body.pipeTo(await api.Assets.openWrite(url))` for a PathURL. Open it with `api.ContainerFS.open(file,["read","write"])` to get an AssetURL and close it after use with `api.ContainerFS.close(url)`. `api.ContainerFS.remove(file)` removes the draft file and keeps the source Asset.
+Create new files directly in the open draft. Get the project container with `const container = await api.Storage.getContainer("pluginDraft")` and the PathURL with `const file = await api.ContainerFS.getFile(container, path, {create:true})`. Use `const url = await api.ContainerFS.open(file, ["read","write"])` to get an AssetURL. After writing, close it in `finally` with `await api.ContainerFS.close(url)`. To delete the file, pass its PathURL to `await api.ContainerFS.remove(file)`.
 
-PresetAgent and PluginAgent in the same preset can pass Asset URLs and share `/workspace`. PresetAgent can read received draft Assets and suggest changes based on actual use. The original PluginAgent edits and retests the source in that project. PluginAgent can save downloads with `Curl` or use the `SearchFull` Skill’s `realSearch` and `openUrl` with the configured search and fetching services and local browser fallback.
+PresetAgent uses the preset’s shared workspace (`/workspace`) and authorized Assets, and can read or create draft files in the active plugin project. It can save downloads as Assets with the host `Curl` Skill, or use the `Search` Skill’s `search` and `openUrl` with the configured search and fetching services and local browser fallback.
 
-The first install is scoped to the current preset. Updates keep the configured scope. `pluginUninstall` removes the installed copy and keeps the draft editable.
+The first install is scoped to the current preset. Updates keep the configured scope. When the user requests removal, `pluginUninstall` removes the installed plugin and keeps the project draft editable.
+
+## Take over legacy projects
+
+Legacy `PluginAgent` workers and their records remain read-only history, and the `agent-plugin` template is retired. The host registers recognizable drafts as copies, preserving their source, package name, signing material, and deployment record. PresetAgent finds the intended draft with `projectList()` and opens it with `projectOpen({id})` before making changes.
+
+The upgrade path must work while the target plugin is completely disabled. Inspect the original project’s source, package name, signature and preset scope first; keep the old package disabled and never run its old entry point to migrate itself. Preserve the original package identity and signer; report missing signing material instead of re-signing or widening grants. Debug with isolated data first, then verify referenced assets and entry points; after an interruption, check which operations already took effect before continuing. See [upgrading old plugins](packaging.md#upgrading-old-plugins).

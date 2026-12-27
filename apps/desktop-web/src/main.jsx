@@ -26,6 +26,7 @@ import { useWorkspaceLibrary } from "./useWorkspaceLibrary.js";
 import { WorkspaceSceneStrip } from "./WorkspaceSceneStrip.jsx";
 import { useConversationNavigation } from "./useConversationNavigation.js";
 import { WorkspaceConversation } from "./WorkspaceConversation.jsx";
+import { LoadingStatus } from "./LoadingStatus.jsx";
 import { buildWorkspaceMenus } from "./workspaceMenus.jsx";
 import { roomDisplayTitle } from "./workspaceRoom.js";
 import "./styles.css";
@@ -68,7 +69,7 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
   const moreButton = useRef(null);
   const workspacePane = useRef(null);
   const { preset, chat, conversation, config, busy, generating, privateParticipant } = workspace;
-  const { role, setRole, presetSwitchBusy, setupPending, presetWorking, navigationBusy, presetExitLocked, roomPreset, context, opening, navigate,
+  const { role, setRole, presetSwitchBusy, setupPending, presetWorking, navigationBusy, presetExitLocked, roomPreset, context, opening, presetOpening, navigate,
     openScene, select, presenceUpdating, setPresence, startConversation, createPreset, openPreset, openHomePreset, closeAgentPage } =
     useConversationNavigation({ workspace, sending, connected, locale, t, run, workspacePane, setSidebar, compact });
   const { background, wallpaper, theme } = useWorkspaceAppearance(workspacePane, {
@@ -294,11 +295,12 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
       inert={!sidebar || !compact} onClick={closeLibrary} />
     <Sidebar notify={setNotice} workspace={workspace} visible={sidebar} compact={compact} close={closeLibrary} select={select} createPreset={createPreset}
       busy={navigationBusy} switchBusy={presetSwitchBusy} setupPending={setupPending} presetsOnly={role === "preset" && setupPending}
+      blocked={Boolean(presetOpening)}
       startConversation={startConversation}
       roomActions={roomActions} run={run} t={t} />
     <main ref={workspacePane} className="main" data-copilot-camera={camera} data-background={role === "chat" && Boolean(background)}
       data-home={home} data-background-blur={Boolean(background && config.appearance.background_blur !== false)}
-      inert={sidebar && compact}>
+      inert={Boolean(presetOpening) || sidebar && compact}>
       <WorkspaceToolbar
         {...{ t, role, home, background, menuButton, sidebar, presetWorking, presetExitLocked, closeAgentPage, conversation,
           camera, busy: busy || Boolean(opening), closeCopilot, openScene, privateChat, title, canRename, editChat, toolbarActions, preset, conversationActions, moreButton }}
@@ -318,6 +320,9 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
           transcriptKey, mainBlocks, mainHistory, pane, addHistory, onError, canQuote, quoteReply, retryRun, privateChat,
           openAction, scope, locale, theme, preferences, busy, branch, retryAnchor, canExportTranscript, runExport }} />
     </main>
+    {presetOpening && <div className="preset-session-opening">
+      <LoadingStatus title={t("agent_session_loading")} />
+    </div>}
 
     <Surface>{notice && <Notice key={notice} message={notice === "provider_authorization_failed" ? t(notice) : notice} close={() => setNotice("")} t={t} />}</Surface>
     <Surface>{workspace.roomLoading && <RoomLoading key={workspace.roomLoading.room}

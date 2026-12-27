@@ -113,7 +113,7 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 ```
 
 - `stateFlow(field)` には `current()` があります。最初の反復で既存の状態を取得し、その後は等しい値をまとめます。読み取りが追いつかない場合は最新の状態だけが届きます。
-- `sharedFlow(field)` は最初に次の項目を要求した時点から新しい値を受け取ります。重複を保持し、現在値は再送しません。反復子ごとに最大 64 個の値を保持し、満杯になると最も古い値を捨てます。
+- `sharedFlow(field)` は最初に次の項目を要求した時点から新しい値を受け取ります。重複を保持し、現在値は再送しません。反復子ごとに最大 64 個の値を保持し、元の順序と先頭部分を保ちます。バッファーが満杯になった後に新しい値が届いた場合、バッファー済みの先頭部分を読み終えたところで `FlowGapError`（`code: "flow_gap"`、`needsResync: true`、`skipped` はスキップされた件数）を送出してその反復子を閉じ、欠落を業務値として yield しません。`stateFlow` は引き続き最新状態に集約します。
 - `break` または反復子の `return()` で読み取りを終了します。プラグインの呼び出しや 1 回の `exec` が終わると、ホストが残りの読み取りを解放します。ホットストリームは自動では終了しません。
 
 `current()` は最新の状態を返します。最初の発行前は `undefined` です。`next()` は新しい値を待ちます。`api.Hooks.stateFlow(field)` は現在の状態と集約後の更新、`api.Hooks.sharedFlow(field)` は重複を含む新規イベントを返します。ターンをまたぐ通知では、ホストが対応する Flow を `api.Communications.subscribeFlow({flow})` に渡し、解除用の `id` を控えます。解除は `unsubscribeFlow({id})` です。同じセッションを開き直すと購読が復元され、権限と一時停止の条件を満たすと通知によって Agent が起動します。
@@ -124,6 +124,8 @@ const flow = api.Hooks.sharedFlow(reports.ready)
 const {id} = await api.Communications.subscribeFlow({flow})
 return id
 ```
+
+Room または Preset Library の `Library.watch` Shared 購読で、観測履歴が保持ウィンドウを超えた場合、epoch がリセットされた場合、または履歴が不連続になった場合、Inbox には位置情報だけを含むギャップ通知が届きます。`kind: "gap"`、`needsResync: true`、`reason` は `"retention"`、`"epoch"` または `"discontinuity"` です。業務ペイロードは含まれず、`flows` Library にもそのギャップの偽値はありません。ホストは通知を発行した後、その購読のカーソルを現在のリビジョンへ進めます。呼び出し側は現在の Library を読み直してから、後続のイベントを消費します。Hook journal のグローバル `seq` が異なるソース間で飛ぶのは正常で、数字の非連続だけではギャップを誤報しません。
 
 ## 引数と戻り値のバリアントを区別する
 
@@ -141,7 +143,7 @@ interface Inspector {
 
 ## 静的な購読
 
-受信側の `actions.subscriptions` で、フィールドの URL をそのパッケージが宣言する Action に対応付けます。サービス名とフィールドの URL はドキュメント Library の `methods` ストアから取得します。この例のキーは `event:ready` です。例の `receive(input: {line: string}): Promise<void>` は受信側の `archive` サービスに属します。このサービスにも Skill、アクセス規則、ドキュメントが必要です。プリミティブ値や配列は `{value: T}` として Action に渡します。
+受信側の `actions.subscriptions` で、フィールドの URL をそのパッケージが宣言する Action に対応付けます。フィールドの URL と契約はドキュメント Library の `hooks/<fieldName>` から取得します。この例のキーは `hooks/ready` です。例の `receive(input: {line: string}): Promise<void>` は受信側の `archive` サービスに属します。このサービスにも Skill、アクセス規則、ドキュメントが必要です。プリミティブ値や配列は `{value: T}` として Action に渡します。
 
 ```json
 [{
@@ -150,17 +152,17 @@ interface Inspector {
 }]
 ```
 
-ランタイムは配信キュー、タイムアウト、例外をプラグインごとに管理します。キューが満杯ならその静的配信をスキップします。購読が発行側の RPC 権限や Asset の権限を追加することはありません。
+ランタイムは配信キュー、タイムアウト、例外をプラグインごとに管理します。静的な Hook 通知を発行する前に、すべての配信予定リスナーのキュー領域を予約します。いずれかのキューが満杯なら、発行は副作用を生じる前に失敗するため呼び出し側は再試行でき、通知が受理されたのに静的な購読をスキップする状況は起こりません。購読が発行側の RPC 権限や Asset の権限を追加することはありません。
 
 ホストのライフサイクルイベントも、`actions.subscriptions` によって受信パッケージ内の `Promise<void>` を返す Action に対応付けます。例えば `minirp://hooks/minirp.app/chat-loaded` を `observe(input: {name: string})` に割り当てます。ホストはプリセットのスコープと権限から参照可能なフィールドを選び、ハンドラーが引数で指定したものを配信します。従来のマニフェストの `hooks` バインディングはローカルコールバック用に残ります。両方を同じイベントに宣言すると、型付き購読が優先されます。
 
 ## 必要なドキュメントを読む
 
-ドキュメント Library の `documentation` ストアの `root` レコードには空でない説明が必要です。例えば `{"body":"更新後は ready イベントで購読者に通知します。"}` です。使用方法、制約、例もこの Library に記載します。公開時にホストが TypeScript インターフェース、JSDoc、Hook の参照先を署名付きコピーの `methods` ストアへ書き込み、作成者の他のストアは保持します。`methods` はコンパイラー用です。RPC はメソッド名で、Hook は `event:ready` のようなキーで調べます。
+ドキュメント Library は四つのストアを使います。`documentation/root` に空でないガイド、`actions/<actionName>` に Action の契約、`hooks/<fieldName>` に `event:` 接頭辞なしの Hook の契約、`properties/<propertyName>` にローカルの読み取り専用プロパティを置きます。作成者は `description`、任意の `usage`、文字列配列の `examples` を記述し、公開時にパッケージャーがコンパイル済み TypeScript サービスから契約フィールドを補完します。欠落、余分、改名、不一致のレコードは拒否されます。バージョン 3 は旧 `methods` ストアを読みません。
 
 ```ts
 await using doc = await api.Library.read(skill.documentation)
-return await doc.get("methods", "report")
+return await doc.get("actions", "report")
 ```
 
 Library のスコープは `await using` で管理します。読み取りに `api.Library.read(url)`、編集に `api.Library.transform(url)` を使います。スコープを抜けると `await using` が自動的に `finish()` を呼び、成功した編集を確定します。Library 操作が失敗した場合はトランザクションを取り消します。URL は `api.Storage.getLibrary(kind, scope)` またはドキュメントの参照から取得し、ホストが使用時に権限を再確認します。

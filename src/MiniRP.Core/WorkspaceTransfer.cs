@@ -16,6 +16,10 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
     {
         RecurseSubdirectories = true, MaxRecursionDepth = 8, AttributesToSkip = FileAttributes.ReparsePoint
     };
+    private static readonly EnumerationOptions ProjectSourceTree = new()
+    {
+        RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint
+    };
 
     public async Task Export(string kind, string preset, string room, string plugin, string destination, CancellationToken ct)
     {
@@ -141,9 +145,7 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         {
             ct.ThrowIfCancellationRequested();
             total = ArchiveSize(total, entry.Length);
-            if (entry.FullName.StartsWith("plugins/", StringComparison.Ordinal) &&
-                entry.FullName.EndsWith(".plugin", StringComparison.Ordinal) &&
-                ++packages > PluginRuntime.MaxInstalledPlugins)
+            if (BundledPluginFile(entry.FullName) && ++packages > PluginRuntime.MaxInstalledPlugins)
                 throw new InvalidDataException("The archive contains too many plugin packages.");
         }
         var metadata = zip.GetEntry(Header) ?? throw new InvalidDataException("This is not a MiniRP archive.");
@@ -180,7 +182,7 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
                 !blob && !EntryAllowed(parts, preset, kind != "preset") &&
                     !(kind == "save" && path == RetryFile) ||
                 kind == "room" && (parts[0] == "conversations" && Stem(parts[2]) != room ||
-                    parts[0] == "preset_sessions" && !KnowledgeFile(parts, preset) ||
+                    parts[0] == "preset_sessions" && !KnowledgeFile(parts, preset) && !PartsTemplateFile(parts, preset) ||
                     parts[0] == "plugins" && (parts.Length == 2 || WritableAssetFile(parts, preset))))
                 throw new InvalidDataException("The archive contains an unsupported path or item.");
             RequireEntrySize(parts, kind, preset, entry.Length);
@@ -231,7 +233,27 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
                 var parts = path.Split('/');
                 if (parts.Length == 3 && parts[2] is "blocks.json" or "draft.json")
                     contents.Collect(ReadJson(file));
+                else if (PartsTemplateFile(parts, preset))
+                    PresetTemplateStore.DecodeTicket(ReadObject(file), Stem(parts[3]));
                 else if (KnowledgeFile(parts, preset)) PresetKnowledge.Validate(ReadObject(file));
+                else if (PluginProjectFile(parts, preset))
+                {
+                    var project = $"{presetSession}{PluginProjects.Folder}/{parts[3]}/";
+                    if (!entries.ContainsKey(project + PluginProjects.MetadataFile))
+                        throw new InvalidDataException("The archive is missing plugin project metadata.");
+                    if (parts.Length == 5)
+                    {
+                        var portable = parts[4] == PluginProjects.MetadataFile
+                            ? PluginProjects.ArchiveMetadata(file, preset, parts[3]) : PluginProjects.ArchiveDeployment(file);
+                        if (!JsonNode.DeepEquals(portable, ReadObject(file)))
+                            throw new InvalidDataException("The archive contains unsupported plugin project metadata.");
+                    }
+                }
+                else if (parts.Length == 3 && parts[2] == SearchCache.FileName)
+                {
+                    SearchCache.ValidateFile(file);
+                    contents.AddResearch(SearchCache.Hashes(file));
+                }
             }
         }
         // Only room and preset records authorize versions. An imported
@@ -243,6 +265,7 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         foreach (var (path, file) in entries)
         {
             ct.ThrowIfCancellationRequested();
+            if (path.StartsWith(presetSession, StringComparison.Ordinal) && PluginProjectSourceFile(path.Split('/'))) continue;
             if (file.EndsWith(VersionBlocks.Extension, StringComparison.Ordinal))
             {
                 var layout = VersionBlocks.Read(file);
@@ -250,10 +273,62 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
                 unused.ExceptWith(layout.Hashes);
                 await snapshots.Scan(path, stagePath, layout);
             }
+            else if (path.StartsWith("versions/", StringComparison.Ordinal) &&
+                Path.GetFileName(path) is SearchCache.FileName or WorldLibrary.FileName or KnowledgeLibrary.FileName)
+            {
+                if (Path.GetFileName(path) == SearchCache.FileName)
+                {
+                    SearchCache.ValidateFile(file);
+                    contents.AddResearch(SearchCache.Hashes(file));
+                }
+                else if (Path.GetFileName(path) == KnowledgeLibrary.FileName)
+                {
+                    KnowledgeLibrary.ValidateFile(file);
+                    foreach (var (_, record) in KnowledgeLibrary.ReadRecordsFile(file, ct)) contents.Collect(record);
+                }
+                else
+                {
+                    WorldLibrary.ValidateFile(file);
+                    contents.Research(WorldLibrary.ReadStateFile(file));
+                }
+            }
             else if (path.EndsWith(".sqlite", StringComparison.Ordinal) && !path.StartsWith("plugins/", StringComparison.Ordinal))
                 ReadSessionReferences(file, contents, ct);
+            else if (Path.GetFileName(path) == KnowledgeLibrary.FileName)
+            {
+                KnowledgeLibrary.ValidateFile(file);
+                foreach (var (_, record) in KnowledgeLibrary.ReadRecordsFile(file, ct)) contents.Collect(record);
+            }
             else if (Path.GetFileName(path) == RoomFacts.FileName)
-                foreach (var (_, record) in RoomFacts.Records(file, ct)) contents.Collect(record);
+                foreach (var (_, record) in RoomFacts.ReadLegacyFactsRecords(file, ct)) contents.Collect(record);
+            else if (Path.GetFileName(path) == SearchCache.FileName)
+            {
+                SearchCache.ValidateFile(file);
+                contents.AddResearch(SearchCache.Hashes(file));
+            }
+            else if (Path.GetFileName(path) == WorldLibrary.FileName)
+            {
+                WorldLibrary.ValidateFile(file);
+                contents.Research(WorldLibrary.ReadStateFile(file));
+            }
+            else if (Path.GetFileName(path) == ChatsLibrary.FileName)
+            {
+                ChatsLibrary.ValidateFile(file);
+                var parts = path.Split('/');
+                var roomId = parts.Length == 4 && parts[0] == "conversations" && WorkspaceIds.IsValid(parts[2]) ? parts[2] : null;
+                contents.Chats(roomId, ChatsLibrary.LoadEnsembleFile(file));
+            }
+            else if (path.StartsWith("versions/", StringComparison.Ordinal) &&
+                Path.GetFileName(path) == "preset-templates.json")
+            {
+                var snapshot = ReadObject(file);
+                foreach (var role in AgentTemplate.Roles)
+                    if (snapshot[role] is JsonObject templateDocument)
+                        PresetTemplateStore.ValidateRecord(templateDocument, role, runnable: true);
+                foreach (var (role, _) in snapshot)
+                    if (!AgentTemplate.Roles.Contains(role, StringComparer.Ordinal))
+                        throw new InvalidDataException("The snapshot contains an unsupported Agent role.");
+            }
             else if (path.StartsWith("versions/", StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal))
                 contents.Snapshot(Path.GetFileName(path), ReadJson(file));
         }
@@ -298,6 +373,7 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         ValidateMigrationMaps(entries, contents, kind == "save");
         if (entries.ContainsKey($"layerfs/{preset}/store.tar") != (contents.LayerRoots.Count != 0))
             throw new InvalidDataException("Unexpected or missing LayerFS workspace archive.");
+        contents.ObserveRetries();
         contents.Retries?.Validate();
         return (config, contents);
     }
@@ -318,10 +394,21 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         EnsureUnlinked(legacyPreset, workspace.Root);
         EnsureUnlinked(installedPreset, workspace.Root);
         var exists = File.Exists(installedPreset) || File.Exists(legacyPreset);
+        var stagedTemplates = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var role in AgentTemplate.Roles)
+        {
+            var archivePath = $"preset_sessions/{preset}/templates/{role}.json";
+            if (!entries.TryGetValue(archivePath, out var templateJson)) continue;
+            var ticket = PresetTemplateStore.DecodeTicket(ReadObject(templateJson), role);
+            var stagedTemplate = Path.Combine(stagePath, WorkspaceIds.New() + ".library");
+            PresetTemplateStore.WriteNew(stagedTemplate, ticket.Working, ticket.Runnable);
+            stagedTemplates[role] = stagedTemplate;
+        }
+        foreach (var (role, stagedTemplate) in PresetTemplateStore.MigrateConfigToStage(stagePath, preset, config, null))
+            stagedTemplates.TryAdd(role, stagedTemplate);
         if (kind != "room" && exists && !JsonNode.DeepEquals(PresetLibrary.Read(workspace.Root, preset), config))
             throw new InvalidOperationException("A different preset with this identifier already exists.");
-        var bundled = entries.Where(pair => pair.Key.StartsWith("plugins/", StringComparison.Ordinal) &&
-                pair.Key.EndsWith(".plugin", StringComparison.Ordinal)).Select(pair => pair.Value).ToArray();
+        var bundled = entries.Where(pair => BundledPluginFile(pair.Key)).Select(pair => pair.Value).ToArray();
         // Check immutable content before entering the package publication lock.
         // ReuseBlob refreshes the GC lease. Mutable targets are still checked
         // under the lock and published together with the plugin installation.
@@ -345,12 +432,15 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         {
             var knowledge = entries.Where(pair => KnowledgeFile(pair.Key.Split('/'), preset))
                 .ToDictionary(pair => Path.GetFileNameWithoutExtension(pair.Key), pair => pair.Value, StringComparer.Ordinal);
-            var files = entries.Where(pair => !pair.Key.EndsWith(".plugin", StringComparison.Ordinal) &&
+            var files = entries.Where(pair => !BundledPluginFile(pair.Key) &&
                 pair.Key != presetPath && !KnowledgeFile(pair.Key.Split('/'), preset) &&
+                !PartsTemplateFile(pair.Key.Split('/'), preset) &&
                 !pair.Key.StartsWith(ResearchAssets.Area + "/", StringComparison.Ordinal))
                 .ToDictionary(pair => pair.Key.StartsWith(AgentContainer.LayerMigrationArea + "/", StringComparison.Ordinal)
                     ? ImportedMigrationPath(workspace.Root, pair.Key, pair.Value) : At(pair.Key.Split('/')),
                     pair => pair.Value, StringComparer.Ordinal);
+            foreach (var (role, stagedTemplate) in stagedTemplates)
+                files[PresetTemplateStore.Location(workspace.Root, preset, role)] = stagedTemplate;
             foreach (var path in shared)
             {
                 ct.ThrowIfCancellationRequested();
@@ -416,7 +506,12 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             if (File.Exists(pair.Key))
             {
                 var wal = pair.Key + "-wal";
-                if (Path.GetFileName(pair.Key) == RoomFacts.FileName ? !RoomFacts.Matches(pair.Key, pair.Value, ct) :
+                var fileName = Path.GetFileName(pair.Key);
+                if (PluginProjectSourceFile(Relative(pair.Key).Split('/')) ? !SameFile(pair.Key, pair.Value, ct) :
+                    fileName == KnowledgeLibrary.FileName ? !KnowledgeLibrary.Matches(pair.Key, pair.Value, ct) :
+                    fileName == RoomFacts.FileName ? !RoomFacts.LegacyMatches(pair.Key, pair.Value, ct) :
+                    fileName == WorldLibrary.FileName ? !WorldLibrary.Matches(pair.Key, pair.Value, ct) :
+                    fileName == ChatsLibrary.FileName ? !ChatsLibrary.Matches(pair.Key, pair.Value, ct) :
                     (pair.Key.EndsWith(".sqlite", StringComparison.Ordinal) &&
                     File.Exists(wal) && new FileInfo(wal).Length > 0) ||
                     !SameFile(pair.Key, pair.Value, ct))
@@ -466,13 +561,15 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         if (parts.Length == 2 && parts[0] == "presets") return parts[1] == preset + ".json";
         if (parts.Length == 2 && parts[0] == "plugins" && parts[1].EndsWith(".plugin", StringComparison.Ordinal)) return true;
         if (KnowledgeFile(parts, preset)) return true;
+        if (PartsTemplateFile(parts, preset)) return true;
         if (!save) return parts is ["attachments", var avatar] && WorkspaceIds.IsValid(avatar);
         if (parts[0] is AgentContainer.Storage or ResearchAssets.Area)
             return parts.Length == 3 && parts[1] == preset && AgentContainer.IsHash(parts[2]);
         return parts[0] switch
         {
             "conversations" => parts.Length >= 3 && parts[1] == preset && RoomFile(parts),
-            "preset_sessions" => parts.Length == 3 && parts[1] == preset && parts[2] is "agent.sqlite" or "blocks.json" or "draft.json",
+            "preset_sessions" => PluginProjectFile(parts, preset) ||
+                parts.Length == 3 && parts[1] == preset && parts[2] is "agent.sqlite" or "blocks.json" or "draft.json" or SearchCache.FileName,
             "versions" => VersionFile(parts),
             "attachments" => parts.Length == 2 && Id(parts[1]),
             "plugins" => WritableAssetFile(parts, preset) || PluginDatabase(parts),
@@ -483,20 +580,37 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
     private static bool KnowledgeFile(string[] parts, string preset) => parts is
         ["preset_sessions", var owner, PresetKnowledge.Folder, var file] && owner == preset && PresetKnowledge.IsEntryFile(file);
 
+    private static bool PluginProjectFile(string[] parts, string preset) =>
+        parts.Length >= 5 && parts[0] == "preset_sessions" && parts[1] == preset &&
+        parts[2] == PluginProjects.Folder && PluginProjects.IsProjectId(parts[3]) &&
+        (parts.Length == 5 && parts[4] is PluginProjects.MetadataFile or "deployment.json" ||
+         PluginProjectSourceFile(parts) && PluginPackage.SafePath(string.Join('/', parts[5..])));
+
+    private static bool PluginProjectSourceFile(string[] parts) => parts.Length >= 6 &&
+        parts[0] == "preset_sessions" && parts[2] == PluginProjects.Folder && parts[4] == "source";
+
+    private static bool BundledPluginFile(string path) => path.StartsWith("plugins/", StringComparison.Ordinal) &&
+        path.IndexOf('/', "plugins/".Length) < 0 && path.EndsWith(".plugin", StringComparison.Ordinal);
+
+    private static bool PartsTemplateFile(string[] parts, string preset) => parts is
+        ["preset_sessions", var owner, "templates", var file] && owner == preset &&
+        file.EndsWith(".json", StringComparison.Ordinal) &&
+        AgentTemplate.Roles.Contains(Stem(file), StringComparer.Ordinal);
+
     private static bool WritableAssetFile(string[] parts, string preset) => parts is
         ["plugins", PluginRuntime.WritableAssetArea, var storage, var owner, var id] && owner == preset &&
         Part(storage) && id.Length is > 0 and <= 48 && id.All(value => char.IsAsciiLetterLower(value) || char.IsAsciiDigit(value) || value is '-' or '_');
 
     private static bool RoomFile(string[] parts) =>
         parts.Length == 3 && parts[2].EndsWith(".json", StringComparison.Ordinal) && WorkspaceIds.IsValid(Stem(parts[2])) ||
-        parts.Length == 4 && WorkspaceIds.IsValid(parts[2]) && parts[3] == RoomFacts.FileName ||
+        parts.Length == 4 && WorkspaceIds.IsValid(parts[2]) && parts[3] is KnowledgeLibrary.FileName or RoomFacts.FileName or SearchCache.FileName or WorldLibrary.FileName or ChatsLibrary.FileName ||
         parts.Length >= 5 && WorkspaceIds.IsValid(parts[2]) &&
         (parts.Length == 5 && parts[3] is "agents" or "fetch" && Sqlite(parts[4]) ||
-         parts.Length == 5 && parts[3] == "migration" && parts[4] is "python-v1.json" or RoomFacts.LegacyFileName ||
+         parts.Length == 5 && parts[3] == "migration" && parts[4] is "python-v1.json" or RoomFacts.LegacyFileName or WorldLibrary.LegacyFileName or ChatsLibrary.LegacyFileName ||
          parts.Length == 6 && parts[3] == "ensemble" && Id(parts[4]) && Sqlite(parts[5]));
 
     private static bool VersionFile(string[] parts) =>
-        parts.Length == 3 && Id(parts[1]) && (parts[2] is "world.json" or "ensemble.json" or "preset.json" or "copilot.json" or "avatar.json" or RoomFacts.FileName || Sqlite(parts[2]));
+        parts.Length == 3 && Id(parts[1]) && (parts[2] is "world.json" or "ensemble.json" or "preset.json" or "preset-templates.json" or "copilot.json" or "avatar.json" or "pause.json" or KnowledgeLibrary.FileName or RoomFacts.FileName or SearchCache.FileName or WorldLibrary.FileName or ChatsLibrary.FileName || Sqlite(parts[2]));
 
     private static bool PluginDatabase(string[] parts) =>
         parts.Length is 5 or 6 && Areas.Contains(parts[1]) && Sqlite(parts[^1]);

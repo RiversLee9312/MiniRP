@@ -30,19 +30,6 @@ internal sealed partial class PluginRuntime
         }
     }
 
-    private FlowSession.Binding PluginShellFlow(Invocation invocation, string id)
-    {
-        RequireInvocation(invocation);
-        RequireHostSkill(invocation.Package, "workspace.watchShell", invocation.SkillSource);
-        var binding = ActiveWorkspace(invocation)?.WatchShell(id) ??
-            throw new UnauthorizedAccessException("This Shell job is unavailable.");
-        return binding with
-        {
-            Authorize = asset => { RequireInvocation(invocation); binding.Authorize(asset); },
-            Admit = mode => { RequireInvocation(invocation); binding.Admit?.Invoke(mode); }
-        };
-    }
-
     private FlowSession.Binding PluginFlow(Invocation invocation, string url)
     {
         var preset = invocation.Environment.GetString("preset");
@@ -111,17 +98,8 @@ internal sealed partial class PluginRuntime
         var spec = PluginSkillExports.HookSpec(owner.Manifest, address.Id) ?? throw new UnauthorizedAccessException("The Hook is unavailable.");
         var data = payload.ContainsKey("data") ? payload["data"] : payload;
         ToolArguments.ValidateResult(data, PluginRpc.HookData(spec));
-        if (FlowOrigin.For(owner, address) is { } origin)
-        {
-            try { agentHooks.Publish(owner, address, preset, payload, origin, revision); }
-            catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
-            {
-                Fault(owner.Id, "The Agent notification could not be saved.");
-            }
-        }
-
-        var count = 0;
-        Topic(owner, preset, address.Url).Emit(data, asset, revision);
+        var topic = Topic(owner, preset, address.Url);
+        var deliveries = new List<Invocation>();
         foreach (var target in catalog.Current)
         {
             if (!Available(target, preset) ||
@@ -129,7 +107,67 @@ internal sealed partial class PluginRuntime
                 asset is not null && !PluginAssetStore.CanReadAsset(owner, asset, target)) continue;
 
             if (Subscription(target, address.Url) is { } listener &&
-                QueueListener(target, listener, data, environment, owner)) count++;
+                PrepareListener(target, listener, data, environment, owner) is { } delivery)
+                deliveries.Add(delivery);
+        }
+
+        var count = 0;
+        TaskCompletionSource<bool>? committed = null;
+        if (deliveries.Count != 0)
+        {
+            var deliveryGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            committed = deliveryGate;
+            try
+            {
+                lock (PackageGate)
+                {
+                    var active = new List<Invocation>();
+                    var required = new Dictionary<PluginIsolates.EventLoop, int>();
+                    foreach (var delivery in deliveries)
+                    {
+                        if (!CanDispatchQueuedEvent(delivery) || isolates.For(delivery.Package) is not { } loop)
+                            continue;
+                        active.Add(delivery);
+                        required[loop] = required.GetValueOrDefault(loop) + 1;
+                    }
+                    // Reserve every static listener before any business effect.
+                    // A full queue must reject the publish before retry could duplicate it.
+                    foreach (var (loop, countForLoop) in required)
+                        if (!loop.HasCapacity(countForLoop))
+                            throw new InvalidOperationException("The plugin event queue is full.");
+                    foreach (var delivery in active)
+                    {
+                        if (!QueueEvent(delivery with { Committed = deliveryGate.Task }))
+                            throw new InvalidOperationException("The plugin event queue is full.");
+                        count++;
+                    }
+                }
+            }
+            catch
+            {
+                deliveryGate.TrySetResult(false);
+                throw;
+            }
+        }
+
+        try
+        {
+            if (FlowOrigin.For(owner, address) is { } origin)
+            {
+                try { agentHooks.Publish(owner, address, preset, payload, origin, revision); }
+                catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
+                {
+                    Fault(owner.Id, "The Agent notification could not be saved.");
+                }
+            }
+
+            topic.Emit(data, asset, revision);
+            committed?.TrySetResult(true);
+        }
+        catch
+        {
+            committed?.TrySetResult(false);
+            throw;
         }
         return count;
     }
@@ -138,7 +176,7 @@ internal sealed partial class PluginRuntime
         .GetObject("actions").GetObject("subscriptions")
         .FirstOrDefault(pair => PluginActions.Parse(pair.Key).Url == url).Value as JsonObject;
 
-    private bool QueueListener(PluginPackage target, JsonObject listener, JsonNode? data, JsonObject environment,
+    private Invocation? PrepareListener(PluginPackage target, JsonObject listener, JsonNode? data, JsonObject environment,
         PluginPackage? owner = null, bool installation = false)
     {
         var service = PluginRpc.Parse(listener.GetString("service")).Service;
@@ -160,15 +198,20 @@ internal sealed partial class PluginRuntime
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {
             Fault(target.Id, "The Hook payload did not match the listener Action.");
-            return false;
+            return null;
         }
         var context = (JsonObject)environment.DeepClone();
         context["_hook_depth"] = context.GetInt32("_hook_depth") + 1;
         var evt = new JsonObject { ["name"] = "actions.call", ["arguments"] = input.DeepClone() };
         // Never wait on another plugin's queue or observe its return value.
-        return QueueEvent(new(target, method, evt, context, Installation: installation,
+        return new(target, method, evt, context, Installation: installation,
             AssetOwner: owner, RpcService: service, HookDelivery: true,
             Upstream: owner is not null && HarnessExecution.Current is { Kind: "plugin" } publisher &&
-                publisher.Subject == PrincipalAccess.Plugin(owner).Subject ? publisher : null));
+                publisher.Subject == PrincipalAccess.Plugin(owner).Subject ? publisher : null);
     }
+
+    private bool QueueListener(PluginPackage target, JsonObject listener, JsonNode? data, JsonObject environment,
+        PluginPackage? owner = null, bool installation = false) =>
+        PrepareListener(target, listener, data, environment, owner, installation) is { } delivery &&
+        QueueEvent(delivery);
 }

@@ -8,12 +8,14 @@
 
 <a id="topic-2"></a>
 
-## Primer borrador a cargo de PluginAgent
+## Desarrollar en un proyecto de complemento del escenario
 
-Si la tarea consiste en que un personaje informe del estado de guardia, verifica primero una llamada. La entrada « Relevo completado » debe devolver «Relevo completado». Consulta el contrato, edita el código y prueba esa operación.
+En la conversación del escenario, indica a PresetAgent qué complemento quieres crear, reparar, actualizar o desinstalar. PresetAgent usa `PluginDev.projectList()` para consultar los borradores del escenario actual, `projectOpen({id})` para abrir un borrador existente, incluidos los migrados, y `projectCreate({name})` para crear uno independiente. Solo PresetAgent puede usar `PluginDev`. No crees subagentes para desarrollar complementos.
 
-1. **Consulta el contrato.** Activa `Library` y abre `api.Storage.getLibrary("manual")` en el siguiente `exec`. Lee los temas necesarios en el almacén `topics`, por ejemplo `schema`, `state` o `development`.
-2. **Abre el código fuente asignado.** `PluginDev` + `Assets` + `Library`
+Si quieres que un personaje del escenario informe del estado de guardia, verifica primero una llamada. La entrada « Relevo completado » debe devolver «Relevo completado». Consulta el contrato, edita el código y prueba esa operación. Si dudas de un campo o comportamiento, lee el pasaje correspondiente y prueba una entrada.
+
+1. **Consulta el contrato.** En el `exec` de PresetAgent, ejecuta `return (await api.Skills.list()).map(({url,name,active}) => ({url,name,active}))`. Comprueba `PluginDev`, `Assets` y `Library`, y activa juntos los elementos inactivos con la herramienta de modelo independiente `activateSkill`, por ejemplo `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/PluginDev"}]}`. Antes de cambiar de proyecto, cierra todos los archivos abiertos del borrador actual y abre el siguiente con `projectOpen({id})`.
+2. **Abre el código fuente del proyecto de complemento actual.** `PluginDev` + `Assets` + `Library`
 
    ```js
    const container = await api.Storage.getContainer("pluginDraft")
@@ -73,7 +75,7 @@ Si la tarea consiste en que un personaje informe del estado de guardia, verifica
    }
    ```
 
-6. **Verifica la instalación.** Cierra los accesos del proyecto con `api.ContainerFS.close(url)`. `await (await api.Skills.open("PluginDev")).pluginDebug({})` verifica compilación, manifiesto, documentación y carga de la entrada. Tras publicar, abre `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` desde un plugin autorizado. Llama a `report` en el Stub con una entrada válida y con espacios en blanco. Comprueba que un plugin con otro certificado no puede descubrir ni llamar al Skill. Consulta [empaquetado y despliegue](packaging.md).
+6. **Verifica la instalación.** Cierra los accesos del proyecto con `api.ContainerFS.close(url)`. `await (await api.Skills.open("PluginDev")).pluginDebug({})` verifica compilación, manifiesto, documentación y carga de la entrada. Cuando el usuario autorice explícitamente la publicación, llama a `pluginPublish`; devuelve el descriptor de despliegue y `verification`. `verification.ok:false` significa que la instalación se completó pero falló la comprobación posterior; vuelve a probar la versión instalada actual con `pluginVerify`. Después abre `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` desde un plugin autorizado. Llama a `report` en el Stub con una entrada válida y con espacios en blanco. Comprueba que un plugin con otro certificado no puede descubrir ni llamar al Skill. Consulta [empaquetado y despliegue](packaging.md).
 
 <a id="topic-3"></a>
 
@@ -104,31 +106,43 @@ En `index.mts`, importa `format.ts` con `import {format} from "./format.js"`. El
 
 <a id="topic-7"></a>
 
-## Delegar el desarrollo en un preajuste
+## Usar subagentes para tareas independientes
 
-PresetAgent invoca `subagentSpawn` en `Subagents`. El parámetro obligatorio `template` es el Asset URL de una plantilla SQLite Library. Los agentes integrados usan los mismos registros. El rol determina los permisos, que el nombre o las instrucciones no amplían. Copilot usa el rol `copilot`. Declara en `agentTemplates` los Assets públicos `application/vnd.sqlite3` de tu paquete. En `template/root` incluye `role`, `name` e `instructions`. La plantilla de desarrollo es `minirp://assets/minirp.base/agent-plugin`.
+El desarrollo de complementos se hace directamente en el proyecto de complemento activo de PresetAgent y no usa subagentes. Para trabajos independientes que puedan ejecutarse en paralelo, PresetAgent puede usar `subagentSpawn` de `Subagents`. El parámetro obligatorio `template` es el Asset URL autorizado de una plantilla SQLite Library; la plantilla integrada del agente temporal es `minirp://assets/minirp.base/agent-temporary`. Las plantillas solo aportan instrucciones; los subagentes siempre se ejecutan con permisos `temporary` y no pueden obtener el rol de escenario, proyectos de complemento ni `PluginDev`. Copilot usa el rol independiente `copilot`. Los complementos declaran en `agentTemplates` los Assets públicos `application/vnd.sqlite3` de su paquete. En `template/root` incluye `role`, `name` e `instructions`. La antigua plantilla `agent-plugin` y los trabajadores de complementos antiguos solo quedan como historial de lectura y no pueden crear subagentes.
 
-Toda operación que lleve tiempo debe ofrecer una Promise para el resultado final. Por defecto, resuélvela al terminar y recházala si falla o se cancela. Si una tarea en segundo plano devuelve un acuse de inicio, ofrece también un método de espera por ID de tarea. Documenta la cancelación, las esperas repetidas y las tareas ya terminadas. Usa los Hooks de progreso para mostrar avances sin exigir consultas periódicas al agente.
+Toda operación que lleve tiempo debe ofrecer una Promise para el resultado final. Por defecto, resuélvela al terminar y recházala si falla o se cancela. El trabajo en segundo plano o prolongado usa el contrato Task unificado de Skill Action: devuelve `Task<Controller>` o `ValueTask<Controller, State>`, con `task.controller.cancel()`, `task.watch()` que devuelve un `SharedFlow` y `task.readHistory({cursor?,limit?})`. `api.Outbox.listTasks()` devuelve el `Task[]` completo y `api.Outbox.getTask({id})` la misma referencia; los State son `ShellOutput`, `ExecOutput` o `SubagentOutput`. La bandeja de entrada solo entrega notificaciones, no seguimiento de tareas. `kind` es un tipo de tarea registrado y abierto. Las únicas operaciones públicas de Outbox son `api.Outbox.listTasks()` y `api.Outbox.getTask({id})`; `getTask({id})` devuelve la Task completa invocable (la misma referencia) sin incrustar estado ni matrices de historial. Solo las tareas con estado ofrecen `task.watch()` y `task.readHistory({cursor?,limit?})`, y los `items` del historial y el `SharedFlow` exponen el mismo tipo State. Documenta la cancelación, las esperas repetidas y las tareas ya terminadas. Los Hooks de progreso solo muestran avances. No obligues al agente a consultar el estado repetidamente.
 
-Espera las promesas en el mismo `exec`. Usa `Promise.all` para tareas independientes. Tras activar `Subagents`, pasa el `run` de `subagentSpawn` a `watchRun({run})`. El Flow reproduce el informe final si ya existe, también al reabrir la misma sesión, y después termina. Terminar la lectura libera el lector. Usa `cancelRun({run})` para cancelar la tarea. Los mensajes ordinarios pueden llegar por separado.
+Espera las promesas en el mismo `exec`. Usa `Promise.all` para tareas independientes. Los Skill Action usan el contrato Task unificado: `Task<Controller>` o `ValueTask<Controller, State>`. Tras activar `Subagents`, `subagentSpawn` devuelve `ValueTask<SubagentController,SubagentOutput>`. Usa `task.watch()` para un `SharedFlow`, `task.readHistory({cursor?,limit?})` para el historial y `task.controller.cancel()` para solicitar la cancelación. `api.Outbox.listTasks()` devuelve el `Task[]` completo, incluidas las tareas registradas por extensiones, y `api.Outbox.getTask({id})` devuelve la misma referencia. La bandeja de entrada solo entrega notificaciones, no sirve para seguir tareas en paralelo. Solo las tareas con estado ofrecen `task.watch()` y `task.readHistory({cursor?,limit?})`; los `items` del historial y el `SharedFlow` exponen el mismo tipo State. Los mensajes ordinarios pueden llegar por separado.
 
 ```js
 const workers = await api.Skills.open("Subagents")
-const { run } = await workers.subagentSpawn({
-  template: {type:"asset", href:"minirp://assets/minirp.base/agent-plugin"},
-  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+const task = await workers.subagentSpawn({
+  template: {type:"asset", href:"minirp://assets/minirp.base/agent-temporary"},
+  name: "Calendar", message: "Read the notes and report three open questions. Do not modify any files."
 })
-for await (const update of workers.watchRun({run})) {
+const page = await task.readHistory()
+const initial = page.items[0]
+if (!initial) throw new Error("Subagent initial state is unavailable")
+await api.Communications.sendMessage({to: initial.id, text: "Please include your sources."})
+for await (const update of await task.watch()) {
   if (update.status !== "running") return update
 }
 ```
 
-PresetAgent obtiene el contenedor con `api.Storage.getContainer("preset")`. Consulta `catalog/root` de `catalog.library` y escribe la URL elegida en `agentTemplates[role]` del registro `preset/root` de `preset.library`. Cuando editas `template/root` de `templates/<role>.library`, el anfitrión guarda una copia en el preajuste actual. Ambos agentes usan `api.Storage.getLibrary("manual")` en `Library`. El agente principal puede recibir el informe final en su bandeja de entrada mediante `api.Communications.subscribeFlow({flow: workers.watchRun({run})})`.
+`task.id` es el ID de ejecución. El primer `SubagentOutput.id` es el ID del worker al que se envían mensajes; `SubagentOutput.run` es el ID de ejecución. También puedes consultar el ID del worker con `subagentList`.
+
+PresetAgent obtiene el contenedor con `api.Storage.getContainer("preset")`. Consulta `catalog/root` de `catalog.library`, que es de solo lectura, y escribe la URL elegida en `agentTemplates[role]` del registro `preset/root` de `preset.library`. El almacén `preset` de `preset.library` y el almacén `template` de `templates/<role>.library` son versiones de trabajo reales gestionadas por el anfitrión que se confirman con el estándar `api.Library.transform`; al editar una plantilla, el anfitrión guarda una copia en el preajuste actual, los cambios validados surten efecto en el siguiente turno y los diagnósticos no publicados permanecen en `db.diagnostic` para continuar la reparación. PresetAgent lee la documentación incluida con `api.Storage.getLibrary("manual")` desde `Library`. `api.Outbox.getTask({id})` devuelve la misma referencia de tarea y `api.Outbox.listTasks()` la lista completa. Lee el progreso y los informes con `task.watch()` o `task.readHistory({cursor?,limit?})`; la bandeja de entrada solo entrega notificaciones, no seguimiento paralelo de tareas.
 
 Envía instrucciones posteriores con `api.Communications.sendMessage` e indica el ID del subagente en `to`. Publica en el chat con la operación `chatSend` autorizada actualmente. El parámetro opcional `attachments` de `chatSend` y `sendMessage` es una lista `AssetURL[]` autorizada, por ejemplo `[assetUrl]`, donde cada elemento es un objeto `{type:"asset",href:...}` y concede lectura al destinatario. El cuerpo `text` sigue siendo textual. Usa `assetUrl.href` para un enlace Markdown en el cuerpo.
 
-Para añadir un archivo, usa `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])` y luego `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → (await api.Assets.openRead(source)).body.pipeTo(await api.Assets.openWrite(url))`. Abre el PathURL con `api.ContainerFS.open(file,["read","write"])` y cierra el AssetURL con `api.ContainerFS.close(url)`. `api.ContainerFS.remove(file)` retira el archivo del borrador y conserva el Asset de origen.
+Crea los archivos directamente en el borrador abierto. Obtén el contenedor con `const container = await api.Storage.getContainer("pluginDraft")` y el PathURL con `const file = await api.ContainerFS.getFile(container, path, {create:true})`. `const url = await api.ContainerFS.open(file, ["read","write"])` devuelve el AssetURL. Después de escribir, ciérralo en `finally` con `await api.ContainerFS.close(url)`. Para eliminar el archivo, pasa el PathURL a `await api.ContainerFS.remove(file)`.
 
-Los agentes del mismo preajuste comparten Asset URLs y `/workspace`. PresetAgent puede leer los Assets recibidos y pedir cambios. PluginAgent los implementa y los vuelve a probar. Guarda descargas con `Curl` o usa `realSearch` y `openUrl` del Skill `SearchFull` con los servicios configurados y el navegador local como alternativa.
+PresetAgent usa el espacio de trabajo compartido del preajuste (`/workspace`) y los Assets autorizados, y puede leer o crear archivos del borrador en el proyecto de complemento activo. Puede guardar descargas como Assets con el Skill `Curl` del anfitrión, o usar `search` y `openUrl` del Skill `Search` con los servicios configurados y el navegador local como alternativa.
 
-La primera instalación se limita al preajuste actual. Las actualizaciones mantienen el ámbito configurado. `pluginUninstall` elimina la copia instalada y deja el borrador editable.
+La primera instalación se limita al preajuste actual. Las actualizaciones mantienen el ámbito configurado. Cuando el usuario pide eliminarlo, `pluginUninstall` quita el complemento instalado y deja el borrador del proyecto editable.
+
+## Retomar proyectos antiguos
+
+Los trabajadores `PluginAgent` antiguos y sus registros solo quedan como historial de lectura: no pueden recibir mensajes, reanudarse, archivarse ni crearse de nuevo, y la antigua plantilla `agent-plugin` también está retirada. Al abrir un escenario o su lista de proyectos de complemento, el anfitrión registra los borradores reconocibles de proyectos antiguos como copias que conservan el código fuente, el nombre de paquete, el material de firma y el registro de despliegue existente, sin modificar el directorio original del trabajador. PresetAgent busca las entradas con `legacy: true` mediante `PluginDev.projectList()` y abre el borrador que necesita reparar con `projectOpen({id})`.
+
+La ruta de actualización debe funcionar con el complemento de destino completamente desactivado. Revisa primero el código fuente, el nombre de paquete, la firma y el ámbito del proyecto original; mantén desactivado el paquete antiguo y nunca ejecutes su entrada antigua para que se migre a sí mismo. Conserva la identidad de paquete y el firmante originales; si falta material de firma, indícalo en lugar de volver a firmar o ampliar permisos. Depura primero con datos aislados y luego verifica los recursos y las entradas referenciados; tras una interrupción, comprueba qué operaciones ya tuvieron efecto antes de continuar. Consulta [actualizar complementos antiguos](packaging.md#actualizar-complementos-antiguos).

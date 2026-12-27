@@ -25,6 +25,6 @@
   "permission_http": "Gửi yêu cầu qua mạng",
   "permission_model": "Gọi mô hình",
   "permission_picker": "Mở trình chọn tệp và nội dung đa phương tiện",
-  "permission_secrets": "Lưu và đọc dữ liệu bí mật của plugin",
+  "permission_secrets": "Dùng thông tin xác thực đã cấu hình",
   "permission_settings": "Quản lý cài đặt plugin"
 }

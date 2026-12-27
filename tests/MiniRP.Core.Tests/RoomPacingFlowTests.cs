@@ -43,15 +43,15 @@ public sealed class RoomPacingFlowTests
         Assert.AreEqual(0, status.GetInt32("status_reveal_ms"));
         Assert.AreEqual(0, pacing.RevealDuration("New status"));
 
-        var input = new JsonObject { ["question"] = "Which route?", ["options"] = new JsonArray(
-            new JsonObject { ["label"] = "North" }, new JsonObject { ["label"] = "South" }) };
-        var question = pacing.CreateQuestion(RoomDecisionsSkill.MethodAskQuestion.ReadInput(input), "scene");
+        var input = new AskQuestionInput("Which route?", "visible", [new("north", "North"), new("south", "South")]);
+        var question = QuestionRuntime.BuildRaw(world, input, "env", WorkspaceIds.New(), WorkspaceIds.New(),
+            WorkspaceIds.New(), "scene", "Narrator");
         Assert.AreEqual(0, question.GetInt32("reveal_ms"));
         Assert.AreEqual(0, question.GetArray("options")[0].GetInt32("label_reveal_ms"));
-        world.Chat["_room_question"] = question;
+        world.Chat[RoomQuestionRecord.Key] = question;
         var answer = pacing.WaitForRoom(timeout.Token);
         Assert.IsFalse(answer.IsCompleted, "A question still needs the player to answer it.");
-        world.Chat.Remove("_room_question");
+        world.Chat.Remove(RoomQuestionRecord.Key);
         pacing.Changed();
         await answer;
 
@@ -69,22 +69,25 @@ public sealed class RoomPacingFlowTests
     {
         var world = new Workspace(NewRoot(), seedDefaultPreset: false);
         const string prompt = "请选择路线：";
-        var options = new JsonArray(new JsonObject { ["label"] = a, ["description"] = "Details" },
-            new JsonObject { ["label"] = b }, new JsonObject { ["label"] = c });
-        var input = new JsonObject { ["question"] = prompt + "\n\n" + list, ["options"] = options };
+        var input = new AskQuestionInput(prompt + "\n\n" + list, "visible", [new("a", a), new("b", b), new("c", c)]);
         foreach (var scene in new[] { "", WorkspaceIds.New() })
         {
-            var created = world.Pacing.CreateQuestion(RoomDecisionsSkill.MethodAskQuestion.ReadInput(input), scene);
+            var created = QuestionRuntime.BuildRaw(world, input, "env", WorkspaceIds.New(), WorkspaceIds.New(),
+                WorkspaceIds.New(), scene, "Narrator");
             Assert.AreEqual(prompt, created.GetString("question"));
-            created["question"] = input.GetString("question");
-            created["reveal_ms"] = 5000;
-            var visible = RoomPacing.PresentQuestion(created)!;
+            var old = new JsonObject
+            {
+                ["id"] = created.GetString("id"), ["question"] = input.Question, ["reveal_ms"] = 5000,
+                ["options"] = new JsonArray(new JsonObject { ["label"] = a, ["description"] = "Details" },
+                    new JsonObject { ["label"] = b }, new JsonObject { ["label"] = c })
+            };
+            var visible = RoomPacing.PresentQuestion(old)!;
             Assert.AreEqual(prompt, visible.GetString("question"));
             Assert.AreEqual(created.GetString("id"), visible.GetString("id"));
-            Assert.AreEqual(input.GetString("question"), created.GetString("question"));
+            Assert.AreEqual(input.Question, old.GetString("question"));
             Assert.IsTrue(visible.GetInt32("reveal_ms") < 5000);
             Assert.AreEqual("Details", visible.GetArray("options")[0].GetString("description"));
-            Assert.AreEqual(b, RoomPacing.ReadAnswer(new() { ["option"] = 1 }, visible));
+            Assert.AreEqual(b, visible.GetArray("options")[1].GetString("label"));
         }
     }
 

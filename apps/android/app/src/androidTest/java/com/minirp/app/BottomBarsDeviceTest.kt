@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,11 +38,13 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.ui.*
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +76,15 @@ class BottomBarsDeviceTest {
     private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
     private fun input() = compose.onNodeWithTag("composer")
     private fun snapshot(name: String) = compose.onRoot().captureBottomBar(name)
+
+    private fun focusComposerAndShowIme() {
+        input().assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+        input().assertIsFocused()
+        compose.runOnIdle {
+            val window = compose.activity.window
+            WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.ime())
+        }
+    }
 
     private fun assertReplyContrast(text: String) {
         val reply = compose.onNodeWithText(text).assertIsDisplayed()
@@ -232,14 +244,14 @@ class BottomBarsDeviceTest {
         compose.runOnIdle { systemOnly = null; compact = true }
         assertComposerLayout()
         compose.onNodeWithTag("agent-model:chat").assertIsDisplayed()
-        compose.onNodeWithTag("agent-model:search").performScrollTo().assertIsDisplayed()
         snapshot("compact-large-font-rtl")
     }
 
     @Test
     fun keyboardAndLongAnswersKeepCopilotActionsVisible() {
         val question = CopilotQuestion("choice", "接下来要去哪儿？", (1..5).map {
-            CopilotChoice("选项 $it", "沿着街道寻找线索。")
+            CopilotChoice("choice-$it", "选项 $it — 沿着街道寻找线索，检查附近的房屋和路口，" +
+                "与同伴保持联系，留意周围动静，并记下返回的路线。")
         })
         var state by mutableStateOf(chat.copy(copilot = CopilotState(enabled = true)))
         var direction by mutableStateOf(LayoutDirection.Ltr)
@@ -259,7 +271,8 @@ class BottomBarsDeviceTest {
             }
         }
         fun assertCenteredActivity() {
-            assertTrue(kotlin.math.abs(bounds("composer-card").center.x - bounds("copilot-activity-label").center.x) < 1.5f)
+            val offset = bounds("copilot-activity-label").center.x - bounds("composer-card").center.x
+            assertTrue("The activity label is offset by $offset px in $direction", kotlin.math.abs(offset) < 1.5f)
         }
         assertComposerLayout(withModels = false)
         assertCenteredActivity()
@@ -271,6 +284,9 @@ class BottomBarsDeviceTest {
         compose.onNodeWithTag("copilot-status-full").assertIsDisplayed()
         assertCenteredActivity()
         snapshot("copilot-single-working")
+        compose.runOnIdle { direction = LayoutDirection.Rtl }
+        assertCenteredActivity()
+        compose.runOnIdle { direction = LayoutDirection.Ltr }
         compose.runOnIdle { state = state.copy(copilot = state.copilot.copy(question = question)) }
         assertComposerLayout(withModels = false)
         assertCenteredActivity()
@@ -283,7 +299,7 @@ class BottomBarsDeviceTest {
         assertQuestionInsideCard()
         snapshot("copilot-single-question")
         val baseline = bounds("composer-card").bottom
-        input().performClick()
+        focusComposerAndShowIme()
         val decor = compose.activity.window.decorView
         val ime = WindowInsetsCompat.Type.ime()
         val draft = (1..18).joinToString("\n") { "新线索 $it" }
@@ -294,6 +310,7 @@ class BottomBarsDeviceTest {
             compose.assertComposerAboveIme(compose.activity, "Copilot answer $next")
             assertComposerLayout(withModels = false, allowInlineActions = true)
             assertQuestionInsideCard()
+            compose.onNodeWithTag("copilot-question-scroll").assertIsDisplayed()
             input().assertIsFocused().assertTextContains(draft)
             compose.onNodeWithTag("send").assertIsDisplayed().assertIsEnabled()
             if (next == LayoutDirection.Ltr) snapshot("copilot-keyboard-long-answer")
@@ -318,7 +335,7 @@ class BottomBarsDeviceTest {
                 }
             }
         }
-        input().performClick()
+        focusComposerAndShowIme()
         input().performTextReplacement("Editing a preset")
         compose.assertComposerAboveIme(compose.activity, "preset editor")
         snapshot("preset-editor-keyboard")
@@ -327,7 +344,7 @@ class BottomBarsDeviceTest {
     @Test
     fun roomQuestionUsesTheSharedComposerKeyboardInset() {
         compose.runOnIdle { compose.activity.configureMiniRPWindow() }
-        val question = CopilotQuestion("room", "Which door?", listOf(CopilotChoice("The side door", "")))
+        val question = CopilotQuestion("room", "Which door?", listOf(CopilotChoice("side-door", "The side door")))
         val note = compose.activity.cacheDir.resolve("regular-draft.txt").apply { writeText("A separate draft.") }
         val regularDraft = chat.copy(branchDraft = BranchDraft("", mapOf(Uri.fromFile(note).toString() to
             org.json.JSONObject().put("name", note.name)), null))

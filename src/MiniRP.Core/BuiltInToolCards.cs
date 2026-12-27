@@ -53,7 +53,7 @@ internal static class BuiltInToolCards
                 foreach (var key in entry.GetArray("arguments").Select(value => JsonValues.GetText(value)))
                 {
                     var value = fields[key];
-                    if (tool == "set_value" && key == "value" && fields.GetString("path") == "agentic_search" &&
+                    if (tool == "set_value" && key == "value" && fields.GetString("path") is "search_enabled" or "agentic_search" &&
                         bool.TryParse(JsonValues.GetText(value), out var enabled)) value = JsonValue.Create(enabled);
                     AddField(rows, tool, locale, key, value);
                 }

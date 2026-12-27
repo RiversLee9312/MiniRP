@@ -331,6 +331,7 @@ internal sealed class WebSession : IAsyncDisposable
         {
             Send(new() { ["op"] = "list_chats", ["preset"] = item.GetString("preset") });
             Send(new() { ["op"] = "plugin_settings" });
+            Send(new() { ["op"] = "plugin_projects", ["preset"] = item.GetString("preset") });
         }
         if (kind == "library_changed")
         {

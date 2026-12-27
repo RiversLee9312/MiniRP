@@ -33,17 +33,17 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 
 ## 讀取方法簽章
 
-在 `methods` 倉庫依名稱查詢方法的用途與完整簽章。簽章引用的 SDK 型別位於同一個 Library 中，讀取 `documentation` 倉庫下 `root` 記錄的 `types` 欄位即可。例如，`types.NativeCommand` 列出 FFmpeg 指令可用的欄位。
+在 `actions/<方法名>` 倉庫提供 Action 的用途與完整簽章，本機唯讀屬性在 `properties/<屬性名>` 倉庫。簽章中引用的 SDK 型別位於同一個 Library 中，讀取 `documentation` 倉庫下 `root` 記錄的 `types` 欄位即可。例如，`types.NativeCommand` 列出 FFmpeg 指令可用的欄位。
 
 ```ts
 const info = (await api.Skills.list()).find(s => s.url.href === "minirp://skills/minirp.api/FFprobe")
 if (info) {
     await using doc = await api.Library.read(info.documentation)
-    return await doc.get("methods", "run")
+    return await doc.get("actions", "run")
 }
 ```
 
-內建 `Hooks` Skill 透過 `onChatLoaded` 等唯讀欄位公開主機生命週期。以 `api.Skills.inspect("Hooks")` 查看可用欄位，也可從文件 Library 的 `methods` 倉庫讀取 `event:onChatLoaded` 等記錄。記錄的 `url` 與反射結果的 `hooks.onChatLoaded.url` 使用相同位址的 HookURL 物件 `{type:"hook",href:...}`。將它作為 `actions.subscriptions` 項目的 `source`，綁定到此套件的 Skill 中回傳 `Promise<void>` 的 Action。
+內建 `Hooks` Skill 透過 `onChatLoaded` 等唯讀欄位公開主機生命週期。以 `api.Skills.inspect("Hooks")` 查看可用欄位，也可從文件 Library 的 `hooks/onChatLoaded` 記錄讀取。記錄的 `url` 與反射結果的 `hooks.onChatLoaded.url` 使用相同位址的 HookURL 物件 `{type:"hook",href:...}`，`event` 給出 `chat.loaded` 等主機事件名稱。將它作為 `actions.subscriptions` 項目的 `source`，綁定到此套件的 Skill 中回傳 `Promise<void>` 的 Action。
 
 升級舊套件時，打包器可轉換受支援的舊版頂層 `hooks` 宣告。保留的綁定僅將已登記的主機生命週期事件連到此套件的回呼。標準訂閱與本機回呼綁定同一事件時，主機優先投遞給標準訂閱。
 
@@ -51,7 +51,7 @@ Agent 可從 `api.Storage.getLibrary("manual")` 的 `api` 主題查閱索引，�
 
 ```js
 await using db = await api.Library.read({type:"asset", href:"minirp://assets/minirp.api/ffprobe"})
-return await db.get("methods", "run")
+return await db.get("actions", "run")
 ```
 
 FFmpeg 和 cURL 直接在宿主執行，無需 Linux 工作區。FFmpeg 能在裝置和格式支援時使用硬體加速。若要存取網路，請在資訊清單中宣告允許的來源。

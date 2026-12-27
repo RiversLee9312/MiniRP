@@ -34,23 +34,30 @@ export function applyRoomEvent(state, event) {
       return { ...state, generating: {}, chats: state.preset === event.preset ? state.chats : [], preset: event.preset,
         config: event.config, chat: "", title: "", untitledBranch: false, conversation: "", ensemble: null, participants: [], copilot: {}, ensembleCamera: false,
         privateParticipant: "", ensembleActivity: {}, roomNetwork: "", recoverableRuns: {},
+        pluginProjects: state.preset === event.preset ? state.pluginProjects
+          : { preset: event.preset, selected: "", items: [], loaded: false },
         panes: splitPanes(), history: {}, draft: null, presetDraft: null };
     case "loaded":
       return { ...state, generating: {}, chats: state.preset === event.preset ? state.chats : [], preset: event.preset, config: event.config, chat: event.chat.id, avatar: event.avatar ?? event.chat.avatar ?? null, title: event.chat.name, untitledBranch: event.chat.untitled_branch === true,
         conversation: "", copilot: { enabled: event.copilot_enabled === true }, ensembleCamera: false, ensemble: bubbleSnapshot(event.ensemble_chats ?? null), ensembleGroups: event.ensemble_groups || [], participants: event.participants || [],
         privateParticipant: "", roomNetwork: "", recoverableRuns: {},
+        pluginProjects: state.preset === event.preset ? state.pluginProjects
+          : { preset: event.preset, selected: "", items: [], loaded: false },
         ensembleActivity: (event.activity || []).reduce(updateEnsembleActivity, {}),
         panes: splitPanes(event.chat.blocks), ...snapshotHistory(state, event, ["chat", "env", "preset"], true),
         draft: event.draft || null, presetDraft: null };
     case "preset_opened": {
       const selected = event.selected || event.created;
+      const pluginProjects = state.preset === event.preset ? state.pluginProjects
+        : { preset: event.preset, selected: "", items: [], loaded: false };
       const current = selected ? { ...state, chat: "", conversation: "", ensemble: null, participants: [], title: "", untitledBranch: false, draft: null, copilot: {}, ensembleCamera: false,
-        privateParticipant: "", ensembleActivity: {}, roomNetwork: "", recoverableRuns: {},
-        panes: splitPanes(), chats: state.preset === event.preset ? state.chats : [] } : state;
+        privateParticipant: "", ensembleActivity: {}, roomNetwork: "", recoverableRuns: {}, pluginProjects,
+        panes: splitPanes(), chats: state.preset === event.preset ? state.chats : [] } : { ...state, pluginProjects };
       return { ...current, preset: event.preset, config: event.config || state.config, opened: state.opened + 1,
         presetRequest: event.request, presetRecoveryPending: true,
         presetDraft: event.draft || null,
-        panes: { ...current.panes, preset: event.blocks || [] }, ...snapshotHistory(state, event, ["preset"], selected) };
+        panes: { ...current.panes, preset: event.blocks || [] },
+        ...snapshotHistory(state, event, ["preset"], selected) };
     }
     case "copilot_state":
       if (event.chat !== state.chat || event.preset !== state.preset) return state;

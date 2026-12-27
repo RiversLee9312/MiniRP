@@ -39,7 +39,7 @@ internal fun WorkspaceHomePage(
     modelPicker: AgentRole?,
     pickModel: (AgentRole) -> Unit,
     archives: ArchivePicker,
-    agentPage: @Composable (AgentRole, NavBackStackEntry, Boolean) -> Unit,
+    agentPage: @Composable (AgentRole, NavBackStackEntry) -> Unit,
     openPanel: (String) -> Unit,
     share: () -> Unit,
     showSubagents: () -> Unit,
@@ -62,6 +62,11 @@ internal fun WorkspaceHomePage(
     val presetMotion = homePreset.takeIf { state.preset.isNotBlank() && state.chatId.isBlank() }
     val homeCovered by remember(presetMotion) {
         derivedStateOf { presetMotion?.progress == 1f }
+    }
+    LaunchedEffect(presetMotion, presetMotion?.presented, state.presetEditor) {
+        // A load may fail after rotation has recreated the motion state.
+        if (presetMotion?.presented == true && !presetMotion.closing && state.presetEditor == PresetEditorPhase.Closed)
+            presetMotion.abandon()
     }
     val home: @Composable () -> Unit = {
         PageScaffold(
@@ -126,9 +131,10 @@ internal fun WorkspaceHomePage(
         CompositionLocalProvider(
             LocalHomePresetLaunch provides { launch ->
                 if (!isChat || drawer.coversPage || homePreset.presented ||
-                    state.chatId.isNotBlank() || state.presetEditor != PresetEditorPhase.Closed) false
+                    state.chatId.isNotBlank() || !state.canEnterPresetEditor) false
                 else {
                     presetTrace("Preset editor show requested") { homePreset.show(launch) }
+                    model.openPresetEditor(fromHome = true, onFailure = homePreset::abandon)
                     true
                 }
             },
@@ -144,10 +150,9 @@ internal fun WorkspaceHomePage(
         if (presetMotion != null) {
             HomePresetSurface(presetMotion, state.presetName,
                 active = visible && !drawer.coversPage, locked = state.presetExitLocked,
-                openEditor = { model.openPresetEditor(fromHome = true, onFailure = presetMotion::abandon) },
+                ready = state.presetEditorOpen,
                 onClose = onClosePreset, onDismissed = presetMotion::hide) {
-                agentPage(AgentRole.Preset, entry,
-                    presetMotion.transcriptReady && state.presetEditor != PresetEditorPhase.Opening)
+                agentPage(AgentRole.Preset, entry)
             }
         }
     }

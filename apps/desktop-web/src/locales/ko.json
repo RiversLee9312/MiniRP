@@ -25,6 +25,6 @@
   "permission_http": "네트워크 요청 보내기",
   "permission_model": "모델 호출",
   "permission_picker": "파일 및 미디어 선택기 열기",
-  "permission_secrets": "플러그인 보안 정보 저장 및 읽기",
+  "permission_secrets": "설정된 인증 정보 사용",
   "permission_settings": "플러그인 설정 관리"
 }

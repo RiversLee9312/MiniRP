@@ -18,9 +18,9 @@ internal data class BubbleFeed(
 }
 
 internal fun ChatState.canSubmitBubble(target: BubbleTarget, question: String?): Boolean {
-    if (presetUpgradeRequired || ensembleChats == null || preset != target.preset || chatId != target.room) return false
+    if (presetUpgradeRequired || ensembleChats == null || preset != target.preset || chatId != target.room || roomPaused) return false
     if (target.scene.isNotEmpty()) return question == null && canQuickReply(target.scene)
-    return copilot.enabled && question == copilot.question?.id && (!roomPaused || question != null)
+    return copilot.enabled && question == copilot.question?.id
 }
 
 private data class BubbleSource(

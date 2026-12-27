@@ -8,6 +8,9 @@ internal sealed partial class PluginRuntime
 {
     internal static class HostRoute
     {
+        internal const string DevelopmentProjectList = "development.projectList";
+        internal const string DevelopmentProjectCreate = "development.projectCreate";
+        internal const string DevelopmentProjectOpen = "development.projectOpen";
         internal const string DevelopmentPluginDebug = "development.pluginDebug";
         internal const string DevelopmentPluginPublish = "development.pluginPublish";
         internal const string DevelopmentPluginVerify = "development.pluginVerify";
@@ -17,14 +20,8 @@ internal sealed partial class PluginRuntime
         internal const string SubagentsSubagentList = "subagents.subagentList";
         internal const string SubagentsSubagentArchive = "subagents.subagentArchive";
         internal const string SubagentsSubagentResume = "subagents.subagentResume";
-        internal const string ResearchRequest = "research.request";
-        internal const string ResearchLocal = "research.local";
-        internal const string ResearchNormalize = "research.normalize";
-        internal const string ResearchBackend = "research.backend";
-        internal const string ResearchRegister = "research.register";
-        internal const string ResearchRegisterAll = "research.registerAll";
-        internal const string ResearchCached = "research.cached";
-        internal const string ResearchRetain = "research.retain";
+        internal const string SearchSearch = "search.search";
+        internal const string SearchFetch = "search.fetch";
         internal const string AssetViewPresent = "assetView.present";
     }
 
@@ -49,9 +46,6 @@ internal sealed partial class PluginRuntime
             { "storage.getLibrary", ("storage", "getLibrary") },
             { "workspace.shell", ("workspace", "shell") },
             { "workspace.startShell", ("workspace", "startShell") },
-            { "workspace.waitShell", ("workspace", "waitShell") },
-            { "workspace.watchShell", ("workspace", "watchShell") },
-            { "workspace.cancelShell", ("workspace", "cancelShell") },
             { "containerFS.getFile", ("containerFS", "getFile") },
             { "containerFS.getDirectory", ("containerFS", "getDirectory") },
             { "containerFS.entries", ("containerFS", "entries") },
@@ -115,6 +109,9 @@ internal sealed partial class PluginRuntime
             { "harness.runTemporary", ("harness", "runTemporary") },
             { "harness.closeTemporary", ("harness", "closeTemporary") },
             { "harness.generate", ("harness", "generate") },
+            { "development.projectList", ("development", "projectList") },
+            { "development.projectCreate", ("development", "projectCreate") },
+            { "development.projectOpen", ("development", "projectOpen") },
             { "development.pluginDebug", ("development", "pluginDebug") },
             { "development.pluginPublish", ("development", "pluginPublish") },
             { "development.pluginVerify", ("development", "pluginVerify") },
@@ -124,14 +121,8 @@ internal sealed partial class PluginRuntime
             { "subagents.subagentList", ("subagents", "subagentList") },
             { "subagents.subagentArchive", ("subagents", "subagentArchive") },
             { "subagents.subagentResume", ("subagents", "subagentResume") },
-            { "research.request", ("research", "request") },
-            { "research.local", ("research", "local") },
-            { "research.normalize", ("research", "normalize") },
-            { "research.backend", ("research", "backend") },
-            { "research.register", ("research", "register") },
-            { "research.registerAll", ("research", "registerAll") },
-            { "research.cached", ("research", "cached") },
-            { "research.retain", ("research", "retain") },
+            { "search.search", ("search", "search") },
+            { "search.fetch", ("search", "fetch") },
             { "assetView.present", ("assetView", "present") },
             { "image.metadata", ("image", "metadata") },
             { "image.preview", ("image", "preview") },
@@ -186,6 +177,9 @@ internal sealed partial class PluginRuntime
     internal static readonly IReadOnlyDictionary<string, string> HarnessActions =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            [HostRoute.DevelopmentProjectList] = "plugin-dev",
+            [HostRoute.DevelopmentProjectCreate] = "plugin-dev",
+            [HostRoute.DevelopmentProjectOpen] = "plugin-dev",
             [HostRoute.DevelopmentPluginDebug] = "plugin-dev",
             [HostRoute.DevelopmentPluginPublish] = "plugin-dev",
             [HostRoute.DevelopmentPluginVerify] = "plugin-dev",
@@ -201,14 +195,8 @@ internal sealed partial class PluginRuntime
     private static readonly IReadOnlyDictionary<string, HostHandler> HostHandlers =
         new Dictionary<string, HostHandler>(StringComparer.Ordinal)
         {
-            [HostRoute.ResearchRequest] = static (host, args, ct) => host.ResearchRequest(args, ct),
-            [HostRoute.ResearchLocal] = static (host, args, ct) => host.ResearchLocal(args, ct),
-            [HostRoute.ResearchNormalize] = static (host, args, ct) => host.ResearchNormalize(args, ct),
-            [HostRoute.ResearchBackend] = static (host, args, ct) => host.ResearchBackend(args, ct),
-            [HostRoute.ResearchRegister] = static (host, args, ct) => host.ResearchRegister(args, ct),
-            [HostRoute.ResearchRegisterAll] = static (host, args, ct) => host.ResearchRegisterAll(args, ct),
-            [HostRoute.ResearchCached] = static (host, args, ct) => host.ResearchCached(args, ct),
-            [HostRoute.ResearchRetain] = static (host, args, ct) => host.ResearchRetain(args, ct),
+            [HostRoute.SearchSearch] = static (host, args, ct) => host.SearchSearch(args, ct),
+            [HostRoute.SearchFetch] = static (host, args, ct) => host.SearchFetch(args, ct),
             [HostRoute.AssetViewPresent] = static (host, args, ct) => host.AssetViewPresent(args, ct),
         };
 }

@@ -13,7 +13,7 @@ const waitingForHandoff = info => info.waiting_for_characters || info.response_q
 const replying = info => info.awaiting_status && info.response_started !== false && !waitingForHandoff(info);
 const showingWork = info => info.working && (!info.awaiting_status || replying(info));
 
-export function CopilotPanel({ info, answer, disabled, t }) {
+export function CopilotPanel({ info, answer, disabled, paused = false, t }) {
   const question = info.question;
   const pending = replying(info) && !info.response_acknowledged;
   const since = useContext(ReadingAnimationSince);
@@ -27,24 +27,24 @@ export function CopilotPanel({ info, answer, disabled, t }) {
       summary={prompt} t={t}>
       <h2 dir="auto" aria-label={question.question}><QuestionLine full={question.question}>{prompt}</QuestionLine></h2>
       <div className="copilot-question">
-        {question.options.map((option, index) => <CopilotOption key={index} option={option}
-          started={question.reveal_started} disabled={disabled} choose={() => answer(index)} />)}
+        {question.options.map(option => <CopilotOption key={option.id} option={option}
+          started={question.reveal_started} disabled={disabled || paused} choose={() => answer(option.id)} />)}
       </div>
-    </CopilotExpandedPanel> : pending ? <LoadingStatus title={t("copilot_replying")} compact className="copilot-response-placeholder" /> :
+    </CopilotExpandedPanel> : pending ? <LoadingStatus title={t("copilot_replying")} compact showTitle={false} className="copilot-response-placeholder" /> :
       info.status ? <CopilotExpandedPanel key={info.status_id || info.status} title={t("copilot_response")}
         summary={revealed} t={t}>
         <p className="copilot-full-reply" dir="auto">{revealed}</p>
       </CopilotExpandedPanel> : null}
+    {paused && <p className="copilot-paused-hint" role="status">{t("core_error_room_paused")}</p>}
   </section>;
 }
 
 function CopilotOption({ option, started, disabled, choose }) {
-  const label = useRevealedText(option.label, option.label_reveal_ms, started) ?? option.label;
-  const description = useRevealedText(option.description, option.description_reveal_ms, started) ?? option.description;
+  const reveal = option.reveal_ms ?? option.text_reveal_ms ?? option.label_reveal_ms ?? 0;
+  const text = useRevealedText(option.text, reveal, started) ?? option.text;
   return <button className="copilot-choice" type="button" disabled={disabled} onClick={choose}
-    aria-label={[option.label, option.description].filter(Boolean).join(". ")}>
-    <span dir="auto"><QuestionLine full={option.label}>{label}</QuestionLine></span>
-    {option.description && <small dir="auto"><QuestionLine full={option.description}>{description}</QuestionLine></small>}
+    data-option-id={option.id} aria-label={option.text}>
+    <span dir="auto"><QuestionLine full={option.text}>{text}</QuestionLine></span>
   </button>;
 }
 
@@ -69,7 +69,7 @@ function CopilotExpandedPanel({ title, summary, t, children }) {
         onClick={() => setCollapsed(value => !value)}><DisclosureChevron direction="up" /></IconButton>
     </div>
     <div className="copilot-question-reveal" data-expanded={!collapsed} inert={collapsed}>
-      <div className="copilot-question-scroll" ref={viewport}>{children}</div>
+      <div className="copilot-question-scroll scroll-fade-y" ref={viewport}>{children}</div>
     </div>
   </>;
 }

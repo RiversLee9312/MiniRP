@@ -2,7 +2,6 @@ package com.minirp.app.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,7 +21,7 @@ internal fun PresetUpgradeHome(state: ChatState, review: () -> Unit, editor: () 
     Box(Modifier.fillMaxSize().windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom)),
         contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.widthIn(max = 480.dp).fillMaxWidth().fadingVerticalScroll(rememberScrollState())
                 .padding(24.dp).testTag("preset-upgrade-home"),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),

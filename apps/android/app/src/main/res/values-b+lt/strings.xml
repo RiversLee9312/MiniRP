@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">Citata per ilga.</string>
     <string name="attachment_type_unsupported">Šio modelio protokolu negalima siųsti šio tipo priedų.</string>
     <string name="attachment_read_failed">Nepavyko perskaityti priedo.</string>
-    <string name="agentic_search">Paieškos agentas</string>
-    <string name="agentic_search_hint">Išjungus paiešką tiesiogiai atlieka pokalbio modelis.</string>
     <string name="latest_message">Naujausia žinutė</string>
     <string name="steer">Nukreipti atsakymą</string>
     <string name="send_as_system">Siųsti kaip sistemos žinutę</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">Pašalinti</string>
     <string name="plugin_enabled">Įjungta</string>
     <string name="plugin_disabled">Išjungta</string>
+    <string name="plugin_compatibility_disabled">Išjungta dėl suderinamumo</string>
+    <string name="plugin_compatibility_detail">Šios versijos paleisti nepavyks. Paprašykite išankstinės nuostatos agento ją atnaujinti arba pašalinkite toliau.</string>
+    <string name="plugin_base_detail">Suteikia integruotas „MiniRP“ funkcijas. Ieškant taikomi jūsų tyrimo nustatymai.</string>
+    <string name="plugin_package">Paketas</string>
+    <string name="plugin_version">Versija</string>
+    <string name="plugin_fingerprint">Parašo kontrolinis atspaudas</string>
+    <string name="plugin_permissions">Leidimai</string>
+    <string name="permission_db">Saugoti papildinio duomenis</string>
+    <string name="permission_harness_read">Skaityti darbo srities duomenis</string>
+    <string name="permission_harness_write">Keisti darbo srities duomenis</string>
+    <string name="permission_http">Siųsti tinklo užklausas</string>
+    <string name="permission_model">Iškviesti modelius</string>
+    <string name="permission_picker">Atverti failų ir medijos parinkiklius</string>
+    <string name="permission_secrets">Naudoti sukonfigūruotus prisijungimo duomenis</string>
+    <string name="permission_settings">Tvarkyti papildinio nuostatas</string>
     <string name="uninstall_plugin_title">Pašalinti „%1$s“?</string>
     <string name="built_in">Integruota</string>
     <string name="plugin_resource_request">„%1$s“ prašo pasirinkti failus</string>
@@ -385,4 +398,11 @@
     <string name="details_load_failed">Nepavyko įkelti informacijos</string>
     <string name="storage_migration_title">Atnaujinami išsaugoti duomenys</string>
     <string name="storage_migration_failed">Nepavyko atnaujinti išsaugotų duomenų</string>
+    <string name="plugin_projects">Papildinių projektai</string>
+    <string name="plugin_project_choose">Pasirinkti papildinio projektą</string>
+    <string name="plugin_project_new">Naujas papildinio projektas</string>
+    <string name="plugin_project_name">Projekto pavadinimas</string>
+    <string name="plugin_project_create">Sukurti projektą</string>
+    <string name="plugin_project_empty">Papildinių projektų dar nėra</string>
+    <string name="plugin_project_legacy">Perkeltas juodraštis</string>
 </resources>

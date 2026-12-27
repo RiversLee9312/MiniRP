@@ -10,7 +10,7 @@
 
 ## Actions & Hooks
 
-공개 결과 필드는 camelCase를 사용합니다. `api.Text.read`의 `nextOffset`이 `null`이 될 때까지 해당 값을 다음 시작 위치로 사용하세요. `api.Pdf.renderPage`는 원본 크기를 `sourceWidth`와 `sourceHeight`로 반환합니다. `api.Actions.publishOutput`은 긴 출력의 `assetUrl`을 반환합니다. Code Mode의 `api.Skills.inspect`는 `displayName`을 반환합니다.
+공개 결과 필드는 camelCase를 사용합니다. `api.Text.read`의 `nextOffset`이 `null`이 될 때까지 해당 값을 다음 시작 위치로 사용하세요. `api.Pdf.renderPage`는 원본 크기를 `sourceWidth`와 `sourceHeight`로 반환합니다. `api.Actions.publishOutput`은 모든 입력의 전체 텍스트를 `output`으로 반환하며 크기에 따라 Asset으로 바꾸지 않습니다. 크기에 따른 Asset 저장은 `exec`의 모델 투영에서만 수행합니다. Code Mode의 `api.Skills.inspect`는 `displayName`을 반환합니다.
 
 플러그인 전용 서비스도 문서가 있는 Skill을 통해 TypeScript 서비스를 공개합니다. Stub에는 Promise를 반환하는 메서드와 읽기 전용 이벤트 소스인 Hook이 있습니다. 로컬 핸들러는 비공개입니다. 호스트는 호출과 이벤트 전달 시마다 권한을 확인합니다.
 
@@ -40,7 +40,7 @@ const events = api.Hooks.sharedFlow(reports.ready)
 
 ### 긴 도구 출력
 
-페이지 본문이나 로그를 제목, 종료 코드, 출처 URL과 함께 반환할 수 있습니다. Code Mode는 전체 결과를 받아 필터링하거나 합칠 수 있습니다. 최종 `exec` 결과가 모델의 예산을 초과하면 미리 보기를 반환합니다. Asset에 접근할 수 있는 세션에는 `api.Ripgrep.search`로 검색할 수 있는 전체 결과의 URL도 반환합니다. JSON 결과가 8 MiB를 넘으면 반환하기 전에 줄이세요.
+페이지 본문이나 로그를 제목, 종료 코드, 출처 URL과 함께 반환할 수 있습니다. Code Mode는 전체 결과를 받아 필터링하거나 합칠 수 있습니다. `api.Actions.publishOutput`도 전체 텍스트를 `{output}`으로 반환하며 크기에 따라 Asset으로 바꾸지 않습니다. 최종 `exec` 결과가 모델의 예산을 초과하면 미리 보기를 반환합니다. Asset에 접근할 수 있는 세션에는 `api.Ripgrep.search`로 검색할 수 있는 전체 결과의 URL도 반환합니다. 모델에 보이는 결과 미리 보기는 영속 `exec` 출력(exec output)과 다릅니다. 후자는 생성 순서대로 된 JSONL(`log.verbose`, `log.err`, `err`, `result`)이며 세션 데이터베이스에 7일 동안 저장됩니다. 너무 긴 블록이나 세그먼트는 같은 투영에서 짧은 미리 보기와 읽기 전용 Asset URL을 반환합니다. 전체 내용은 기존 읽기 전용 `api.Ripgrep.search` 또는 권한이 있는 `api.Assets.openRead`로 세그먼트별로 읽으며 소유 세션, 커밋된 범위, 권한, 수명을 확인합니다. 자세한 내용은 [Code Mode 가이드](codemode.md)를 참고하세요.
 
 ```js
 return {
@@ -49,7 +49,7 @@ return {
 };
 ```
 
-A streaming Action returns progress as `AsyncIterable<T>`. Use `for await` to collect in this execution. Host jobs that continue beyond it return an individual receipt and can be observed through a registered Flow.
+스트리밍 Action은 `AsyncIterable<T>`로 진행 상황을 반환하며 이 실행 안에서 `for await`로 수집합니다. 표준 Action은 `StateFlow<T>` 또는 `SharedFlow<T>`를 직접 반환할 수도 있습니다. Flow는 현재 실행에 바인딩되고 반복자를 끝내면 리더만 해제됩니다. 일반 AsyncIterable은 복원 가능한 Flow가 아닙니다.
 
 <a id="topic-4"></a>
 
@@ -108,7 +108,7 @@ interface Notes {
 
 쓰기 가능한 Asset의 새 버전이 커밋되면 호스트가 `asset.changed`를 전달합니다. 동적 Asset 소유자는 데이터를 갱신한 뒤 `await api.Assets.notifyChanged(api.Assets.url("summary"))`를 호출할 수 있습니다. 수동 알림은 선언된 동적 Asset만 가능하며 이 이벤트 소스의 이벤트는 호스트가 생성합니다.
 
-Action은 `url`, `source`, `sender`, `assets.asset` 및 `reason`를 받습니다. 쓰기 원인은 `write`이며 새 내용의 `size`가 포함됩니다. 동적 알림의 원인은 `invalidate`입니다. 이벤트에 포함된 리소스 URL을 읽으면 해당 프리셋의 현재 내용을 얻습니다. 변경 당시 프리셋과 언어로 그 프리셋의 읽기 권한을 가진 구독자에게만 전달합니다. 한정된 큐가 가득 차면 해당 구독자를 건너뜁니다. `notifyChanged`는 큐에 등록된 구독자 수를 반환합니다.
+Action은 `url`, `source`, `sender`, `assets.asset` 및 `reason`를 받습니다. 쓰기 원인은 `write`이며 새 내용의 `size`가 포함됩니다. 동적 알림의 원인은 `invalidate`입니다. 이벤트에 포함된 리소스 URL을 읽으면 해당 프리셋의 현재 내용을 얻습니다. 변경 당시 프리셋과 언어로 그 프리셋의 읽기 권한을 가진 구독자에게만 전달합니다. 전달 전에 알림 대상인 모든 정적 구독자의 큐 공간을 예약하며, 어느 큐든 가득 차면 해당 구독자만 건너뛰지 않고 알림 발행을 실패시킵니다. `notifyChanged`는 성공 시 큐에 등록된 구독자 수를 반환합니다.
 
 <a id="topic-6"></a>
 
@@ -130,7 +130,7 @@ globalThis.handlers = {
 };
 ```
 
-배포 후 담당 PluginAgent가 `Assets`를 활성화하고 `api.Ripgrep.search`로 `minirp://assets/com.example.notes/summary`를 열어 `Ready`와 대조합니다. 읽을 때 현재 프리셋에 설치된 리소스 핸들러를 실행합니다. 프로젝트 자체 검사는 이 프로젝트가 설치한 공개 리소스에만 접근할 수 있습니다.
+배포 후 PresetAgent는 현재 플러그인 프로젝트에서 `api.Ripgrep.search`로 `minirp://assets/com.example.notes/summary`를 열어 `Ready`와 대조합니다. 읽을 때 현재 프리셋에 설치된 리소스 핸들러를 실행합니다. Assets는 허용된 Agent에서 기본 활성화되며, 프로젝트 자체 검사는 이 프로젝트가 설치한 공개 리소스에만 접근할 수 있습니다.
 
 | API | 인수 및 결과 |
 | --- | --- |
@@ -143,7 +143,7 @@ globalThis.handlers = {
 
 Markdown 답변에 허가된 Asset 링크를 넣으면 누를 때 시스템 저장 창이 열립니다. OpenUI의 `Link`도 같은 방식으로 다운로드를 지원하고 `Image`는 PNG, JPEG, GIF, WebP, AVIF 등의 래스터 이미지를 로드합니다. 읽기 범위는 해당 답변 또는 카드로 제한됩니다. 세션에서 만든 파일과 공유한 파일 버전은 Room 또는 저장 파일과 함께 내보냅니다.
 
-`search`와 `SearchFull`는 수집한 페이지와 검색 항목에 비공개 Asset URL을 제공합니다. 본문은 Markdown, 항목은 JSON이며 둘 다 `Assets`로 보거나 편집할 수 있습니다. 현재 세션은 도구 결과에서 권한을 얻고 분기에서는 스냅샷에 맞는 버전을 사용합니다. 임시 후보는 조사 턴에만 사용하며 캐시된 리소스는 Room이나 프리셋 저장 파일과 함께 내보냅니다. 호스트는 본문을 콘텐츠 해시로 저장해 가져올 때 검증합니다.
+`Search`는 수집한 페이지와 검색 항목에 읽기 전용 관리 검색 캐시 Asset URL을 제공합니다. 본문은 Markdown, 항목은 JSON입니다. 캐시는 현재 Room 또는 프리셋의 `searchCache` 읽기 전용 Library에 저장되며, 호스트가 표준 Library 트랜잭션으로 전체 레코드를 기록합니다. 분기와 저장 파일에는 해당 데이터베이스 스냅샷이 유지됩니다. 예전 `research` 주소와 예전 조사 Asset은 계속 읽을 수 있습니다. 캐시된 리소스는 Room 또는 프리셋 저장 파일과 함께 내보냅니다. 호스트는 본문을 콘텐츠 해시로 저장하고 가져올 때 검증합니다.
 
 <a id="topic-7"></a>
 
@@ -153,7 +153,7 @@ Markdown 답변에 허가된 Asset 링크를 넣으면 누를 때 시스템 저�
 
 프리셋은 `appearance`에 저장됩니다. `background_url`는 선언된 Asset URL, `background_blur`는 기본적으로 켜져 있으며 `theme_color`는 `#RRGGBB`로 배경에서 추출한 테마 색을 덮어쓸 수 있습니다. 움짤과 동영상은 미리보기 프레임에서 색을 추출해 재생 중에는 유지합니다. `background_url` 또는 `theme_color`에 빈 문자열을 전달하면 해당 설정을 지웁니다. Android 12 이상은 배경 흐림을 지원합니다. 채팅은 밝은·어두운 테마에 따라 배경 밝기도 조절합니다. 배경 리소스는 소유 플러그인과 함께 내보냅니다.
 
-**HEIF → JPEG** 배경 전용 새 초안에서 FFmpeg, plugin-dev, library, assets를 활성화하고 첨부 파일의 실제 AssetURL을 입력하세요. 디버깅 후 허가를 받아 게시하고 프리셋 카탈로그에서 URL을 확인하세요.
+**HEIF → JPEG** 이 예제는 배경 전용 플러그인에만 사용하세요. PresetAgent에게 새 프로젝트를 만들거나 해당 프로젝트를 열어 달라고 요청하세요. PresetAgent가 해당 프로젝트에서 FFmpeg, PluginDev, Library, Assets를 활성화하고 첨부 파일의 실제 AssetURL을 입력합니다. 디버깅 후 허가를 받아 게시하고 프리셋 카탈로그에서 설치 URL을 확인하세요.
 
 ```js
 async function installBackgroundFile(src) {
@@ -234,7 +234,7 @@ Picker는 `{files:[{id,name,mime}]}`를 반환하고 사용자가 취소하면 `
 
 `getLibrary("catalog")`로 얻는 공개 지식 카탈로그의 `entries` 스토어는 AssetURL 객체를 키로 사용합니다. 각 레코드에는 `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description`, `writable`이 있습니다. 허용된 콘텐츠를 읽거나 검색하거나 편집하려면 항목의 `assetUrl` 객체를 직접 전달하세요. `library` 필드는 항목이 속한 Library의 인덱스 Asset을 가리킵니다.
 
-Research cache는 검색 세션의 Room 또는 프리셋 범위를 유지합니다. `api.Storage.getLibrary("research")`를 열어 검색 결과는 `queries`, 페이지는 `pages`에 저장합니다.
+`searchCache`는 검색에 쓰는 Room 또는 프리셋 범위를 유지하며 Agent와 플러그인에는 읽기 전용입니다. `await api.Library.read(await api.Storage.getLibrary("searchCache"))`로 열고, `queries`는 검색어별 전체 결과 레코드를, `pages`는 WebURL별 전체 페이지 레코드를 보관합니다. 각 레코드의 `assetUrl`은 해당 조사 Asset을 가리킵니다. 예전 `research` 주소도 읽기 전용으로 사용할 수 있습니다. 새 검색 결과는 호스트가 표준 Library 트랜잭션으로 기록합니다.
 
 후속 지시는 `api.Communications.sendMessage`의 `to`에 하위 에이전트 ID를 넣어 전달합니다. 채팅 메시지는 현재 허용된 `chatSend`로 보냅니다. `chatSend` 및 `sendMessage`의 선택적 `attachments` 매개변수에는 승인된 `AssetURL[]`를 전달합니다. 예를 들어 `[assetUrl]` 배열의 각 항목은 `{type:"asset",href:...}` 객체이며 수신자에게 읽기 권한을 부여합니다. 본문 `text`는 텍스트로 유지하며 Markdown 링크에는 `assetUrl.href`를 사용합니다.
 

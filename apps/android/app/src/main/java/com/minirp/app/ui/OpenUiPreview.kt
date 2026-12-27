@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import androidx.compose.ui.graphics.toArgb
 import com.minirp.app.core.ImageViewport
 import java.io.ByteArrayOutputStream
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
@@ -66,12 +67,14 @@ internal class OpenUiPreview(private val context: Context, private val window: (
             "dark", configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
         )
         val colors = minirpColors(context, dark)
+        val invocation = UUID.randomUUID().toString()
         val payload = openUiPayload(
             request.getString("open_ui"), request.optJSONObject("open_ui_state"),
             request.optInt("open_ui_revision"), dark,
             configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL,
             configuration.locales[0].toLanguageTag(), colors.openUiTheme(),
         ).put("previewSteps", request.optJSONArray("steps") ?: JSONArray())
+            .put("previewInvocation", invocation)
         val output = CompletableDeferred<JSONObject>()
         val surface = MiniRPWebViews.Surface.OfflinePreview
         val pool = context.openUiPool
@@ -94,13 +97,20 @@ internal class OpenUiPreview(private val context: Context, private val window: (
             )
             page.layout(0, 0, width, height)
             page.attach { event ->
+                if (event.optString("type") != "page_error" &&
+                    event.optString("previewInvocation") != invocation
+                ) return@attach
                 when (event.optString("type")) {
                     "preview_result" -> output.complete(event.getJSONObject("result"))
+                    "preview_error" -> output.complete(failure(
+                        event.optString("code").ifEmpty { "preview-error" },
+                        event.optString("message").ifEmpty { "The Android renderer could not deliver the preview result." },
+                    ))
                     "page_error" -> output.complete(failure("webview-error", "The OpenUI page failed to load."))
                 }
             }
             val serialized = withContext(Dispatchers.Default) { payload.toString() }
-            page.render(serialized) { null }
+            page.render(serialized, invocation) { null }
             val result = output.await()
                 .put("available", true)
                 .put("offline", true)

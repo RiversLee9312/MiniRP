@@ -54,7 +54,7 @@ class EdgeToEdgeTest {
     @Test fun chatSettingsCanScrollAboveTheKeyboardWithoutApplyingTheSheetInsetsTwice() {
         val editor = source("ChatAvatar").substringAfter("fun ChatSettingsSheet(")
         assertTrue("AppModalSheet(" in editor)
-        assertTrue("verticalScroll(" in editor)
+        assertTrue("fadingVerticalScroll(" in editor)
         assertTrue("imePadding(" !in editor && "navigationBarsPadding(" !in editor)
         assertTrue("contentWindowInsets().union(appSafeInsets)" in source("ModalSheet"))
     }

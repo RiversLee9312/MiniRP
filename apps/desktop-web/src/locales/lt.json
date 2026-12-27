@@ -25,6 +25,6 @@
   "permission_http": "Siųsti tinklo užklausas",
   "permission_model": "Iškviesti modelius",
   "permission_picker": "Atverti failų ir medijos parinkiklius",
-  "permission_secrets": "Saugoti ir skaityti slaptus papildinio duomenis",
+  "permission_secrets": "Naudoti sukonfigūruotus prisijungimo duomenis",
   "permission_settings": "Tvarkyti papildinio nuostatas"
 }

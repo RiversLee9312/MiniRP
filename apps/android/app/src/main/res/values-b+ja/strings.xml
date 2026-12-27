@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">引用が長すぎます。</string>
     <string name="attachment_type_unsupported">このモデルプロトコルでは、この種類の添付ファイルを送信できません。</string>
     <string name="attachment_read_failed">添付ファイルを読み込めませんでした。</string>
-    <string name="agentic_search">エージェント検索</string>
-    <string name="agentic_search_hint">オフにすると、チャットモデルが検索を直接処理します。</string>
     <plurals name="trace_actions">
         <item quantity="other">%1$d 件の操作</item>
     </plurals>
@@ -183,6 +181,21 @@
     <string name="remove_plugin">アンインストール</string>
     <string name="plugin_enabled">有効</string>
     <string name="plugin_disabled">無効</string>
+    <string name="plugin_compatibility_disabled">互換性のため無効</string>
+    <string name="plugin_compatibility_detail">このバージョンは実行できません。プリセットエージェントに更新を依頼するか、下のボタンでアンインストールしてください。</string>
+    <string name="plugin_base_detail">MiniRP の組み込み機能を提供します。検索にはリサーチ設定が使われます。</string>
+    <string name="plugin_package">パッケージ</string>
+    <string name="plugin_version">バージョン</string>
+    <string name="plugin_fingerprint">署名のフィンガープリント</string>
+    <string name="plugin_permissions">権限</string>
+    <string name="permission_db">プラグインのデータを保存する</string>
+    <string name="permission_harness_read">ワークスペースのデータを読み取る</string>
+    <string name="permission_harness_write">ワークスペースのデータを変更する</string>
+    <string name="permission_http">ネットワークリクエストを送信する</string>
+    <string name="permission_model">モデルを呼び出す</string>
+    <string name="permission_picker">ファイルとメディアの選択画面を開く</string>
+    <string name="permission_secrets">設定済みの認証情報を使用</string>
+    <string name="permission_settings">プラグインの設定を管理する</string>
     <string name="uninstall_plugin_title">%1$s をアンインストールしますか？</string>
     <string name="built_in">組み込み</string>
     <string name="plugin_resource_request">%1$sがファイルの選択を求めています</string>
@@ -379,4 +392,11 @@
     <string name="details_load_failed">詳細を読み込めませんでした</string>
     <string name="storage_migration_title">保存データを更新中</string>
     <string name="storage_migration_failed">保存データを更新できませんでした</string>
+    <string name="plugin_projects">プラグインのプロジェクト</string>
+    <string name="plugin_project_choose">プラグインのプロジェクトを選択</string>
+    <string name="plugin_project_new">新しいプラグインのプロジェクト</string>
+    <string name="plugin_project_name">プロジェクト名</string>
+    <string name="plugin_project_create">プロジェクトを作成</string>
+    <string name="plugin_project_empty">プラグインのプロジェクトはまだありません</string>
+    <string name="plugin_project_legacy">移行した下書き</string>
 </resources>

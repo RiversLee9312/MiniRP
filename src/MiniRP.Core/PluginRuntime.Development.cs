@@ -113,7 +113,7 @@ internal sealed partial class PluginRuntime
         await using var runtime = new PluginRuntime(workspace, port, emit,
             (_, _, _, _, _) => throw new UnauthorizedAccessException(), preview: true, mediaFiles: mediaFiles);
         runtime.SetPackages([package]);
-        var environment = new JsonObject { ["preset"] = preset, ["session"] = "preview-" + JsonValues.NewId(), ["agent"] = "plugin" };
+        var environment = new JsonObject { ["preset"] = preset, ["session"] = "preview-" + JsonValues.NewId(), ["agent"] = "preset" };
         if (card is not null)
         {
             var ensemble = options.GetBoolean("ensemble");
@@ -191,14 +191,44 @@ internal sealed partial class PluginRuntime
         }
     }
 
-    public void RemoveDevelopment(string id, string signer)
+    internal string DevelopmentStatus(string id, string signer, string preset)
+    {
+        if (signer.Length == 0) return "notInstalled";
+        lock (PackageGate)
+        {
+            if (catalog.Current.Any(item => item.Id == id && item.Signer == signer &&
+                (item.PresetId.Length == 0 || item.PresetId == preset))) return "installed";
+            return IsBlockedDevelopment(id, signer, preset) ? "compatibilityDisabled" : "notInstalled";
+        }
+    }
+
+    private bool IsBlockedDevelopment(string id, string signer, string preset) =>
+        catalog.BlockedArchives.Any(item => Path.GetFileNameWithoutExtension(item.Key) == id &&
+            item.Value.Id == id && item.Value.Signer == signer &&
+            (item.Value.PresetId.Length == 0 || item.Value.PresetId == preset));
+
+    public bool RemoveDevelopment(string id, string signer, string preset)
     {
         lock (PackageGate)
         {
             var package = catalog.Current.FirstOrDefault(item => item.Id == id);
-            if (package is null) return;
-            RequireDevelopmentSigner(package, signer);
+            if (package is null)
+            {
+                if (!IsBlockedDevelopment(id, signer, preset))
+                {
+                    if (catalog.BlockedArchives.Any(item => Path.GetFileNameWithoutExtension(item.Key) == id))
+                        throw new UnauthorizedAccessException("Only this project's signed deployment can be removed.");
+                    return false;
+                }
+            }
+            else
+            {
+                RequireDevelopmentSigner(package, signer);
+                if (package.PresetId.Length > 0 && package.PresetId != preset)
+                    throw new UnauthorizedAccessException("Only this preset's plugin can be removed.");
+            }
             Uninstall(id);
+            return true;
         }
     }
 

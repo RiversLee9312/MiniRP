@@ -70,6 +70,16 @@ public sealed class HookFlowTests
         Assert.AreEqual("Grant revoked.", next.Single().GetString("error"));
     }
 
+    private sealed class SeededSubscriber(FlowTopic.Reader reader, bool isState, List<int?> pending, List<int?> read)
+    {
+        internal FlowTopic.Reader Reader { get; } = reader;
+        internal bool IsState { get; } = isState;
+        internal List<int?> Pending { get; } = pending;
+        internal List<int?> Read { get; } = read;
+        internal long Skipped;
+        internal bool Faulted;
+    }
+
     [TestMethod]
     public void SeededFlowTransitionsMatchTheStateAndSharedContracts()
     {
@@ -77,7 +87,7 @@ public sealed class HookFlowTests
         {
             var random = new Random(seed);
             var topic = new FlowTopic();
-            var subscribers = new Dictionary<int, (FlowTopic.Reader Reader, bool IsState, List<int?> Pending, List<int?> Read)>();
+            var subscribers = new Dictionary<int, SeededSubscriber>();
             int? current = null;
             var hasCurrent = false;
             try
@@ -90,25 +100,38 @@ public sealed class HookFlowTests
                         case 0 when !subscribers.ContainsKey(slot):
                             var state = random.Next(2) == 0;
                             var reader = topic.Open(state ? "state" : "shared", () => { }, _ => { });
-                            subscribers.Add(slot, (reader, state, state && hasCurrent ? [current] : [], []));
+                            subscribers.Add(slot, new(reader, state, state && hasCurrent ? [current] : [], []));
                             break;
                         case 1 when subscribers.Remove(slot, out var released):
                             released.Reader.Dispose();
                             break;
                         case 2 when subscribers.TryGetValue(slot, out var subscriber):
-                            var next = subscriber.Pending.LastOrDefault();
-                            var expects = subscriber.IsState
-                                ? subscriber.Pending.Count != 0 && (subscriber.Read.Count == 0 || subscriber.Read[^1] != next)
-                                : subscriber.Pending.Count != 0;
-                            if (!subscriber.IsState && expects) next = subscriber.Pending[0];
-                            Assert.AreEqual(expects, subscriber.Reader.Read(out var value), $"Seed {seed}, step {step}, reader {slot}");
+                            if (!subscriber.IsState && subscriber.Pending.Count == 0 && subscriber.Skipped != 0)
+                            {
+                                Assert.IsTrue(subscriber.Reader.Read(out var gapValue, out var gap),
+                                    $"Seed {seed}, step {step}, reader {slot}");
+                                Assert.IsNull(gapValue);
+                                Assert.IsNotNull(gap);
+                                Assert.AreEqual(subscriber.Skipped, gap.Skipped);
+                                Assert.IsTrue(subscriber.Reader.Completed);
+                                subscriber.Skipped = 0;
+                                subscriber.Faulted = true;
+                                break;
+                            }
+                            var next = subscriber.IsState ? subscriber.Pending.LastOrDefault() : subscriber.Pending.FirstOrDefault();
+                            var hasPending = subscriber.Pending.Count != 0;
+                            var duplicate = subscriber.IsState && subscriber.Read.Count != 0 && subscriber.Read[^1] == next;
+                            var expects = hasPending && !duplicate && !subscriber.Faulted;
+                            var readResult = subscriber.Reader.Read(out var value, out var readGap);
+                            Assert.IsNull(readGap, $"Seed {seed}, step {step}, reader {slot}");
+                            Assert.AreEqual(expects, readResult, $"Seed {seed}, step {step}, reader {slot}");
                             if (expects)
                             {
                                 Assert.AreEqual(next, value!.Value?.GetValue<int>(), $"Seed {seed}, step {step}, reader {slot}");
                                 subscriber.Read.Add(next);
                             }
-                            if (subscriber.IsState || expects) subscriber.Pending.RemoveRange(0, subscriber.IsState
-                                ? subscriber.Pending.Count : 1);
+                            if (subscriber.IsState) subscriber.Pending.Clear();
+                            else if (hasPending) subscriber.Pending.RemoveAt(0);
                             break;
                         case 3:
                             using (var peek = topic.Open("current", () => { }, _ => { }))
@@ -125,9 +148,17 @@ public sealed class HookFlowTests
                             topic.Emit(current is { } number ? JsonValue.Create(number) : null, null);
                             foreach (var consumer in subscribers.Values)
                             {
-                                if (consumer.IsState) consumer.Pending.Clear();
-                                consumer.Pending.Add(current);
-                                if (!consumer.IsState && consumer.Pending.Count > 64) consumer.Pending.RemoveAt(0);
+                                if (consumer.IsState)
+                                {
+                                    consumer.Pending.Clear();
+                                    consumer.Pending.Add(current);
+                                    continue;
+                                }
+                                if (consumer.Faulted) continue;
+                                if (consumer.Skipped != 0 || consumer.Pending.Count == FlowTopic.SharedCapacity)
+                                    consumer.Skipped++;
+                                else
+                                    consumer.Pending.Add(current);
                             }
                             break;
                     }
@@ -161,11 +192,23 @@ public sealed class HookFlowTests
         Assert.IsTrue(state.Read(out var latest));
         Assert.AreEqual(100, latest!.Value!.GetValue<int>());
         Assert.IsFalse(state.Read(out _));
-        for (var expected = 37; expected <= 100; ++expected)
+        for (var index = 0; index < 2; index++)
         {
-            Assert.IsTrue(shared.Read(out var item));
+            Assert.IsTrue(shared.Read(out var empty, out var noGap));
+            Assert.IsNull(noGap);
+            Assert.IsNull(empty!.Value);
+        }
+        for (var expected = 1; expected <= 62; ++expected)
+        {
+            Assert.IsTrue(shared.Read(out var item, out var noGap));
+            Assert.IsNull(noGap);
             Assert.AreEqual(expected, item!.Value!.GetValue<int>());
         }
+        Assert.IsTrue(shared.Read(out var missing, out var gap));
+        Assert.IsNull(missing);
+        Assert.IsNotNull(gap);
+        Assert.AreEqual(38, gap.Skipped);
+        Assert.IsTrue(shared.Completed);
         Assert.IsFalse(shared.Read(out _));
 
         using var run = new FlowSession(_ => new(topic, _ => { }));
@@ -251,6 +294,10 @@ public sealed class HookFlowTests
                         }
                         """);
                     File.AppendAllText(Path.Combine(folder, "index.js"), "\nservices.private = {async privateAction() { return true; }};");
+                    ExtensionTestFixtures.AddGuideMember(Path.Combine(folder, "guide.library"), "actions", "ping", documented: true);
+                    ExtensionTestFixtures.AddGuideMember(Path.Combine(folder, "guide.library"), "actions", "privateAction", documented: true);
+                    ExtensionTestFixtures.AddGuideMember(Path.Combine(folder, "guide.library"), "hooks", "myHook", documented: true);
+                    ExtensionTestFixtures.AddGuideMember(Path.Combine(folder, "guide.library"), "hooks", "position", documented: false);
                 }), false);
             var subscriber = runtime.Install(PackService(root.FullName, "sink", signer,
                 "note(data: {line: string}): Promise<void>", "note", """
@@ -297,7 +344,7 @@ public sealed class HookFlowTests
                             throw new Error("Invalid discovery");
                         const info = await api.Skills.inspect(url);
                         await using db = await api.Library.read(info.documentation);
-                        if (!(await db.get("methods", "ping")) || await db.get("methods", "privateAction"))
+                        if (!(await db.get("actions", "ping")) || await db.get("actions", "privateAction"))
                             throw new Error("Private method leaked through the shared documentation");
                         await db.finish();
                         const bytes = (await api.Assets.read(info.documentation)).bytes;

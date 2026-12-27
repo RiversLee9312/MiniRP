@@ -116,6 +116,9 @@ internal static class ConversationStorage
     internal static Task ScanArchivedRoom(string root, Stream input, Action<JsonNode?> visit, CancellationToken ct) =>
         ScanSnapshot(root, output => input.CopyToAsync(output, ct), path => RoomLibrary.Scan(path, visit, ct), ct);
 
+    internal static Task ScanArchivedChats(string root, Stream input, Action<JsonNode?> visit, CancellationToken ct) =>
+        ScanSnapshot(root, output => input.CopyToAsync(output, ct), path => ChatsLibrary.Scan(path, visit, ct), ct);
+
     private static async Task PruneSessionFiles(string root, DateTime old, CancellationToken ct)
     {
         var attachments = Path.Combine(root, "attachments");
@@ -193,6 +196,7 @@ internal static class ConversationStorage
                 ct.ThrowIfCancellationRequested();
                 if (candidates.Count == 0 && chunks.Count == 0) return;
                 if (IsRoomLibrary(file)) RoomLibrary.Scan(file, KeepDocument, ct);
+                else if (Path.GetFileName(file) == ChatsLibrary.FileName) ChatsLibrary.Scan(file, KeepDocument, ct);
                 else if (file.EndsWith(".sqlite", StringComparison.Ordinal)) KeepDatabase(file);
                 else if (file.EndsWith(".sqlite.blocks", StringComparison.Ordinal))
                 {
@@ -236,6 +240,11 @@ internal static class ConversationStorage
                         {
                             using var input = entry.Open();
                             await ScanArchivedRoom(root, input, KeepDocument, ct);
+                        }
+                        else if (entry.Name == ChatsLibrary.FileName)
+                        {
+                            using var input = entry.Open();
+                            await ScanArchivedChats(root, input, KeepDocument, ct);
                         }
                         else if (compressed || entry.Name.EndsWith(".sqlite", StringComparison.Ordinal))
                         {
@@ -425,6 +434,11 @@ internal static class ConversationStorage
                 ct.ThrowIfCancellationRequested();
                 RoomLibrary.Scan(file, KeepReferences, ct);
             }
+            foreach (var file in Directory.EnumerateFiles(directory, ChatsLibrary.FileName, Safe))
+            {
+                ct.ThrowIfCancellationRequested();
+                ChatsLibrary.Scan(file, KeepReferences, ct);
+            }
         }
         foreach (var preset in Directories(root, "conversations", ct)) KeepRooms(preset);
         foreach (var preset in Directories(root, "preset_sessions", ct))
@@ -446,12 +460,13 @@ internal static class ConversationStorage
             foreach (var file in Directory.EnumerateFiles(trash, "*.zip", Safe).Where(file => VersionName(file[..^4])))
             {
                 using var archive = ZipFile.OpenRead(file);
-                foreach (var entry in Cancellable(archive.Entries, ct).Where(entry => (entry.Name.EndsWith(".json", StringComparison.Ordinal) || IsRoomLibrary(entry.Name)) &&
+                foreach (var entry in Cancellable(archive.Entries, ct).Where(entry => (entry.Name.EndsWith(".json", StringComparison.Ordinal) || IsRoomLibrary(entry.Name) || entry.Name == ChatsLibrary.FileName) &&
                     entry.Name != "preset.json" && (entry.Name == entry.FullName ||
                     entry.FullName == "conversations/" + entry.Name || entry.FullName == "preset-session/blocks.json")))
                 {
                     using var input = entry.Open();
                     if (IsRoomLibrary(entry.Name)) await ScanArchivedRoom(root, input, KeepReferences, ct);
+                    else if (entry.Name == ChatsLibrary.FileName) await ScanArchivedChats(root, input, KeepReferences, ct);
                     else KeepReferences(JsonNode.Parse(input));
                 }
             }

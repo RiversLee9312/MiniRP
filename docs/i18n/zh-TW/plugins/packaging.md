@@ -42,13 +42,20 @@ macOS ARM64 的打包工具在記憶體中讀取 PFX。請使用只含目標簽�
 
 ## 歸屬預設
 
-預設自己的外掛在簽名前把 `presetId` 寫入 `manifest.library`，值為預設的小寫 UUID。透過預設委派建立的外掛由宿主填寫該欄位。預設包和存檔包均攜帶歸屬該預設的原始簽名包，匯入時重新驗籤，新裝外掛的作用域預設為該預設。歸屬決定外掛隨哪個預設匯出，執行作用域繼續由宿主管理。舊版已釋出草稿可由本地部署記錄核對歸屬和簽名。
+預設自己的外掛在簽名前把 `presetId` 寫入 `manifest.library`，值為預設的小寫 UUID。由 PresetAgent 在外掛專案中建立和發佈的外掛由宿主填寫該欄位。預設包和存檔包均攜帶歸屬該預設的原始簽名包，匯入時重新驗籤，新裝外掛的作用域預設為該預設。歸屬決定外掛隨哪個預設匯出，執行作用域繼續由宿主管理。舊版已釋出草稿可由本地部署記錄核對歸屬和簽名。
 
 <a id="topic-5"></a>
 
 ## 除錯與釋出
 
-PluginAgent 啟用 `PluginDev` 後，用 `await (await api.Skills.open("PluginDev")).pluginDebug({})` 簽名、驗證並載入草稿。 測試內部處理函式時，將草稿宣告的 Hook URL 指定為 `handler`，在 `event` 中加入處理函式所需欄位。事件名稱預設為 `actions.invoke`。`result` 是直接呼叫處理函式的結果。驗證服務 API 時，從已授權的外掛呼叫其 Stub，或以角色相符的 Agent 啟用 Skill 後在 Code Mode 呼叫。參閱[第一次接手草稿](getting-started.md#topic-2)。
+PresetAgent 使用 `PluginDev.projectList`、`projectOpen` 和 `projectCreate` 管理目前預設的草稿。如需啟用，請單獨呼叫 `activateSkill` 並傳入 `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/PluginDev"}]}`，在下一次模型請求中開啟要處理的草稿。切換專案或執行下列檢查前，請先關閉草稿的所有檔案控制代碼。
+
+```js
+const dev = await api.Skills.open("PluginDev")
+return await dev.pluginDebug({})
+```
+
+該呼叫簽名、校驗並載入草稿。載入成功只能證明入口可載入，還要實際呼叫服務驗證業務行為。測試內部處理函式時，將草稿宣告的 Hook URL 指定為 `handler`，在 `event` 中加入處理函式所需欄位。事件名稱預設為 `actions.invoke`。`result` 是直接呼叫處理函式的結果。驗證服務 API 時，從已授權的外掛呼叫其 Stub，或以角色相符的 Agent 啟用 Skill 後在 Code Mode 呼叫。參閱[在預設的外掛專案中開發](getting-started.md#topic-2)。
 
 除錯呼叫的 `handler` 須為此套件已宣告處理函式的 HookURL。使用 `parseURL("minirp://hooks/<owner>/<handler>", "hook")`，換成實際套件名稱與處理函式 ID，或使用已取得的同一個 HookURL 物件。主機會將除錯事件的 `event.url` 設為 HookURL 物件。
 
@@ -62,7 +69,7 @@ PluginAgent 啟用 `PluginDev` 後，用 `await (await api.Skills.open("PluginDe
 
 ### 驗證已部署的外掛
 
-1. 委派要求部署時，呼叫 `pluginPublish`。有可獨立執行的測試時，傳入在草稿中驗證過的 `handler`、`event` 和 `expectedResultJson`。宿主用隔離資料測試簽名草稿，透過後才安裝。省略 `handler` 時，宿主驗證指令碼能載入。更新保留已有設定，尤其要確認目前預設可以使用這個外掛。
+1. 使用者明確要求發佈時，呼叫 `pluginPublish`。有可獨立執行的測試時，傳入在草稿中驗證過的 `handler`、`event` 和 `expectedResultJson`。宿主用隔離資料測試簽名草稿，透過後才安裝。省略 `handler` 時，宿主驗證指令碼能載入。更新保留已有設定，尤其要確認目前預設可以使用這個外掛。
 
    第一次用 `pluginDebug` 省略預期結果，核對實際返回是否滿足業務要求。如果回傳結果為 `{"ok":true,"result":{"count":2}}`，釋出時傳 `"expectedResultJson":"{\"count\":2}"`。宿主解析這段 JSON，再精確比較欄位、型別和陣列順序。已有呼叫也可以用 `expectedResult` 直接傳 JSON 值，一次只傳其中一個欄位。
 2. 選一個使用者實際會用的入口和一組測試資料。例如技能宣告給 ChatAgent 時，在目標預設的測試聊天裡讓角色報告「已交班」再顯示狀態卡，看工具軌跡及卡片文字。宣告給 PresetAgent 的技能，可由 PresetAgent 啟用後呼叫一次。帶有 `plugin.command` 的外掛可在 Android 或桌面 WebUI 的外掛詳細資訊中點按「執行」。設定、附件或宿主事件則分別開啟設定、選擇測試附件、觸發相應事件。
@@ -70,9 +77,9 @@ PluginAgent 啟用 `PluginDev` 後，用 `await (await api.Skills.open("PluginDe
 
 釋出返回外掛的 `id`、`packageName`、`enabled`、`scope` 和 `verification`。安裝後宿主會用新隔離資料復跑同一項檢查，在 `verification` 中報告實際測試的 `generation` 和結果。`verification.ok:false` 表示外掛已安裝，但安裝後的檢查失敗。用 `pluginVerify` 提交同樣的參數，可對目前安裝版本複測。它讀取已安裝的程式碼，也遵守草稿除錯的隔離限制。
 
-結果不匹配時，回傳結果會標明失敗的階段，並列出預期和實際 JSON 的型別及內容摘要。核對欄位、型別和陣列順序。如果顯示預期為字串、實際為物件或陣列，檢查是否把序列化文字傳給了 `expectedResult`。要檢視超長結果的完整內容，用同一組參數呼叫 `pluginDebug` 或 `pluginVerify`，省略預期結果欄位。
+結果不匹配時，回傳結果會標明失敗的階段，並完整列出預期和實際 JSON 的型別及內容，不截斷診斷。核對欄位、型別和陣列順序。如果顯示預期為字串、實際為物件或陣列，檢查是否把序列化文字傳給了 `expectedResult`。在 `exec` 中把錯誤作為結果傳回時，只有 `exec` 向模型投影才按預算壓縮並提供完整結果的 Asset URL。
 
-PluginAgent 的會話提供內建外掛技能。把部署結果和真實入口的測試步驟交給 PresetAgent。PresetAgent 可以直接驗證自己能用的入口。若入口屬於其他角色或需要點按用戶端，就說明應在哪個對話或介面操作、預期會看到什麼。報告中把等待實測的行為標為待驗證。若實測出現偏差，將實際回傳值或介面現象交回原 PluginAgent，使它能在同一專案修復並複測。
+部署和專案修復都由同一預設中的 PresetAgent 完成。PresetAgent 可以直接驗證自己能用的入口。若入口屬於其他角色或需要點按用戶端，就說明應在哪個對話或介面操作、預期會看到什麼。報告中把等待實測的行為標為待驗證。若實測出現偏差，在同一外掛專案中依實際回傳值或介面現象修復並複測。
 
 <a id="topic-7"></a>
 
@@ -81,3 +88,19 @@ PluginAgent 的會話提供內建外掛技能。把部署結果和真實入口�
 先用打包工具抓清單和簽名錯誤，再分別驗證安裝、Hook、資源讀取和取消。給大資源優先使用 `api.Assets.openRead`，逐塊處理並在退出時取消 reader。透過 `api.Library` 儲存跨呼叫或程序的狀態，透過模組變數儲存可重建的快取。測試兩個外掛共享資源時，要分別覆蓋同憑證、不同憑證和私有 Asset。
 
 外掛失敗由宿主上報 `plugin_error`，錯誤包含外掛短 ID 和失敗訊息。回呼中應顯式處理來自宿主 API 的 Promise 拒絕。同一個外掛的 Hook 可以與本外掛的資源生成交錯執行，更新共享狀態時要考慮 `await` 間的順序。升級和復現版本問題時記錄 SDK API 版本、包名、憑證指紋和相關 Hook URL。
+
+## 升級舊外掛
+
+打包器始終在簽署清單寫入 `skillContractVersion: 3`；一般執行環境與套件讀取會在讀取舊 guide 或執行 JavaScript 前直接拒絕較舊版本。原始簽署套件與簽署者身分保持不變。若要從可信的舊簽署套件取得可編輯的 v3 草稿，在舊外掛維持停用時使用明確的離線移轉命令：
+
+```sh
+dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]
+```
+
+只有這個明確入口會讀取舊 guide；它拒絕錯誤簽章、損壞 guide 與已佔用的目標，且從不執行舊 JavaScript。使用原簽署者封裝並驗證草稿，異簽會被拒絕。保留原始簽署套件與資料。舊訂閱若缺少目前契約或可驗證的授權，需要在會話中以標準 Flow 重新登記；已入箱訊息保留。舊外掛停用期間，該預設的修復與設定入口仍可用，其他預設不受影響。
+
+舊 `PluginAgent` 工作進程及其記錄只保留為唯讀歷史，不能繼續訊息、恢復、歸檔或重新建立，舊 `agent-plugin` 範本也不能用於建立子代理。開啟預設或外掛專案清單時，宿主會把舊工作進程中可識別的草稿登記為副本，保留原包名、原始碼、簽名材料和既有部署記錄；原工作進程目錄保持不變。PresetAgent 會用 `PluginDev.projectList()` 找出標示為 `legacy: true` 的項目，再用 `projectOpen({id})` 開啟要修復的草稿。
+
+先檢查原專案的原始碼、包名、簽名和預設作用域。舊包保持停用，不能透過執行舊入口來遷移自身。舊 `manifest.json` 可解析時會轉換為 `manifest.library`；清單損壞，或與已有的 `manifest.library` 衝突時，用 ContainerFS 檢視、備份並修復，解決衝突前建置會失敗。缺少原始碼時宿主會在登記副本中建立最小修復起點；缺少簽名材料時明確報告缺項，保留原包，不要換簽或擴大授權來繞過驗證。繼續使用專案儲存的原簽名者；發佈回到同一外掛 ID 和包身份，保留其他外掛、使用者資料、世界和歷史。
+
+引入破壞性變更時，按外掛和預設分別遷移。驗證新版可讀、舊資料可恢復、安裝後入口可用，再恢復依賴它的功能。測試應包含損壞包與正常包並存、更新過程中退出和同一升級重複執行。

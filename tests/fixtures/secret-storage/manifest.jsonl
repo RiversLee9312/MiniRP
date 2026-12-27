@@ -5,7 +5,7 @@
 {"path":["packageName"],"value":"test.secret_probe"}
 {"path":["name"],"value":"Secret storage probe"}
 {"path":["apiVersion"],"value":2}
-{"path":["skillContractVersion"],"value":2}
+{"path":["skillContractVersion"],"value":3}
 {"path":["entry"],"value":"index.js"}
 {"path":["permissions"],"value":["secrets","http"]}
 {"path":["actions"],"value":{"handlers":{"write":"write","read":"read","remove":"remove","missing":"missing"}}}

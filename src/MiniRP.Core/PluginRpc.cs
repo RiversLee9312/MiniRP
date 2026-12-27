@@ -86,10 +86,13 @@ internal static class PluginRpc
             }))
             throw new InvalidDataException("Each Skill requires an explicit caller policy.");
         foreach (var role in access.GetArray("agents"))
-            // Previously signed plugins may declare the retired title role. No
-            // live Agent uses it, so that historical grant cannot match a caller.
-            if (JsonValues.GetText(role) != "title" && !AgentTemplate.Roles.Contains(JsonValues.GetText(role)))
+        {
+            // Previously signed plugins may declare retired roles. No live Agent
+            // uses them, so historical grants cannot match a caller.
+            var legacy = JsonValues.GetText(role);
+            if (legacy != "title" && !AgentRoles.Retired.Contains(legacy) && !AgentTemplate.Roles.Contains(legacy))
                 throw new InvalidDataException("Unsupported Agent role.");
+        }
         foreach (var plugin in access.GetArray("plugins"))
         {
             if (plugin is JsonValue && JsonValues.GetText(plugin) is "*" or "same-signer" or "private" or "protected" or "public") continue;
@@ -105,6 +108,8 @@ internal static class PluginRpc
     {
         if (depth > 12) throw new InvalidDataException("RPC schema is too deep.");
         var type = schema.GetString("type");
+        // Some native State values contain arbitrary JSON, such as exec results.
+        if (native && type == "json" && schema.Count == 1) return;
         if (schema.ContainsKey("oneOf"))
         {
             if (type != "object" || schema.Count != 2 || schema["oneOf"] is not JsonArray { Count: >= 2 and <= 32 } alternatives)
@@ -144,6 +149,46 @@ internal static class PluginRpc
             if (type != "object" || schema.Count != 2) throw new InvalidDataException("Invalid RPC binary format.");
             return;
         }
+        if (schema.GetString("format") == "action-flow")
+        {
+            if (type != "object" || schema.Count != 4 || schema.GetString("flow") is not ("state" or "shared") ||
+                schema["item"] is not JsonObject item)
+                throw new InvalidDataException("Invalid Flow Action result schema.");
+            Schema(item, depth + 1, native);
+            return;
+        }
+        if (schema.GetString("format") == "action-task")
+        {
+            if (type != "object" || schema["version"] is not JsonValue versionValue ||
+                !versionValue.TryGetValue<int>(out var schemaVersion) || schemaVersion != SkillTaskContract.Version ||
+                schema.Any(item => item.Key is not ("type" or "format" or "version" or "valueTask" or "state" or "controller")))
+                throw new InvalidDataException("Invalid task Action result schema.");
+            var valueTask = false;
+            if (schema.ContainsKey("valueTask"))
+            {
+                if (schema["valueTask"] is not JsonValue flag || !flag.TryGetValue<bool>(out valueTask))
+                    throw new InvalidDataException("Invalid ValueTask marker.");
+            }
+            if (schema.ContainsKey("state"))
+            {
+                if (!valueTask || schema["state"] is not JsonObject state)
+                    throw new InvalidDataException("Only a ValueTask result can declare a State schema.");
+                Schema(state, depth + 1, native);
+            }
+            else if (valueTask)
+                throw new InvalidDataException("A ValueTask result requires a State schema.");
+            if (schema.ContainsKey("controller"))
+            {
+                if (schema["controller"] is not JsonObject controller)
+                    throw new InvalidDataException("Invalid task controller schema.");
+                if (valueTask && !controller.ContainsKey(SkillTaskContract.CancelName))
+                    throw new InvalidDataException("A task controller requires cancel.");
+                TaskController(controller, depth + 1, native);
+            }
+            else if (valueTask)
+                throw new InvalidDataException("A ValueTask result requires a controller schema.");
+            return;
+        }
         if (schema.GetString("format") == "typed-url")
         {
             if (type != "object" || schema.Count != 3 || !SkillUrlValue.IsKind(schema.GetString("kind")))
@@ -175,6 +220,26 @@ internal static class PluginRpc
                     Schema(child as JsonObject ?? throw new InvalidDataException("Invalid RPC field."), depth + 1, native);
                 return;
             default: throw new InvalidDataException("Unsupported RPC schema.");
+        }
+    }
+
+    internal static void TaskController(JsonObject controller, int depth, bool native)
+    {
+        if (depth > 12 || controller.Count is 0 or > 64 || !controller.ContainsKey(SkillTaskContract.CancelName))
+            throw new InvalidDataException("A task controller requires cancel and at most 64 members.");
+        foreach (var (name, node) in controller)
+        {
+            if (!SkillNaming.Member(name) || name is SkillTaskContract.WatchName or SkillTaskContract.HistoryName ||
+                node is not JsonObject descriptor || descriptor.Count != 2 ||
+                !descriptor.ContainsKey("parameters") || !descriptor.ContainsKey("returns") ||
+                descriptor["parameters"] is not JsonObject parameters || descriptor["returns"] is not JsonObject returns ||
+                parameters.GetString("type") != "object" || parameters.ContainsKey("format"))
+                throw new InvalidDataException("Invalid task controller member: " + name);
+            Schema(parameters, depth + 1, native);
+            Schema(returns, depth + 1, native);
+            if (name == SkillTaskContract.CancelName &&
+                !SkillTaskContract.Same(descriptor, SkillTaskContract.CancelDescriptor()))
+                throw new InvalidDataException("The task cancel controller member uses the standard contract.");
         }
     }
 
@@ -211,14 +276,14 @@ internal static class PluginRpc
 
 internal sealed partial class PluginRuntime
 {
-    private async Task<JsonNode?> PluginCall(Invocation caller, JsonObject args, CancellationToken ct)
+    private async Task<JsonNode?> PluginCall(Invocation caller, JsonObject args, Action<JsonObject> issueTask, CancellationToken ct)
     {
         var (package, service) = PluginRpc.Parse(SkillUrlValue.Read(args["url"], "action"));
         var target = catalog.Current.FirstOrDefault(item => item.PackageName == package)
             ?? throw new UnauthorizedAccessException("Action unavailable.");
         if (args["input"] is not JsonObject input) throw new ArgumentException("RPC arguments must be an object.");
         var result = await CallService(target, service, args.GetString("method"), input,
-            caller.Environment, caller, null, ct, caller.Workspace);
+            caller.Environment, caller, null, ct, caller.Workspace, issueTask: issueTask);
         RequireInvocation(caller);
         return result;
     }
@@ -251,7 +316,7 @@ internal sealed partial class PluginRuntime
 
     private async Task<JsonNode?> CallService(PluginPackage target, string service, string method, JsonObject input,
         JsonObject environment, Invocation? caller, string? agent, CancellationToken ct, AgentWorkspace? workspace, AgentAssets? assets = null,
-        AgentProjection? projection = null)
+        AgentProjection? projection = null, Action<JsonObject>? issueTask = null)
     {
         ct.ThrowIfCancellationRequested();
         var binding = BindServiceCall(target, service, method, input, environment, caller, agent, workspace, assets, projection, stream: false);
@@ -260,11 +325,20 @@ internal sealed partial class PluginRuntime
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
             using var lease = TrackInvocation(binding.Invocation, cancellation);
             using var scope = binding.Invocation.Execution.Enter(cancellation.Token);
-            return await InvokeHarnessAction(target, service, operation, binding.Invocation.Environment, input, cancellation.Token);
+            var nativeEnvironment = binding.Invocation.Environment;
+            if (binding.Invocation.Caller is { Kind: "agent" } callerAgent)
+            {
+                nativeEnvironment = (JsonObject)nativeEnvironment.DeepClone();
+                nativeEnvironment["_agent_execution"] = callerAgent.Describe();
+            }
+            return await InvokeHarnessAction(target, service, operation, nativeEnvironment, input, cancellation.Token);
         }
         var result = await Invoke(binding.Invocation, ct);
         RequireInvocation(binding.Invocation);
         ToolArguments.ValidateResult(result, binding.Result);
+        if (issueTask is not null && binding.Invocation.TaskReturn is { } taskReturn)
+            foreach (var reference in SkillTaskContract.References(result, taskReturn))
+                issueTask(reference);
         return result;
     }
 
@@ -278,7 +352,7 @@ internal sealed partial class PluginRuntime
         {
             RequireInvocation(binding.Invocation);
             if (caller is not null) RequireInvocation(caller);
-            ToolArguments.ValidateResult(item.Value, binding.Result);
+            ValidatePluginResult(item.Value, binding.Result);
             yield return item.Value!;
         }
     }
@@ -341,12 +415,24 @@ internal sealed partial class PluginRuntime
         }
 
         var handler = projection is null ? method : target.Bind(endpoint.GetString("handler"));
+        var result = contract.GetObject("returns");
         var invocation = new Invocation(target, handler, evt, (JsonObject)environment.DeepClone(),
             Upstream: upstream, SkillSource: projection is null ? null : service,
             PresentAsset: projection?.Present, Research: projection?.Research,
             Workspace: workspace, AssetOwner: caller?.Package, RpcService: projection is null ? service : null,
             RpcChain: [.. chain, target.StorageKey], Output: assets?.Output, ReceiveAssets: receives ? Receive : null,
-            OpenSuppliedAsset: OpenSupplied) { StreamAction = stream };
-        return new(invocation, contract.GetObject("returns"));
+            OpenSuppliedAsset: OpenSupplied)
+        {
+            StreamAction = stream,
+            TaskReturn = !stream && SkillTaskContract.HasReferences(result) ? result : null
+        };
+        return new(invocation, result);
+    }
+
+    private static void ValidatePluginResult(JsonNode? value, JsonObject schema)
+    {
+        ToolArguments.ValidateResult(value, schema);
+        if (SkillTaskContract.HasReferences(schema) && SkillTaskContract.References(value, schema).Any())
+            throw new UnauthorizedAccessException("A streaming plugin Action cannot return a host task reference.");
     }
 }

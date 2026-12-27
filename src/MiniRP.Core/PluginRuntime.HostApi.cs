@@ -66,7 +66,8 @@ internal sealed partial class PluginRuntime
                 return await session.Ripgrep(args, method == "Ripgrep.replace", url => ResolveAsset(url, new()), ct, RecheckAsset);
             if (method == "storage.plugin" && args.GetString("scope") is { Length: > 0 } scope)
                 return StateContainer(session, package, ctx, scope, ct);
-            if (method == "storage.plugin" && UserSettings(package).Any()) SettingLibrary(package);
+            if (method == "storage.plugin")
+                return StorageContainer(session, invocation, ctx, ct);
             if (method.StartsWith("library.", StringComparison.Ordinal)) AgentLibraryBridge.RequireGuestScope(method["library.".Length..], args);
             if (method.StartsWith("library.", StringComparison.Ordinal) &&
                 args.GetString("url") is { } reference && reference.StartsWith(LibraryReferencePrefix, StringComparison.Ordinal))
@@ -86,6 +87,7 @@ internal sealed partial class PluginRuntime
             if (ActiveWorkspace(invocation) is not { } workspace)
                 throw new UnauthorizedAccessException("No Linux workspace is available to this invocation.");
             if (method == "storage.workspace") return session.AttachWorkspace(workspace);
+            if (method == "workspace.startShell") return await workspace.StartPluginShell(args, ct);
             return await workspace.ShellAction(method["workspace.".Length..]).Execute(args, ct);
         }
         if (HarnessActions.ContainsKey(method))
@@ -110,14 +112,13 @@ internal sealed partial class PluginRuntime
             foreach (var (key, value) in PublicResult(info)) opened[key] = JsonValues.Clone(value);
             return opened;
         }
-        if (method == "actions.call") return await PluginCall(invocation, args, ct);
         if (method == "actions.publishOutput")
         {
             if (invocation.Output is not { } output)
                 throw new UnauthorizedAccessException("Publishing output requires a Skill Action with an active Agent session.");
             if (args["text"] is not JsonValue value || !value.TryGetValue<string>(out var text))
                 throw new ArgumentException("Supply the tool output as text.");
-            return PublicResult(await output.Publish(text, args.GetString("name", "tool-output.txt"), args.GetString("mime", "text/plain"), ct));
+            return PublicResult(await output.Publish(text, ct));
         }
         if (method == "hooks.source")
             return WhileCurrent(package, ctx.GetString("preset"), () => PublishSkillHook(package, args, ctx));

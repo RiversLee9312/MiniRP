@@ -390,6 +390,7 @@ class TraceInteractionTest {
         var expected = Color.Unspecified
         var expectedText = Color.Unspecified
         var headerText = Color.Unspecified
+        val backdrop = Color.Magenta
         compose.setContent {
             MiniRPTheme(darkTheme = dark) {
                 val toolbar = com.minirp.app.ui.chatToolbarColors(wallpaper)
@@ -398,8 +399,10 @@ class TraceInteractionTest {
                 com.minirp.app.ui.PageScaffold(topBar = {}, snackbarHost = {}, toolbarOnBackground = wallpaper) {
                     Column {
                         Box(Modifier.size(100.dp, 40.dp).background(expected).testTag("toolbar-reference"))
-                        PinnedTraceHeader(Modifier.size(100.dp, 40.dp).testTag("plate"), true, {}) {
-                            headerText = androidx.compose.material3.LocalContentColor.current
+                        Box(Modifier.size(100.dp, 60.dp).background(backdrop).testTag("plate")) {
+                            PinnedTraceHeader(Modifier.size(100.dp, 40.dp), true, {}) {
+                                headerText = androidx.compose.material3.LocalContentColor.current
+                            }
                         }
                     }
                 }
@@ -409,8 +412,12 @@ class TraceInteractionTest {
             compose.waitForIdle()
             val pixels = compose.onNodeWithTag("plate").captureToImage().toPixelMap()
             val reference = compose.onNodeWithTag("toolbar-reference").captureToImage().toPixelMap()
-            assertEquals("Pinned background", reference[reference.width / 2, reference.height / 2].toArgb(),
-                pixels[pixels.width / 2, pixels.height / 2].toArgb())
+            val x = pixels.width / 2
+            val body = reference[reference.width / 2, reference.height / 2].toArgb()
+            assertEquals("Pinned background", body, pixels[x, reference.height / 2].toArgb())
+            val tail = pixels[x, pixels.height * 4 / 5].toArgb()
+            assertTrue("Pinned background blends into the content below", tail != body && tail != backdrop.toArgb())
+            assertEquals("No plate beyond the fade", backdrop.toArgb(), pixels[x, pixels.height - 2].toArgb())
             assertEquals("Pinned text", expectedText, headerText)
         }
         verify()

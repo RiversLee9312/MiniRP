@@ -27,7 +27,7 @@ internal fun fixtureManifest(directory: File, json: String): ByteArray {
             db.execSQL("INSERT INTO stores VALUES('manifest','{}',1)")
             db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY,store TEXT,key TEXT,original TEXT,value TEXT)")
             db.execSQL("INSERT INTO records VALUES(1,'manifest','S0072006F006F0074',?,?)",
-                arrayOf(JSONObject.quote("root"), JSONObject(json).put("skillContractVersion", 2).toString()))
+                arrayOf(JSONObject.quote("root"), JSONObject(json).put("skillContractVersion", 3).toString()))
         }
         return file.readBytes()
     } finally {
@@ -51,7 +51,7 @@ internal fun writeSignedPlugin(
             append('\t').append(path).append('\n')
         }
     }
-    val signer = workspace.resolve("preset_sessions/$preset/plugin_agents/$id").apply { mkdirs() }.resolve("signer.json")
+    val signer = workspace.resolve("preset_sessions/$preset/plugin_projects/$id").apply { mkdirs() }.resolve("signer.json")
     val request = JSONObject().put("path", signer.path)
         .put("payload", Base64.getEncoder().encodeToString(payload.toByteArray()))
     val signature = PluginSigner.sign(workspace, request).getString("signature")

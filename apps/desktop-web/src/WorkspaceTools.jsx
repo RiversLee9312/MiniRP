@@ -3,6 +3,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef,
 import { OpenUi } from "./OpenUi.jsx";
 import Markdown from "react-markdown";
 import { assetUrl, download, request, send, upload } from "./api.js";
+import { interfaceMessage } from "./interfaceMessages.js";
 import { parseURL } from "../../../sdk/javascript/index.js";
 import { pluginPermissions } from "./workspace.js";
 import { Confirm, DisclosureChevron, FileChoice, Icon, IconButton, Modal, SaveBar, Select, SettingToggle, Surface } from "./ui.jsx";
@@ -60,18 +61,37 @@ export function settingTitle(item, locale, t) {
 
 export function PluginMarkdown({ item, preset, settings }) {
   const [loaded, setLoaded] = useState(null);
+  const locale = settings?.locale || "en";
+  const t = settings?.t || ((key) => key);
   const inline = item.type === "openui" ? "" : item.localizedMarkdown;
   const source = inline || item.assetUrl?.type !== "asset" ? null : assetUrl(item.assetUrl.href, { preset });
   useEffect(() => {
+    setLoaded(null);
     if (!source) return;
     const abort = new AbortController();
-    fetch(source, { signal: abort.signal })
-      .then((response) => response.ok ? response.text() : "")
-      .then((content) => setLoaded({ source, text: content.slice(0, 262144) }))
-      .catch(() => {});
+    void (async () => {
+      try {
+        const response = await fetch(source, { signal: abort.signal });
+        if (!response.ok) {
+          const failure = await response.json().catch(() => null);
+          const detail = failure?.error || failure?.message || response.statusText;
+          if (!abort.signal.aborted) setLoaded({ source, failed: true, failure, detail });
+          return;
+        }
+        const text = await response.text();
+        if (!abort.signal.aborted) setLoaded({ source, text });
+      } catch {
+        if (!abort.signal.aborted) setLoaded({ source, failed: true, failure: null, detail: "" });
+      }
+    })();
     return () => abort.abort();
   }, [source]);
-  const text = inline || (loaded?.source === source ? loaded.text : "") || (item.type === "openui" ? "" : item.markdown);
+  const current = loaded?.source === source ? loaded : null;
+  const error = current?.failed
+    ? interfaceMessage(locale, current.failure, current.detail || t("core_error_operation"))
+    : "";
+  const text = inline || current?.text || (item.type === "openui" ? "" : item.markdown);
+  if (error) return <p className="setting-error" role="alert">{error}</p>;
   if (item.type === "openui") {
     const id = JSON.stringify([preset, item.plugin, item.key]);
     return text && <OpenUi key={id} identity={id} scope={{ preset }} locale={settings.locale} t={settings.t}
@@ -179,7 +199,11 @@ function settingIcon(item, preset, fallback) {
 const pluginScopeModes = ["global", "include", "exclude"];
 const globalScope = { mode: "global", presets: [] };
 const pluginListRoute = { id: "", pages: [], scope: false };
-const pluginStatus = (plugin) => plugin.builtIn ? "built_in" : plugin.enabled ? "plugin_enabled" : "plugin_disabled";
+const pluginStatus = (plugin) => {
+  if (plugin.builtIn) return "built_in";
+  if (plugin.compatibilityDisabled) return "plugin_compatibility_disabled";
+  return plugin.enabled ? "plugin_enabled" : "plugin_disabled";
+};
 const pluginTitle = (plugin) => plugin.builtIn && plugin.id === "base" ? "MiniRP" : plugin.name;
 const permissionIds = new Set(["db", "harness.read", "harness.write", "http", "model", "picker", "secrets", "settings", "workspace.execute"]);
 const permissionLabel = (permission, t) => permissionIds.has(permission)
@@ -215,13 +239,32 @@ function PluginScopeEditor({ initial, presets, t, disabled, save, cancel }) {
 
 function PluginIdentity({ plugin, t, disabled, work }) {
   const title = t(pluginStatus(plugin));
-  const detail = plugin.packageName || plugin.id;
   return <div className="workspace-plugin-identity">
     <span className="workspace-tool-icon"><Icon name="extension" /></span>
-    {plugin.builtIn ? <span className="setting-label"><span>{title}</span><small dir="ltr">{detail}</small></span>
-      : <SettingToggle label={title} detail={<bdi dir="ltr">{detail}</bdi>} checked={plugin.enabled} disabled={disabled}
+    {plugin.builtIn || plugin.compatibilityDisabled
+      ? <span className="setting-label"><span>{title}</span>
+        <small>{t(plugin.builtIn ? "plugin_base_detail" : "plugin_compatibility_detail")}</small></span>
+      : <SettingToggle label={title} checked={plugin.enabled} disabled={disabled}
         onChange={(enabled) => work(() => send("plugin_enabled", { id: plugin.id, enabled }))} />}
   </div>;
+}
+
+function PluginAbout({ plugin, t, work }) {
+  const about = [
+    ["plugin_package", plugin.packageName || plugin.id],
+    ["plugin_version", plugin.builtIn ? __MINIRP_VERSION__ : plugin.version],
+    ["plugin_fingerprint", plugin.signer],
+  ].filter(([, value]) => value);
+  return <section className="workspace-plugin-group" aria-label={t("about")}>
+    <h3 className="settings-caption">{t("about")}</h3>
+    {plugin.description && <p dir="auto">{plugin.description}</p>}
+    <dl className="setting-group plugin-about">
+      {about.map(([label, value]) => <div className="settings-row" key={label}>
+        <div className="setting-label"><dt>{t(label)}</dt><dd dir="ltr">{value}</dd></div>
+        {label === "plugin_fingerprint" && <CopyValue key={value} value={value} t={t} run={work} />}
+      </div>)}
+    </dl>
+  </section>;
 }
 
 function PluginCredential({ plugin, settings: { t, disabled, work } }) {
@@ -271,38 +314,39 @@ function PluginCredential({ plugin, settings: { t, disabled, work } }) {
 function PluginDetail({ plugin, workspace, settings, openScope, onRemove }) {
   const { t, disabled, work } = settings;
   const scope = plugin.scope || globalScope;
-  const includes = scope.presets.includes(workspace.preset);
-  const available = plugin.enabled && (scope.mode === "global" || includes === (scope.mode === "include"));
-  const details = pluginPermissions(plugin);
+  const configurable = !plugin.builtIn && !plugin.compatibilityDisabled;
+  const available = pluginAvailableIn(plugin, workspace.preset);
+  const denied = new Set(plugin.deniedPermissions);
+  const allows = (permission) => plugin.permissions?.includes(permission) && !denied.has(permission);
   const children = plugin.id === "base" ? [] : workspace.pluginSettings.filter((item) => item.plugin === plugin.id);
   return <>
     <PluginIdentity {...{ plugin, t, disabled, work }} />
-    {(available && plugin.command || !plugin.builtIn) && <div className="setting-group">
+    {(available && plugin.command || configurable) && <div className="setting-group">
       {available && plugin.command && <ToolEntry title={t("run_plugin")} icon="play_arrow" disabled={disabled}
         onClick={() => work(() => send("plugin_command", { id: plugin.id }))} />}
-      {!plugin.builtIn && <>
+      {configurable && <>
         <ToolEntry title={t("plugin_scope")} icon="tune" detail={t("plugin_scope_" + scope.mode)} navigate
           disabled={disabled} onClick={openScope} />
         <ToolEntry title={t("export_archive")} icon="download" disabled={disabled}
           onClick={() => work(() => download({ type: "plugin", id: plugin.id, name: plugin.name }))} />
       </>}
     </div>}
-    {available && plugin.signer && plugin.permissions?.includes("secrets") && plugin.permissions.includes("http") &&
+    {available && plugin.signer && allows("secrets") && allows("http") &&
       <PluginCredential key={plugin.generation} {...{ plugin, settings }} />}
     {available && children.length > 0 && <div className="setting-group">
       {children.map((item) => <PluginSetting key={item.key} item={item} settings={settings} />)}
     </div>}
-    {(plugin.signer || details.length > 0) && <details className="settings-disclosure">
-      <summary className="settings-row"><span>{t("about")}</span><DisclosureChevron /></summary>
-      <div className="settings-disclosure-content">
-        {plugin.signer && <div className="workspace-key-row">
-          <code dir="ltr">{plugin.signer}</code><CopyValue key={plugin.signer} value={plugin.signer} t={t} run={work} />
-        </div>}
-        {details.length > 0 && <ul className="workspace-plugin-permissions">
-          {details.map((value) => <li key={value}><code dir="ltr">{value}</code></li>)}
-        </ul>}
+    {configurable && plugin.permissions?.length > 0 && <section className="workspace-plugin-group" aria-label={t("plugin_permissions")}>
+      <h3 className="settings-caption">{t("plugin_permissions")}</h3>
+      <div className="setting-group">
+        {plugin.permissions.map((permission) => <SettingToggle key={permission}
+          label={permissionLabel(permission, t)} checked={!denied.has(permission)} disabled={disabled}
+          detail={permission === "http" && plugin.network?.length > 0 &&
+            <bdi dir="ltr">{plugin.network.map(url => url.href).join(", ")}</bdi>}
+          onChange={(allowed) => work(() => send("plugin_permission", { id: plugin.id, permission, allowed }))} />)}
       </div>
-    </details>}
+    </section>}
+    <PluginAbout {...{ plugin, t, work }} />
     {!plugin.builtIn && <div className="workspace-tool-actions">
       <button type="button" className="outlined destructive" disabled={disabled} onClick={onRemove}>
         <Icon name="delete" />{t("remove_plugin")}
@@ -399,7 +443,7 @@ export function Plugins({ workspace, locale, t, close }) {
           setDirection("back");
           setRoute((current) => current === route ? { ...route, scope: false } : current);
         })} /> : page ? page.loadingPage ? (!problem && <LoadingStatus title={t("running")} />) : <>
-        <PluginMarkdown item={page} preset={workspace.preset} />
+        <PluginMarkdown item={page} preset={workspace.preset} settings={settings} />
         <div className="setting-group" data-license-index={page.plugin === "base" && page.key === "notices" || undefined}>
           {page.items?.map((item) => <PluginSetting key={item.key} item={item} settings={settings} />)}
         </div>
@@ -432,8 +476,8 @@ export function Plugins({ workspace, locale, t, close }) {
 
 export function pluginAvailableIn(plugin, preset) {
   const allowed = plugin.scope?.presets?.includes(preset);
-  return plugin.enabled && !(plugin.scope?.mode === "include" && !allowed) &&
-    !(plugin.scope?.mode === "exclude" && allowed);
+  return plugin.enabled && !plugin.compatibilityDisabled && !(plugin.scope?.mode === "include" && !allowed) &&
+    !(plugin.scope?.mode === "exclude" && (allowed || !preset));
 }
 
 export function pluginAttachmentTypes(plugins, preset) {

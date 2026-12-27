@@ -18,7 +18,7 @@ La mise en file confirme uniquement la réception. Avant l’exécution, l’hô
 
 Les extensions voient uniquement les méthodes autorisées dans `api.Sessions`. L’hôte vérifie les droits à chaque appel. Utilisez `api.Storage.getLibrary("sessions", scope)` pour lire les vues autorisées.
 
-Toutes les fonctions renvoient une Promise. Les identifiants de cible facultatifs proviennent par défaut de `environment` ; l’appel est rejeté si le contexte requis manque. Les lectures utilisent `offset` (à partir de 0) et `limit` (30 par défaut, de 1 à 100). Les messages ont la forme `{role,agent,text}`. Seuls les messages utilisateur, assistant et système sont renvoyés, dans la limite de 8192 unités UTF-16 par texte.
+Toutes les fonctions renvoient une Promise. Les identifiants de cible facultatifs proviennent par défaut de `environment` ; l’appel est rejeté si le contexte requis manque. Les lectures utilisent `offset` (à partir de 0) et `limit` (30 par défaut, de 1 à 100). Les messages ont la forme `{role,agent,text}`. Seuls les messages utilisateur, assistant et système sont renvoyés. La pagination dépend uniquement de `offset` et `limit` ; le texte n’est pas tronqué.
 
 Preset, Room et Chat utilisent des UUID standard en minuscules, par exemple `7844467a-14ae-48eb-8ef7-9c34d21b484d`. En conversation ordinaire, Room et Chat partagent un UUID. Dans une distribution, le Room et chacun de ses Chat ont leur propre UUID. Obtenez les identifiants effectifs depuis Environment ou les API de liste. La fonction `workspaceId(value)` du SDK valide les valeurs enregistrées ou reçues de l’extérieur. Les API refusent les anciens identifiants courts ; les noms lisibles servent à l’affichage et au choix de l’utilisateur.
 

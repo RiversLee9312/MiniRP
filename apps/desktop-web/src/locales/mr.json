@@ -25,6 +25,6 @@
   "permission_http": "नेटवर्क विनंत्या पाठवा",
   "permission_model": "मॉडेलना कॉल करा",
   "permission_picker": "फाइल आणि मीडिया निवडण्याची साधने उघडा",
-  "permission_secrets": "प्लगइनची गोपनीय माहिती जतन करा आणि वाचा",
+  "permission_secrets": "कॉन्फिगर केलेली क्रेडेन्शियल वापरा",
   "permission_settings": "प्लगइन सेटिंग्ज व्यवस्थापित करा"
 }

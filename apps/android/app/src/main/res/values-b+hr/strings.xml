@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">Citat je predugačak.</string>
     <string name="attachment_type_unsupported">Protokol ovog modela ne podržava slanje ove vrste privitka.</string>
     <string name="attachment_read_failed">Privitak nije moguće pročitati.</string>
-    <string name="agentic_search">Agent za pretraživanje</string>
-    <string name="agentic_search_hint">Ako je isključeno, pretraživanje izravno obavlja model za razgovor.</string>
     <string name="latest_message">Najnovija poruka</string>
     <string name="steer">Usmjeri odgovor</string>
     <string name="send_as_system">Pošalji kao sistemsku poruku</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">Deinstaliraj</string>
     <string name="plugin_enabled">Omogućeno</string>
     <string name="plugin_disabled">Onemogućeno</string>
+    <string name="plugin_compatibility_disabled">Onemogućeno zbog kompatibilnosti</string>
+    <string name="plugin_compatibility_detail">Ova se verzija ne može pokrenuti. Zatražite od agenta predloška da je ažurira ili je uklonite u nastavku.</string>
+    <string name="plugin_base_detail">Pruža ugrađene funkcije MiniRP-a. Pretraživanje upotrebljava vaše postavke istraživanja.</string>
+    <string name="plugin_package">Paket</string>
+    <string name="plugin_version">Verzija</string>
+    <string name="plugin_fingerprint">Otisak potpisa</string>
+    <string name="plugin_permissions">Dopuštenja</string>
+    <string name="permission_db">Pohrana podataka dodatka</string>
+    <string name="permission_harness_read">Čitanje podataka radnog prostora</string>
+    <string name="permission_harness_write">Izmjena podataka radnog prostora</string>
+    <string name="permission_http">Slanje mrežnih zahtjeva</string>
+    <string name="permission_model">Pozivanje modela</string>
+    <string name="permission_picker">Otvaranje birača datoteka i medija</string>
+    <string name="permission_secrets">Upotreba konfiguriranih vjerodajnica</string>
+    <string name="permission_settings">Upravljanje postavkama dodatka</string>
     <string name="uninstall_plugin_title">Deinstalirati %1$s?</string>
     <string name="built_in">Ugrađeno</string>
     <string name="plugin_resource_request">%1$s traži da odaberete datoteke</string>
@@ -383,4 +396,11 @@
     <string name="details_load_failed">Nije moguće učitati pojedinosti</string>
     <string name="storage_migration_title">Ažuriranje spremljenih podataka</string>
     <string name="storage_migration_failed">Spremljeni podaci nisu ažurirani</string>
+    <string name="plugin_projects">Projekti dodataka</string>
+    <string name="plugin_project_choose">Odaberi projekt dodatka</string>
+    <string name="plugin_project_new">Novi projekt dodatka</string>
+    <string name="plugin_project_name">Naziv projekta</string>
+    <string name="plugin_project_create">Izradi projekt</string>
+    <string name="plugin_project_empty">Još nema projekata dodataka</string>
+    <string name="plugin_project_legacy">Preneseni nacrt</string>
 </resources>

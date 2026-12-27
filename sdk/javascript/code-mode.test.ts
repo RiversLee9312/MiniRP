@@ -1,4 +1,4 @@
-import type { ActionURL, AssetURL, CodeModeApi, CheckpointCodeModeApi, HookField, MiniRPApi } from "./index.js";
+import type { ActionURL, AssetURL, CodeModeApi, CheckpointCodeModeApi, HookField, LibraryKey, MiniRPApi } from "./index.js";
 import { parseURL } from "./index.js";
 
 declare const api: CodeModeApi;
@@ -6,17 +6,55 @@ declare const plugin: MiniRPApi;
 declare const service: ActionURL;
 declare const checkpoint: CheckpointCodeModeApi;
 const workers = await api.Skills.open("Subagents");
-const { run } = await workers.subagentSpawn({ template: parseURL("minirp://assets/minirp.base/agent-plugin", "asset"), name: "Test", message: "Check the draft." });
-if (!workers.watchRun) throw new Error("Run observation is unavailable");
-for await (const update of workers.watchRun({run})) {
+const worker = await workers.subagentSpawn({ template: parseURL("minirp://assets/minirp.base/agent-temporary", "asset"), name: "Test", message: "Check the fixture." });
+for await (const update of await worker.watch()) {
     const text: string = update.result;
     if (update.status !== "running") break;
 }
+const workerHistory = await worker.readHistory({ limit: 2 });
+workerHistory.items[0]?.run.toUpperCase();
+(await worker.controller.cancel()).requested.valueOf();
+// @ts-expect-error The worker run ID is a State field, not a Task property.
+worker.run;
+// @ts-expect-error Observation belongs to the returned ValueTask.
+workers.watchRun({run: "old-run"});
+const outbox = await api.Skills.open("Outbox");
+for (const task of await outbox.listTasks()) {
+    const reference = await outbox.getTask({id: task.id});
+    reference.kind.toUpperCase();
+    (await reference.controller.cancel()).requested.valueOf();
+    if ("watch" in reference) {
+        const page = await reference.readHistory();
+        const values: unknown[] = page.items;
+        for await (const value of await reference.watch()) {
+            values.push(value);
+            break;
+        }
+    }
+}
+// @ts-expect-error Private controller transport is not part of the Outbox Skill.
+outbox.taskCall({id: worker.id, method: "cancel"});
+const ensemble = await api.Skills.open("EnsembleChats");
+if (ensemble.askQuestion) {
+    const question = await ensemble.askQuestion({question: "Which route?", pauseType: "visible",
+        options: [{id: "north", text: "North"}, {id: "south", text: "South"}]});
+    const decision = await question.controller.waitForAnswer();
+    if (decision.kind === "provided") decision.optionId.toUpperCase();
+    await question.controller.proceed();
+    // @ts-expect-error The pause type is required.
+    await ensemble.askQuestion({question: "Which route?", options: [{id: "north", text: "North"}]});
+    // @ts-expect-error Every option needs an ID and text.
+    await ensemble.askQuestion({question: "Which route?", pauseType: "visible", options: [{text: "North"}]});
+}
+// @ts-expect-error Old RoomDecisions data does not have a public Skill.
+api.RoomDecisions;
 const room = await api.Storage.getLibrary("chats", { view: "history", current: true, before: 4, limit: 2 });
 const notes = await api.Storage.getLibrary("memory");
 {
     await using view = await (await api.Skills.open("Library")).read(notes);
     await view.get("notes", "saved");
+    const keys: LibraryKey[] = await view.getAllKeys("notes", undefined, 2);
+    await view.store("notes").getAllKeys({lower:"a"});
 }
 await api.Ripgrep.search({ asset: room, pattern: "departure" });
 await api.Harness.getExecution(api.Harness.callerExecution);
@@ -46,11 +84,11 @@ image.sourceHeight.toFixed();
 // @ts-expect-error platform sampler fields are private
 image.source_width;
 const output = await plugin.Actions.publishOutput({text: "text"});
-if ("assetUrl" in output) {
-    await plugin.Assets.describe(output.assetUrl);
-    // @ts-expect-error internal storage metadata is not the Action result
-    output.asset_url;
-}
+output.output.toUpperCase();
+// @ts-expect-error publishOutput always returns complete text, not an Asset
+output.assetUrl;
+// @ts-expect-error threshold Asset options are removed from publishOutput
+await plugin.Actions.publishOutput({text: "text", name: "tool-output.txt"});
 const reader = await assets.openRead(file);
 for await (const bytes of reader.body) await api.Text.decode(bytes);
 await reader.close();
@@ -99,11 +137,18 @@ if (library.embed) {
     await library.embed(declaredUrl, "image");
 }
 const workspace = await api.Skills.open("Workspace");
-if (workspace.watchShell) {
-    const flow = workspace.watchShell({id:"task"});
-    // @ts-expect-error Workspace uses the ordinary streaming Action contract.
+if (workspace.startShell) {
+    const task = await workspace.startShell({command:"pwd"});
+    const history = await task.readHistory({cursor:"0", limit:1});
+    history.items[0]?.exitCode?.toFixed();
+    const flow = await task.watch();
+    for await (const state of flow) {
+        state.output?.trim();
+        if (state.status !== "running") break;
+    }
+    // @ts-expect-error Task watches are SharedFlows and have no StateFlow snapshot method.
     flow.current();
-    await communications.subscribeFlow({flow});
+    await task.controller.cancel();
 }
 // @ts-expect-error PluginDev's preview Action belongs to OpenUI.
 (await api.Skills.open("PluginDev")).preview({id:"card"});

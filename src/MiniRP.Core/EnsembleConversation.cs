@@ -358,8 +358,6 @@ internal sealed partial class EnsembleConversation
         Workspace.StampMessage(item);
         chat.GetArray("messages").AddNode(item);
 
-        if (chat.GetString("group") != PrivateGroup)
-            world.Chat.GetArray("messages").AddNode(new JsonObject { ["role"] = role, ["agent"] = "chat", ["content"] = text });
         var stored = (JsonObject)item.DeepClone();
         if (role == "assistant" && AgentSession.RoomMeasurement is { } request)
             stored["_measurement"] = request.DeepClone();

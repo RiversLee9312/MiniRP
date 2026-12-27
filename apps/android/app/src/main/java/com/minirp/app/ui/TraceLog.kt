@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,6 +49,7 @@ internal fun TraceLog(
     onQuote: ((String) -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
     bottomOverlay: Dp = 0.dp,
+    bottomBarHeight: Dp = 0.dp,
     historyKey: Any? = blocks.firstOrNull()?.id,
     connection: RoomNetwork = RoomNetwork.Connected,
     onRetryNetwork: (() -> Unit)? = null,
@@ -73,11 +73,13 @@ internal fun TraceLog(
         }
         val formulas = if (hasMath) rememberTranscriptFormulas() else null
         ReplySelection(onQuote) {
-            LazyColumn(
+            FadingLazyColumn(
                 Modifier.fillMaxSize().testTag("transcript"),
                 state = list,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + bottomOverlay),
                 verticalArrangement = Arrangement.Bottom,
+                bottomBarHeight = bottomBarHeight,
+                bottomBarInset = (bottomOverlay - bottomBarHeight).coerceAtLeast(0.dp),
             ) {
                 items(viewport.entries, key = { it.id }, contentType = { it.type }) { item ->
                     val spacing = when (item) {

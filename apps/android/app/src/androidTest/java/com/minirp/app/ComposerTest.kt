@@ -56,8 +56,8 @@ class ComposerTest {
     @Test
     fun compactAgentModelSelectorsStayOnOneRowAndRemainReachable() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val chat = Choice("chat", "Chat model with a long display name ".repeat(3))
-        val search = Choice("search", "Search model with a long display name ".repeat(3))
+        val preset = Choice("preset", "Preset model with a long display name ".repeat(3))
+        val plugin = Choice("plugin", "Plugin model with a long display name ".repeat(3))
         var opened: AgentRole? = null
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -68,11 +68,11 @@ class ComposerTest {
                                 chatId = "chat",
                                 professionalMode = true,
                                 assignments = mapOf(
-                                    AgentRole.Chat to SavedModel("provider", chat),
-                                    AgentRole.Search to SavedModel("provider", search),
+                                    AgentRole.Preset to SavedModel("provider", preset),
+                                    AgentRole.Plugin to SavedModel("provider", plugin),
                                 ),
                             ),
-                            agent = AgentRole.Chat,
+                            agent = AgentRole.Preset,
                             onCancel = {},
                             onSend = { false },
                             onModels = { opened = it },
@@ -81,8 +81,8 @@ class ComposerTest {
                 }
             }
         }
-        val chatChip = compose.onNodeWithTag("agent-model:chat")
-        val searchChip = compose.onNodeWithTag("agent-model:search")
+        val chatChip = compose.onNodeWithTag("agent-model:preset")
+        val searchChip = compose.onNodeWithTag("agent-model:plugin")
         val strip = compose.onNodeWithTag("agent-models")
         chatChip.assertIsDisplayed()
         val rowTop = chatChip.fetchSemanticsNode().boundsInRoot.top
@@ -106,10 +106,10 @@ class ComposerTest {
         assertEquals(sendBefore, send.fetchSemanticsNode().boundsInRoot)
         assertEquals(addBefore, add.fetchSemanticsNode().boundsInRoot)
         card.captureBottomBar("composer-model-overflow-end")
-        compose.onNodeWithText(context.getString(R.string.search_subagent)).assertIsDisplayed()
-        compose.onNodeWithText(search.name).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.plugin_agent)).assertIsDisplayed()
+        compose.onNodeWithText(plugin.name).assertIsDisplayed()
         searchChip.performTouchInput { click() }
-        compose.runOnIdle { assertEquals(AgentRole.Search, opened) }
+        compose.runOnIdle { assertEquals(AgentRole.Plugin, opened) }
     }
 
     @Test

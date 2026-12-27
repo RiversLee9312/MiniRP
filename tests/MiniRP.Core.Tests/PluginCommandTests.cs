@@ -40,10 +40,13 @@ public sealed class PluginCommandTests
                         const doc = await db.get("documentation", "root");
                         if (doc.name !== item.name) throw new Error("Wrong guide " + item.name);
                         const declared = new Set();
-                        for await (const row of db.store("methods").iterate()) declared.add(row.primaryKey);
+                        for await (const row of db.store("actions").iterate()) declared.add("a:" + row.primaryKey);
+                        for await (const row of db.store("hooks").iterate()) declared.add("h:" + row.primaryKey);
+                        for await (const row of db.store("properties").iterate()) declared.add("p:" + row.primaryKey);
                         for (const key of Object.keys(skill))
-                            if (!declared.has(key) && !declared.has("event:" + key)) throw new Error("Missing documentation " + item.name + "." + key);
-                        if (item.name === "Sessions" && (declared.has("send") || skill.send))
+                            if (!declared.has("a:" + key) && !declared.has("h:" + key) && !declared.has("p:" + key))
+                                throw new Error("Missing documentation " + item.name + "." + key);
+                        if (item.name === "Sessions" && (declared.has("a:send") || skill.send))
                             throw new Error("Write capability leaked into read-only projection");
                     }
                     for (const name of ["Harness","Sessions","Ripgrep","FFmpeg","FFprobe","Library","ContainerFS"])
@@ -152,7 +155,7 @@ public sealed class PluginCommandTests
                         }
                     }
                     await using guide = await api.Library.read(media.documentation);
-                    const spec = await guide.get("methods", "run");
+                    const spec = await guide.get("actions", "run");
                     const root = await guide.get("documentation", "root");
                     if (!spec.signature.includes("NativeCommand") || !spec.description.includes("FFmpeg") ||
                         !root.types.NativeCommand.includes("readAssets")) fail("missing FFmpeg contract");

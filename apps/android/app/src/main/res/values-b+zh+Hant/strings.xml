@@ -171,8 +171,6 @@
     <string name="attachment_quote_too_long">引用內容過長。</string>
     <string name="attachment_type_unsupported">此模型通訊協定無法傳送此類型的附件。</string>
     <string name="attachment_read_failed">無法讀取附件。</string>
-    <string name="agentic_search">智能體搜尋</string>
-    <string name="agentic_search_hint">關閉後，由聊天模型直接處理搜尋。</string>
     <plurals name="trace_actions">
         <item quantity="other">%1$d 項操作</item>
     </plurals>
@@ -201,6 +199,21 @@
     <string name="interactive_reply">互動式回覆</string>
     <string name="plugin_enabled">已啟用</string>
     <string name="plugin_disabled">已停用</string>
+    <string name="plugin_compatibility_disabled">因相容性停用</string>
+    <string name="plugin_compatibility_detail">此版本無法執行。可以請預設 Agent 更新，或在下方移除。</string>
+    <string name="plugin_base_detail">提供 MiniRP 的內建功能。搜尋使用研究設定中的配置。</string>
+    <string name="plugin_package">套件</string>
+    <string name="plugin_version">版本</string>
+    <string name="plugin_fingerprint">簽章指紋</string>
+    <string name="plugin_permissions">權限</string>
+    <string name="permission_db">儲存外掛程式資料</string>
+    <string name="permission_harness_read">讀取工作區資料</string>
+    <string name="permission_harness_write">修改工作區資料</string>
+    <string name="permission_http">發出網路請求</string>
+    <string name="permission_model">呼叫模型</string>
+    <string name="permission_picker">開啟檔案和媒體選擇器</string>
+    <string name="permission_secrets">使用已設定的憑證</string>
+    <string name="permission_settings">管理外掛程式設定</string>
     <string name="uninstall_plugin_title">解除安裝 %1$s？</string>
     <string name="interactive_reply_unavailable">無法載入互動式回覆</string>
     <string name="welcome_to_preset">歡迎來到</string>
@@ -379,4 +392,11 @@
     <string name="details_load_failed">無法載入詳情</string>
     <string name="storage_migration_title">正在升級存檔</string>
     <string name="storage_migration_failed">無法升級存檔</string>
+    <string name="plugin_projects">外掛專案</string>
+    <string name="plugin_project_choose">選擇外掛專案</string>
+    <string name="plugin_project_new">新增外掛專案</string>
+    <string name="plugin_project_name">專案名稱</string>
+    <string name="plugin_project_create">建立專案</string>
+    <string name="plugin_project_empty">尚無外掛專案</string>
+    <string name="plugin_project_legacy">遷移的草稿</string>
 </resources>

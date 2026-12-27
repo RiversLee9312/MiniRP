@@ -25,6 +25,6 @@
   "permission_http": "إرسال طلبات الشبكة",
   "permission_model": "استدعاء النماذج",
   "permission_picker": "فتح منتقي الملفات والوسائط",
-  "permission_secrets": "تخزين أسرار الإضافة وقراءتها",
+  "permission_secrets": "استخدام بيانات الاعتماد المُعدّة",
   "permission_settings": "إدارة إعدادات الإضافة"
 }

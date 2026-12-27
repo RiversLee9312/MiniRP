@@ -5,14 +5,13 @@ namespace MiniRP.Core;
 
 internal sealed class AgentToolOutput(AgentAssetStorage storage)
 {
-    private const int LegacyInlineCharacters = 8192;
-
     internal AgentToolOutput WithDatabase(MemoryDb db) => new(storage.WithDatabase(db));
 
-    internal Task<JsonObject> Publish(string text, string name, string mime, CancellationToken ct) =>
-        text.Length <= LegacyInlineCharacters || text.EnumerateRunes().Take(LegacyInlineCharacters + 1).Count() <= LegacyInlineCharacters
-            ? Task.FromResult(new JsonObject { ["output"] = text })
-            : Store(text, name, mime, null, ct);
+    internal Task<JsonObject> Publish(string text, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(new JsonObject { ["output"] = text });
+    }
 
     internal Task<JsonObject> Store(string text, string name, string mime, string? url, CancellationToken ct)
     {

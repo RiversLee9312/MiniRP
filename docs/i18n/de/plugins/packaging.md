@@ -42,13 +42,20 @@ Bei einem `.mjs`-Einstieg gehören importierte Dateien an die entsprechenden Ste
 
 ## Zugehörige Vorlage
 
-Trage vor dem Signieren eines vorlageneigenen Plugins `presetId` in `manifest.library` ein, mit der kleingeschriebenen UUID der Vorlage als Wert. Bei delegierter Erstellung übernimmt dies der Host. Vorlagen- und Spielstandarchive enthalten die signierten Originalpakete der zugehörigen Vorlage. Der Import prüft die Signaturen erneut. Neu installierte Plugins gelten zunächst nur für diese Vorlage. Die Zugehörigkeit bestimmt den Export, den Geltungsbereich zur Laufzeit verwaltet weiterhin der Host. Bei älteren veröffentlichten Entwürfen lassen sich Zugehörigkeit und Signatur anhand lokaler Bereitstellungsdaten prüfen.
+Trage vor dem Signieren eines vorlageneigenen Plugins `presetId` in `manifest.library` ein, mit der kleingeschriebenen UUID der Vorlage als Wert. Bei Plugin-Projekten, die PresetAgent erstellt und veröffentlicht, trägt der Host dieses Feld ein. Vorlagen- und Spielstandarchive enthalten die signierten Originalpakete der zugehörigen Vorlage. Der Import prüft die Signaturen erneut. Neu installierte Plugins gelten zunächst nur für diese Vorlage. Die Zugehörigkeit bestimmt den Export, den Geltungsbereich zur Laufzeit verwaltet weiterhin der Host. Bei älteren veröffentlichten Entwürfen lassen sich Zugehörigkeit und Signatur anhand lokaler Bereitstellungsdaten prüfen.
 
 <a id="topic-5"></a>
 
 ## Debuggen und veröffentlichen
 
-Nach Aktivierung von `PluginDev` signiert, prüft und lädt PluginAgent den Entwurf mit `await (await api.Skills.open("PluginDev")).pluginDebug({})`. Zum Testen eines internen Handlers übergib die im Entwurf deklarierte Hook-URL als `handler` und die nötigen Felder in `event`. Das Standardereignis ist `actions.invoke`. `result` enthält das Ergebnis des direkten Aufrufs. Prüfe einen Dienst durch einen Stub-Aufruf aus einem zugelassenen Plugin oder aktiviere den Skill mit einer passenden Agent-Rolle und rufe ihn im Code Mode auf. Siehe [Erstmals einen Entwurf bearbeiten](getting-started.md#topic-2).
+PresetAgent verwaltet die Entwürfe der aktuellen Vorlage mit `PluginDev.projectList`, `projectOpen` und `projectCreate`. Rufe bei Bedarf `activateSkill` separat mit `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/PluginDev"}]}` auf und öffne den gewünschten Entwurf in der nächsten Modellanfrage. Schließe alle offenen Dateien des Entwurfs, bevor du das Projekt wechselst oder die folgenden Prüfungen ausführst.
+
+```js
+const dev = await api.Skills.open("PluginDev")
+return await dev.pluginDebug({})
+```
+
+Dieser Aufruf signiert, prüft und lädt den Entwurf. Ein erfolgreicher Ladevorgang zeigt nur, dass sich der Einstiegspunkt laden lässt; rufe den Dienst auf, um das Verhalten zu prüfen. Zum Testen eines internen Handlers übergib die im Entwurf deklarierte Hook-URL als `handler` und die nötigen Felder in `event`. Das Standardereignis ist `actions.invoke`. `result` enthält das Ergebnis des direkten Aufrufs. Prüfe einen Dienst durch einen Stub-Aufruf aus einem zugelassenen Plugin oder aktiviere den Skill mit einer passenden Agent-Rolle und rufe ihn im Code Mode auf. Siehe [In einem Plugin-Projekt der Vorlage entwickeln](getting-started.md#topic-2).
 
 Der optionale `handler` eines Debug-Aufrufs ist eine HookURL eines im eigenen Paket deklarierten Handlers. Verwende `parseURL("minirp://hooks/<owner>/<handler>", "hook")` mit tatsächlichem Paketnamen und Handler-ID oder ein bereits erhaltenes entsprechendes HookURL-Objekt. Der Host setzt `event.url` des Debug-Ereignisses als HookURL-Objekt.
 
@@ -62,7 +69,7 @@ Ist ein Datenbank-Scope nicht verfügbar, nennt die Rückmeldung den angefordert
 
 ### Ein bereitgestelltes Plugin prüfen
 
-1. Fordert der Auftrag eine Bereitstellung an, rufe `pluginPublish` auf. Übergib bei einem eigenständig ausführbaren Test die am Entwurf geprüften Werte für `handler`, `event` und `expectedResultJson`. Der Host prüft den signierten Entwurf mit isolierten Daten und installiert ihn erst nach Erfolg. Ohne `handler` prüft er, ob das Skript geladen werden kann. Updates erhalten bestehende Einstellungen. Prüfe besonders die Verfügbarkeit in der aktuellen Vorlage.
+1. Fordert der Nutzer ausdrücklich eine Veröffentlichung an, rufe `pluginPublish` auf. Übergib bei einem eigenständig ausführbaren Test die am Entwurf geprüften Werte für `handler`, `event` und `expectedResultJson`. Der Host prüft den signierten Entwurf mit isolierten Daten und installiert ihn erst nach Erfolg. Ohne `handler` prüft er, ob das Skript geladen werden kann. Updates erhalten bestehende Einstellungen. Prüfe besonders die Verfügbarkeit in der aktuellen Vorlage.
 
    Lasse beim ersten Aufruf von `pluginDebug` das erwartete Ergebnis weg und prüfe den tatsächlichen Rückgabewert fachlich. Lautet die Rückmeldung `{"ok":true,"result":{"count":2}}`, übergib beim Veröffentlichen `"expectedResultJson":"{\"count\":2}"`. Der Host parst das JSON und vergleicht Felder, Typen und Array-Reihenfolge genau. Bestehende Aufrufe können einen JSON-Wert direkt als `expectedResult` übergeben. Verwende nur eines der beiden Felder.
 2. Wähle einen tatsächlichen Nutzereinstieg und Testdaten. Ist ein Skill für ChatAgent deklariert, bitte die Figur in einem Testchat der Zielvorlage, „Übergabe abgeschlossen“ zu melden und die Zustandskarte zu zeigen. Prüfe Werkzeugspur und Kartentext. Eigene Skills kann PresetAgent aktivieren und einmal aufrufen. Ein Plugin mit `plugin.command` lässt sich auf Android und in der Desktop-WebUI über „Ausführen“ in den Plugin-Details testen. Öffne für Einstellungen die entsprechende Seite, wähle für Anhänge einen Testanhang oder löse das zugehörige Host-Ereignis aus.
@@ -70,9 +77,9 @@ Ist ein Datenbank-Scope nicht verfügbar, nennt die Rückmeldung den angefordert
 
 Die Veröffentlichung liefert `id`, `packageName`, `enabled`, `scope` und `verification` des Plugins. Nach der Installation wiederholt der Host dieselbe Prüfung mit neuen isolierten Daten. `verification` meldet die tatsächlich getestete `generation` und das Ergebnis. `verification.ok:false` bedeutet, dass die Installation erfolgreich war, die anschließende Prüfung jedoch fehlgeschlagen ist. Mit `pluginVerify` und denselben Argumenten prüfst du die installierte Version erneut. Der Aufruf liest den installierten Code unter denselben Isolationsbedingungen wie beim Debuggen des Entwurfs.
 
-Bei einer Abweichung nennt die Rückmeldung die fehlgeschlagene Phase und fasst Typen und Inhalt des erwarteten und tatsächlichen JSON zusammen. Prüfe Felder, Typen und Array-Reihenfolge. War eine Zeichenfolge erwartet, das Ergebnis aber ein Objekt oder Array, prüfe, ob `expectedResult` serialisierten Text erhalten hat. Für die vollständige Anzeige eines sehr langen Ergebnisses rufe `pluginDebug` oder `pluginVerify` mit denselben Argumenten ohne Erwartungsfeld auf.
+Bei einer Abweichung nennt die Rückmeldung die fehlgeschlagene Phase und enthält Typen und Inhalt des erwarteten und tatsächlichen JSON vollständig, ohne die Diagnose zu kürzen. Prüfe Felder, Typen und Array-Reihenfolge. War eine Zeichenfolge erwartet, das Ergebnis aber ein Objekt oder Array, prüfe, ob `expectedResult` serialisierten Text erhalten hat. Wird ein Fehler als `exec`-Ergebnis zurückgegeben, komprimiert ihn nur die `exec`-Projektion zum Modell auf das Budget und stellt eine Asset-URL für das vollständige Ergebnis bereit.
 
-Die PluginAgent-Sitzung enthält integrierte Plugin-Skills. Gib PresetAgent das Bereitstellungsergebnis und die Testschritte für den echten Einstieg. Eigene Einstiege kann er selbst prüfen. Gehört der Einstieg einer anderen Rolle oder ist eine Aktion im Client nötig, nenne Gespräch oder Ansicht, Handlung und erwartetes Ergebnis. Kennzeichne ausstehende Prüfungen im Bericht. Bei Abweichungen gib den Istwert oder das beobachtete Oberflächenverhalten an denselben PluginAgent zurück, damit er im selben Projekt korrigieren und erneut testen kann.
+Veröffentlichung und Projekt-Reparatur übernimmt PresetAgent in derselben Vorlage. Eigene Einstiege kann er selbst prüfen. Gehört der Einstieg einer anderen Rolle oder ist eine Aktion im Client nötig, nenne Gespräch oder Ansicht, Handlung und erwartetes Ergebnis. Kennzeichne ausstehende Prüfungen im Bericht. Bei Abweichungen korrigiere und teste im selben Plugin-Projekt anhand des Istwerts oder des beobachteten Oberflächenverhaltens erneut.
 
 <a id="topic-7"></a>
 
@@ -81,3 +88,19 @@ Die PluginAgent-Sitzung enthält integrierte Plugin-Skills. Gib PresetAgent das 
 Prüfe Manifest- und Signaturfehler zuerst mit dem Paketwerkzeug. Teste danach Installation, Hooks, Ressourcenlesen und Abbruch einzeln. Nutze für große Ressourcen bevorzugt `api.Assets.openRead`, verarbeite sie blockweise und brich den Reader beim Verlassen ab. Speichere aufruf- oder prozessübergreifenden Zustand mit `api.Library` und wiederherstellbare Caches in Modulvariablen. Prüfe bei zwei ressourcenteilenden Plugins gleiche Zertifikate, unterschiedliche Zertifikate und private Assets.
 
 Bei Fehlern meldet der Host `plugin_error` mit Plugin-Kurz-ID und Fehlertext. Behandle abgelehnte Promises der Host-API ausdrücklich im Callback. Hooks und Ressourcenerzeugung desselben Plugins können verschachtelt ablaufen. Beachte beim Aktualisieren gemeinsamer Zustände die Reihenfolge über `await` hinweg. Dokumentiere bei Updates und zur Reproduktion die SDK-API-Version, den Paketnamen, Zertifikatsfingerabdruck und die betreffenden Hook-URLs.
+
+## Alte Plugins aktualisieren
+
+Das Paketwerkzeug schreibt immer `skillContractVersion: 3` in das signierte Manifest; normale Laufzeiten und Paketleser lehnen ältere Versionen ab, bevor sie den alten Guide lesen oder JavaScript ausführen. Der ursprüngliche signierte Paketinhalt und die Signer-Identität bleiben unverändert. Um aus einem authentischen alten signierten Paket einen bearbeitbaren v3-Entwurf zu erhalten, nutze bei deaktiviertem altem Plugin den ausdrücklichen Offline-Migrationsbefehl:
+
+```sh
+dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]
+```
+
+Nur dieser ausdrückliche Einstieg liest den alten Guide; er lehnt ungültige Signaturen, beschädigte Guides und belegte Ziele ab und führt nie altes JavaScript aus. Packe und prüfe den Entwurf mit dem ursprünglichen Signer; ein anderer Signer wird abgelehnt. Bewahre das Originalarchiv und die Daten auf. Fehlt einer alten Subscription der aktuelle Vertrag oder eine prüfbare Autorisierung, registriere sie erneut mit einem Standard-Flow; bereits im Inbox zugestellte Nachrichten bleiben erhalten. Während das alte Plugin deaktiviert ist, bleiben Reparatur- und Einstellungseinstieg der Vorlage verfügbar; andere Voreinstellungen laufen weiter.
+
+Alte `PluginAgent`-Worker und ihre Aufzeichnungen bleiben schreibgeschützte Historie: Sie können keine weiteren Nachrichten erhalten, nicht fortgesetzt, archiviert oder neu erstellt werden, und die alte Vorlage `agent-plugin` kann ebenfalls keine Subagenten erzeugen. Beim Öffnen einer Vorlage oder ihrer Plugin-Projektliste registriert der Host erkennbare Entwürfe alter Worker als Kopien und bewahrt Paketname, Quellen, Signiermaterial und bestehenden Bereitstellungseintrag; das ursprüngliche Worker-Verzeichnis bleibt unverändert. PresetAgent sucht mit `PluginDev.projectList()` nach Einträgen mit `legacy: true` und öffnet den zu reparierenden Entwurf mit `projectOpen({id})`.
+
+Prüfe zuerst Quellen, Paketname, Signatur und Vorlagenbereich des ursprünglichen Projekts. Lass alte Pakete deaktiviert und führe niemals ihren alten Einstiegspunkt aus, um sie selbst zu migrieren. Ein lesbares altes `manifest.json` wird nach `manifest.library` umgewandelt; bei beschädigtem Manifest oder Konflikt mit einer vorhandenen `manifest.library` prüfe, sichere und repariere es mit ContainerFS – Builds schlagen bis zur Konfliktlösung fehl. Fehlen Quellen, erstellt der Host in der registrierten Kopie einen minimalen Reparaturstart; fehlt Signiermaterial, melde den Mangel und bewahre das Originalpaket, statt zur Umgehung der Prüfung neu zu signieren oder Rechte auszuweiten. Verwende weiterhin den im Projekt gespeicherten ursprünglichen Signierer und veröffentliche wieder unter derselben Plugin-ID und Paketidentität; andere Plugins, Nutzerdaten, Welten und Historie bleiben erhalten.
+
+Migriere Breaking Changes pro Plugin und Vorlage. Prüfe, dass die neue Version lesbar ist, alte Daten wiederherstellbar sind und der installierte Einstieg funktioniert, bevor du abhängige Funktionen wiederherstellst. Teste beschädigte Pakete neben gültigen Paketen, Unterbrechungen während einer Aktualisierung und die Wiederholung desselben Upgrades.

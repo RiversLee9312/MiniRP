@@ -203,8 +203,11 @@ export async function verifyDesktopSettings(page) {
   await modelGroup.getByRole("button", { name: "Back", exact: true }).click();
   await preferences.getByRole("button", { name: "Agents", exact: true }).click();
   await agents.getByText("Agent models", { exact: true }).click();
-  await agents.getByRole("button", { name: "Browser subagent", exact: true }).click();
-  const assignment = page.getByRole("dialog", { name: "Browser subagent", exact: true });
+  assert.equal(await agents.getByRole("button", { name: "Browser subagent", exact: true }).count(), 0);
+  assert.equal(await agents.getByRole("button", { name: "Title generation", exact: true }).count(), 0);
+  const presetAgent = agents.getByRole("button", { name: "Preset", exact: true });
+  await presetAgent.click();
+  const assignment = page.getByRole("dialog", { name: "Preset", exact: true });
   const modelSearch = assignment.getByRole("searchbox", { name: "Search models" });
   await modelSearch.fill("not a fixture model");
   await assignment.getByText("No models", { exact: true }).waitFor();
@@ -212,8 +215,7 @@ export async function verifyDesktopSettings(page) {
   const candidate = assignment.getByRole("button", { name: new RegExp("^" + longModelName) });
   await candidate.click();
   await assignment.waitFor({ state: "hidden" });
-  assert.equal(await agents.getByRole("button", { name: "Browser subagent", exact: true })
-    .locator(".model-assignment-value").textContent(), longModelName);
+  assert.equal(await presetAgent.locator(".model-assignment-value").textContent(), longModelName);
   for (const [label, modelId, otherId] of [
     ["Image description model", "fixture-vision", "fixture-audio"],
     ["Audio description model", "fixture-audio", "fixture-vision"],
@@ -230,7 +232,10 @@ export async function verifyDesktopSettings(page) {
   const savedAssignments = await (await page.request.get("/api/settings")).json();
   const savedProvider = savedAssignments.providers.find((item) => item.name === longProvider);
   assert.deepEqual(savedAssignments.agents.plugin.options, { compact_at_percent: 60 });
-  assert.deepEqual(savedAssignments.agents.fetch, { provider: savedProvider.id, model: longModel });
+  assert.deepEqual(savedAssignments.agents.preset, { provider: savedProvider.id, model: longModel });
+  assert.equal(savedAssignments.agents.browser, undefined);
+  assert.equal(savedAssignments.agents.fetch, undefined);
+  assert.equal(savedAssignments.agents.title, undefined);
   assert.deepEqual(savedAssignments.agents.image_description, { provider: savedProvider.id, model: "fixture-vision" });
   assert.deepEqual(savedAssignments.agents.audio_description, { provider: savedProvider.id, model: "fixture-audio" });
   assert.equal(savedProvider.model_options[longModel].context_window, 32768);
@@ -242,9 +247,11 @@ export async function verifyDesktopSettings(page) {
   await agents.getByRole("button", { name: "Plugin subagent", exact: true }).click();
   await page.getByRole("dialog", { name: "Plugin subagent", exact: true })
     .getByRole("button", { name: "Use preset model", exact: true }).click();
-  await agents.getByRole("button", { name: "Browser subagent", exact: true }).click();
-  await assignment.getByRole("button", { name: new RegExp("^" + longModelName), pressed: true }).waitFor();
-  await assignment.getByRole("button", { name: "Use chat model", exact: true }).click();
+  await presetAgent.click();
+  const presetDialog = page.getByRole("dialog", { name: "Preset", exact: true });
+  await presetDialog.getByRole("button", { name: new RegExp("^" + longModelName), pressed: true }).waitFor();
+  await presetDialog.getByRole("button", { name: "Use chat model", exact: true }).click();
+  await presetDialog.waitFor({ state: "hidden" });
   await agents.getByRole("button", { name: "Chat", exact: true }).click();
   const chatAssignment = page.getByRole("dialog", { name: "Chat", exact: true });
   await chatAssignment.getByRole("searchbox", { name: "Search models" }).fill(longModel);
@@ -256,9 +263,12 @@ export async function verifyDesktopSettings(page) {
     .filter({ hasText: longProvider }).click();
   await agents.getByRole("button", { name: "Save", exact: true }).click();
   await preferences.waitFor();
-  assert.equal((await (await page.request.get("/api/settings")).json()).agents.fetch, undefined);
-  assert.deepEqual((await (await page.request.get("/api/settings")).json()).agents.env,
-    { provider: savedProvider.id, model: "fixture-model" });
+  const finalAssignments = (await (await page.request.get("/api/settings")).json()).agents;
+  assert.equal(finalAssignments.fetch, undefined);
+  assert.equal(finalAssignments.browser, undefined);
+  assert.equal(finalAssignments.title, undefined);
+  assert.equal(finalAssignments.preset, undefined);
+  assert.deepEqual(finalAssignments.env, { provider: savedProvider.id, model: "fixture-model" });
   await preferences.getByRole("button", { name: "Plugins", exact: true }).click();
   const plugins = page.getByRole("dialog", { name: "Plugins", exact: true });
   await plugins.getByRole("button", { name: /Built in/ }).first().click();
@@ -314,10 +324,23 @@ export async function verifyDesktopSettings(page) {
     return body.scrollHeight > body.clientHeight && bounds.top >= header.bottom - 1 &&
       container.bottom - bounds.bottom >= 8;
   }), true);
+  const licenseViewport = await licenseBody.elementHandle();
+  const fadeAt = ({ body, top, bottom }) =>
+    (parseFloat(body.style.getPropertyValue("--fade-start")) > 0) === top &&
+      (parseFloat(body.style.getPropertyValue("--fade-end")) > 0) === bottom &&
+      body.hasAttribute("data-scroll-overflow");
+  await licenseBody.evaluate((body) => { body.scrollTop = 0; });
+  await page.waitForFunction(fadeAt, { body: licenseViewport, top: false, bottom: true });
+  await licenseBody.evaluate((body) => { body.scrollTop = (body.scrollHeight - body.clientHeight) / 2; });
+  await page.waitForFunction(fadeAt, { body: licenseViewport, top: true, bottom: true });
+  await licenseBody.evaluate((body) => { body.scrollTop = body.scrollHeight; });
+  await page.waitForFunction(fadeAt, { body: licenseViewport, top: true, bottom: false });
+  await licenseBody.evaluate((body) => { body.scrollTop = 0; });
   if (await page.evaluate(() => CSS.supports("selector(::-webkit-scrollbar)"))) {
     assert.equal(await licenseBody.evaluate((body) => getComputedStyle(body, "::-webkit-scrollbar-button").display), "none");
     await page.emulateMedia({ forcedColors: "active" });
     assert.equal(await licenseBody.evaluate((body) => getComputedStyle(body).scrollbarColor), "auto");
+    assert.equal(await licenseBody.evaluate((body) => getComputedStyle(body).maskImage), "none");
     await page.emulateMedia({ forcedColors: "none" });
   }
   await licenseBody.hover();

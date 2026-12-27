@@ -7,7 +7,8 @@ namespace MiniRP.Core;
 // bypass record validation or the pre-commit notification reservation.
 internal sealed partial class StorageSession
 {
-    private sealed class Mount(string name, string path, HashSet<string> keys, Func<LibraryDb, CancellationToken, ValueTask> commit, Action? authorize = null)
+    private sealed class Mount(string name, string path, HashSet<string> keys, Func<LibraryDb, CancellationToken, ValueTask> commit,
+        Action? authorize = null, LibraryPolicy? policy = null, string? role = null)
     {
         internal string Container { get; } = "minirp://containers/" + WorkspaceIds.New();
         internal string File { get; } = "minirp://files/" + WorkspaceIds.New();
@@ -16,9 +17,16 @@ internal sealed partial class StorageSession
         internal string Path => path;
         internal ValueTask Commit(LibraryDb db, CancellationToken ct) => commit(db, ct);
         internal HashSet<string> Keys => keys;
+        internal LibraryPolicy? Policy => policy;
         internal void Authorize() => authorize?.Invoke();
+        internal void Configure(LibraryDb db)
+        {
+            if (policy is null) return;
+            if (role is null) throw new InvalidOperationException("A managed Library mount requires a host-selected role.");
+            db.ConfigurePolicy(policy, role);
+        }
         internal bool CanReuse(string filename, string backing, HashSet<string> allowed) =>
-            authorize is null && Name == filename && Path == backing && Keys.SetEquals(allowed);
+            authorize is null && policy is null && Name == filename && Path == backing && Keys.SetEquals(allowed);
     }
 
     private readonly Dictionary<string, Mount> volumes = new(StringComparer.Ordinal);
@@ -27,14 +35,15 @@ internal sealed partial class StorageSession
     internal string MountLibrary(string name, string path, HashSet<string> keys, Action<LibraryDb> commit, Action? authorize = null) =>
         MountLibrary(name, path, keys, (db, _) => { commit(db); return ValueTask.CompletedTask; }, authorize);
 
-    private string MountLibrary(string name, string path, HashSet<string> keys, Func<LibraryDb, CancellationToken, ValueTask> commit, Action? authorize)
+    private string MountLibrary(string name, string path, HashSet<string> keys, Func<LibraryDb, CancellationToken, ValueTask> commit,
+        Action? authorize, LibraryPolicy? policy = null, string? role = null)
     {
         authorize?.Invoke();
         // A callback carries its own scope and lifetime. Never reuse a grant
         // just because two projections happen to use the same backing file.
-        if (authorize is null && volumes.Values.FirstOrDefault(volume => volume.CanReuse(name, path, keys)) is { } existing)
+        if (authorize is null && policy is null && volumes.Values.FirstOrDefault(volume => volume.CanReuse(name, path, keys)) is { } existing)
             return existing.Container;
-        var mount = new Mount(name, path, keys, commit, authorize);
+        var mount = new Mount(name, path, keys, commit, authorize, policy, role);
         volumes.Add(mount.Container, mount);
         mountedFiles.Add(mount.File, mount);
         mountedFiles.Add(mount.Root, mount);
@@ -72,6 +81,64 @@ internal sealed partial class StorageSession
         var file = AccessMount(volumes[container], "containerFS.file", new() { ["url"] = container, ["path"] = "sessions.library" }).GetValue<string>();
         var access = writable ? new JsonArray("read", "write") : new JsonArray("read");
         return AccessMount(volumes[container], "containerFS.open", new() { ["url"] = file, ["access"] = access }).GetValue<string>();
+    }
+
+    private readonly Dictionary<string, Mount> pluginSettingsContainers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Mount> pluginSettingsFiles = new(StringComparer.Ordinal);
+
+    internal string PluginContainer() => fs.Container(owner);
+
+    internal void MountPluginSettings(string container, string name, string path, LibraryPolicy policy, string role,
+        Func<LibraryDb, CancellationToken, ValueTask> commit, Action authorize)
+    {
+        var settings = MountLibrary(name, path, [], commit, authorize, policy, role);
+        var mount = volumes[settings];
+        pluginSettingsContainers[container] = mount;
+        try
+        {
+            var file = fs.Get(owner, container, name, directory: false, create: false);
+            pluginSettingsFiles[file] = mount;
+        }
+        catch (FileNotFoundException) { }
+    }
+
+    private bool PluginStorageCall(string method, string url, JsonObject args, out JsonNode? result)
+    {
+        result = null;
+        if (pluginSettingsFiles.ContainsKey(url))
+            throw new UnauthorizedAccessException("This managed Library is only available through Library scopes.");
+        if (!pluginSettingsContainers.TryGetValue(url, out var mount)) return false;
+        var path = args.GetString("path");
+        switch (method)
+        {
+            case "containerFS.file":
+                mount.Authorize();
+                if (path == mount.Name)
+                {
+                    result = JsonValue.Create(mount.File);
+                    return true;
+                }
+                result = fs.Get(owner, url, path, directory: false, create: args.GetBoolean("create"));
+                return true;
+            case "containerFS.list":
+                mount.Authorize();
+                if (path.Length != 0)
+                {
+                    result = fs.List(owner, url, path);
+                    return true;
+                }
+                var entries = new JsonArray();
+                foreach (var entry in fs.List(owner, url, "").OfType<JsonObject>())
+                    if (entry.GetString("name") != mount.Name) entries.AddNode(entry.DeepClone());
+                entries.AddNode(new JsonObject { ["url"] = mount.File, ["name"] = mount.Name, ["kind"] = "file" });
+                result = entries;
+                return true;
+            case "containerFS.directory":
+                mount.Authorize();
+                result = fs.Get(owner, url, path, directory: true, create: args.GetBoolean("create"));
+                return true;
+        }
+        return false;
     }
 
     private JsonNode AccessMount(Mount mount, string method, JsonObject args)

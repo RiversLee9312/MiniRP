@@ -1,4 +1,4 @@
-using MiniRP.Desktop;
+﻿using MiniRP.Desktop;
 using System.Text.Json.Nodes;
 using MiniRP.Core;
 
@@ -75,13 +75,18 @@ public sealed class WorkspaceAgentTests
         var world = NewWorld();
         var model = Fixture(round => round == 0
             ? Assistant(Call("exec", new() { ["code"] = """
-                await using f=await api.Library.transform(await api.Storage.getLibrary('facts'));
-                await f.put('facts',{title:'Fact',category:'World facts',body:'Established fact'},'7d63ff44-cd10-466e-903b-4f6ac6e58b44'); await f.finish();
+                await using f=await api.Library.transform(await api.Storage.getLibrary('knowledge'));
+                await f.put('entries',{title:'Fact',category:'World facts',body:'Established fact'},'7d63ff44-cd10-466e-903b-4f6ac6e58b44'); await f.finish();
                 await using d=await api.Library.transform(await api.Storage.getLibrary('world'));
                 const x=await d.get('world','root'); x.phase='Updated phase'; await d.put('world',x,'root'); await d.finish();
                 """ }))
             : new JsonObject { ["content"] = "Updated." });
-        using var session = TestAgentSession.Open("env", Path.Combine(world.ChatRoot, "env-test.sqlite"), model, _ => { });
+        await using var plugins = new PluginRuntime(world.Root, model.Port, _ => { }, (_, _, _, _, _) => throw new NotSupportedException());
+        plugins.Load();
+        var factory = new AgentSession.Factory(model.Port, plugins, Path.Combine(world.Root, "attachments"), () => "", () => world);
+        using var session = factory.Open(AgentTemplate.BuiltIn("env"), Path.Combine(world.ChatRoot, "env-test.sqlite"),
+            () => model.SelectedProvider, () => new() { ["agent"] = "env", ["preset"] = world.PresetId,
+                ["chat"] = world.ChatId, ["room"] = world.ChatId }, _ => { });
         await new EnvAgent(world, session).Run("Update facts", false, CancellationToken.None);
         Assert.AreEqual("Updated phase", world.State.GetString("phase"));
         Assert.AreEqual("Established fact", new RoomFacts(world).Entries().Single().Body);
@@ -169,7 +174,7 @@ public sealed class WorkspaceAgentTests
             """);
         world.CommitConfig(config);
         var update = JsonValues.ParseObject("""
-            {"mode":"ensemble","agentic_search":false,"ensemble":{
+            {"mode":"ensemble","search_enabled":false,"ensemble":{
               "direct_messages_in_story":true,"player":{"id":"lead","name":"Lead"},
               "agents":[{"id":"ada","name":"Ada"},{"id":"bryn","name":"Bryn"}],
               "groups":[{"id":"places","name":"Places","singleThreaded":true}],
@@ -181,7 +186,7 @@ public sealed class WorkspaceAgentTests
         var requests = new List<JsonObject>();
         var model = Fixture(round => round switch
         {
-            0 => Assistant(Call("exec", PresetScript.Edit("doc.chat_mode = input.mode; doc.ensemble = input.ensemble; doc.agentic_search = input.agentic_search;", update))),
+            0 => Assistant(Call("exec", PresetScript.Edit("doc.chat_mode = input.mode; doc.ensemble = input.ensemble; doc.search_enabled = input.search_enabled;", update))),
             1 => Assistant(Call("exec", PresetScript.Edit("doc.copilot = {enabled:true};"))),
             _ => new JsonObject { ["content"] = "Saved." }
         }, requests.Add);
@@ -217,7 +222,7 @@ public sealed class WorkspaceAgentTests
     {
         var config = new JsonObject { ["setup_status"] = "draft" };
         var arguments = JsonValues.ParseObject("""
-            {"mode":"ensemble","agentic_search":false,"ensemble":{
+            {"mode":"ensemble","search_enabled":false,"ensemble":{
               "agents":[{"id":"ada","name":"Ada"},{"id":"bryn","name":"Bryn"}],
               "groups":[{"id":"scenes","name":"Scenes","singleThreaded":true}],
               "chats":[{"id":"observatory","name":"Observatory","group":"scenes","members":["ada","bryn"]}]}}
@@ -247,7 +252,7 @@ public sealed class WorkspaceAgentTests
               "player":{"id":"lead","name":"Lead"},"private_chat_group":null}}
             """);
         var update = JsonValues.ParseObject("""
-            {"mode":"ensemble","agentic_search":false,"ensemble":{
+            {"mode":"ensemble","search_enabled":false,"ensemble":{
               "agents":[{"id":"ada","name":"Ada"},{"id":"lead","name":"Lead"}],
               "groups":[{"id":"scenes","name":"Scenes","singleThreaded":false}],
               "chats":[{"name":"Observatory","group":"scenes","members":["ada"]}]}}
@@ -270,7 +275,7 @@ public sealed class WorkspaceAgentTests
         world.CommitConfig(config);
         var requests = new List<JsonObject>();
         var model = Fixture(round => round == 0 ? Assistant(Call("exec", PresetScript.Edit(
-            "doc.chat_mode = input.mode; doc.agentic_search = true;", new() { ["mode"] = requested }))) : new JsonObject { ["content"] = "Create a new preset." },
+            "doc.chat_mode = input.mode; doc.search_enabled = true;", new() { ["mode"] = requested }))) : new JsonObject { ["content"] = "Create a new preset." },
             requests.Add);
         using var session = TestAgentSession.Open("preset", Path.Combine(world.ChatRoot, "mode-test.sqlite"), model, _ => { });
         await new PresetAgent(world, session).Run("Change the chat structure.", CancellationToken.None);
@@ -423,6 +428,10 @@ public sealed class WorkspaceAgentTests
             if (!IsCheckpointRequest(messages)) return new() { ["content"] = "Normal answer." };
             CollectionAssert.AreEquivalent(new[] { "exec", "reset" }, body.GetArray("tools")
                 .Select(tool => tool.GetObject("function").GetString("name")).ToArray());
+            var exec = body.GetArray("tools").Select(tool => tool.GetObject("function"))
+                .Single(tool => tool.GetString("name") == CodeMode.Name);
+            CollectionAssert.AreEqual(new[] { "code" }, exec.GetObject("parameters").GetObject("properties")
+                .Select(property => property.Key).ToArray());
             CollectionAssert.AreEquivalent(Array.Empty<string>(),
                 ExtensionTestFixtures.CodeCatalog(body).GetArray(AgentLibrary.Name).Select(item => JsonValues.GetText(item)).ToArray());
             Assert.IsLessThanOrEqualTo(provider.ContextWindow, ContextBudget.Estimate(body) + body.GetInt32("max_tokens"));
@@ -435,7 +444,11 @@ public sealed class WorkspaceAgentTests
             {
                 Assert.HasCount(4, results);
                 Assert.AreEqual(2400, JsonValues.ParseObject(results[0].GetString("content")).GetString("content").Length);
-                Assert.AreEqual(9, JsonValues.ParseObject(results[1].GetString("content")).GetArray("entries").Count);
+                var listing = results[1].GetString("content");
+                var entries = JsonValues.ParseObject(listing)["entries"];
+                Assert.IsInstanceOfType<JsonArray>(entries, listing);
+                CollectionAssert.AreEquivalent(Enumerable.Range(0, 9).Select(index => $"note/{index:D2}").ToArray(),
+                    ((JsonArray)entries).Select(entry => entry.GetString("key")).ToArray());
             }
             if (calls == readRounds)
             {
@@ -451,7 +464,8 @@ public sealed class WorkspaceAgentTests
             return calls++ switch
             {
                 0 => Assistant(ReadNote( new() { ["key"] = "note/00", ["length"] = 2400 }),
-                    ListNotes( new() { ["prefix"] = "note/", ["limit"] = 9 }),
+                    // A checkpoint must return its read even if a model sends the normal exec soft-wait hint.
+                    ListNotes(new() { ["prefix"] = "note/", ["limit"] = 9 }, fillsWindow ? CodeMode.MinTimeoutSeconds : null),
                     ReadNote( new() { ["key"] = "note/01" }), ReadNote( new() { ["key"] = "note/02" })),
                 5 when fillsWindow => Assistant(ReadNote( new() { ["key"] = "large", ["length"] = 64000 })),
                 _ => Assistant(ReadNote( new() { ["key"] = "note/01" }))
@@ -560,7 +574,7 @@ public sealed class WorkspaceAgentTests
         var world = NewWorld();
         var requests = new List<JsonObject>();
         var model = Fixture(_ => new JsonObject { ["content"] = "Done." }, inspect: requests.Add);
-        using var session = TestAgentSession.Open("search", Path.Combine(world.ChatRoot, "search-test.sqlite"), model, _ => { });
+        using var session = TestAgentSession.Open("chat", Path.Combine(world.ChatRoot, "search-test.sqlite"), model, _ => { });
         var reference = "Recent chat: " + new string('x', 2400);
         var oldSkill = new AgentSkill("Research", "Find facts.", new(),
             (_, _, _) => Task.FromResult<JsonNode?>(null), Required: true, Important: "Policy one.");
@@ -629,20 +643,25 @@ public sealed class WorkspaceAgentTests
     [TestMethod]
     public async Task OwnHistoryAndRetainedResultsSurviveChangingTheSearchMode()
     {
-        var world = NewWorld();
+        var world = new Workspace(NewRoot());
+        var preset = world.InitialPreset().Id;
+        world.UsePreset(preset);
+        LibraryProjectionFixture.EditKnowledge(new PresetKnowledge(world.Root, preset), seed => seed.Put(
+            KnowledgeLibrary.Store, WorkspaceIds.New(),
+            new JsonObject { ["title"] = "Harbor dispatch", ["category"] = "Dispatches", ["body"] = "The dock opens at dawn." }));
+        world.Select(preset, null);
         const string original = "Search mode fixture: amber lantern.";
         var requests = new List<JsonObject>();
         var probe = Call("exec", new() { ["code"] = """
-            const url = await api.Storage.getLibrary("history");
-            const history = await api.Ripgrep.search({asset:url,pattern:"amber lantern",limit:5});
-            let factsReadable = false;
-            try {
-                const factsUrl = await api.Storage.getLibrary("facts");
-                await using facts = await api.Library.read(factsUrl);
-                await facts.count("facts");
-                factsReadable = true;
-            } catch {}
-            return {total:history.total, factsReadable};
+            const history = await api.Storage.getLibrary("history");
+            const knowledge = await api.Storage.getLibrary("knowledge");
+            const prior = await api.Ripgrep.search({asset:history,stores:["messages"],pattern:"amber lantern",limit:3});
+            const found = await api.Ripgrep.search({asset:knowledge,stores:["entries"],pattern:"opens at dawn",limit:3});
+            await using messages = await api.Library.read(history);
+            await using room = await api.Library.read(knowledge);
+            const message = await messages.get(prior.matches[0].store, prior.matches[0].key);
+            const entry = await room.get(found.matches[0].store, found.matches[0].key);
+            return {message:message.content, title:entry.title, body:entry.body};
             """ });
         var model = Fixture(round => round switch
         {
@@ -656,23 +675,29 @@ public sealed class WorkspaceAgentTests
         using var session = factory.Open(AgentTemplate.BuiltIn("chat"), Path.Combine(world.ChatRoot, "search-mode-history.sqlite"),
             () => model.SelectedProvider, () => new() { ["agent"] = "chat", ["preset"] = world.PresetId,
                 ["chat"] = world.ChatId, ["room"] = world.ChatId }, _ => { });
-        var search = new SearchAgent(world, session, new PageSource(model.Port, null, () => new()));
-        var chat = new ChatAgent(world, session, search);
-        world.Config["agentic_search"] = true;
+        var web = new PageSource(model.Port, null, () => new());
+        var chat = new ChatAgent(world, session, web);
+        world.Config["search_enabled"] = true;
         await chat.Run(original, default);
+        var firstPrompt = requests[0].GetArray("messages")[0].GetString("content");
+        StringAssert.Contains(firstPrompt, "Save useful notes when the task permits edits.");
+        StringAssert.Contains(firstPrompt, "For room evidence, use relevant authorized sources: api.Storage.getLibrary(\"knowledge\")");
         var legacyId = WorkspaceIds.New();
         session.Db.WriteInternal(("_archive/public/tool/" + legacyId, "legacy retained result"));
         var archive = session.ArchiveResult("new retained result");
-        world.Config["agentic_search"] = false;
+        world.Config["search_enabled"] = false;
         await chat.Run("Recall in direct mode.", default);
-        world.Config["agentic_search"] = true;
+        world.Config["search_enabled"] = true;
         await chat.Run("Recall in delegated mode.", default);
         for (var index = 0; index < 2; index++)
         {
             var request = requests[2 + index * 2];
             var result = JsonValues.ParseObject(request.GetArray("messages").Last(message => message.GetString("role") == "tool").GetString("content"));
-            Assert.IsGreaterThan(0, result.GetInt32("total"));
-            Assert.AreEqual(index == 0, result.GetBoolean("factsReadable"), result.ToJsonString());
+            // The search switch only disables search and fetch capability; history
+            // and established facts remain readable in both states.
+            Assert.AreEqual(original, result.GetString("message"), result.ToJsonString());
+            Assert.AreEqual("Harbor dispatch", result.GetString("title"));
+            Assert.AreEqual("The dock opens at dawn.", result.GetString("body"));
         }
         Assert.AreEqual("legacy retained result", session.RetainedResult(legacyId));
         Assert.AreEqual("new retained result", session.RetainedResult(archive["minirp://assets/minirp.session/result-".Length..]));
@@ -779,7 +804,9 @@ public sealed class WorkspaceAgentTests
     }
 
     [TestMethod]
-    public async Task ResponsesReservesItsMinimumOutputWithinTheContextWindow()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ResponsesReservesItsMinimumOutputWithinTheContextWindow(bool useProviderOutputDefault)
     {
         var requests = new List<JsonObject>();
         HostPort? port = null;
@@ -791,7 +818,7 @@ public sealed class WorkspaceAgentTests
             port!.Reply(new() { ["id"] = request.GetString("id"), ["done"] = true, ["data"] = "data: " + completed + "\n\n" });
         });
         var provider = new Provider("fixture", "Fixture", "responses", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
-            ContextWindow: 8000, MaxOutput: 1, BackgroundCompaction: false);
+            ContextWindow: 8000, MaxOutput: 1, BackgroundCompaction: false) { UseProviderOutputDefault = useProviderOutputDefault };
         var root = NewRoot();
         var instructions = new string('x', 9000);
         async Task Run(string database)
@@ -802,10 +829,10 @@ public sealed class WorkspaceAgentTests
 
         await Run("measure.sqlite");
         var minimum = ResponsesRequest.MinimumOutputTokens;
-        Assert.AreEqual(minimum, requests[0].GetInt32("max_output_tokens"));
+        Assert.AreEqual(useProviderOutputDefault ? null : minimum, requests[0]["max_output_tokens"]?.GetValue<int>());
         provider = provider with { ContextWindow = ContextBudget.Estimate(requests[0]) + minimum, MaxOutput = 8192 };
         await Run("fits.sqlite");
-        Assert.AreEqual(minimum, requests[1].GetInt32("max_output_tokens"));
+        Assert.AreEqual(useProviderOutputDefault ? null : minimum, requests[1]["max_output_tokens"]?.GetValue<int>());
 
         provider = provider with { ContextWindow = provider.ContextWindow - 1 };
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Run("over-budget.sqlite"));
@@ -944,6 +971,8 @@ public sealed class WorkspaceAgentTests
     {
         var world = NewWorld();
         var requests = new List<JsonObject>();
+        var modelCallIds = new List<string>();
+        var checkpointSteps = new List<int>();
         var progress = 0;
         var completed = 0;
         var justCompacted = false;
@@ -953,6 +982,7 @@ public sealed class WorkspaceAgentTests
             var messages = requests[^1].GetArray("messages");
             if (IsCheckpointRequest(messages))
             {
+                checkpointSteps.Add(2 * completed);
                 if (progress++ > 0)
                     StringAssert.Contains(CheckpointData(messages), "Checkpoint " + (progress - 1));
                 Assert.AreEqual(0, ReadbackReminders(messages));
@@ -979,7 +1009,9 @@ public sealed class WorkspaceAgentTests
             var results = messages.Where(message => message.GetString("role") == "tool").Select(message => message.GetString("tool_call_id")).ToArray();
             CollectionAssert.AreEqual(calls, results);
             if (completed >= 4) return new() { ["content"] = "Done" };
-            return Assistant(Call("step", new()), Call("step", new()));
+            var batch = new[] { Call("step", new()), Call("step", new()) };
+            modelCallIds.AddRange(batch.Select(call => call.GetString("id")));
+            return Assistant(batch);
         }, requests.Add, new Provider("test", "Test", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "test",
             CompactAt: 5400, BackgroundCompaction: false));
         var trace = new List<JsonObject>();
@@ -996,10 +1028,51 @@ public sealed class WorkspaceAgentTests
         Assert.IsGreaterThanOrEqualTo(2, progress);
         Assert.IsTrue(compactedAfterTool);
         Assert.AreEqual(8, callsExecuted);
-        Assert.IsTrue(trace.Any(item => item.GetString("kind") == "context_trace" && !item.GetBoolean("running")));
-        Assert.IsTrue(trace.Where(item => item.GetString("kind") is "tool_start" or "tool_end")
-            .All(item => item.GetString("name") is "activateSkill" or "step"));
+        var toolEvents = trace.Where(item => item.GetString("kind") is "tool_start" or "tool_end").ToArray();
+        Assert.HasCount(32, toolEvents);
+        Assert.HasCount(16, toolEvents.Select(item => item.GetString("block")).Distinct());
+        Assert.HasCount(8, modelCallIds);
+        for (var i = 0; i < modelCallIds.Count; i++)
+        {
+            var offset = 4 * i;
+            var exec = AssertInvocation(toolEvents[offset], toolEvents[offset + 3], CodeMode.Name, CodeMode.Skill);
+            var step = AssertInvocation(toolEvents[offset + 1], toolEvents[offset + 2], "step", skill.Name);
+            Assert.AreEqual(modelCallIds[i], exec.GetString("tool_call_id"));
+            Assert.AreEqual(modelCallIds[i], step.GetString("parent_tool_call_id"));
+            Assert.AreEqual("completed", JsonValues.ParseObject(toolEvents[offset + 3].GetString("text")).GetString("status"));
+            Assert.StartsWith($"step-{i + 1} ", toolEvents[offset + 2].GetString("text"));
+        }
+        var checkpoints = trace.Where(item => item.GetString("kind") == "context_trace").ToArray();
+        Assert.HasCount(2 * progress, checkpoints);
+        for (var i = 0; i < checkpointSteps.Count; i++)
+        {
+            var start = checkpoints[2 * i];
+            var end = checkpoints[2 * i + 1];
+            Assert.IsTrue(start.GetBoolean("running"));
+            Assert.IsFalse(end.GetBoolean("running"));
+            Assert.IsFalse(end.GetBoolean("compaction_failed"));
+            Assert.AreEqual(start.GetString("block"), end.GetString("block"));
+            var startIndex = trace.IndexOf(start);
+            Assert.HasCount(4 * checkpointSteps[i], trace.Take(startIndex).Intersect(toolEvents));
+            Assert.IsEmpty(trace.Skip(startIndex).Take(trace.IndexOf(end) - startIndex).Intersect(toolEvents));
+        }
         StringAssert.Contains(session.Summary, "Checkpoint " + progress);
+
+        JsonObject AssertInvocation(JsonObject start, JsonObject end, string name, string owner)
+        {
+            Assert.AreEqual("tool_start", start.GetString("kind"));
+            Assert.AreEqual("tool_end", end.GetString("kind"));
+            Assert.AreEqual(name, start.GetString("name"));
+            Assert.AreEqual(name, end.GetString("name"));
+            Assert.AreEqual(owner, start.GetObject(ToolTrace.Source).GetString("skill"));
+            Assert.AreEqual(owner, end.GetObject(ToolTrace.Source).GetString("skill"));
+            var block = start.GetString("block");
+            Assert.IsTrue(WorkspaceIds.IsValid(block));
+            Assert.AreEqual(block, end.GetString("block"));
+            var receipt = JsonValues.ParseObject(session.Db.Get(AgentRun.Calls + block)!);
+            Assert.AreEqual("completed", receipt.GetString("status"));
+            return receipt;
+        }
     }
 
     [TestMethod]
@@ -1247,10 +1320,12 @@ public sealed class WorkspaceAgentTests
         var argument = JsonValues.Serialize(args);
         return Call("exec", new() { ["code"] = $"const a={argument};await using d=await api.Library.read(await api.Storage.getLibrary('memory'));const x=await d.get('notes',a.key);if(!x) throw new Error('entry not found');return {{key:a.key,content:x.content}};" });
     }
-    private static JsonObject ListNotes(JsonObject args)
+    private static JsonObject ListNotes(JsonObject args, double? timeoutSeconds)
     {
         var argument = JsonValues.Serialize(args);
-        return Call("exec", new() { ["code"] = $"const a={argument};await using d=await api.Library.read(await api.Storage.getLibrary('memory'));const entries=[];for await(const c of d.store('notes').iterate()) if(String(c.key).startsWith(a.prefix||'')) entries.push({{key:c.key}});return {{entries}};" });
+        var exec = new JsonObject { ["code"] = $"const a={argument};await using d=await api.Library.read(await api.Storage.getLibrary('memory'));const entries=[];for await(const c of d.store('notes').iterate()) if(String(c.key).startsWith(a.prefix||'')) entries.push({{key:c.key}});return {{entries}};" };
+        if (timeoutSeconds is double softWait) exec["timeoutSeconds"] = softWait;
+        return Call(CodeMode.Name, exec);
     }
     private static JsonObject WriteNote(JsonObject args)
     {

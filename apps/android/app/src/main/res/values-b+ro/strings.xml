@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Citatul este prea lung.</string>
     <string name="attachment_type_unsupported">Acest protocol de model nu poate trimite acest tip de atașament.</string>
     <string name="attachment_read_failed">Atașamentul nu a putut fi citit.</string>
-    <string name="agentic_search">Căutare prin agent</string>
-    <string name="agentic_search_hint">Când este dezactivată, modelul conversației gestionează direct căutarea.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d acțiune</item>
         <item quantity="few">%1$d acțiuni</item>
@@ -187,6 +185,21 @@
     <string name="remove_plugin">Dezinstalează</string>
     <string name="plugin_enabled">Activat</string>
     <string name="plugin_disabled">Dezactivat</string>
+    <string name="plugin_compatibility_disabled">Dezactivat din motive de compatibilitate</string>
+    <string name="plugin_compatibility_detail">Această versiune nu poate fi rulată. Cere-i agentului presetării să o actualizeze sau dezinstaleaz-o mai jos.</string>
+    <string name="plugin_base_detail">Oferă funcțiile integrate ale MiniRP. Căutarea folosește setările tale de cercetare.</string>
+    <string name="plugin_package">Pachet</string>
+    <string name="plugin_version">Versiune</string>
+    <string name="plugin_fingerprint">Amprenta semnăturii</string>
+    <string name="plugin_permissions">Permisiuni</string>
+    <string name="permission_db">Stocarea datelor pluginului</string>
+    <string name="permission_harness_read">Citirea datelor din spațiul de lucru</string>
+    <string name="permission_harness_write">Modificarea datelor din spațiul de lucru</string>
+    <string name="permission_http">Trimiterea cererilor în rețea</string>
+    <string name="permission_model">Apelarea modelelor</string>
+    <string name="permission_picker">Deschiderea selectoarelor de fișiere și conținut media</string>
+    <string name="permission_secrets">Folosește datele de autentificare configurate</string>
+    <string name="permission_settings">Gestionarea setărilor pluginului</string>
     <string name="uninstall_plugin_title">Dezinstalezi %1$s?</string>
     <string name="built_in">Integrat</string>
     <string name="plugin_resource_request">%1$s dorește să alegi fișiere</string>
@@ -383,4 +396,11 @@
     <string name="details_load_failed">Nu s-au putut încărca detaliile</string>
     <string name="storage_migration_title">Se actualizează datele salvate</string>
     <string name="storage_migration_failed">Nu s-au putut actualiza datele salvate</string>
+    <string name="plugin_projects">Proiecte de pluginuri</string>
+    <string name="plugin_project_choose">Alege proiectul de plugin</string>
+    <string name="plugin_project_new">Proiect nou de plugin</string>
+    <string name="plugin_project_name">Numele proiectului</string>
+    <string name="plugin_project_create">Creează proiect</string>
+    <string name="plugin_project_empty">Încă nu există proiecte de pluginuri</string>
+    <string name="plugin_project_legacy">Ciornă migrată</string>
 </resources>

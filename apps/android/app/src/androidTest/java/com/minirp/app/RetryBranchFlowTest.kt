@@ -2,6 +2,9 @@ package com.minirp.app
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.minirp.app.ui.*
 import java.io.File
 import java.net.InetAddress
@@ -21,7 +24,7 @@ class RetryBranchFlowTest : NavigationFixture() {
     private val answers = listOf("North flag.", "South flag.")
 
     override fun seedWorkspace(directory: File) {
-        presetFile.writeText("""{"name":"Flags","chat_mode":"single","agentic_search":false}""")
+        presetFile.writeText("""{"name":"Flags","chat_mode":"single","search_enabled":false}""")
         directory.resolve("workspace/conversations/$preset").apply { mkdirs() }.resolve("$original.json")
             .writeText("""{"id":"$original","name":"Signal tower","messages":[],"blocks":[]}""")
     }
@@ -81,6 +84,7 @@ class RetryBranchFlowTest : NavigationFixture() {
             val first = awaitAnswer(0, original)
             compose.onNodeWithTag("retry-reply:${first.id}").performClick()
             val retry = awaitAnswer(1)
+            assertEquals("", editor.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             val child = model.state.value.chatId
             assertNotEquals(original, child)
             val ids = listOf(original, child)
@@ -107,7 +111,16 @@ class RetryBranchFlowTest : NavigationFixture() {
             fun switch(end: TraceBlock, previous: Boolean, draft: String): TraceBlock {
                 val action = if (previous) "branch-previous" else "branch-next"
                 val index = if (previous) 0 else 1
-                compose.onNodeWithTag("$action:${end.id}").performClick()
+                // A draft edit can raise the IME after the semantics node has appeared.
+                compose.runOnIdle {
+                    val window = compose.activity.window
+                    WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+                }
+                compose.waitUntil(10_000) {
+                    ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) != true
+                }
+                compose.onNodeWithTag("$action:${end.id}").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
                 val shown = awaitAnswer(index, ids[index])
                 assertEquals(ids, shown.retryBranches?.ids)
                 assertEquals(index, shown.retryBranches?.index)

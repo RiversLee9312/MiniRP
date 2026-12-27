@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">மேற்கோள் மிக நீளமாக உள்ளது.</string>
     <string name="attachment_type_unsupported">இந்த மாதிரியின் நெறிமுறையால் இவ்வகை இணைப்பை அனுப்ப முடியாது.</string>
     <string name="attachment_read_failed">இணைப்பைப் படிக்க முடியவில்லை.</string>
-    <string name="agentic_search">தேடல் முகவர்</string>
-    <string name="agentic_search_hint">முடக்கப்பட்டிருந்தால், அரட்டை மாதிரியே நேரடியாகத் தேடும்.</string>
     <string name="latest_message">சமீபத்திய செய்தி</string>
     <string name="steer">பதிலை வழிநடத்து</string>
     <string name="send_as_system">சிஸ்டம் செய்தியாக அனுப்பு</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">நிறுவல் நீக்கு</string>
     <string name="plugin_enabled">இயக்கப்பட்டுள்ளது</string>
     <string name="plugin_disabled">முடக்கப்பட்டுள்ளது</string>
+    <string name="plugin_compatibility_disabled">இணக்கத்தன்மைக்காக முடக்கப்பட்டது</string>
+    <string name="plugin_compatibility_detail">இந்தப் பதிப்பை இயக்க முடியாது. இதைப் புதுப்பிக்குமாறு முன்னமைவு முகவரிடம் கேளுங்கள் அல்லது கீழே அகற்றுங்கள்.</string>
+    <string name="plugin_base_detail">MiniRP இன் உள்ளமைந்த அம்சங்களை வழங்குகிறது. தேடல் உங்கள் ஆராய்ச்சி அமைப்புகளைப் பயன்படுத்துகிறது.</string>
+    <string name="plugin_package">தொகுப்பு</string>
+    <string name="plugin_version">பதிப்பு</string>
+    <string name="plugin_fingerprint">கையொப்பத்தின் கைரேகை</string>
+    <string name="plugin_permissions">அனுமதிகள்</string>
+    <string name="permission_db">செருகுநிரல் தரவைச் சேமித்தல்</string>
+    <string name="permission_harness_read">பணியிடத் தரவைப் படித்தல்</string>
+    <string name="permission_harness_write">பணியிடத் தரவை மாற்றுதல்</string>
+    <string name="permission_http">பிணையக் கோரிக்கைகளை அனுப்புதல்</string>
+    <string name="permission_model">மாடல்களை அழைத்தல்</string>
+    <string name="permission_picker">கோப்பு மற்றும் ஊடகத் தேர்விகளைத் திறத்தல்</string>
+    <string name="permission_secrets">அமைக்கப்பட்ட அங்கீகாரத் தகவலைப் பயன்படுத்தவும்</string>
+    <string name="permission_settings">செருகுநிரல் அமைப்புகளை நிர்வகித்தல்</string>
     <string name="uninstall_plugin_title">%1$s இன் நிறுவலை நீக்கவா?</string>
     <string name="built_in">உள்ளமைந்தது</string>
     <string name="plugin_resource_request">கோப்புகளைத் தேர்ந்தெடுக்குமாறு %1$s கோருகிறது</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">விவரங்களை ஏற்ற முடியவில்லை</string>
     <string name="storage_migration_title">சேமித்த தரவு புதுப்பிக்கப்படுகிறது</string>
     <string name="storage_migration_failed">சேமித்த தரவைப் புதுப்பிக்க முடியவில்லை</string>
+    <string name="plugin_projects">செருகுநிரல் திட்டங்கள்</string>
+    <string name="plugin_project_choose">செருகுநிரல் திட்டத்தைத் தேர்ந்தெடுக்கவும்</string>
+    <string name="plugin_project_new">புதிய செருகுநிரல் திட்டம்</string>
+    <string name="plugin_project_name">திட்டத்தின் பெயர்</string>
+    <string name="plugin_project_create">திட்டத்தை உருவாக்கு</string>
+    <string name="plugin_project_empty">இன்னும் செருகுநிரல் திட்டங்கள் இல்லை</string>
+    <string name="plugin_project_legacy">இடம்பெயர்த்த வரைவு</string>
 </resources>

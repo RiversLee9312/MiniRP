@@ -25,6 +25,6 @@
   "permission_http": "שליחת בקשות רשת",
   "permission_model": "קריאה למודלים",
   "permission_picker": "פתיחת בוררי קבצים ומדיה",
-  "permission_secrets": "אחסון וקריאת סודות התוסף",
+  "permission_secrets": "שימוש בפרטי האימות שהוגדרו",
   "permission_settings": "ניהול הגדרות התוסף"
 }

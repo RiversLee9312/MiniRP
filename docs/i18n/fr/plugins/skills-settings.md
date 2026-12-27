@@ -18,7 +18,7 @@ Passez l’URL fournie par `api.Skills.list()` dans le tableau `names` de l’ou
 
 Une propriété directe non ambiguë comme `api.Ripgrep` référence le même Stub que `await api.Skills.open("Ripgrep")` ou la SkillURL. Pour un Skill doté d’un service, `api.Actions.stub(service)` renvoie ce même Stub. Utilisez la SkillURL complète en cas de noms courts identiques.
 
-Le champ de réflexion `kind` indique comment appeler un membre. Les Action RPC ordinaires renvoient une Promise, les Action de flux un AsyncIterable, et les membres déclarés StateFlow ou SharedFlow respectent leur contrat Flow respectif. Les fonctions auxiliaires locales du SDK comme `Actions.stub` sont synchrones. Le SDK déclare comme facultatives les capacités dépendant du rôle, de l’activation, du fournisseur ou des autorisations. Vérifiez-les avec `Skills.open`, `Skills.inspect` ou la présence du membre avant l’appel. `Workspace.watchShell()` renvoie un AsyncIterable et les tâches de fond autorisées restent accessibles par abonnement via `Communications.subscribeFlow`.
+Le champ de réflexion `kind` indique comment appeler un membre. Les Action RPC ordinaires renvoient une Promise, les Action de flux un AsyncIterable, et les membres déclarés StateFlow ou SharedFlow respectent leur contrat Flow respectif. Une Action standard peut aussi renvoyer un Flow : son type de résultat enregistre `format: "action-flow"` et `resultFlow`, et les scripts reçoivent un StateFlow ou SharedFlow lié à l’exécution courante ; un AsyncIterable ordinaire n’est pas un Flow. Une Action standard peut aussi utiliser le contrat Task unifié : `Task<Controller>` ou `ValueTask<Controller, State>` ; toutes les tâches fournissent `task.controller.cancel()`, et seules les tâches avec état fournissent `task.watch()` et `task.readHistory({cursor?,limit?})`. `kind` est un type de tâche enregistré et ouvert. Les seules opérations publiques d’Outbox sont `api.Outbox.listTasks()` et `api.Outbox.getTask({id})` : `listTasks()` renvoie le `Task[]` complet, y compris les tâches enregistrées par des extensions, et `getTask({id})` renvoie la même référence Task appelable sans intégrer d’état ni de tableau d’historique. Les `items` de l’historique et le `SharedFlow` exposent le même type State. Les State génériques sont `ShellOutput`, `ExecOutput` et `SubagentOutput`. `Workspace.startShell()` renvoie `ValueTask<ShellController,ShellOutput>` et n’expose plus de `StateFlow` ; les anciennes `Communications.outboxStatus`/`cancelCall` et `watchRun`/`cancelRun` de `Subagents` ne sont plus publics. Les fonctions auxiliaires locales du SDK comme `Actions.stub` sont synchrones. Le SDK déclare comme facultatives les capacités dépendant du rôle, de l’activation, du fournisseur ou des autorisations. Vérifiez-les avec `Skills.open`, `Skills.inspect` ou la présence du membre avant l’appel.
 
 Harness et les extensions intégrées passent par le Skill propriétaire pour enregistrer et lier les Actions et les Hooks publics. La découverte, la documentation, la liaison, l’exécution et les abonnements utilisent le même contrat enregistré. Les raccourcis de l’hôte utilisent la même liaison autorisée. Voir [Extensions et Skills](foundations.md).
 
@@ -32,7 +32,7 @@ Indiquez en une phrase dans `description` quand utiliser le Skill. Ajoutez au be
 - Le comportement qui prête le plus à confusion, par exemple le moment où une demande acceptée se termine.
 - Les contraintes qui affectent son utilisation, comme la portée, les effets de bord et les droits. Réservez `important` aux rappels critiques.
 
-Indiquez l’AssetURL de la Library publique de documentation dans `documentation`. L’hôte le fournit avec le Skill actif. Documentez chaque Action et chaque Hook dans la Library, avec sa signature, ses entrées, ses valeurs de retour ou ses données d’événement et des exemples. Décrivez les membres dans le JSDoc TypeScript. À la publication, les entrées de `methods` prennent le nom de l’Action ou, pour un Hook, la clé `event:<nomDuChamp>`.
+Indiquez l’AssetURL de la Library publique de documentation dans `documentation`. L’hôte le fournit avec le Skill actif. Documentez chaque Action, Hook et propriété locale dans `actions/<actionName>`, `hooks/<fieldName>` et `properties/<propertyName>` avec `description`, `usage` facultatif et `examples` ; placez le guide dans `documentation/root`. Décrivez les membres dans le JSDoc TypeScript. À la publication, l’empaqueteur remplit les champs de contrat depuis le service TypeScript et refuse tout enregistrement absent, superflu ou divergent.
 
 ```json
 {
@@ -51,7 +51,7 @@ Dans le Code Mode de l’agent, appelez `activateSkill` avec `{"names":[{"type":
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("methods", "report")
+return await db.get("actions", "report")
 ```
 
 

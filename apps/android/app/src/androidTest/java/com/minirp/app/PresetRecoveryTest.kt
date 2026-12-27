@@ -35,6 +35,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,6 +50,7 @@ import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -405,36 +407,80 @@ class PresetRecoveryTest {
     }
 
     @Test
-    fun upgradeCanMessageAnArchivedPluginWithAnUnreadableDatabase() {
+    fun upgradeRepairsRegisteredLegacyProjectWithoutOpeningUnreadableWorkerDatabase() {
         val root = temporary.newFolder()
         val preset = fixturePreset(root, "complete", "Prior work.", legacy = true)
         val id = UUID.randomUUID().toString().take(8) + "2026"
-        val project = root.resolve("workspace/preset_sessions/$preset/plugin_agents/$id").apply { mkdirs() }
-        val original = project.resolve("session.sqlite").apply { writeBytes(ByteArray(4096)) }
-        project.resolve("worker.json").writeText(JSONObject().put("id", id).put("name", "Upgrade fixture")
+        val legacyProject = root.resolve("workspace/preset_sessions/$preset/plugin_agents/$id").apply { mkdirs() }
+        val originalDb = legacyProject.resolve("session.sqlite").apply { writeBytes(ByteArray(4096)) }
+        val originalDbBytes = originalDb.readBytes()
+        legacyProject.resolve("worker.json").writeText(JSONObject().put("id", id).put("name", "Upgrade fixture")
             .put("role", "plugin").put("status", "archived").put("archived", true)
             .put("template", "minirp://assets/local.minirp.pmissing/worker.library").toString())
-        val child = CountDownLatch(1)
-        val parent = AtomicInteger()
+        val legacySource = legacyProject.resolve("source").apply { mkdirs() }
+        val packageName = "local.minichat.p$id"
+        val manifestBytes = JSONObject().put("id", "draft-$id").put("packageName", packageName)
+            .put("presetId", preset).put("name", "Upgrade fixture").put("apiVersion", 1).put("entry", "index.js")
+            .toString().toByteArray()
+        legacySource.resolve("manifest.json").writeBytes(manifestBytes)
+        legacySource.resolve("index.js").writeText("globalThis.handlers = {};\n")
+        val failure = AtomicReference<Throwable>()
+        val round = AtomicInteger()
+        val legacyRequests = AtomicInteger()
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
+                override fun dispatch(request: RecordedRequest): MockResponse = try {
                     val body = checkNotNull(request.body).utf8()
-                    val delta = if ("You are PluginAgent working on Upgrade fixture" in body) {
-                        if ("Check the draft." in body) child.countDown()
-                        JSONObject().put("content", "Checked.")
-                    } else when (parent.getAndIncrement()) {
-                        0 -> CodeModeFixture.delta("activate", "activateSkill", JSONObject().put("name", "Subagents"))
+                    val messages = JSONObject(body).getJSONArray("messages")
+                    val history = (0 until messages.length()).map(messages::getJSONObject)
+                    val system = history.first().getString("content")
+                    assertTrue("PresetAgent prompt expected", system.startsWith("You are PresetAgent"))
+                    assertTrue("Upgrade must stay repair-gated", system.contains("Compatibility repair."))
+                    if (system.startsWith("You are PluginAgent")) legacyRequests.incrementAndGet()
+                    val result = history.latestToolResult().orEmpty()
+                    val delta = when (round.getAndIncrement()) {
+                        0 -> CodeModeFixture.delta("activate", "activateSkill",
+                            JSONObject().put("names", JSONArray().put("PluginDev").put("Library").put("Subagents")))
                         1 -> CodeModeFixture.delta("resume", "subagentResume", JSONObject().put("id", id))
-                        2 -> CodeModeFixture.delta("send", "sendMessage", JSONObject().put("to", id).put("text", "Check the draft."))
-                        else -> {
-                            child.await(8, TimeUnit.SECONDS)
+                        2 -> {
+                            assertTrue("Legacy worker history must remain read-only: $result",
+                                result.contains("Legacy plugin workers are read-only history."))
+                            CodeModeFixture.delta("repair", "exec", JSONObject().put("code", """
+                                const dev = await api.Skills.open("PluginDev");
+                                const projects = await dev.projectList({});
+                                const target = projects.find(project => project.id === "$id");
+                                const {container} = await dev.projectOpen({id:target.id});
+                                const fs = api.ContainerFS;
+                                const url = await fs.open(await fs.getFile(container, "manifest.library"), ["read", "write"]);
+                                try {
+                                    await using edit = await api.Library.transform(url);
+                                    const manifest = await edit.get("manifest", "root");
+                                    const before = { id: manifest.id, packageName: manifest.packageName };
+                                    manifest.name = "Upgrade fixture repaired";
+                                    await edit.put("manifest", manifest, "root");
+                                    await edit.finish();
+                                    return { container, before };
+                                } finally { await fs.close(url); }
+                                """.trimIndent()))
+                        }
+                        3 -> {
+                            val repaired = JSONObject(result)
+                            val container = repaired.getJSONObject("container").getString("href")
+                            assertTrue(container, container.matches(
+                                Regex("^minirp://containers/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")))
+                            val before = repaired.getJSONObject("before")
+                            assertEquals("draft-$id", before.getString("id"))
+                            assertEquals(packageName, before.getString("packageName"))
                             JSONObject().put("content", "Upgrade verified.")
                         }
+                        else -> error("Unexpected upgrade round ${round.get()}")
                     }
                     val frame = JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", delta)))
-                    return MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
+                    MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
                         .body("data: $frame\n\ndata: [DONE]\n\n").build()
+                } catch (error: Throwable) {
+                    failure.compareAndSet(null, error)
+                    MockResponse.Builder().code(400).body("Upgrade fixture failed").build()
                 }
             }
             server.start()
@@ -450,13 +496,22 @@ class PresetRecoveryTest {
                     review.performClick()
                     compose.waitUntil(12_000) { composer.isDisplayed() && model.state.value.presetEditorOpen }
                     composer.assertTextContains(compose.activity.getString(R.string.preset_upgrade_request))
+                    compose.onNodeWithTag("plugin-project-picker").assertDoesNotExist()
+                    val migrated = root.resolve("workspace/preset_sessions/$preset/plugin_projects/$id")
+                    assertTrue(migrated.resolve("project.json").isFile)
+                    assertTrue(migrated.resolve("source/manifest.json").isFile)
+                    assertTrue(migrated.resolve("source/manifest.json").readBytes().contentEquals(manifestBytes))
                     assertEquals(0, server.requestCount)
                     compose.onNodeWithTag("send").performClick()
                     compose.waitUntil(25_000) {
-                        child.count == 0L && !model.state.value.presetUpgradeRequired && !model.state.value.presetWorking
+                        failure.get()?.let { error -> throw AssertionError("Upgrade fixture failed", error) }
+                        !model.state.value.presetUpgradeRequired && !model.state.value.presetWorking
                     }
-                    assertTrue(original.readBytes().contentEquals(ByteArray(4096)))
-                    assertTrue(project.resolve("repair-v1.sqlite").isFile)
+                    assertEquals(4, round.get())
+                    assertEquals(0, legacyRequests.get())
+                    assertTrue(originalDb.readBytes().contentEquals(originalDbBytes))
+                    assertTrue(legacySource.resolve("manifest.json").readBytes().contentEquals(manifestBytes))
+                    assertFalse(legacyProject.resolve("repair-v1.sqlite").exists())
                 } finally {
                     compose.runOnIdle { store.clear() }
                 }

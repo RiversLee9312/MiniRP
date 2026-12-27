@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-public sealed class ChatAgent(Workspace workspace, AgentSession session, SearchAgent search,
+public sealed class ChatAgent(Workspace workspace, AgentSession session, PageSource? web = null,
     string identity = "", bool playsPlayer = false)
 {
     internal async Task Prepare(string context, string greeting, long maximum, bool declaredProgress,
@@ -61,33 +61,25 @@ public sealed class ChatAgent(Workspace workspace, AgentSession session, SearchA
             PresetLibrary.AssetReference(workspace.Config.GetObject("agentTemplates"), "chat", AgentTemplate.BaseUrl("chat")) != AgentTemplate.BaseUrl("chat");
         if (!playsPlayer)
         {
-            session.FormatTemplate = instructions => instructions.Replace("{date}", workspace.AgenticSearch
-                ? WorldCalendar.Render(WorldCalendar.Today) : workspace.WorldDate, StringComparison.Ordinal);
+            session.FormatTemplate = instructions => instructions.Replace("{date}",
+                WorldCalendar.Render(WorldCalendar.Today), StringComparison.Ordinal);
             if (session.AssignedTemplate is not null || prompt.Length == 0) prompt = AgentSession.TemplateSlot;
         }
         if (!playsPlayer && (workspace.Config.ContainsKey("chat_mode") || workspace.Chat.ContainsKey("mode")))
             prompt += "\n" + PresetDesign.ChatGuidance(workspace.Mode, hasPresetRole && workspace.EnvironmentChatIdentity.Length > 0);
         if (identity.Length > 0) prompt += "\n" + identity;
         if (turnInstructions.Length > 0) prompt += "\n" + turnInstructions;
-        if (!workspace.AgenticSearch)
-        {
-            prompt = prompt.Replace("{date}", workspace.WorldDate, StringComparison.Ordinal);
-            if (!playsPlayer) prompt += "\n" + workspace.WorldText;
-            prompt += "\nSearchAgent is disabled for this preset. You own research, tool orchestration, and world consistency. " +
-                "Use (await api.Skills.open('SearchFull')).realSearch({query}) or .realFetch({url}) for fresh sources. Edit candidates through their Asset URLs. " +
-                "Use await api.Library.read(await api.Storage.getLibrary('research')) for queries and pages, then await scope.finish(). " +
-                "Answer the user's request after using the tools.\n" + workspace.State.GetString("chat_search_guidance");
-            return await search.RunDirect(session, prompt, input, attachments, cancellationToken, inputRole, privateInput,
-                finishAfterTool, inputId, taskSkill, submitted);
-        }
         prompt = prompt.Replace("{date}", WorldCalendar.Render(WorldCalendar.Today), StringComparison.Ordinal);
-        prompt += "\nUse search when the user asks you to look up information or the answer needs current external facts. " +
-            "Use openUrl when the user asks you to read a URL, or when you need the source's actual text to verify a search result. " +
-            "Use the preset's world and conversation for fictional events unless real-world research is relevant.";
-        var research = SearchSkill.Bind(new DelegatedSearch(search, session), playsPlayer ? "copilot" : "chat", required: true);
-        var response = await session.RunTurn(prompt, input, taskSkill is null ? [research] : [research, taskSkill], cancellationToken,
+        if (workspace.SearchEnabled)
+            prompt += "\nUse the Search Skill when the user asks you to look up information or the answer needs current external facts. " +
+                "Use openUrl when the user asks you to read a URL, or when you need the source's actual text to verify a search result. " +
+                "Use the preset's world and conversation for fictional events unless real-world research is relevant.";
+        Task<JsonObject> Ask() => session.RunTurn(prompt, input, taskSkill is null ? [] : [taskSkill], cancellationToken,
             submitted: submitted, attachments: attachments, inputRole: inputRole, privateInput: privateInput,
             finishAfterTool: finishAfterTool, inputId: inputId);
+        var search = workspace.SearchEnabled && web is not null
+            ? new SearchTurn("direct", "", workspace, session) : null;
+        var response = search is null ? await Ask() : await SearchTurn.InContext(session, search, web!, Ask);
         return response.GetString("content");
     }
 }

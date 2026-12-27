@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed class RoomPacing
+internal sealed partial class RoomPacing
 {
     private readonly Workspace world;
     private readonly RoomNetworkRecovery network;
@@ -25,13 +25,13 @@ internal sealed class RoomPacing
     private string watched = "";
     private bool active;
     private Action<bool>? pauseObserver;
+    private string pauseObserverRole = "";
+    private string pauseObserverSession = "";
     private Timer? readingTimer;
     private bool reportedPause;
     private bool ensembleReadingAnimation = true;
 
-    internal JsonObject? EnvironmentQuestion => world.RoomInfo["_room_question"] as JsonObject;
-    internal JsonObject? Question => EnvironmentQuestion ??
-        (world.CopilotEnabled ? world.RoomInfo["_copilot"]?["question"] as JsonObject : null);
+    internal JsonObject? EnvironmentQuestion => PlayerQuestionBody("env");
     private bool ResponsePending => world.CopilotEnabled && CopilotResponse.BlocksRoom(world.RoomInfo["_copilot"]);
     internal bool PlayerPaused => world.RoomInfo.GetBoolean("_paused_by_player");
     internal bool IsEnsemble => world.Mode == "ensemble";
@@ -74,7 +74,8 @@ internal sealed class RoomPacing
             {
                 reveals.Clear();
                 revealUntil = 0;
-                ClearQuestionTiming(EnvironmentQuestion);
+                ClearQuestionTiming(LegacyEnvironmentQuestion);
+                ClearQuestionRevealTimingLocked();
                 if (world.RoomInfo["_copilot"] is JsonObject status)
                 {
                     status.Remove("status_reveal_ms");
@@ -104,13 +105,16 @@ internal sealed class RoomPacing
         lock (world.RoomGate) active = true;
     }
 
-    internal void ObservePause(Action<bool> observer, bool lastReportedPause = false)
+    internal void ObservePause(Action<bool> observer, bool lastReportedPause = false,
+        string actorRole = "", string actorSession = "")
     {
         lock (world.RoomGate)
         {
             readingTimer?.Dispose();
             reportedPause = lastReportedPause;
             pauseObserver = observer;
+            pauseObserverRole = actorRole;
+            pauseObserverSession = actorSession;
             readingTimer = new Timer(_ => { lock (world.RoomGate) PublishPause(); });
             PublishPause();
         }
@@ -121,6 +125,7 @@ internal sealed class RoomPacing
         lock (world.RoomGate)
         {
             pauseObserver = null;
+            questionObserver = null;
             network.StopObserving();
             readingTimer?.Dispose();
             readingTimer = null;
@@ -135,7 +140,8 @@ internal sealed class RoomPacing
     private void PublishPause()
     {
         if (pauseObserver is null) return;
-        var remaining = PauseRemaining(copilotResponse: false);
+        var remaining = PauseRemaining(copilotResponse: false, pauseObserverRole, pauseObserverSession,
+            includeInvisibleQuestion: false);
         readingTimer?.Change(remaining > 0 ? remaining : Timeout.Infinite, Timeout.Infinite);
         var paused = remaining != 0;
         if (reportedPause == paused) return;
@@ -204,7 +210,8 @@ internal sealed class RoomPacing
         Math.Max(180, (int)(1000L * new StringInfo(text).LengthInTextElements / ReadingSpeed));
 
     internal Task WaitForRoom(CancellationToken token, bool copilotResponse = false, bool environment = false,
-        Action? onReleased = null) => Wait(token, copilotResponse, environment, onReleased: onReleased);
+        Action? onReleased = null, string actorRole = "", string actorSession = "") =>
+        Wait(token, copilotResponse, environment, onReleased: onReleased, actorRole: actorRole, actorSession: actorSession);
 
     internal async Task WaitUntilPaused(CancellationToken token)
     {
@@ -223,17 +230,20 @@ internal sealed class RoomPacing
 
     private bool Paused(bool copilotResponse) => PauseRemaining(copilotResponse) != 0;
 
-    private long PauseRemaining(bool copilotResponse)
+    private long PauseRemaining(bool copilotResponse, string actorRole = "", string actorSession = "",
+        bool includeInvisibleQuestion = true)
     {
-        if (PlayerPaused || Question is not null || !copilotResponse && ResponsePending) return Timeout.Infinite;
+        if (PlayerPaused || QuestionBlocks(actorRole, actorSession, includeInvisibleQuestion) ||
+            !copilotResponse && ResponsePending) return Timeout.Infinite;
         return copilotResponse ? 0 : Math.Max(0, RemainingResponseReading);
     }
 
-    private long WaitRemaining(bool copilotResponse, bool environment, Effect effect)
+    private long WaitRemaining(bool copilotResponse, bool environment, Effect effect, string actorRole = "",
+        string actorSession = "")
     {
         if (!active) return 0;
         if (network.PausesRoom) return Timeout.Infinite;
-        var remaining = environment ? 0 : PauseRemaining(copilotResponse);
+        var remaining = environment ? 0 : PauseRemaining(copilotResponse, actorRole, actorSession);
         if (remaining != 0) return remaining;
         if (copilotResponse && (effect == Effect.Question || effect is (Effect.Story or Effect.Post) && !ResponsePending) &&
             (remaining = RemainingResponseReading) > 0) return remaining;
@@ -248,7 +258,7 @@ internal sealed class RoomPacing
     }
 
     private async Task Wait(CancellationToken token, bool copilotResponse, bool environment, Effect effect = Effect.None,
-        Action? onReleased = null)
+        Action? onReleased = null, string actorRole = "", string actorSession = "")
     {
         while (true)
         {
@@ -257,7 +267,7 @@ internal sealed class RoomPacing
             lock (world.RoomGate)
             {
                 token.ThrowIfCancellationRequested();
-                remaining = WaitRemaining(copilotResponse, environment, effect);
+                remaining = WaitRemaining(copilotResponse, environment, effect, actorRole, actorSession);
                 if (remaining == 0)
                 {
                     onReleased?.Invoke();
@@ -275,11 +285,11 @@ internal sealed class RoomPacing
     }
 
     internal async Task<T> Execute<T>(Effect effect, Func<Task<T>> action, CancellationToken token, bool copilotResponse = false,
-        bool environment = false)
+        bool environment = false, string actorRole = "", string actorSession = "")
     {
         while (true)
         {
-            await Wait(token, copilotResponse, environment, effect);
+            await Wait(token, copilotResponse, environment, effect, actorRole: actorRole, actorSession: actorSession);
             if (effect == Effect.None)
                 return await action();
             Task<T> result;
@@ -287,49 +297,16 @@ internal sealed class RoomPacing
             {
                 token.ThrowIfCancellationRequested();
                 // Committing a room change and starting its next pause or reveal share this final check.
-                if (WaitRemaining(copilotResponse, environment, effect) != 0) continue;
+                if (WaitRemaining(copilotResponse, environment, effect, actorRole, actorSession) != 0) continue;
                 result = action();
             }
             return await result;
         }
     }
 
-    internal JsonObject CreateQuestion(RoomDecision args, string conversation)
-    {
-        var text = args.Question.Trim();
-        var options = args.Options;
-        if (text.Length is 0 or > 600 || options.Length is < 2 or > 5)
-            throw new ArgumentException("Provide a question of up to 600 characters with two to five choices.");
-        var choices = new JsonArray();
-        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var option in options)
-        {
-            var label = option.Label.Trim();
-            var description = option.Description?.Trim() ?? "";
-            if (label.Length is 0 or > 160 || description.Length > 400 || !labels.Add(label))
-                throw new ArgumentException("Provide distinct short choice labels and optional descriptions.");
-            var choice = new JsonObject { ["label"] = label, ["description"] = description };
-            if (IsEnsemble && ReadingAnimationEnabled)
-            {
-                choice["label_reveal_ms"] = RevealDuration(label);
-                choice["description_reveal_ms"] = RevealDuration(description);
-            }
-            choices.AddNode(choice);
-        }
-        text = QuestionPrompt(text, choices);
-        var question = new JsonObject { ["id"] = WorkspaceIds.New(), ["question"] = text,
-            ["options"] = choices, ["conversation"] = conversation };
-        if (IsEnsemble && ReadingAnimationEnabled)
-        {
-            question["reveal_ms"] = RevealDuration(text);
-            question["_reveal_started_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        }
-        return question;
-    }
-
     // Some models also put a numbered copy of the choices at the end of the prompt.
     // Require a complete, ordered match so a list of clues in the question survives.
-    private static string QuestionPrompt(string text, JsonArray options)
+    internal static string QuestionPrompt(string text, JsonArray options)
     {
         if (options.Count is < 2 or > 5 || !text.Contains('\n')) return text;
         var lines = text.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
@@ -341,7 +318,9 @@ internal sealed class RoomPacing
         for (var i = 0; i < options.Count; i++)
         {
             var line = lines[first + i];
-            var label = options[i].GetString("label").Trim();
+            var label = options[i].GetString("label");
+            if (label.Length == 0) label = options[i].GetString("text");
+            label = label.Trim();
             var marker = start + i;
             if (line.Length < 3 || char.ToUpperInvariant(line[0]) != marker || !".．、:：)）".Contains(line[1]))
                 return text;
@@ -369,7 +348,11 @@ internal sealed class RoomPacing
         if (question?.DeepClone() is not JsonObject visible) return null;
         // Old saves retain the original question and answer IDs.
         var original = visible.GetString("question");
-        var prompt = QuestionPrompt(original, visible.GetArray("options"));
+        var options = visible.GetArray("options");
+        foreach (var option in options.OfType<JsonObject>())
+            if (option.GetString("label").Length == 0 && option.GetString("text").Length > 0)
+                option["label"] = option.GetString("text");
+        var prompt = QuestionPrompt(original, options);
         if (prompt != original)
         {
             visible["question"] = prompt;
@@ -382,16 +365,4 @@ internal sealed class RoomPacing
         return visible;
     }
 
-    internal static string ReadAnswer(JsonObject input, JsonObject? question)
-    {
-        if (!input.ContainsKey("option")) return input.GetString("text").Trim();
-        var options = question.GetArray("options");
-        var index = input.GetInt32("option", -1);
-        if (index < 0 || index >= options.Count) throw new ArgumentException("Choose an option from this question.");
-        return options[index].GetString("label");
-    }
-
-    internal const string QuestionGuidance = " Write only the situation and question in question. Put all choices exclusively in options. Do not list them in the prompt or add A/B/C or numeric prefixes to labels.";
-    internal static JsonObject Tool(string guidance) =>
-        RoomDecisionsSkill.MethodAskQuestion.Definition(guidance + QuestionGuidance);
 }

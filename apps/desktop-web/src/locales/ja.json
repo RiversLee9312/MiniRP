@@ -25,6 +25,6 @@
   "permission_http": "ネットワークリクエストを送信する",
   "permission_model": "モデルを呼び出す",
   "permission_picker": "ファイルとメディアの選択画面を開く",
-  "permission_secrets": "プラグインのシークレットを保存・読み取りする",
+  "permission_secrets": "設定済みの認証情報を使用",
   "permission_settings": "プラグインの設定を管理する"
 }

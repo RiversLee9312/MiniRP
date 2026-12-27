@@ -40,8 +40,12 @@ internal class OpenUiPage(
     private var height: JSONObject? = null
     private var status: JSONObject? = null
     private var pendingState: JSONObject? = null
+    private var pendingPreviewError: JSONObject? = null
     private var document = 0
     private var rendererGone = false
+    private val frameAssembler = OpenUiFrameAssembler()
+    private var previewInvocation: String? = null
+    private var previewFailed = false
     private data class MediaReader(val document: Int, val open: suspend (String) -> Pair<String, InputStream>?)
     private data class ScrollRegion(val bounds: RectF, val horizontal: Boolean, val vertical: Boolean)
     private var scrollRegions: List<ScrollRegion> = emptyList()
@@ -134,22 +138,108 @@ internal class OpenUiPage(
             if (!isMainFrame || source.toString().trimEnd('/') != Origin)
                 return@addWebMessageListener
             val text = message.data ?: return@addWebMessageListener
-            if (text.length > 40000) return@addWebMessageListener
-            val event = runCatching { JSONObject(text) }.getOrNull() ?: return@addWebMessageListener
-            if (event.optString("document") != document.toString()) return@addWebMessageListener
-            when (event.optString("type")) {
-                "ready" -> {
-                    ready = true
-                    if (prepare && latest.isEmpty()) {
-                        evaluateJavascript("""window.renderOpenUi({prepare:true, program:'root = Text("")', theme:{}})""", null)
-                    } else sendLatest()
-                }
-                "height" -> if (latest.isNotEmpty()) receive(event)
-                "rendered", "error" -> receive(event)
-                else -> if (!toolPresentation) receive(event)
+            if (text.length > OpenUiWebMessageLimit) {
+                failPreview(
+                    "preview-frame-limit",
+                    "A preview message exceeded the $OpenUiWebMessageLimit-character WebView message limit.",
+                )
+                return@addWebMessageListener
             }
+            val event = try {
+                JSONObject(text)
+            } catch (_: Exception) {
+                if (previewInvocation != null)
+                    failPreview("preview-frame-invalid", "An Android preview message was not valid JSON.")
+                return@addWebMessageListener
+            }
+            if (event.optString("document") != document.toString()) return@addWebMessageListener
+            if (event.optString("type") == OpenUiFrameType) {
+                acceptFrame(event, text.length)
+                return@addWebMessageListener
+            }
+            if (event.has("previewInvocation") && event.optString("previewInvocation") != previewInvocation)
+                return@addWebMessageListener
+            dispatch(event)
         }
         loadDocument()
+    }
+
+    private fun dispatch(event: JSONObject) {
+        when (event.optString("type")) {
+            "ready" -> {
+                ready = true
+                if (prepare && latest.isEmpty()) {
+                    evaluateJavascript("""window.renderOpenUi({prepare:true, program:'root = Text("")', theme:{}})""", null)
+                } else sendLatest()
+            }
+            "height" -> if (latest.isNotEmpty()) receive(event)
+            "rendered", "error" -> receive(event)
+            else -> if (!toolPresentation) receive(event)
+        }
+    }
+
+    private fun acceptFrame(event: JSONObject, frameChars: Int) {
+        val invocation = previewInvocation ?: return
+        if (previewFailed || event.optString("previewInvocation") != invocation) return
+        val data = event.opt("data") as? String
+        if (data == null) {
+            failPreview("preview-frame-invalid", "A preview frame omitted its data.")
+            return
+        }
+        val result = try {
+            frameAssembler.accept(
+                event.optString("stream"),
+                event.optInt("index", -1),
+                event.optInt("total", -1),
+                data,
+                frameChars,
+            )
+        } catch (_: OutOfMemoryError) {
+            OpenUiFrameResult.Rejected("resource_exhausted", "The preview result could not be assembled in memory.")
+        }
+        when (result) {
+            OpenUiFrameResult.Pending -> Unit
+            is OpenUiFrameResult.Complete -> {
+                val message = try {
+                    JSONObject(result.message)
+                } catch (_: OutOfMemoryError) {
+                    failPreview("resource_exhausted", "The preview result could not be assembled in memory.")
+                    return
+                } catch (_: Exception) {
+                    null
+                }
+                if (message == null) {
+                    failPreview("preview-frame-invalid", "The reassembled preview result is not valid JSON.")
+                    return
+                }
+                if (message.optString("document") != document.toString() ||
+                    message.optString("previewInvocation") != invocation
+                ) {
+                    failPreview("preview-frame-scope", "The reassembled preview result is outside the active preview invocation.")
+                    return
+                }
+                if (message.optString("type") != "preview_result") {
+                    failPreview("preview-frame-scope", "Only the authorized preview result may use framed delivery.")
+                    return
+                }
+                dispatch(message)
+            }
+            is OpenUiFrameResult.Rejected -> failPreview(result.code, result.message)
+        }
+    }
+
+    private fun failPreview(code: String, message: String) {
+        val invocation = previewInvocation ?: return
+        if (previewFailed) return
+        previewFailed = true
+        frameAssembler.reset()
+        val event = JSONObject()
+            .put("type", "preview_error")
+            .put("code", code)
+            .put("message", message)
+            .put("document", document.toString())
+            .put("previewInvocation", invocation)
+        if (callback != null) callback?.invoke(event) else pendingPreviewError = event
     }
 
     fun replaceDocument() {
@@ -159,6 +249,10 @@ internal class OpenUiPage(
         latest = ""
         initialState = null
         pendingState = null
+        pendingPreviewError = null
+        previewInvocation = null
+        previewFailed = false
+        frameAssembler.reset()
         height = null
         status = null
         scrollRegions = emptyList()
@@ -186,11 +280,17 @@ internal class OpenUiPage(
         status?.let(onMessage)
         pendingState?.let(onMessage)
         pendingState = null
+        pendingPreviewError?.let(onMessage)
+        pendingPreviewError = null
     }
 
     fun detach() {
         releaseGesture()
         callback = null
+        previewInvocation = null
+        previewFailed = false
+        pendingPreviewError = null
+        frameAssembler.reset()
         mediaReader = null
         clearFocus()
         onPause()
@@ -202,6 +302,7 @@ internal class OpenUiPage(
     )
 
     private fun pageError() {
+        frameAssembler.reset()
         receive(JSONObject().put("type", if (offline) "page_error" else "error"))
     }
 
@@ -218,7 +319,10 @@ internal class OpenUiPage(
         callback?.invoke(event)
     }
 
-    fun render(payload: String, restore: () -> String?) {
+    fun render(payload: String, previewInvocation: String? = null, restore: () -> String?) {
+        this.previewInvocation = previewInvocation
+        previewFailed = false
+        frameAssembler.reset()
         if (latest == payload) return
         if (latest.isEmpty()) {
             initialState = restore()?.let { runCatching { JSONObject(it) }.getOrNull() }

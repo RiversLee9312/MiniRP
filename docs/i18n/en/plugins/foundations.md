@@ -117,7 +117,7 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 ```
 
 - `stateFlow(field)` offers `current()`. Its first iteration reads existing state and later iterations conflate equal values. Slow consumers only see the latest state.
-- `sharedFlow(field)` starts receiving new values when its next item is first requested. It retains duplicates and does not replay current state. Each iterator buffers its own 64 values and drops the oldest on overflow.
+- `sharedFlow(field)` starts receiving new values when its next item is first requested. It retains duplicates and does not replay current state. Each iterator buffers its own 64 values, preserving their original order and prefix; if new values arrive after the buffer is full, consuming the buffered prefix then throws `FlowGapError` (`code: "flow_gap"`, `needsResync: true`, `skipped` is the number of skipped values) and closes that iterator instead of yielding the gap as a business value. `stateFlow` still conflates to the latest state.
 - End consumption with `break` or the iterator's `return()`. The host releases remaining readers when a plugin call or a single `exec` ends. A hot stream does not end on its own.
 
 Agents use the same Stub and fields after activating the Skill. In Code Mode, use `api.Hooks.stateFlow` or `api.Hooks.sharedFlow`. To receive notifications across turns, explicitly subscribe and unsubscribe through the `api.Hooks` Skill. Notifications and current state are kept separately.
@@ -128,6 +128,8 @@ const flow = api.Hooks.sharedFlow(reports.ready)
 const {id} = await api.Communications.subscribeFlow({flow})
 return id
 ```
+
+When a Room or Preset Library `Library.watch` Shared subscription encounters observation history beyond the retention window, an epoch reset or a history discontinuity, the Inbox receives a locator-only gap notification with `kind: "gap"`, `needsResync: true` and `reason` set to `"retention"`, `"epoch"` or `"discontinuity"`. It carries no business payload, and the `flows` Library has no fake value for that gap. After emitting the notification, the host advances the subscription cursor to the current revision; the caller rereads the current Library and then consumes later events. Skipping numbers in the Hook journal's global `seq` across different sources is normal and does not alone report a gap.
 
 ## Distinguish input and result variants
 
@@ -145,7 +147,7 @@ Plugins and Code Mode share the same contract. Missing required fields, mixed va
 
 ## Static subscriptions
 
-In the receiving plugin's `actions.subscriptions`, map the field URL to an Action declared in that package. Get the service name and field URL from the documentation Library's `methods` store. This example uses the key `event:ready`. The example's `receive(input: {line: string}): Promise<void>` belongs to the receiver's `archive` service, which needs its own Skill, access rules and documentation. Primitive values and arrays are passed to the Action as `{value: T}`.
+In the receiving plugin's `actions.subscriptions`, map the field URL to an Action declared in that package. Read `hooks/<fieldName>` in the documentation Library for the field URL and its contract; this example uses `hooks/ready`. The example's `receive(input: {line: string}): Promise<void>` belongs to the receiver's `archive` service, which needs its own Skill, access rules and documentation. Primitive values and arrays are passed to the Action as `{value: T}`.
 
 ```json
 [{
@@ -154,20 +156,20 @@ In the receiving plugin's `actions.subscriptions`, map the field URL to an Actio
 }]
 ```
 
-The runtime manages delivery queues, deadlines and exceptions separately for each plugin. When a queue is full, the runtime skips that static delivery. A subscription grants no RPC permission to the publisher and adds no Asset permissions.
+The runtime manages delivery queues, deadlines and exceptions separately for each plugin. Before publishing a static Hook notification, it reserves queue space for every pending listener; if any queue is full, the publish fails before producing effects so the caller can retry, and a notification is no longer accepted while skipping a static subscription. A subscription grants no RPC permission to the publisher and adds no Asset permissions.
 
 Host lifecycle events also map through `actions.subscriptions` to an Action in the receiving package that returns `Promise<void>`. For example, map `minirp://hooks/minirp.app/chat-loaded` to `observe(input: {name: string})`. The host chooses accessible fields based on the current preset scope and permissions, then delivers the fields declared by the handler's parameter. The original manifest `hooks` bindings still serve local callbacks. A typed subscription takes precedence when both are present for the same event.
 
 ## Read documentation as needed
 
-The documentation Library must provide a nonempty text description in the `root` record of the `documentation` store, such as `{"body":"The ready event notifies subscribers after a refresh."}`. Include usage, constraints and examples in this Library. At publication, the host writes the TypeScript interface, JSDoc and Hook references to the `methods` store of the signed copy and preserves the author's other stores. Reserve `methods` for the compiler. Look up RPC entries by method name and Hooks by keys such as `event:ready`.
+The documentation Library has four stores. `documentation/root` holds a nonempty guide, such as `{"description":"Save and report updates.","instructions":"Read the member record before calling it."}`. `actions/<actionName>` holds each Action record, `hooks/<fieldName>` holds each Hook record without an `event:` prefix, and `properties/<propertyName>` holds local readonly properties. Author the prose fields `description`, optional `usage` and a string array `examples`; at publication the packager fills the contract fields from the compiled TypeScript service and rejects missing, extra, renamed or mismatched records. Version 3 never exposes the legacy `methods` store.
 
 ```ts
 await using doc = await api.Library.read(skill.documentation)
-return await doc.get("methods", "report")
+return await doc.get("actions", "report")
 ```
 
-Use `await using` for a Library scope. Call `api.Library.read(url)` to read or `api.Library.transform(url)` to edit. Leaving the scope calls `finish()` automatically and commits successful edits. A failed Library operation rolls back the transaction. Get the URL from `api.Storage.getLibrary(kind, scope)` or a documentation reference. The host rechecks access on use.
+Use `await using` for a Library scope. Call `api.Library.read(url)` to read or `api.Library.transform(url)` to edit. Leaving the scope calls `finish()` automatically and commits successful edits. A failed Library operation rolls back the transaction. Get the URL from `api.Storage.getLibrary(kind, scope)` or a documentation reference. The host rechecks access on use and filters documentation records to the active, authorized Skill members.
 
 See the [built-in Skill index](host-skills.md), [Files and Libraries](library.md), and [Packaging and signature verification](packaging.md).
 

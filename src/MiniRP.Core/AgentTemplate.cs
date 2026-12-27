@@ -16,6 +16,8 @@ internal sealed record AgentTemplate
     internal const string Preset = "minirp://assets/minirp.preset/";
     internal static readonly string[] Roles = AgentRoles.All;
     internal static string BaseUrl(string role) => Base + (role == "fetch" ? "browser" : role);
+    // Retired personas keep their old trace labels and events, but presets must
+    // no longer assign templates to them.
     internal static AgentTemplate BuiltIn(string role) => PluginRuntime.DefaultAgentTemplates[role];
 
     internal static AgentTemplate Parse(string url, JsonObject json)
@@ -59,8 +61,8 @@ internal sealed record AgentTemplate
 
     internal static string PresetUrl(JsonObject config, string role) => Preset + "agent-" + config.GetString("id").Replace("-", "") + "-" + role;
 
-    // Retire the old assignment on import/read without interpreting its value
-    // as an EnvAgent assignment. Existing files retain a migration backup.
+    // Retire old assignments on import/read without interpreting retired role
+    // values as live roles. Existing files retain a migration backup.
     internal static bool RemoveRetiredTitle(JsonObject config)
     {
         var changed = config.Remove("title_agent");
@@ -71,10 +73,47 @@ internal sealed record AgentTemplate
         return changed;
     }
 
-    private static string LocalUrl(JsonObject config, AgentTemplate source) =>
-        source.Url.StartsWith(Preset, StringComparison.Ordinal) ? source.Url :
-        source.Url == BaseUrl(source.Role) ? PresetUrl(config, source.Role) :
-        PresetUrl(config, source.Role) + "-" + AgentSkill.ReferenceId(source.Url)[..16];
+    internal static bool RetireSearchRoles(JsonObject config)
+    {
+        var changed = false;
+        if (config["agentTemplates"] is JsonObject references)
+            foreach (var role in AgentRoles.Retired) changed |= references.Remove(role);
+        if (config["agentTemplateAssets"] is JsonObject assets)
+            foreach (var (key, value) in assets.ToArray())
+                if (value is JsonObject entry && AgentRoles.Retired.Contains(entry.GetString("role")))
+                    changed |= assets.Remove(key);
+        foreach (var role in AgentRoles.Retired) changed |= config.Remove(role + "_agent");
+        return changed;
+    }
+
+    // Both legacy agentic_search values previously allowed research. The new
+    // preset-wide switch defaults on and records its value explicitly.
+    internal static bool MigrateSearchSwitch(JsonObject config)
+    {
+        var changed = false;
+        var explicitSwitch = config.ContainsKey("search_enabled");
+        if (explicitSwitch)
+        {
+            if (config["search_enabled"] is not JsonValue current || !current.TryGetValue<bool>(out _))
+                throw new InvalidDataException("Use a boolean for search_enabled.");
+        }
+        // Both legacy values allowed search. Remove the old field; presets
+        // without an explicit new switch default on.
+        if (config.Remove("agentic_search"))
+        {
+            if (!explicitSwitch) config["search_enabled"] = true;
+            changed = true;
+        }
+        return changed;
+    }
+
+    internal static string LocalUrl(string presetId, string role, string sourceUrl) =>
+        sourceUrl.StartsWith(Preset, StringComparison.Ordinal) ? sourceUrl :
+        sourceUrl == BaseUrl(role) ? Preset + "agent-" + presetId.Replace("-", "") + "-" + role :
+        Preset + "agent-" + presetId.Replace("-", "") + "-" + role + "-" + AgentSkill.ReferenceId(sourceUrl)[..16];
+
+    internal static string LocalUrl(JsonObject config, AgentTemplate source) =>
+        LocalUrl(config.GetString("id"), source.Role, source.Url);
 
     internal static AgentTemplate Save(JsonObject config, AgentTemplate source, string prompt)
     {
@@ -92,6 +131,8 @@ internal sealed record AgentTemplate
     internal static void Migrate(JsonObject config)
     {
         RemoveRetiredTitle(config);
+        RetireSearchRoles(config);
+        MigrateSearchSwitch(config);
         PresetLibrary.NormalizeUrls(config);
         var references = config.GetObject("agentTemplates");
         var assets = config.GetObject("agentTemplateAssets");
@@ -148,6 +189,31 @@ internal sealed record AgentTemplate
         }
     }
 
+    internal static JsonObject? ReadLocalDocument(Workspace world, JsonObject config, string url)
+    {
+        if (PresetTemplateStore.TryReadRunnableForUrl(world.Root, world.PresetId, config, url, out var document))
+            return document;
+        return config.GetObject("agentTemplateAssets")[url] is JsonObject legacy ? legacy : null;
+    }
+
+    internal static string Prompt(Workspace world, JsonObject config, string role)
+    {
+        var url = PresetLibrary.AssetReference(config.GetObject("agentTemplates"), role);
+        var fallback = config.GetObject(role + "_agent").GetString("system_prompt");
+        if (url.Length == 0 || !PresetTemplateStore.IsLocalUrl(url)) return fallback;
+        try
+        {
+            if (PresetTemplateStore.TryReadRunnableForUrl(world.Root, world.PresetId, config, url, out var document))
+                return document.GetString("instructions", fallback);
+        }
+        catch (Exception error) when (PresetLibrary.IsUnreadable(error))
+        {
+            // A damaged template is isolated; the last host fallback remains readable.
+        }
+        return config.GetObject("agentTemplateAssets")[url] is JsonObject legacy
+            ? legacy.GetString("instructions", fallback) : fallback;
+    }
+
     internal static async Task<AgentTemplate> Resolve(string url, Workspace world, JsonObject config, PluginRuntime? plugins, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -156,9 +222,15 @@ internal sealed record AgentTemplate
             if (url == BaseUrl(role)) return BuiltIn(role);
 
         }
-        var localPrefix = Preset + "agent-" + world.PresetId.Replace("-", "") + "-";
-        if (url.StartsWith(localPrefix, StringComparison.Ordinal) && config.GetObject("agentTemplateAssets")[url] is JsonObject data)
-            return Parse(url, data);
+        if (url == BaseUrl("plugin"))
+            throw new UnauthorizedAccessException("Legacy PluginAgent templates are read-only history.");
+        if (PresetTemplateStore.IsLocalUrl(url) ||
+            url.StartsWith(Preset + "agent-" + world.PresetId.Replace("-", "") + "-", StringComparison.Ordinal))
+        {
+            var document = ReadLocalDocument(world, config, url)
+                ?? throw new UnauthorizedAccessException("The local template is unavailable.");
+            return Parse(url, document);
+        }
         if (plugins is null) throw new ArgumentException("Choose a declared agent template Asset URL.");
         return await plugins.ReadAgentTemplate(url, world.PresetId, ct);
     }

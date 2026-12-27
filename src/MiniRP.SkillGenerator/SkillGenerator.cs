@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Nodes;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -101,22 +102,65 @@ public sealed class SkillGenerator : IIncrementalGenerator
                 var isVoid = method.ReturnType.ToDisplayString() == "System.Threading.Tasks.Task";
                 var result = method.ReturnType as INamedTypeSymbol;
                 var stream = result?.ConstructedFrom.ToDisplayString() == "System.Collections.Generic.IAsyncEnumerable<T>";
+                var flowResult = !stream && result?.ConstructedFrom.ToDisplayString() == "System.Threading.Tasks.Task<TResult>" &&
+                    result.TypeArguments[0] is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } flowType &&
+                    flowType.OriginalDefinition.ContainingNamespace?.ToDisplayString() == "MiniRP.Core" &&
+                    flowType.OriginalDefinition.Name is "StateFlow" or "SharedFlow";
                 if (method.Arity != 0 || method.MethodKind != MethodKind.Ordinary ||
                     method.Parameters is not [{ Type: var input, RefKind: RefKind.None }, { Type: var token, RefKind: RefKind.None }] ||
                     token.ToDisplayString() != "System.Threading.CancellationToken" ||
-                    !isVoid && !stream && result?.ConstructedFrom.ToDisplayString() != "System.Threading.Tasks.Task<TResult>" ||
+                    !isVoid && !stream && !flowResult && result?.ConstructedFrom.ToDisplayString() != "System.Threading.Tasks.Task<TResult>" ||
                     input is not INamedTypeSymbol { IsRecord: true })
                     throw new InvalidDataException($"{method.Name}: expected a Task, Task<TResult> or IAsyncEnumerable<TResult> Action with an input record and a CancellationToken.");
                 var inputValue = SkillShape.Create(input);
                 if (inputValue.Schema["type"]?.GetValue<string>() != "object" || inputValue.Schema.ContainsKey("format"))
                     throw new InvalidDataException("An Action requires a record containing the input fields.");
-                var outputValue = isVoid ? new SkillShape(new() { ["type"] = "null" }, _ => "new SkillVoid()", _ => "null!") :
-                    SkillShape.Create(result!.TypeArguments[0]);
-                var outputType = isVoid ? "SkillVoid" : TypeName(result!.TypeArguments[0]);
+                var taskResult = !stream && result?.ConstructedFrom.ToDisplayString() == "System.Threading.Tasks.Task<TResult>"
+                    ? TaskShape(result.TypeArguments[0]) : null;
                 var settings = action.NamedArguments.ToDictionary(arg => arg.Key, arg => arg.Value.Value);
+                var effect = settings.GetValueOrDefault("Effect") is int value ? value : 0;
+                var terminal = settings.GetValueOrDefault("Terminal") is true ? "true" : "false";
+                var session = settings.GetValueOrDefault("SessionState") is true ? "true" : "false";
+                var communication = settings.GetValueOrDefault("Communication") is true ? "true" : "false";
+                var attachments = settings.GetValueOrDefault("Attachments") is true ? "true" : "false";
+                var policy = $"new((RoomPacing.Effect){effect}, Terminal: {terminal}, SessionState: {session}, " +
+                    $"Communication: {communication}, Attachments: {attachments}, Result: SkillResult.Contract)";
                 actionNames.Add(Quote(name));
                 if (settings.GetValueOrDefault("Communication") is true) communicationNames.Add(Quote(name));
                 definitions.Add($"Method{member.Name}.Definition()");
+                if (taskResult is not null)
+                {
+                    if (settings.Keys.Any(key => key is "StateFlow" or "RegisteredFlow"))
+                        throw new InvalidDataException("A Task-returning Action cannot declare Flow effects.");
+                    var schema = Quote(taskResult.Schema.ToJsonString());
+                    metadata.AppendLine($"    internal static readonly SkillTaskMethod<{TypeName(input)}> Method{member.Name} = new({Quote(name)}, {Description(action)}, {inputValue.Codec()}, global::System.Text.Json.Nodes.JsonNode.Parse({schema})!.AsObject(), {policy});");
+                    var taskReturn = result!.TypeArguments[0] as INamedTypeSymbol;
+                    if (taskReturn is { Arity: 2 } && taskReturn.OriginalDefinition.Name == "SkillValueTask")
+                    {
+                        var stateValue = SkillShape.Create(taskReturn.TypeArguments[1]);
+                        metadata.AppendLine($"    internal static readonly SkillValue<{TypeName(taskReturn.TypeArguments[1])}> State{member.Name} = {stateValue.Codec()};");
+                    }
+                    var invoke = $"async (input, token) => await service.@{member.Name}(input, token)";
+                    methods.Add(taskResult.Array ? $"Method{member.Name}.BindMany({invoke})" : $"Method{member.Name}.Bind({invoke})");
+                    stub.AppendLine($"        public {TypeName(method.ReturnType)} @{member.Name}({TypeName(input)} input, CancellationToken token) => throw new NotSupportedException(\"A Task Action result is only available to scripts.\");");
+                    continue;
+                }
+                if (flowResult)
+                {
+                    if (settings.Keys.Any(key => key is "StateFlow" or "RegisteredFlow"))
+                        throw new InvalidDataException("A Flow-returning Action cannot declare stream Flow effects.");
+                    var returned = (INamedTypeSymbol)result!.TypeArguments[0];
+                    var itemType = returned.TypeArguments[0];
+                    var itemValue = SkillShape.Create(itemType);
+                    var state = returned.OriginalDefinition.Name == "StateFlow";
+                    metadata.AppendLine($"    internal static readonly SkillFlowMethod<{TypeName(input)}, {TypeName(itemType)}> Method{member.Name} = new({Quote(name)}, {Description(action)}, {inputValue.Codec()}, {itemValue.Codec()}, {(state ? "true" : "false")});");
+                    methods.Add($"Method{member.Name}.{(state ? "BindState" : "BindShared")}(service.@{member.Name})");
+                    stub.AppendLine($"        public System.Threading.Tasks.Task<{TypeName(returned)}> @{member.Name}({TypeName(input)} input, CancellationToken token) => throw new NotSupportedException(\"A Flow Action result is only available to scripts.\");");
+                    continue;
+                }
+                var outputValue = isVoid ? new SkillShape(new() { ["type"] = "null" }, _ => "new SkillVoid()", _ => "null!") :
+                    SkillShape.Create(result!.TypeArguments[0]);
+                var outputType = isVoid ? "SkillVoid" : TypeName(result!.TypeArguments[0]);
                 if (stream)
                 {
                     if (settings.Keys.Any(key => key is not ("StateFlow" or "RegisteredFlow"))) throw new InvalidDataException("A stream Action cannot declare finite Action effects.");
@@ -128,13 +172,6 @@ public sealed class SkillGenerator : IIncrementalGenerator
                     continue;
                 }
                 if (settings.ContainsKey("StateFlow") || settings.ContainsKey("RegisteredFlow")) throw new InvalidDataException("Only a streaming Action may expose a Flow.");
-                var effect = settings.GetValueOrDefault("Effect") is int value ? value : 0;
-                var terminal = settings.GetValueOrDefault("Terminal") is true ? "true" : "false";
-                var session = settings.GetValueOrDefault("SessionState") is true ? "true" : "false";
-                var communication = settings.GetValueOrDefault("Communication") is true ? "true" : "false";
-                var attachments = settings.GetValueOrDefault("Attachments") is true ? "true" : "false";
-                var policy = $"new((RoomPacing.Effect){effect}, Terminal: {terminal}, SessionState: {session}, " +
-                    $"Communication: {communication}, Attachments: {attachments}, Result: SkillResult.Contract)";
                 metadata.AppendLine($"    internal static readonly SkillMethod<{TypeName(input)}, {outputType}> Method{member.Name} = new({Quote(name)}, {Description(action)}, {inputValue.Codec()}, {outputValue.Codec()}, {policy});");
                 methods.Add(isVoid ? $"Method{member.Name}.Bind(async (input, token) => {{ await service.@{member.Name}(input, token); return new SkillVoid(); }})"
                     : $"Method{member.Name}.Bind(service.@{member.Name})");
@@ -196,5 +233,94 @@ public sealed class SkillGenerator : IIncrementalGenerator
                 }
             }
             """;
+    }
+
+    private sealed record TaskReturnShape(JsonObject Schema, bool Array);
+
+    private static TaskReturnShape? TaskShape(ITypeSymbol type, int depth = 0)
+    {
+        if (depth > 1) return null;
+        if (type is IArrayTypeSymbol { Rank: 1 } array)
+        {
+            var item = TaskShape(array.ElementType, depth + 1);
+            if (item is null || item.Array) return null;
+            return new(new JsonObject { ["type"] = "array", ["items"] = item.Schema.DeepClone() }, true);
+        }
+        if (type is not INamedTypeSymbol { ContainingNamespace: { } ns } named ||
+            ns.ToDisplayString() != "MiniRP.Core" || named.ContainingType is not null) return null;
+        var definition = named.OriginalDefinition;
+        if (definition.Name == "SkillTask" && named.Arity == 0)
+            return new(new JsonObject { ["type"] = "object", ["format"] = "action-task", ["version"] = 1 }, false);
+        if (definition.Name == "SkillTask" && named.Arity == 1)
+            return new(new JsonObject
+            {
+                ["type"] = "object", ["format"] = "action-task", ["version"] = 1,
+                ["controller"] = ControllerShape(named.TypeArguments[0])
+            }, false);
+        if (definition.Name == "SkillValueTask" && named.Arity == 2)
+        {
+            var stateType = named.TypeArguments[1];
+            return new(new JsonObject
+            {
+                ["type"] = "object", ["format"] = "action-task", ["version"] = 1,
+                ["valueTask"] = true,
+                ["state"] = SkillShape.Create(stateType).Schema,
+                ["controller"] = ControllerShape(named.TypeArguments[0])
+            }, false);
+        }
+        return null;
+    }
+
+    private static JsonObject ControllerShape(ITypeSymbol symbol)
+    {
+        if (symbol is not INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 0, IsGenericType: false } controller)
+            throw new InvalidDataException("A Task controller must be a non-generic interface.");
+        var schema = new JsonObject { ["cancel"] = new JsonObject
+        {
+            ["parameters"] = new JsonObject
+            {
+                ["type"] = "object", ["properties"] = new JsonObject(), ["required"] = new JsonArray(),
+                ["additionalProperties"] = false
+            },
+            ["returns"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject { ["requested"] = new JsonObject { ["type"] = "boolean" } },
+                ["required"] = new JsonArray("requested"), ["additionalProperties"] = false
+            }
+        } };
+        var names = new HashSet<string>(StringComparer.Ordinal) { "cancel" };
+        foreach (var iface in controller.AllInterfaces.Concat([controller]))
+        {
+            foreach (var member in iface.GetMembers().OfType<IMethodSymbol>())
+            {
+                if (member.MethodKind != MethodKind.Ordinary || member.IsStatic || member.Arity != 0 ||
+                    member.Parameters is not [{ Type: var input, RefKind: RefKind.None },
+                        { Type: var token, RefKind: RefKind.None }] ||
+                    token.ToDisplayString() != "System.Threading.CancellationToken" ||
+                    input is not INamedTypeSymbol { IsRecord: true })
+                    throw new InvalidDataException($"{iface.Name}.{member.Name}: expected a Task or Task<TResult> controller method with an input record and a CancellationToken.");
+                var returnType = member.ReturnType as INamedTypeSymbol;
+                var isVoid = member.ReturnType.ToDisplayString() == "System.Threading.Tasks.Task";
+                var hasResult = returnType?.ConstructedFrom.ToDisplayString() == "System.Threading.Tasks.Task<TResult>";
+                if (!isVoid && !hasResult)
+                    throw new InvalidDataException($"{iface.Name}.{member.Name}: a task controller member must return Task or Task<TResult>.");
+                var name = Camel(member.Name);
+                if (!MiniRP.Core.SkillNaming.Member(name) || name is "cancel" or "watch" or "readHistory" || !names.Add(name))
+                    throw new InvalidDataException($"Invalid, duplicate or reserved task controller member: {member.Name}.");
+                var inputSchema = SkillShape.Create(input).Schema;
+                if (inputSchema["type"]?.GetValue<string>() != "object" || inputSchema.ContainsKey("format"))
+                    throw new InvalidDataException("A task controller member requires a record input.");
+                var returns = isVoid
+                    ? new JsonObject { ["type"] = "null" }
+                    : SkillShape.Create(returnType!.TypeArguments[0]).Schema;
+                schema[name] = new JsonObject
+                {
+                    ["parameters"] = inputSchema,
+                    ["returns"] = returns
+                };
+            }
+        }
+        return schema;
     }
 }

@@ -56,8 +56,9 @@ const model = createServer(async (request, response) => {
           '  await using db = await api.Library.transform(url);',
           '  const store = "preset";',
           '  const doc = await db.get(store, "root");',
-          '  doc.appearance.character_avatars.bryn = ' + JSON.stringify(assetUrl(replacement)) + ';',
+          '  doc.appearance.character_avatars.bryn = ' + JSON.stringify({ type: "asset", href: assetUrl(replacement) }) + ';',
           '  await db.put(store, doc, "root"); await db.finish();',
+          '  if (db.diagnostic) throw Error(db.diagnostic);',
           '  return {committed: true};',
           '} finally { await fs.close(url); }',
         ].join("\n");
@@ -139,47 +140,76 @@ try {
   await sceneTile.waitFor();
   const more = page.locator(".toolbar-actions").getByRole("button", { name: "More options", exact: true });
   const edit = page.locator(".toolbar-actions").getByRole("menuitem", { name: "Chat settings", exact: true });
-  const sidebarPicture = page.locator('.room-row[data-current="true"] .chat-avatar');
   const scenePicture = page.locator('.ensemble-bar [aria-pressed="true"] .chat-avatar');
   const editor = page.getByRole("dialog", { name: "Chat settings", exact: true });
   const nameInput = editor.getByRole("textbox", { name: "Chat name" });
+  const profilePicture = editor.locator(".chat-profile-picture .chat-avatar");
   const renamedScene = sceneName + " 2";
-  async function editPicture(target, reset = false, initial = "A") {
+  async function openPictureEditor() {
     assert.equal(await page.locator(".toolbar .chat-avatar").count(), 0);
     if (!await edit.isVisible()) await more.click();
     assert.equal(await edit.getAttribute("aria-haspopup"), "dialog");
     assert.equal(await edit.locator(".symbol").textContent(), "image");
     await edit.click();
-    if (!reset && target === sidebarPicture) {
+    await editor.waitFor();
+  }
+  async function choosePicture(reset) {
+    if (reset) {
+      await editor.getByRole("button", { name: /Restore default/ }).click();
+      return;
+    }
+    const picker = editor.locator('input[type="file"]');
+    await picker.setInputFiles({ name: "invalid.png", mimeType: "image/png", buffer: Buffer.from("broken") });
+    await editor.getByRole("alert").waitFor();
+    await editor.locator('form[aria-busy="false"]').waitFor();
+    assert.ok(await editor.getByRole("button", { name: "Save", exact: true }).isDisabled());
+    await picker.setInputFiles({ name: "chat.png", mimeType: "image/png", buffer: png });
+    await editor.locator(".chat-avatar img").waitFor();
+  }
+  async function waitPicture(target) {
+    const image = target.locator("img");
+    await image.waitFor();
+    await image.evaluate(img => img.decode());
+    assert.equal(await image.evaluate(img => img.naturalWidth), 24);
+  }
+  async function closeEditor() {
+    await editor.getByRole("button", { name: "Close", exact: true }).click();
+    await editor.waitFor({ state: "detached" });
+  }
+  async function editRoomPicture(reset = false) {
+    await openPictureEditor();
+    if (!reset) {
       assert.equal(await nameInput.inputValue(), "Avatar fixture room");
-      assert.equal(await editor.locator(".chat-avatar img").count(), 0);
+      assert.equal(await profilePicture.locator("img").count(), 0);
+      assert.equal(await profilePicture.textContent(), "A");
     }
-    if (reset) await editor.getByRole("button", { name: /Restore default/ }).click();
-    else {
-      const picker = editor.locator('input[type="file"]');
-      await picker.setInputFiles({ name: "invalid.png", mimeType: "image/png", buffer: Buffer.from("broken") });
-      await editor.getByRole("alert").waitFor();
-      await editor.locator('form[aria-busy="false"]').waitFor();
-      assert.ok(await editor.getByRole("button", { name: "Save", exact: true }).isDisabled());
-      await picker.setInputFiles({ name: "chat.png", mimeType: "image/png", buffer: png });
-      await editor.locator(".chat-avatar img").waitFor();
-      if (target === scenePicture) {
-        assert.equal(await nameInput.getAttribute("maxlength"), "120");
-        await nameInput.fill(renamedScene);
-      }
-    }
+    await choosePicture(reset);
     await editor.getByRole("button", { name: "Save", exact: true }).click();
     await editor.waitFor({ state: "detached" });
-    if (reset) await target.filter({ hasText: initial }).waitFor();
-    else {
-      const image = target.locator("img");
-      await image.waitFor();
-      await image.evaluate(img => img.decode());
-      assert.equal(await image.evaluate(img => img.naturalWidth), 24);
+    await openPictureEditor();
+    if (reset) {
+      await profilePicture.filter({ hasText: "A" }).waitFor();
+      assert.equal(await profilePicture.locator("img").count(), 0);
+      await closeEditor();
+      return "";
     }
+    await waitPicture(profilePicture);
+    const src = await profilePicture.locator("img").getAttribute("src");
+    await closeEditor();
+    return src;
   }
-  assert.equal(await sidebarPicture.textContent(), "A");
+  async function editScenePicture(reset = false, initial = "中") {
+    await openPictureEditor();
+    if (!reset) assert.equal(await nameInput.getAttribute("maxlength"), "120");
+    await choosePicture(reset);
+    if (!reset) await nameInput.fill(renamedScene);
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await editor.waitFor({ state: "detached" });
+    if (reset) await scenePicture.filter({ hasText: initial }).waitFor();
+    else await waitPicture(scenePicture);
+  }
   assert.equal(await sceneTile.locator(".chat-avatar").textContent(), "中");
+  assert.equal(await page.locator(".sidebar .room-select .chat-avatar").count(), 0);
   const writes = [];
   page.on("request", request => {
     if (request.url().endsWith("/api/command") && ["rename", "rename_ensemble_chat", "set_chat_avatar"].includes(request.postDataJSON()?.op))
@@ -193,9 +223,8 @@ try {
   await editor.getByRole("button", { name: "Cancel", exact: true }).click();
   await editor.waitFor({ state:"detached" });
   assert.deepEqual(writes, []);
-  await editPicture(sidebarPicture);
-  const roomPicture = await sidebarPicture.locator("img").getAttribute("src");
-  await editPicture(sidebarPicture, true);
+  const roomPicture = await editRoomPicture();
+  await editRoomPicture(true);
   await scenes.getByText("测", { exact: true }).waitFor();
   await page.waitForFunction(() => document.querySelector(".ensemble-overview .room-thinking-avatar img")?.naturalWidth === 24);
   assert.equal(await tiles.nth(1).textContent(), "测");
@@ -238,7 +267,7 @@ try {
   } finally { opening.resolve(); }
   await scenePicture.waitFor();
   await page.unroute("**/api/command", hold);
-  await editPicture(scenePicture);
+  await editScenePicture();
   await page.getByRole("heading", { name: renamedScene, exact: true }).waitFor();
   assert.deepEqual(writes, ["set_chat_avatar","set_chat_avatar","set_chat_avatar","rename_ensemble_chat"]);
   const picture = await scenePicture.locator("img").getAttribute("src");
@@ -259,7 +288,7 @@ try {
   await sceneTile.locator(".chat-avatar img").waitFor();
   await sceneTile.click();
   await scenePicture.locator("img").waitFor();
-  await editPicture(scenePicture, true, "中");
+  await editScenePicture(true, "中");
   const composer = page.locator(".composer textarea");
   await composer.fill(chatPrompt);
   await composer.press("Enter");

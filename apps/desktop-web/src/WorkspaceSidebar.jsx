@@ -5,7 +5,7 @@ import { ActionMenu } from "./ActionMenu.jsx";
 import { send } from "./api.js";
 import { ArchiveImport } from "./ArchiveImport.jsx";
 import { roomDisplayTitle } from "./workspaceRoom.js";
-import { DisclosureChevron, Icon, IconButton } from "./ui.jsx";
+import { DisclosureChevron, Icon, IconButton, useScrollEdgeFade } from "./ui.jsx";
 
 function PresetLabel({ name, suffix }) {
   return <>
@@ -48,7 +48,7 @@ function LibraryActions({ presets, chatLabel, createPreset, startConversation, t
   </footer>;
 }
 
-export function Sidebar({ workspace, t, visible, compact, close, select, createPreset, startConversation, roomActions, busy, switchBusy = busy, setupPending, presetsOnly, run, notify }) {
+export function Sidebar({ workspace, t, visible, compact, close, select, createPreset, startConversation, roomActions, busy, switchBusy = busy, setupPending, presetsOnly, run, notify, blocked = false }) {
   const [filter, setFilter] = useState("");
   const [limit, setLimit] = useState(40);
   const [choosingPreset, setChoosing] = useState(false);
@@ -85,6 +85,7 @@ export function Sidebar({ workspace, t, visible, compact, close, select, createP
   const currentMatches = matches?.preset === workspace.preset && matches.query === query ? matches : null;
   const rooms = query ? currentMatches?.items || [] : workspace.chats;
   const viewport = useRef(null);
+  useScrollEdgeFade(viewport, "vertical");
   const content = useRef(null);
   useScrollPagination({ viewport, content, cursor: !choosing && (!compact || visible) && rooms.length > limit && limit,
     load: () => setLimit(limit + 40) });
@@ -99,7 +100,7 @@ export function Sidebar({ workspace, t, visible, compact, close, select, createP
     select("select_chat", { preset: workspace.preset, id: item.id });
     if (compact) close();
   }
-  return <aside className={visible ? "sidebar visible" : "sidebar"} id="library" inert={compact && !visible} aria-label={t("conversations")}>
+  return <aside className={visible ? "sidebar visible" : "sidebar"} id="library" inert={blocked || compact && !visible} aria-label={t("conversations")}>
     <header className="sidebar-header">
       <span className="wordmark">
         <svg className="app-mark" viewBox="36 53 168 168" aria-hidden="true" focusable="false">
@@ -112,7 +113,7 @@ export function Sidebar({ workspace, t, visible, compact, close, select, createP
       </span>
       <IconButton icon="close" className="mobile-only drawer-close" label={t("close")} onClick={close} />
     </header>
-    <div className="sidebar-body" ref={viewport}>
+    <div className="sidebar-body scroll-fade-y" ref={viewport}>
       <div className="row sidebar-heading">
         {presetsOnly ? <h2 id="preset-list-title" tabIndex={-1}>{t("choose_preset")}</h2> : <button id="preset-select" type="button" className="preset-select text-button" title={choosing ? undefined : presetTitle}
           aria-expanded={choosing} aria-controls="sidebar-preset-choices" disabled={switchBusy}

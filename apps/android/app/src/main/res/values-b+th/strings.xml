@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">ข้อความอ้างอิงยาวเกินไป</string>
     <string name="attachment_type_unsupported">โปรโตคอลโมเดลนี้ไม่สามารถส่งไฟล์แนบประเภทนี้ได้</string>
     <string name="attachment_read_failed">อ่านไฟล์แนบไม่สำเร็จ</string>
-    <string name="agentic_search">ค้นหาด้วยเอเจนต์</string>
-    <string name="agentic_search_hint">เมื่อปิด โมเดลแชตจะจัดการการค้นหาโดยตรง</string>
     <plurals name="trace_actions">
         <item quantity="other">%1$d การดำเนินการ</item>
     </plurals>
@@ -183,6 +181,21 @@
     <string name="remove_plugin">ถอนการติดตั้ง</string>
     <string name="plugin_enabled">เปิดใช้งาน</string>
     <string name="plugin_disabled">ปิดใช้งาน</string>
+    <string name="plugin_compatibility_disabled">ปิดใช้ด้วยเหตุผลด้านความเข้ากันได้</string>
+    <string name="plugin_compatibility_detail">เวอร์ชันนี้ทำงานไม่ได้ ขอให้เอเจนต์พรีเซ็ตอัปเดตหรือถอนการติดตั้งด้านล่าง</string>
+    <string name="plugin_base_detail">มีฟีเจอร์ในตัวของ MiniRP การค้นหาใช้การตั้งค่าการค้นคว้าของคุณ</string>
+    <string name="plugin_package">แพ็กเกจ</string>
+    <string name="plugin_version">เวอร์ชัน</string>
+    <string name="plugin_fingerprint">ลายนิ้วมือของลายเซ็น</string>
+    <string name="plugin_permissions">สิทธิ์</string>
+    <string name="permission_db">จัดเก็บข้อมูลปลั๊กอิน</string>
+    <string name="permission_harness_read">อ่านข้อมูลพื้นที่ทำงาน</string>
+    <string name="permission_harness_write">เปลี่ยนข้อมูลพื้นที่ทำงาน</string>
+    <string name="permission_http">ส่งคำขอเครือข่าย</string>
+    <string name="permission_model">เรียกใช้โมเดล</string>
+    <string name="permission_picker">เปิดตัวเลือกไฟล์และสื่อ</string>
+    <string name="permission_secrets">ใช้ข้อมูลประจำตัวที่กำหนดไว้</string>
+    <string name="permission_settings">จัดการการตั้งค่าปลั๊กอิน</string>
     <string name="uninstall_plugin_title">ถอนการติดตั้ง %1$s หรือไม่</string>
     <string name="built_in">มีมาให้ในตัว</string>
     <string name="plugin_resource_request">%1$s ต้องการให้คุณเลือกไฟล์</string>
@@ -379,4 +392,11 @@
     <string name="details_load_failed">โหลดรายละเอียดไม่ได้</string>
     <string name="storage_migration_title">กำลังอัปเดตข้อมูลที่บันทึกไว้</string>
     <string name="storage_migration_failed">อัปเดตข้อมูลที่บันทึกไว้ไม่ได้</string>
+    <string name="plugin_projects">โปรเจกต์ปลั๊กอิน</string>
+    <string name="plugin_project_choose">เลือกโปรเจกต์ปลั๊กอิน</string>
+    <string name="plugin_project_new">โปรเจกต์ปลั๊กอินใหม่</string>
+    <string name="plugin_project_name">ชื่อโปรเจกต์</string>
+    <string name="plugin_project_create">สร้างโปรเจกต์</string>
+    <string name="plugin_project_empty">ยังไม่มีโปรเจกต์ปลั๊กอิน</string>
+    <string name="plugin_project_legacy">ฉบับร่างที่ย้ายแล้ว</string>
 </resources>

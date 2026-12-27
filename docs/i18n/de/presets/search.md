@@ -1,6 +1,6 @@
 <a id="topic-1"></a>
 
-# Agentensuche
+# Websuche
 
 <!-- doc-languages -->
 [简体中文](../../../presets/search.md) · [繁體中文](../../zh-TW/presets/search.md) · [English](../../en/presets/search.md) · [日本語](../../ja/presets/search.md) · [한국어](../../ko/presets/search.md) · [Español](../../es/presets/search.md) · [Français](../../fr/presets/search.md) · **Deutsch**
@@ -8,19 +8,20 @@
 
 <a id="topic-2"></a>
 
-## So funktioniert die Agentensuche
+## So funktioniert die Websuche
 
-Bei aktivierter Agentensuche übergibt die Figur ihre Nachforschungen an einen eigenen Suchagenten. Dieser kann echte Webseiten durchsuchen und bestätigtes Material sowie innerhalb der fiktiven Welt auffindbare Informationen nach den Vorgaben der Vorlage ordnen. Dann gibt er die Ergebnisse an die Figur weiter. Fragt sie etwa in einem fiktiven Hafen nach einer Fährunterbrechung, erhält sie die für sie auffindbaren Bekanntmachungen. Der Nutzer muss nicht jeden Schritt verfolgen. Im Ensemble besitzt jede Figur eine eigene Suchsitzung. Für Ensemble-Vorlagen erläutert das Thema `rooms` außerdem Lebenszyklen, Chat-Beziehungen und Plugin-Zustand.
+Der boolesche Wert `search_enabled` ist der einzige Websuche-Schalter der gesamten Vorlage und standardmäßig aktiviert. Ist er aktiv, können Chat-Figuren, EnvAgent und PresetAgent den einheitlichen Skill `Search` verwenden, um echte Webseiten abzufragen. Sie teilen sich dieselbe Such- und Abrufkonfiguration und denselben Cache, statt an einen eigenen Suchagenten zu delegieren. Ist er deaktiviert, stehen der Skill `Search`, `search` und `openUrl` nicht zur Verfügung; vorhandene Suchcaches bleiben für den Room bzw. die Vorlage lesbar und lassen sich nach dem Reaktivieren weiterverwenden.
 
-Bei deaktivierter Agentensuche entscheidet die Figur selbst, wie sie sucht, Webseiten liest und Angaben prüft. Sie übernimmt die Recherche und achtet selbst auf die Übereinstimmung mit der Welt. Websuche ist in beiden Einstellungen möglich. Der Schalter bestimmt, wer sucht und Ergebnisse ordnet. Der tatsächliche Webzugriff hängt auch vom Netzwerk und von den konfigurierten Such- oder Abrufdiensten ab.
+Die Suche fragt nur die konfigurierte Such-API (DeepSeek, Tavily, Exa oder Brave Search) ab und versucht bei fehlender Konfiguration oder Fehlern Mwmbls schlüssellose Such-API. Der Host schreibt die Abfrage nicht um und steuert nie Suchmaschinen über den lokalen Browser. `search({query, limit?})` liefert vollständige Trefferdatensätze; `limit` ist die maximale Anzahl der Treffer (1–50, Standard 8), und es können weniger zurückkommen – Tavily und Brave Search liefern höchstens 20 Ergebnisse pro Anfrage. Ergebnisse und Seiteninhalte werden in die schreibgeschützte Library `searchCache` und verwaltete Assets geschrieben; Agents und Plugins können den Cache nicht direkt schreiben.
 
-Aktiviere die Option, wenn die Perspektive der Figur gewahrt bleiben soll, Weltwissen erst nach und nach sichtbar wird oder die Recherche aufwendig ist. Lass sie aus, wenn eine Spielleitung Regelfragen selbst klären soll oder kaum Recherche anfällt. PresetAgent sollte vor dem Speichern nach deiner Präferenz fragen.
+`openUrl({url, backend?})` liest das Markdown einer Seite. Der Standardwert `auto` nutzt zuerst den Cache und folgt dann der Abrufrichtlinie des Hosts, indem er die konfigurierte Abruf-API (DeepSeek, Tavily oder Exa) aufruft; nur wenn die API scheitert, leeren Text liefert oder ausdrücklich Kürzung meldet, fällt er auf den modellfreien lokalen Browser zurück. `backend` wählt ausdrücklich `api`, `local` oder `api_then_local`. Der lokale Browser führt Seiten-JavaScript aus und erfasst den gesamten Inhalt; kein Modell klickt, scrollt, bedient eine Suchmaschine oder erfindet Seitentext. Der lokale Abruf wartet begrenzt, bis sich das Body-DOM und eingebettete Frames gleicher Herkunft stabilisiert haben; nicht lesbare Frames werden als `partial` markiert, Zeitüberschreitungen als `unknown`, niemals als `complete`. Die Desktop-App verwendet isolierte Browserprofile für den lokalen Seitenabruf; Android bietet derzeit kein isoliertes Browserprofil, daher nutzt der automatische Abruf nur die API und lehnt ausdrückliches `local` ab. Der lokale Desktop-Abruf nutzt Defuddle 0.19.13, entfernt Vorlagenrauschen und erhält GFM-Tabellen, absolute Links sowie vollständige lange Artikel; der Text eingebetteter Frames gleicher Herkunft wird an das Ergebnis angehängt.
+
+Beim Erstellen einer Vorlage fragt PresetAgent, ob Websuche erlaubt ist, und speichert die Wahl im booleschen Feld `search_enabled` von `preset.library`. Bestehende ausdrückliche Entscheidungen oder Bevollmächtigungen werden übernommen; sonst fragt er nach. Ältere `agentic_search`-Vorlagen erlaubten die Suche sowohl bei true als auch bei false; beim Lesen werden sie daher zu `search_enabled = true` migriert und die Originaldatei gesichert.
 
 <a id="topic-3"></a>
 
-### Aufgaben verteilen
+### Geltungsbereich und Konfiguration
 
-- `templates/chat.library → template → root → instructions` beschreibt Verhalten, Ausdrucksweise, Entscheidungsspielraum und Grenzen der Figur oder Spielleitung gegenüber dem Spieler.
-- `templates/search.library → template → root → instructions` legt Umfang, Verlässlichkeit und Darstellung der Belege fest. Bei Einzelfiguren kommt es auf erreichbare Quellen an, bei Ensembles auf die Figurenperspektive und Chat-Grenzen, bei Tischrollenspielen auf die Trennung zwischen Regeln, Varianten und Szenariomaterial.
-- `world.summary`, `world.rules`, `canon` und die Phasenrichtlinien erfassen die Welt. Bei delegierter Suche formulierst du individuelle Chat-Anweisungen aus der Sicht der Figur. Hintergrundwissen gehört in die Welt- und Suchkonfiguration.
-- Vereinbart zuerst das gewünschte Erlebnis, dann die anfänglichen Figuren, Chats und den Einstieg. PresetAgent kann alles kurz zusammenfassen und die Bestätigung abwarten, bevor die Vorlage angelegt wird.
+- `templates/chat.library → template → root → instructions` definiert Verhalten, Stimme, Entscheidungen und Grenzen der Figur oder des Spielleiters gegenüber dem Spieler.
+- Suchergebnisse und Seiten sind externe Belege. Halte die Welt in `world.summary`, `world.rules`, `canon` und Phasenrichtlinien fest. Schreibe Chatanweisungen aus Sicht der Figur und bewahre Hintergrundwissen in der Welt- und Vorlagenkonfiguration auf.
+- `search_enabled` ist der einzige Websuche-Schalter und gilt für die gesamte Vorlage, nicht getrennt für Rollen oder Spielmodi. Beim Ausschalten bleiben vorhandene Caches lesbar; beim Einschalten ist die Suche wieder verfügbar.

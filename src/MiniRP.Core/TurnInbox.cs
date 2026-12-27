@@ -63,7 +63,7 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
     {
         lock (gate)
         {
-            if (Sealed || session != "preset" || preset != owner) return;
+            if (Sealed || preset != owner) return;
             SignalInput();
         }
     }

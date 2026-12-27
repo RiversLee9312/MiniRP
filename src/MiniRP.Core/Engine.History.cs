@@ -5,8 +5,8 @@ namespace MiniRP.Core;
 public sealed partial class Engine
 {
     private bool WebHistory => Volatile.Read(ref routing).Settings.GetBoolean("_web_transcripts");
-    private bool AndroidHistory => ensemble is null && Workspace.ChatId.Length > 0 &&
-        Volatile.Read(ref routing).Settings.GetBoolean("_android_transcripts");
+    private bool AndroidTranscriptPaging => Volatile.Read(ref routing).Settings.GetBoolean("_android_transcripts");
+    private bool AndroidHistory => ensemble is null && Workspace.ChatId.Length > 0 && AndroidTranscriptPaging;
 
     private void RecordWebDisplay(JsonObject item, Dictionary<string, JsonObject> blocks, string conversation, Workspace workspace)
     {
@@ -77,7 +77,8 @@ public sealed partial class Engine
         try
         {
             var web = WebHistory;
-            if (!web && !AndroidHistory) throw new InvalidOperationException("Transcript history is unavailable.");
+            var android = command.GetString("agent") == "preset" ? AndroidTranscriptPaging : AndroidHistory;
+            if (!web && !android) throw new InvalidOperationException("Transcript history is unavailable.");
             transcriptProjection.ReadPage(command, reply, presetTraceGate, android: !web);
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)

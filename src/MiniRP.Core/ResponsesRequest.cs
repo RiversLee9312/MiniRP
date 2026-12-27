@@ -14,9 +14,10 @@ internal static class ResponsesRequest
         var body = new JsonObject
         {
             ["model"] = provider.Model, ["instructions"] = instructions, ["input"] = input,
-            ["stream"] = true, ["store"] = false, ["include"] = new JsonArray("reasoning.encrypted_content"),
-            ["max_output_tokens"] = provider.MaxOutput
+            ["stream"] = true, ["store"] = false, ["include"] = new JsonArray("reasoning.encrypted_content")
         };
+        if (!provider.UseProviderOutputDefault)
+            body["max_output_tokens"] = provider.MaxOutput;
         if (tools.Count > 0)
             body["tools"] = new JsonArray(tools.Select(tool => ConvertTool(tool.GetObject("function"))).ToArray());
         if (provider.Thinking || provider.ReasoningEffort.Length > 0)

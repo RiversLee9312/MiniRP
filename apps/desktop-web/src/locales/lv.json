@@ -25,6 +25,6 @@
   "permission_http": "Sūtīt tīkla pieprasījumus",
   "permission_model": "Izsaukt modeļus",
   "permission_picker": "Atvērt failu un multivides atlasītājus",
-  "permission_secrets": "Glabāt un lasīt spraudņa slepenos datus",
+  "permission_secrets": "Izmantot konfigurētos akreditācijas datus",
   "permission_settings": "Pārvaldīt spraudņa iestatījumus"
 }

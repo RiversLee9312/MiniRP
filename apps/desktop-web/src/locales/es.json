@@ -25,6 +25,6 @@
   "permission_http": "Enviar solicitudes de red",
   "permission_model": "Llamar a modelos",
   "permission_picker": "Abrir selectores de archivos y multimedia",
-  "permission_secrets": "Guardar y leer secretos del complemento",
+  "permission_secrets": "Usar las credenciales configuradas",
   "permission_settings": "Administrar los ajustes del complemento"
 }

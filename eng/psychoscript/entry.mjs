@@ -8,8 +8,12 @@ globalThis.__minirpDecodeSession = data => Uint8Array.fromBase64(data)
 globalThis.__minirpRuntime = (globals) => Runtime.make({
     engine: "v8",
     typescript: true,
-    limits: { maxOutputBytes: 8 * 1024 * 1024, maxValueDepth: 64 },
-    globals: () => globals
+    limits: { maxValueDepth: 64 },
+    globals: () => globals,
+    consoleSink: (stderr, text) => {
+        const sink = globalThis.__minirpConsoleSink;
+        if (typeof sink === "function") sink(stderr === true, String(text));
+    }
 })
 globalThis.__minirpSync = f => Host.fn(f)
 globalThis.__minirpAsync = f => Host.fn(f, { type: "async" })
@@ -26,7 +30,7 @@ const __flows = (() => {
         bindSubscriptionProof(value) { proof = value; f.renew(); },
         watchAsset: f.watchAsset,
         watchLibrary: f.watchLibrary,
-        watchShell: f.watchShell,
+        result: f.result,
         subscribe(input) {
             const {source, mode} = f.describe(input?.flow);
             return subscribe(proof, source, mode);

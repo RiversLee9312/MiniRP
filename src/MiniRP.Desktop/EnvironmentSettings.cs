@@ -297,6 +297,9 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
         var settings = command.GetObject("settings");
         settings["_web_transcripts"] = true;
         foreach (var option in configured.GetObject("research")) settings[option.Key] = JsonValues.Clone(option.Value);
+        // Desktop BrowserHost gives each local page fetch its own temporary
+        // profile directory. Hosts without that guarantee must omit this flag.
+        settings["browser_isolated_profile"] = true;
         settings["_research_secret_storage"] = true;
         var prompt = Path.Combine(AppContext.BaseDirectory, "wwwroot", "openui", "prompt.txt");
         if (File.Exists(prompt)) settings["android_open_ui"] = File.ReadAllText(prompt);
@@ -321,6 +324,14 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
         return ranked.All(item => item.Rank >= 0) ? ranked.MaxBy(item => item.Rank).Level : levels[^1];
     }
 
+    private JsonNode LegacyMaxOutput()
+    {
+        var value = this["DEEPSEEK_MAX_OUTPUT_TOKENS"];
+        if (this["MINIRP_PROVIDER_PROTOCOL"] == "responses" && value.Trim().Equals("provider", StringComparison.OrdinalIgnoreCase))
+            return "provider";
+        return int.TryParse(value, out var output) ? output : 8192;
+    }
+
     private JsonObject LegacyConfiguration() => new()
     {
         ["op"] = "configure",
@@ -337,7 +348,7 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             ["describe_audio"] = this["MINIRP_DESCRIBE_AUDIO"].Length == 0 ? null : this["MINIRP_DESCRIBE_AUDIO"].Equals("yes", StringComparison.OrdinalIgnoreCase),
             ["thinking"] = this["DEEPSEEK_THINKING"] == "enabled",
             ["context_window"] = int.TryParse(this["DEEPSEEK_CONTEXT_WINDOW"], out var context) ? context : 128000,
-            ["max_output"] = int.TryParse(this["DEEPSEEK_MAX_OUTPUT_TOKENS"], out var output) ? output : 8192,
+            ["max_output"] = LegacyMaxOutput(),
             ["compact_at"] = int.TryParse(this["DEEPSEEK_COMPACT_AT"], out var threshold) ? threshold : 0,
             ["compact_at_percent"] = int.TryParse(this["DEEPSEEK_COMPACT_AT_PERCENT"], out var percent) ? percent : null,
             ["background_compaction"] = !this["DEEPSEEK_BACKGROUND_COMPACTION"].Equals("disabled", StringComparison.OrdinalIgnoreCase),
@@ -347,6 +358,7 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
         ["settings"] = new JsonObject
         {
             ["fetch_backend"] = this["MINIRP_FETCH_BACKEND"].Length > 0 ? this["MINIRP_FETCH_BACKEND"] : "api_then_local",
+            ["browser_isolated_profile"] = true,
             ["search_provider"] = this["MINIRP_SEARCH_PROVIDER"].Length > 0 ? this["MINIRP_SEARCH_PROVIDER"].Trim().ToLowerInvariant() : "deepseek",
             ["fetch_provider"] = this["MINIRP_FETCH_PROVIDER"].Length > 0 ? this["MINIRP_FETCH_PROVIDER"].Trim().ToLowerInvariant() : "deepseek",
             ["_research_secret_storage"] = true,

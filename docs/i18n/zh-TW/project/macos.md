@@ -4,7 +4,7 @@
 [简体中文](../../../project/macos.md) · **繁體中文** · [English](../../en/project/macos.md) · [日本語](../../ja/project/macos.md) · [한국어](../../ko/project/macos.md) · [Español](../../es/project/macos.md) · [Français](../../fr/project/macos.md) · [Deutsch](../../de/project/macos.md)
 <!-- /doc-languages -->
 
-macOS ARM64 桌面版採用原生 .NET 宿主與 NativeAOT 核心，沿用 React WebUI、SQLite Library 及 ClearScript V8。獨立視窗使用系統 Cocoa 和 WebKit，BrowserAgent 使用經過驗證的 Chromium 執行環境。
+macOS ARM64 桌面版採用原生 .NET 宿主與 NativeAOT 核心，沿用 React WebUI、SQLite Library 及 ClearScript V8。獨立視窗使用系統 Cocoa 和 WebKit，本機網頁擷取使用經過驗證的 Chromium 執行環境。
 
 ## 從原始碼建置
 
@@ -41,7 +41,7 @@ open artifacts/installers/MiniRP.app
 
 ## 瀏覽器與選用工具
 
-- 獨立視窗使用 macOS WebKit。BrowserAgent 預設依序在 `/Applications`、`~/Applications` 尋找完整的 Google Chrome、Microsoft Edge、Chromium，再檢查選擇性隨應用程式提供的 Playwright Chromium 及 Playwright 快取。`MINIRP_BROWSER=chrome`、`msedge` 或 `chromium` 可優先選用相應類型；每個候選均需通過版本（Chromium 135+）及沙箱 MCP 檢查。預設 `.app` 不捆綁第三方瀏覽器，可獨立安裝系統瀏覽器；如明確設定 `MINIRP_MACOS_BUNDLE_CHROMIUM=1` 捆綁 Playwright Chromium，須核驗原廠簽章及應用程式套件完整性。
+- 獨立視窗使用 macOS WebKit。本機網頁擷取預設依序在 `/Applications`、`~/Applications` 尋找完整的 Google Chrome、Microsoft Edge、Chromium，再檢查選擇性隨應用程式提供的 Playwright Chromium 及 Playwright 快取。`MINIRP_BROWSER=chrome`、`msedge` 或 `chromium` 可優先選用相應類型；每個候選均需通過版本（Chromium 135+）及沙箱 MCP 檢查。預設 `.app` 不捆綁第三方瀏覽器，可獨立安裝系統瀏覽器；如明確設定 `MINIRP_MACOS_BUNDLE_CHROMIUM=1` 捆綁 Playwright Chromium，須核驗原廠簽章及應用程式套件完整性。
 - PDF 中繼資料、指定頁面及區域繪製和圖片轉 PDF 使用隨應用程式建置的原生 CoreGraphics 與 ImageIO 工具，無需另外安裝 Poppler 或 img2pdf。
 - Linux Workspace Skill 使用 ARM64 QEMU TCG、支援 VirtIO 9p 與 mapped-xattr 的執行環境及共用 Alpine 映像。設定 `MINIRP_CONTAINER_IMAGE`、`MINIRP_QEMU_RUNTIME`、`MINIRP_LAYERFS_RUNTIME` 指向已驗證映像、QEMU 及已簽名 LayerFS 工具。參閱[容器指南](agent-container.md)與[LayerFS 指南](../../../../eng/container/layerfs/README.md)。
 - Mac 已準備 Python、Ninja、pkg-config、GLib、Pixman 和 libslirp 時，也可從經驗證的 QEMU 11.1.4 原始碼執行 `sh eng/container/build-qemu.sh macos <原始碼目錄> <建置目錄>`。本機開發設定 `MINIRP_QEMU` 為 `<建置目錄>/macos/qemu-system-aarch64`，執行 `node eng/container/verify-macos.mjs "$MINIRP_QEMU"` 檢查 QMP、TCG 及網路裝置。散佈時需另外收集並驗證連結的依賴與授權。
@@ -64,4 +64,4 @@ node tests/desktop-macos-app-smoke.mjs ./artifacts/installers/MiniRP.app/Content
 
 WebUI 冒煙測試使用暫存工作區及本機模擬模型。設定 `MINIRP_TEST_BROWSER=chrome` 可選擇已安裝的 Chrome。在目標 Mac 上驗證原生函式庫與工具的首次呼叫，包括 SQLite、V8、瀏覽器擷取、附件、Curl、FFmpeg 和 Linux 工作容器，以及依賴缺少時的路徑。
 
-執行 `node eng/media/macos/verify-browser.mjs <含 node_modules 的實際執行環境目錄> <瀏覽器執行檔絕對路徑>`，用隔離的使用者設定檔驗證沙箱 MCP 的 `about:blank` 導覽、評估及關閉。透過 `dotnet run --project tests/MiniRP.Core.Tests -- --filter FullyQualifiedName~BrowserTests.PlaywrightCapturesFullLongPageWithoutReplacingItWithSummary` 驗證實際 BrowserAgent 的系統瀏覽器探索及本機長頁完整擷取。
+執行 `node eng/media/macos/verify-browser.mjs <含 node_modules 的實際執行環境目錄> <瀏覽器執行檔絕對路徑>`，用隔離的使用者設定檔驗證沙箱 MCP 的 `about:blank` 導覽、評估及關閉。透過 `dotnet run --project tests/MiniRP.Core.Tests -- --filter FullyQualifiedName~BrowserTests.PlaywrightCapturesFullLongPageWithoutReplacingItWithSummary` 驗證實際系統瀏覽器探索及本機長頁完整擷取。

@@ -235,19 +235,199 @@ public sealed class CodeModeLibraryTests
         request = await ExtensionTestFixtures.NextModel(engine, scripts);
         var history = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         var result = history.Last(item => item.GetString("role") == "tool").GetString("content");
-        StringAssert.Contains(result, "api.Storage.getContainer");
-        var example = result.Split("```js", StringSplitOptions.None)[1].Split("```", StringSplitOptions.None)[0];
-        foreach (var code in new[] { example, """return await editPresetFile("templates/chat.library", "template")""" })
+        StringAssert.Contains(result, "topics/preset-creation");
+        Assert.DoesNotContain("async function editPresetFile", result);
+        ExtensionTestFixtures.Reply(engine, request, "Guide checked.");
+        await ExtensionTestFixtures.Until(engine, "completed", scripts);
+    }
+
+    [TestMethod]
+    [DataRow("character", "Regular preset", false)]
+    [DataRow("tabletop", "Regular preset", false)]
+    [DataRow("ensemble", "Ensemble", false)]
+    [DataRow("ensemble", "Ensemble", true)]
+    public async Task PresetSetupExecutesTheManualExampleForTheChosenMode(string mode, string section, bool sharedChatTemplate)
+    {
+        var root = ExtensionTestFixtures.NewRoot();
+        await using var engine = new Engine(root, seedDefaultPreset: false);
+        using var scripts = new PluginScripts();
+        ExtensionTestFixtures.Configure(engine);
+        engine.Dispatch(new() { ["op"] = "create_preset", ["open"] = true, ["name"] = "Draft" });
+        var preset = (await ExtensionTestFixtures.Until(engine, "preset_opened", scripts)).GetString("preset");
+        ExtensionTestFixtures.Reply(engine, await ExtensionTestFixtures.NextModel(engine, scripts), "What would you like to create?");
+        await ExtensionTestFixtures.Until(engine, "completed", scripts);
+
+        const string sharedVoice = "Keep public dialogue grounded in the current scene.";
+        engine.Dispatch(new()
+        {
+            ["op"] = "message", ["agent"] = "preset", ["preset"] = preset,
+            ["text"] = $"Create the {mode} example, play manually with the Web off, and complete setup." +
+                (sharedChatTemplate ? $" Before completing, put this line in the shared ChatAgent template: {sharedVoice}" : "")
+        });
+        var request = await ExtensionTestFixtures.NextModel(engine, scripts);
+        var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
+        var prompt = messages.Select(item => item.GetString("content"))
+            .Single(content => content.Contains("topics/preset-creation", StringComparison.Ordinal));
+        static string[] Examples(string text) => text.Split("```js", StringSplitOptions.None).Skip(1)
+            .Select(block => block.Split("```", StringSplitOptions.None)[0].Trim()).ToArray();
+
+        async Task<string> Exec(string code)
         {
             ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = code });
             request = await ExtensionTestFixtures.NextModel(engine, scripts);
-            var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
-            var output = JsonValues.ParseObject(messages.Last(item => item.GetString("role") == "tool").GetString("content"));
-            Assert.IsFalse(output.ContainsKey("error"), output.GetString("error"));
-            Assert.IsTrue(output.ContainsKey("name"));
+            var history = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
+            return history.Last(item => item.GetString("role") == "tool").GetString("content");
         }
-        ExtensionTestFixtures.Reply(engine, request, "Guide checked.");
+
+        var read = Examples(prompt).Single().Replace("\"Ensemble\"", $"\"{section}\"", StringComparison.Ordinal);
+        var manual = await Exec(read);
+        StringAssert.Contains(manual, section);
+        Assert.DoesNotContain(mode == "ensemble" ? "The Lantern Keeper" : "The Mountain Inn", manual);
+        var examples = Examples(manual);
+        Assert.HasCount(4, examples);
+        var setup = mode == "tabletop"
+            ? examples[3].Replace("\"character\"", "\"tabletop\"", StringComparison.Ordinal) : examples[3];
+        var saved = JsonValues.ParseObject(await Exec(examples[0] + "\n" + setup));
+        Assert.AreEqual(mode, saved.GetString("mode"), saved.ToJsonString());
+        Assert.AreEqual(false, saved["search"]?.GetValue<bool>());
+        Assert.IsNull(saved["diagnostic"], saved.ToJsonString());
+        Assert.AreEqual("draft", engine.Workspace.Config.GetString("setup_status"));
+        Assert.IsFalse(engine.Workspace.CopilotEnabled);
+        if (mode == "ensemble")
+        {
+            Assert.AreEqual("guest", saved.GetString("player"));
+            Assert.HasCount(2, saved.GetArray("chats"));
+            Assert.IsTrue(saved.GetArray("chats").All(chat => WorkspaceIds.IsValid(chat.GetString("id"))));
+            if (sharedChatTemplate)
+            {
+                var castBefore = engine.Workspace.Config.GetObject("ensemble").GetArray("agents").DeepClone();
+                var assignmentsBefore = engine.Workspace.Config.GetObject("agentTemplates").DeepClone().AsObject();
+                var template = JsonValues.ParseObject(await Exec(examples[1]));
+                Assert.AreEqual("chat", template.GetString("role"), template.ToJsonString());
+                StringAssert.Contains(template.GetString("instructions"), sharedVoice);
+                Assert.IsNull(template["diagnostic"], template.ToJsonString());
+                Assert.IsNull(template["presetDiagnostic"], template.ToJsonString());
+                Assert.IsTrue(template.GetBoolean("assigned"), template.ToJsonString());
+                Assert.IsTrue(JsonNode.DeepEquals(castBefore, engine.Workspace.Config.GetObject("ensemble")["agents"]));
+                foreach (var (role, assignment) in assignmentsBefore.Where(pair => pair.Key != "chat"))
+                    Assert.IsTrue(JsonNode.DeepEquals(assignment, engine.Workspace.Config.GetObject("agentTemplates")[role]));
+            }
+        }
+        else if (mode == "character")
+        {
+            var template = JsonValues.ParseObject(await Exec("""
+                return await editPresetFile("templates/preset.library", "template", t => {
+                  t.instructions = "Answer in the voice of the watchtower keeper."
+                })
+                """));
+            Assert.AreEqual("preset", template.GetObject("record").GetString("role"), template.ToJsonString());
+            Assert.IsNull(template["diagnostic"], template.ToJsonString());
+        }
+
+        var completed = JsonValues.ParseObject(await Exec(examples[2]));
+        Assert.AreEqual("complete", completed.GetString("setup"), completed.ToJsonString());
+        Assert.IsNull(completed["diagnostic"], completed.ToJsonString());
+        const string voice = "Answer in the voice of the watchtower keeper.";
+        static string SystemMessages(JsonObject model) => string.Join("\n",
+            JsonValues.ParseObject(model.GetString("body")).GetArray("messages")
+                .Where(item => item.GetString("role") == "system").Select(item => item.GetString("content")));
+        Assert.DoesNotContain(voice, SystemMessages(request));
+        ExtensionTestFixtures.Reply(engine, request, "Preset ready.");
         await ExtensionTestFixtures.Until(engine, "completed", scripts);
+        Assert.AreEqual("complete", engine.Workspace.Config.GetString("setup_status"));
+        if (mode == "character")
+        {
+            engine.Dispatch(new()
+            {
+                ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Use the saved voice."
+            });
+            request = await ExtensionTestFixtures.NextModel(engine, scripts);
+            StringAssert.Contains(SystemMessages(request), voice);
+            ExtensionTestFixtures.Reply(engine, request, "The saved template is active.");
+            await ExtensionTestFixtures.Until(engine, "completed", scripts);
+        }
+        if (sharedChatTemplate)
+        {
+            var templatePath = Path.Combine(root, "preset_sessions", preset, "templates", "chat.library");
+            using (var templates = MemoryDb.ReadOnly(templatePath))
+            using (var configuration = MemoryDb.ReadOnly(Path.Combine(root, "presets", preset + ".library")))
+            {
+                static JsonObject ReadRecord(MemoryDb db, string store) => JsonValues.ParseObject(
+                    db.Query("SELECT value FROM records WHERE store = ? AND original = ?", store, "\"root\"").Single()["value"]);
+                var working = ReadRecord(templates, "template");
+                var published = ReadRecord(templates, "runnable");
+                var config = ReadRecord(configuration, "runnable");
+                Assert.IsTrue(JsonNode.DeepEquals(working, published));
+                Assert.AreEqual("chat", published.GetString("role"));
+                StringAssert.Contains(published.GetString("instructions"), sharedVoice);
+                Assert.AreEqual(JsonValues.Serialize(published["url"]), JsonValues.Serialize(config.GetObject("agentTemplates")["chat"]));
+            }
+
+            engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
+            await ExtensionTestFixtures.Until(engine, "preset_opened", scripts);
+            engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Read back the shared template." });
+            request = await ExtensionTestFixtures.NextModel(engine, scripts);
+            var reopened = JsonValues.ParseObject(await Exec(examples[0] + "\n" + """
+                return await editPresetFile("templates/chat.library", "template")
+                """));
+            Assert.IsNull(reopened["diagnostic"], reopened.ToJsonString());
+            StringAssert.Contains(reopened.GetObject("record").GetString("instructions"), sharedVoice);
+            ExtensionTestFixtures.Reply(engine, request, "The shared template is saved.");
+            await ExtensionTestFixtures.Until(engine, "completed", scripts);
+
+            engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
+            var openings = await ExtensionTestFixtures.NextModels(engine, scripts, 2);
+            foreach (var opening in openings)
+            {
+                StringAssert.Contains(SystemMessages(opening), sharedVoice);
+                ExtensionTestFixtures.CompletePreparation(engine, opening);
+            }
+            await ExtensionTestFixtures.Until(engine, "loaded", scripts);
+        }
+    }
+
+    [TestMethod]
+    public async Task LibraryGetAllKeysReturnsPrimaryKeysForRangesAndCountAndRejectsClosedScopes()
+    {
+        using var scripts = new PluginScripts();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        HostPort? port = null;
+        port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
+        byte[] image;
+        using (var seed = new LibraryDb(":memory:", true))
+        {
+            seed.Begin([], "versionchange", 1);
+            seed.CreateStore("records", new() { ["keyPath"] = "id" });
+            seed.CreateIndex("records", "group", new() { ["keyPath"] = "group" });
+            foreach (var (id, group) in new[] { ("a", 2), ("b", 1), ("c", 2), ("d", 1) })
+                seed.Put("records", null, new JsonObject { ["id"] = id, ["group"] = group, ["value"] = id });
+            seed.Commit();
+            image = seed.Image();
+        }
+        using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(
+            LibraryProjectionFixture.Open(() => image, next => image = next)));
+        var result = await CodeMode.Run(port, """
+            await using db = await api.Library.read("fixture");
+            const store = db.store("records");
+            const order = await db.getAllKeys("records");
+            const limited = await db.getAllKeys("records", undefined, 2);
+            const range = await db.getAllKeys("records", {lower:"b", upper:"c"});
+            const stored = await store.getAllKeys({upper:"b"});
+            const indexed = await store.index("group").getAllKeys({only:2});
+            const indexRange = await store.index("group").getAllKeys(undefined, 3);
+            const none = await db.getAllKeys("records", undefined, 0);
+            await db.finish();
+            let closed = false;
+            try { await db.getAllKeys("records"); } catch { closed = true; }
+            let closedZero = false;
+            try { await db.getAllKeys("records", undefined, 0); } catch { closedZero = true; }
+            let gone = false;
+            try { await store.getAllKeys(); } catch { gone = true; }
+            return JSON.stringify([order, limited, range, stored, indexed, indexRange, none, closed, closedZero, gone]);
+            """, new(), (_, name, args, _, ct) => name == "tick"
+                ? Task.FromResult<JsonNode?>(null) : bridge.Call(name, args, ct), timeout.Token);
+        Assert.AreEqual("[[\"a\",\"b\",\"c\",\"d\"],[\"a\",\"b\"],[\"b\",\"c\"],[\"a\",\"b\"],[\"a\",\"c\"],[\"b\",\"d\",\"a\"],[],true,true,true]",
+            result!.GetValue<string>());
     }
 
     [TestMethod]

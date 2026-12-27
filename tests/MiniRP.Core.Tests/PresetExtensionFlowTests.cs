@@ -39,7 +39,7 @@ public sealed class PresetExtensionFlowTests
     [DataRow("finished", true)]
     [DataRow("archived", true)]
     [DataRow("idle", false)]
-    public async Task LegacyPortablePresetWithMissingPluginStillOpensRepairTools(string priorStatus, bool missingTemplate)
+    public async Task LegacyPortablePresetRepairUsesPresetAgentAndReadOnlyWorkers(string priorStatus, bool missingTemplate)
     {
         var directory = Directory.CreateTempSubdirectory();
         try
@@ -84,21 +84,26 @@ public sealed class PresetExtensionFlowTests
                 ["name"] = "Upgrade fixture", ["apiVersion"] = 1, ["entry"] = "index.js"
             }.ToJsonString());
             AtomicFile.Write(Path.Combine(legacySource, "index.js"), "globalThis.handlers = {};\n");
+            var originalManifest = File.ReadAllBytes(Path.Combine(legacySource, "manifest.json"));
             engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
             await Until(engine, "preset_opened", scripts);
+
+            // The user explicitly selects the registered legacy project; the old
+            // worker remains read-only history and its session file is untouched.
+            engine.Dispatch(new() { ["op"] = "plugin_project_select", ["preset"] = preset, ["id"] = worker });
+            var selected = await Until(engine, "plugin_projects", scripts, match: item => item.GetString("selected") == worker);
+            Assert.AreEqual(worker, selected.GetString("selected"));
+            var listedProject = selected.GetArray("items").Single()!;
+            Assert.IsTrue(listedProject.GetBoolean("legacy"));
+            Assert.AreEqual(worker, listedProject.GetString("id"));
+            Assert.IsTrue(File.Exists(Path.Combine(PluginProjects.ProjectDirectory(directory.FullName, preset, worker), "source", "manifest.json")));
+
             engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Check the legacy plugin",
                 ["editor_turn"] = true, ["preset_upgrade"] = true });
-            ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "Subagents" });
-            var parent = await NextModel(engine, scripts);
-            Assert.IsTrue(Offers(parent, "subagentSpawn"));
-            ReplyTool(engine, parent, "subagentResume", new() { ["id"] = worker });
-            ReplyTool(engine, await NextModel(engine, scripts), "sendMessage", new() { ["to"] = worker, ["text"] = "Check the draft." });
-            var running = await NextModels(engine, scripts, 2);
-            var child = running.Single(item => item.GetString("body").Contains("You are PluginAgent working on Upgrade fixture", StringComparison.Ordinal));
-            CollectionAssert.AreEqual(new byte[4096], File.ReadAllBytes(original));
-            Assert.IsTrue(File.Exists(Path.Combine(project, "repair-v1.sqlite")));
-            ReplyTool(engine, child, "activateSkill", new() { ["names"] = new JsonArray("PluginDev", "Library") });
-            ReplyTool(engine, await NextModel(engine, scripts), "exec", new()
+            ReplyTool(engine, await NextModel(engine, scripts), "activateSkill",
+                new() { ["names"] = new JsonArray("PluginDev", "Library", "Subagents") });
+            var request = await NextModel(engine, scripts);
+            ReplyTool(engine, request, "exec", new()
             {
                 ["code"] = """
                     const container = await api.Storage.getContainer("pluginDraft");
@@ -113,20 +118,28 @@ public sealed class PresetExtensionFlowTests
                     }
                     """
             });
-            var checkedDraft = await NextModel(engine, scripts);
-            var draftResult = JsonValues.ParseObject(checkedDraft.GetString("body")).GetArray("messages")
-                .Last(message => message.GetString("role") == "tool").GetString("content");
-            var draft = JsonValues.ParseObject(draftResult);
+            request = await NextModel(engine, scripts);
+            var draft = JsonValues.ParseObject(ToolResult(request));
             var container = SkillUrlValue.Read(draft["container"], "container");
             AssertCanonicalUuid(PluginUrls.Route(container, "containers"));
             Assert.AreEqual("minirp://files/" + PluginUrls.Route(container, "containers") + "/manifest.library",
                 SkillUrlValue.Read(draft["file"], "path"));
             Assert.AreEqual("draft-" + worker, draft.GetString("id"));
             Assert.AreEqual(packageName, draft.GetString("packageName"));
-            Reply(engine, checkedDraft, "Checked.");
-            Reply(engine, running.Single(item => item != child), "Missing source.");
+            CollectionAssert.AreEqual(new byte[4096], File.ReadAllBytes(original));
+            Assert.IsFalse(File.Exists(Path.Combine(project, "repair-v1.sqlite")));
+            CollectionAssert.AreEqual(originalManifest, File.ReadAllBytes(Path.Combine(legacySource, "manifest.json")));
+
+            // Ordinary subagents cannot resume or wake the read-only legacy worker.
+            ReplyTool(engine, request, "subagentResume", new() { ["id"] = worker });
+            request = await NextModel(engine, scripts);
+            StringAssert.Contains(ToolResult(request), "Legacy plugin workers are read-only history.");
+            Reply(engine, request, "Checked.");
             await Until(engine, "error", scripts);
             Assert.IsTrue(engine.Workspace.UpgradeRequired);
+
+            static string ToolResult(JsonObject modelRequest) => JsonValues.ParseObject(modelRequest.GetString("body"))
+                .GetArray("messages").Last(message => message.GetString("role") == "tool").GetString("content");
         }
         finally { directory.Delete(true); }
     }
@@ -368,7 +381,7 @@ public sealed class PresetExtensionFlowTests
 
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Use a single character and delegated search." });
         ReplyTool(engine, await NextModel(engine, scripts), "exec",
-            PresetScript.Edit("doc.chat_mode = 'character'; doc.agentic_search = true;"));
+            PresetScript.Edit("doc.chat_mode = 'character'; doc.search_enabled = true;"));
         Reply(engine, await NextModel(engine, scripts), "The experience is ready to review.");
         await Until(engine, "completed", scripts);
         await AssertOpensDraft("home");
@@ -461,7 +474,21 @@ public sealed class PresetExtensionFlowTests
         Assert.AreEqual("", engine.Workspace.ChatId);
         Assert.IsFalse(Directory.Exists(Path.Combine(root, "conversations")));
         using var database = MemoryDb.ReadOnly(SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(root, preset)));
-        StringAssert.Contains(database.Get(PresetResearch.StateKey) ?? "", url);
+        var presetState = JsonValues.ParseObject(database.Get(PresetResearch.StateKey) ?? "{}");
+        Assert.IsFalse(presetState.ContainsKey("pages"));
+        Assert.IsFalse(presetState.ContainsKey("search_cache"));
+        Assert.IsFalse(presetState.ContainsKey(ResearchAssets.Index));
+        var cache = new PresetResearch(engine.Workspace, database).EnsureSearchCache();
+        Assert.AreEqual(SearchCache.PresetLocation(root, preset), cache.FilePath);
+        var retainedPage = cache.GetPage(url)!;
+        Assert.AreEqual("Blue lanterns signal safe harbor.", retainedPage.GetString("content"));
+        var assetUrl = AssetUrlValue.Read(retainedPage["assetUrl"]);
+        Assert.AreEqual(document.GetObject("assetUrl").GetString("href"), assetUrl);
+        var research = new ResearchAssets(engine.Workspace, new(), new PresetResearch(engine.Workspace, database));
+        Assert.AreEqual("Blue lanterns signal safe harbor.", research.DocumentAt(assetUrl).GetString("content"));
+        Assert.IsFalse(research.Open(assetUrl).Writable);
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() =>
+            research.WriteEntry(assetUrl, new() { ["body"] = "# Changed" }, default));
     }
 
     [TestMethod]

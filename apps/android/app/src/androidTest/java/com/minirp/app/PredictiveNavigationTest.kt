@@ -176,7 +176,7 @@ class PredictiveNavigationTest : NavigationFixture() {
                 MiniRPTheme(darkTheme = false) {
                     Box(Modifier.fillMaxSize().background(Color(0xFF4986BB)).testTag("preset-motion-surface")) {
                         HomePresetSurface(motion, "Fixture", active = false, locked = false,
-                            openEditor = {}, onClose = { true }, onDismissed = motion::hide) {
+                             ready = true, onClose = { true }, onDismissed = motion::hide) {
                             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
                         }
                     }
@@ -195,7 +195,7 @@ class PredictiveNavigationTest : NavigationFixture() {
         compose.runOnIdle { motion.show(anchor); motion.startBack() }
         assertEquals(home, sample())
         compose.runOnIdle { motion.cancelBack() }
-        compose.waitUntil(5_000) { motion.progress == 1f && motion.transcriptReady }
+        compose.waitUntil(5_000) { motion.progress == 1f }
 
         compose.runOnIdle { motion.startBack(); motion.trackBack(.5f) }
         val middle = sample()
@@ -214,7 +214,7 @@ class PredictiveNavigationTest : NavigationFixture() {
     @Test
     fun homePresetContainerFollowsBackAndRestoresOnCancel() {
         val heading = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasClickAction())
-        val page = compose.onNodeWithTag("agent-page")
+        val page = compose.onNodeWithTag("preset-container")
         val home = compose.onNodeWithTag("preset-home-heading")
         val homeNode = home.fetchSemanticsNode().id
         val source = heading.fetchSemanticsNode().boundsInRoot

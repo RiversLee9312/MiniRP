@@ -61,6 +61,7 @@ internal fun Composer(
     attachedTypeState: MutableState<String> = rememberSaveable { mutableStateOf("") },
     cardHeader: (@Composable (Modifier) -> Unit)? = null,
     centerActions: Boolean = false,
+    locked: Boolean = false,
 ) {
     var text by textState
     val retained = draft?.attachments.orEmpty()
@@ -85,7 +86,7 @@ internal fun Composer(
         AttachmentPreviewDialog(it, previewOrigin) { previewUri = null; previewOrigin = null }
     }
     val sender = rememberComposerSender(
-        canSubmit = (!busy || steering) && !preparing && attachmentsAvailable,
+        canSubmit = (!busy || steering) && !preparing && attachmentsAvailable && !locked,
         defaultSystem = systemMessageMode == true,
         allowAttachments, textState, filesState, quotesState, attachedTypeState, selectedType, onSubmit,
     )
@@ -101,8 +102,8 @@ internal fun Composer(
                     val label = stringResource(R.string.quote_reply)
                     InputChip(
                         selected = false,
-                        onClick = { quotes = quotes - quote },
-                        enabled = !sender.submitting,
+                        onClick = { if (!locked) quotes = quotes - quote },
+                        enabled = !sender.submitting && !locked,
                         leadingIcon = { Symbol("reply", label, size = 18) },
                         label = {
                             Text(quote.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -118,8 +119,8 @@ internal fun Composer(
                         name = draft.name,
                         file = draft.preview,
                         open = { previewOrigin = it; previewUri = draft.uri },
-                        enabled = !sender.submitting,
-                        remove = { files = ArrayList(files.filterNot { it == draft.uri }) },
+                        enabled = !sender.submitting && !locked,
+                        remove = { if (!locked) files = ArrayList(files.filterNot { it == draft.uri }) },
                         modifier = Modifier.testTag("draft-file"),
                     )
                 }
@@ -129,7 +130,7 @@ internal fun Composer(
     val picker = rememberComposerAttachmentPicker(fileLimit, filesState, pendingTypeState, attachedTypeState)
     val addAttachment: @Composable () -> Unit = {
         if (allowAttachments) ComposerAttachmentButton(
-            inCard, enabled = (!busy || steering) && !preparing && !sender.submitting && fileLimit > 0,
+            inCard, enabled = (!busy || steering) && !preparing && !sender.submitting && fileLimit > 0 && !locked,
             pluginTypes, picker,
         )
     }
@@ -154,6 +155,7 @@ internal fun Composer(
             interactionSource = cardInputInteraction,
             minLines = 1,
             maxLines = if (cardHeader == null) 8 else 3,
+            enabled = !locked,
             readOnly = sender.submitting,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { sender.send() }),
@@ -165,10 +167,11 @@ internal fun Composer(
             !preparing &&
                 !sender.submitting &&
                 (!busy || steering) &&
+                !locked &&
                 (stopping ||
                     attachmentsAvailable && (text.isNotBlank() || hasAttachments))
         val systemLabel = stringResource(R.string.send_as_system)
-        val canChooseSystem = systemMessageMode == null && (text.isNotBlank() || hasAttachments)
+        val canChooseSystem = systemMessageMode == null && !locked && (text.isNotBlank() || hasAttachments)
         val scheme = MaterialTheme.colorScheme
         Box {
             Surface(

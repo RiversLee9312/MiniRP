@@ -5,6 +5,7 @@
 {"path":["packageName"],"value":"test.asset_watch"}
 {"path":["name"],"value":"Asset watch fixture"}
 {"path":["apiVersion"],"value":2}
+{"path":["skillContractVersion"],"value":3}
 {"path":["entry"],"value":"index.js"}
 {"path":["actions"],"value":{}}
 {"path":["actions","handlers"],"value":{"update":"update","current":"current","receipt":"receipt","listen":"listen"}}

@@ -10,7 +10,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -83,7 +82,7 @@ private fun NetworkRecoveryContent(
     val motion = MaterialTheme.motionScheme
     Column(
         Modifier.widthIn(max = 360.dp)
-            .then(if (isRoom) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .then(if (isRoom) Modifier.fadingVerticalScroll(rememberScrollState()) else Modifier)
             .padding(if (isRoom) 24.dp else 16.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,

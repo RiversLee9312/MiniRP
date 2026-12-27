@@ -58,7 +58,7 @@ internal fun AgentConversation(
     systemMessageMode: Boolean? = null,
     showComposer: Boolean = true,
     composerReplacement: @Composable (() -> Unit)? = null,
-    onCopilotAnswer: (suspend (CopilotQuestion, Int, ComposerSubmission) -> Boolean)? = null,
+    onCopilotAnswer: (suspend (CopilotQuestion, String, ComposerSubmission) -> Boolean)? = null,
     sceneKey: String? = null,
     editorDraft: AgentEditorDraft? = null,
     modelPicker: AgentRole? = null,
@@ -137,7 +137,9 @@ internal fun AgentConversation(
         else -> null
     }
     var composerHeight by remember { mutableIntStateOf(0) }
+    var composerBarHeight by remember { mutableIntStateOf(0) }
     val composerInset = with(LocalDensity.current) { composerHeight.toDp() }
+    val composerBar = with(LocalDensity.current) { composerBarHeight.toDp() }
     val reportedFooter = LocalConversationFooter.current
     DisposableEffect(reportedFooter) {
         onDispose { reportedFooter?.intValue = 0 }
@@ -170,8 +172,9 @@ internal fun AgentConversation(
                         },
                         // A new Copilot chat opens before its first post. Keep the same
                         // scroll state when the empty transcript gains its first row.
-                        historyKey = when {
-                            agent == AgentRole.Chat && state.ensembleChats == null -> state.chatId
+                         historyKey = when {
+                             agent == AgentRole.Preset -> state.preset
+                             agent == AgentRole.Chat && state.ensembleChats == null -> state.chatId
                             agent == AgentRole.World && state.ensembleChats == null -> "env:" + state.chatId
                             else -> sceneBlocks.firstOrNull()?.id
                         },
@@ -189,8 +192,9 @@ internal fun AgentConversation(
                         loadThumbnail = loadThumbnail,
                         openUi = openUi.takeUnless { state.roomPaused && agent == AgentRole.Chat },
                         displayAssets = displayAssets,
-                        onQuote = addQuote.takeIf { showComposer && allowAttachments },
+                        onQuote = addQuote.takeIf { showComposer && allowAttachments && !(agent == AgentRole.Chat && state.roomPaused) },
                         bottomOverlay = composerInset,
+                        bottomBarHeight = composerBar,
                         connection = state.roomNetwork.takeIf { onRetryNetwork != null && agent != AgentRole.World }
                             ?: RoomNetwork.Connected,
                         openUiScope = listOf(state.preset, if (agent == AgentRole.Preset) "" else state.chatId, agent.id),
@@ -223,6 +227,7 @@ internal fun AgentConversation(
                         reportedFooter?.intValue = it.height
                     }
                     .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom))
+                    .onSizeChanged { composerBarHeight = it.height }
             ) {
                 AnimatedContent(
                     targetState = showComposer || environmentQuestion != null,
@@ -244,11 +249,15 @@ internal fun AgentConversation(
                         }
                         if (home && sending)
                             ConversationStatus(R.string.sending, Modifier.padding(horizontal = 16.dp))
+                        if (state.roomPaused && agent == AgentRole.Chat && question == null &&
+                            !(copilot && onCopilotAnswer != null))
+                            ConversationStatus(R.string.core_error_room_paused, Modifier.padding(horizontal = 16.dp))
                         composerStatus?.invoke()
+                        val locked = agent == AgentRole.Chat && state.roomPaused
                         ComposerCard { fieldInteraction ->
                             Composer(
                                 state.busy && !copilot && environmentQuestion == null,
-                                state.preparing || (agent == AgentRole.Chat && state.roomPaused && question == null),
+                                state.submitting != null || (agent == AgentRole.Chat && state.roomPaused && question == null),
                                 onCancel,
                                 { draft -> environmentQuestion?.answer?.invoke(draft, null) ?: onSend(draft) },
                                 allowAttachments = allowAttachments,
@@ -267,21 +276,22 @@ internal fun AgentConversation(
                                 } else null,
                                 pendingTypeState = pendingTypeState,
                                 attachedTypeState = attachedTypeState,
+                                locked = locked || state.presetEditor == PresetEditorPhase.Opening,
                                 cardHeader = if (environmentQuestion != null || copilot && onCopilotAnswer != null) { headerModifier ->
-                                    CopilotChoices(questionPanel, { question, option ->
+                                    CopilotChoices(questionPanel, { question, optionId ->
                                         val files = filesState.value.filterNot { it in priorFiles }
                                         val quotes = quotesState.value.filterNot { it.id in priorQuotes }
                                         val type = pluginTypes.firstOrNull { it.key == attachedTypeState.value }
                                         val draft = ComposerSubmission("", files, false, type, quotes)
-                                        val accepted = environmentQuestion?.answer?.invoke(draft, option)
-                                            ?: checkNotNull(onCopilotAnswer)(question, option, draft)
+                                        val accepted = environmentQuestion?.answer?.invoke(draft, optionId)
+                                            ?: checkNotNull(onCopilotAnswer)(question, optionId, draft)
                                         if (accepted) {
                                             filesState.value = ArrayList(filesState.value - files.toSet())
                                             quotesState.value = quotesState.value - quotes.toSet()
                                             if (filesState.value.isEmpty()) attachedTypeState.value = ""
                                         }
                                         accepted
-                                    }, headerModifier, speaker = environmentQuestion?.speaker.orEmpty())
+                                    }, headerModifier, speaker = environmentQuestion?.speaker.orEmpty(), paused = locked)
                                 } else null,
                                 centerActions = copilot || environmentQuestion != null,
                             )
@@ -309,16 +319,10 @@ private fun AgentModelPickers(
             .horizontalScroll(scroll),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val roles =
-            when {
-                agent == AgentRole.Preset -> listOf(agent, AgentRole.Plugin)
-                agent == AgentRole.Chat -> listOf(agent, AgentRole.Search)
-                else -> listOf(agent)
-            }
+        val roles = if (agent == AgentRole.Preset) listOf(agent, AgentRole.Plugin) else listOf(agent)
         roles.forEach { role ->
             val label = stringResource(if (state.modelAssignmentMode == AgentModelMode.Tiers) role.modelTier.label else role.modelLabel)
-            val name =
-                state.assigned(role)?.choice?.name ?: stringResource(R.string.select_model)
+            val name = state.assigned(role)?.choice?.name ?: stringResource(R.string.select_model)
             AssistChip(
                 onClick = { onModels(role) },
                 enabled = !state.preparing,

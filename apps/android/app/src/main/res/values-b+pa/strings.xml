@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">ਹਵਾਲਾ ਬਹੁਤ ਲੰਮਾ ਹੈ।</string>
     <string name="attachment_type_unsupported">ਇਸ ਮਾਡਲ ਦਾ ਪ੍ਰੋਟੋਕੋਲ ਇਸ ਕਿਸਮ ਦੀ ਨੱਥੀ ਫ਼ਾਈਲ ਨਹੀਂ ਭੇਜ ਸਕਦਾ।</string>
     <string name="attachment_read_failed">ਨੱਥੀ ਫ਼ਾਈਲ ਪੜ੍ਹੀ ਨਹੀਂ ਜਾ ਸਕੀ।</string>
-    <string name="agentic_search">ਖੋਜ ਏਜੰਟ</string>
-    <string name="agentic_search_hint">ਇਹ ਬੰਦ ਹੋਣ ’ਤੇ ਚੈਟ ਮਾਡਲ ਆਪ ਖੋਜ ਕਰਦਾ ਹੈ।</string>
     <string name="latest_message">ਸਭ ਤੋਂ ਨਵਾਂ ਸੁਨੇਹਾ</string>
     <string name="steer">ਦਿਸ਼ਾ ਦਿਓ</string>
     <string name="send_as_system">ਸਿਸਟਮ ਸੁਨੇਹੇ ਵਜੋਂ ਭੇਜੋ</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">ਅਣਸਥਾਪਤ ਕਰੋ</string>
     <string name="plugin_enabled">ਚਾਲੂ</string>
     <string name="plugin_disabled">ਬੰਦ</string>
+    <string name="plugin_compatibility_disabled">ਅਨੁਕੂਲਤਾ ਲਈ ਬੰਦ</string>
+    <string name="plugin_compatibility_detail">ਇਹ ਵਰਜਨ ਨਹੀਂ ਚੱਲ ਸਕਦਾ। ਪ੍ਰੀਸੈੱਟ ਏਜੰਟ ਨੂੰ ਇਸਨੂੰ ਅੱਪਡੇਟ ਕਰਨ ਲਈ ਕਹੋ ਜਾਂ ਹੇਠਾਂ ਇਸਨੂੰ ਹਟਾਓ।</string>
+    <string name="plugin_base_detail">MiniRP ਦੀਆਂ ਬਿਲਟ-ਇਨ ਵਿਸ਼ੇਸ਼ਤਾਵਾਂ ਦਿੰਦਾ ਹੈ। ਖੋਜ ਤੁਹਾਡੀਆਂ ਖੋਜ ਸੈਟਿੰਗਾਂ ਵਰਤਦੀ ਹੈ।</string>
+    <string name="plugin_package">ਪੈਕੇਜ</string>
+    <string name="plugin_version">ਵਰਜਨ</string>
+    <string name="plugin_fingerprint">ਦਸਤਖ਼ਤ ਦਾ ਫਿੰਗਰਪ੍ਰਿੰਟ</string>
+    <string name="plugin_permissions">ਇਜਾਜ਼ਤਾਂ</string>
+    <string name="permission_db">ਪਲੱਗਇਨ ਦਾ ਡਾਟਾ ਸੰਭਾਲੋ</string>
+    <string name="permission_harness_read">ਵਰਕਸਪੇਸ ਦਾ ਡਾਟਾ ਪੜ੍ਹੋ</string>
+    <string name="permission_harness_write">ਵਰਕਸਪੇਸ ਦਾ ਡਾਟਾ ਬਦਲੋ</string>
+    <string name="permission_http">ਨੈੱਟਵਰਕ ਬੇਨਤੀਆਂ ਭੇਜੋ</string>
+    <string name="permission_model">ਮਾਡਲਾਂ ਨੂੰ ਕਾਲ ਕਰੋ</string>
+    <string name="permission_picker">ਫਾਈਲਾਂ ਅਤੇ ਮੀਡੀਆ ਚੁਣਨ ਵਾਲੀਆਂ ਵਿੰਡੋਆਂ ਖੋਲ੍ਹੋ</string>
+    <string name="permission_secrets">ਕੌਂਫਿਗਰ ਕੀਤੇ ਪ੍ਰਮਾਣ-ਪੱਤਰ ਵਰਤੋ</string>
+    <string name="permission_settings">ਪਲੱਗਇਨ ਦੀਆਂ ਸੈਟਿੰਗਾਂ ਦਾ ਪ੍ਰਬੰਧ ਕਰੋ</string>
     <string name="uninstall_plugin_title">ਕੀ %1$s ਅਣਸਥਾਪਤ ਕਰਨਾ ਹੈ?</string>
     <string name="built_in">ਬਿਲਟ-ਇਨ</string>
     <string name="plugin_resource_request">%1$s ਤੁਹਾਨੂੰ ਫ਼ਾਈਲਾਂ ਚੁਣਨ ਲਈ ਕਹਿੰਦਾ ਹੈ</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">ਵੇਰਵੇ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੇ</string>
     <string name="storage_migration_title">ਰੱਖਿਅਤ ਡਾਟਾ ਅੱਪਡੇਟ ਹੋ ਰਿਹਾ ਹੈ</string>
     <string name="storage_migration_failed">ਰੱਖਿਅਤ ਡਾਟਾ ਅੱਪਡੇਟ ਨਹੀਂ ਹੋ ਸਕਿਆ</string>
+    <string name="plugin_projects">ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ</string>
+    <string name="plugin_project_choose">ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ ਚੁਣੋ</string>
+    <string name="plugin_project_new">ਨਵਾਂ ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ</string>
+    <string name="plugin_project_name">ਪ੍ਰੋਜੈਕਟ ਦਾ ਨਾਮ</string>
+    <string name="plugin_project_create">ਪ੍ਰੋਜੈਕਟ ਬਣਾਓ</string>
+    <string name="plugin_project_empty">ਅਜੇ ਕੋਈ ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ ਨਹੀਂ</string>
+    <string name="plugin_project_legacy">ਮਾਈਗ੍ਰੇਟ ਕੀਤਾ ਡਰਾਫਟ</string>
 </resources>

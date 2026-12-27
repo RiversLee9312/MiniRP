@@ -142,7 +142,7 @@ class NativeCoreTest {
                                   const result = {url};
                                 const docs = await api.Skills.inspect("Assets");
                                 const db = await api.Library.read(docs.documentation);
-                                const method = await db.get("methods", "viewUrlMetadata");
+                                const method = await db.get("actions", "viewUrlMetadata");
                                 await db.finish();
                                 if (docs.methods || method.name !== "viewUrlMetadata") throw new Error("Missing skill documentation");
                                 return result;
@@ -507,7 +507,7 @@ class NativeCoreTest {
         val preset = UUID.randomUUID().toString()
         val room = UUID.randomUUID().toString()
         directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json")
-            .writeText("""{"name":"History fixture","chat_mode":"single","agentic_search":false}""")
+            .writeText("""{"name":"History fixture","chat_mode":"single","search_enabled":false}""")
         directory.resolve("workspace/conversations/$preset").apply { mkdirs() }.resolve("$room.json")
             .writeText("""{"id":"$room","name":"Pier","messages":[
                 {"role":"user","content":"The pier is clear."},
@@ -570,7 +570,6 @@ class NativeCoreTest {
         val round = AtomicInteger()
         val failure = AtomicReference<Throwable>()
         val researchAsset = AtomicReference<String>()
-        val pageRef = AtomicReference<String>()
         fun tool(name: String, args: JSONObject) = CodeModeFixture.delta("tool-${round.get()}", name, args)
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
@@ -590,48 +589,25 @@ class NativeCoreTest {
                                 assertTrue("openUrl" in CodeModeFixture.activeTools(body))
                                 tool("openUrl", JSONObject().put("url", JSONObject().put("type", "web").put("href", url)))
                             }
-                            2 -> tool("realFetch", JSONObject().put("url", JSONObject().put("type", "web").put("href", url)))
-                            3 -> {
-                                val result = JSONObject(latest.getString("content"))
-                                researchAsset.set(result.getJSONObject("assetUrl").getString("href"))
-                                pageRef.set(result.getString("ref"))
-                                assertTrue(researchAsset.get().startsWith("minirp://assets/minirp.base/research-"))
-                                tool("activateSkill", JSONObject().put("name", "Library"))
-                            }
-                            4 -> tool("exec", JSONObject().put("code", """
-                                await using cache = await api.Library.transform(await api.Storage.getLibrary("research"));
-                                await cache.put("pages", {ref:${JSONObject.quote(pageRef.get())}}, parseURL(${JSONObject.quote(url)}, "web"));
-                                await cache.finish();
-                                return {cached:true};
-                            """.trimIndent()))
-                            5 -> {
-                                assertTrue(JSONObject(latest.getString("content")).getBoolean("cached"))
-                                tool("exec", JSONObject().put("code", """
-                                    await using db = await api.Library.read(await api.Storage.getLibrary("research"));
-                                    const page = await db.get("pages", parseURL(${JSONObject.quote(url)}, "web"));
-                                    return page;
-                                """.trimIndent()))
-                            }
-                            6 -> {
-                                val entry = JSONObject(latest.getString("content"))
-                                assertEquals(researchAsset.get(), entry.getJSONObject("assetUrl").getString("href"))
-                                pageRef.set(entry.getString("ref"))
-                                val replacement = "# Updated article\n\n[Next](https://fixture.invalid/docs/next)"
-                                tool("exec", JSONObject().put("code", """
-                                    return await api.Ripgrep.replace({asset:parseURL(${JSONObject.quote(researchAsset.get())}, "asset"),
-                                        edits:[{find:${JSONObject.quote(entry.getString("content"))},replace:${JSONObject.quote(replacement)}}]});
-                                """.trimIndent()))
-                            }
-                            7 -> {
-                                assertEquals(1, JSONObject(latest.getString("content")).getInt("changes"))
-                                tool("submitPage", JSONObject().put("ref", pageRef.get()))
-                            }
-                            8 -> {
+                            2 -> {
                                 val page = JSONObject(latest.getString("content"))
                                 assertEquals("Source", page.getString("title"))
                                 assertEquals(url, page.getJSONObject("url").getString("href"))
-                                assertEquals(researchAsset.get(), page.getJSONObject("assetUrl").getString("href"))
-                                assertEquals("# Updated article\n\n[Next](https://fixture.invalid/docs/next)", page.getString("content"))
+                                assertEquals("# Article\n\n[Next](https://fixture.invalid/docs/next)", page.getString("content"))
+                                researchAsset.set(page.getJSONObject("assetUrl").getString("href"))
+                                assertTrue(researchAsset.get().startsWith("minirp://assets/minirp.base/research-"))
+                                tool("activateSkill", JSONObject().put("name", "Library"))
+                            }
+                            3 -> tool("exec", JSONObject().put("code", """
+                                await using db = await api.Library.read(await api.Storage.getLibrary("searchCache"));
+                                const page = await db.get("pages", parseURL(${JSONObject.quote(url)}, "web"));
+                                return {title: page.title, content: page.content, assetUrl: page.assetUrl};
+                            """.trimIndent()))
+                            4 -> {
+                                val cached = JSONObject(latest.getString("content"))
+                                assertEquals("Source", cached.getString("title"))
+                                assertEquals("# Article\n\n[Next](https://fixture.invalid/docs/next)", cached.getString("content"))
+                                assertEquals(researchAsset.get(), cached.getJSONObject("assetUrl").getString("href"))
                                 JSONObject().put("content", "Page read. [Save page](${researchAsset.get()})")
                             }
                             else -> JSONObject().put("content", "Article")
@@ -671,7 +647,7 @@ class NativeCoreTest {
                     .put("preset", preset).put("room", room).put("block", block)
                 assertEquals("Source.md", core.displayAssetInfo(download).getString("name"))
                 val bytes = ByteArrayOutputStream().also { core.saveDisplayAsset(download, it) }
-                assertEquals("# Updated article\n\n[Next](https://fixture.invalid/docs/next)", bytes.toString(Charsets.UTF_8))
+                assertEquals("# Article\n\n[Next](https://fixture.invalid/docs/next)", bytes.toString(Charsets.UTF_8))
             } finally {
                 core.close()
                 scope.cancel()

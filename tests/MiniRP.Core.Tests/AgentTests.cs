@@ -113,112 +113,54 @@ public sealed class AgentTests
     }
 
     [TestMethod]
-    public async Task SearchCanSubmitManyVirtualResultsWithoutRealSearchAndRecallThem()
+    public async Task SearchCannotDirectlyWriteTheManagedCache()
     {
         var root = Path.Combine(Path.GetTempPath(), "minirp-test-" + Guid.NewGuid().ToString("N"));
         var workspace = new Workspace(root);
         workspace.Select(workspace.InitialPreset().Id, null);
-        var round = 0;
+        var requests = new List<JsonObject>();
         HostPort? port = null;
-        using var scripts = new PluginScripts();
         port = new(request =>
         {
-            if (request.GetString("kind") == "cancel_io")
-            {
-                return;
-            }
-            if (request.GetString("kind") == "plugin_isolate_close")
-            {
-                scripts.Close(request.GetString("isolate"));
-                return;
-            }
-            if (request.GetString("kind") == "plugin_script")
-            {
-                port!.Reply(new() { ["id"] = request.GetString("id"),
-                    ["result"] = scripts.Step(request, CancellationToken.None, port.TakeBinary, port.WriteBinary) });
-                return;
-            }
-            Assert.AreEqual("http_request", request.GetString("kind"));
-            Assert.EndsWith("/chat/completions", SkillUrlValue.Read(request["url"], "web"));
-            var calls = new JsonArray();
-            if (round++ == 0)
-            {
-                calls.AddNode(Call(CodeMode.Name, new()
-                {
-                    ["code"] = """
-                        const search = (await api.Skills.open('SearchWorkflow'));
-                        await using research = await api.Library.transform(await api.Storage.getLibrary("research"));
-                        await research.put("queries", Array.from({length:20}, (_,i) =>
-                            ({ title: "Result " + i, url: parseURL("https://example.com/" + i, "web"), snippet: "世界" })), "世界");
-                        await research.finish();
-                        return await search.submitSearchResults({});
-                        """
-                }));
-            }
-            else if (round == 2)
-            {
-                calls.AddNode(Call(CodeMode.Name, new()
-                {
-                    ["code"] = """
-                        await using research = await api.Library.read(await api.Storage.getLibrary("research"));
-                        return {results: await research.get("queries", "世界")};
-                        """
-                }));
-            }
-            else if (round == 3)
-            {
-                var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
-                var recalled = JsonValues.ParseObject(messages.Last()!.GetString("content")).GetArray("results");
-                var refs = new JsonArray();
-                foreach (var item in recalled)
-                {
-                    refs.AddNode(item.GetString("ref"));
-                }
-                calls.AddNode(Call("submitSearchResults", new()
-                {
-                    ["refs"] = refs
-                }));
-            }
-            else
-            {
-                Assert.Fail("The model made an unexpected search request.");
-            }
-            var delta = ExtensionTestFixtures.CodeCalls(new() { ["tool_calls"] = calls }, JsonValues.ParseObject(request.GetString("body")));
-            var data = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
-            var stream = "data: " + JsonValues.Serialize(data) + "\n\ndata: [DONE]\n\n";
-            // Verify the SSE parser carries lines across arbitrary network chunk boundaries.
-            port!.Reply(new()
-            {
-                ["id"] = request.GetString("id"),
-                ["data"] = stream[..17]
-            });
-            port.Reply(new()
-            {
-                ["id"] = request.GetString("id"),
-                ["data"] = stream[17..],
-                ["done"] = true
-            });
+            if (request.GetString("kind") != "http_request") return;
+            requests.Add(request);
+            Assert.EndsWith("/v1/tools/search", SkillUrlValue.Read(request["url"], "web"));
+            port!.Reply(new() { ["id"] = request.GetString("id"), ["done"] = true,
+                ["data"] = """{"results":[{"url":"https://example.com/0","title":"Result 0","snippet":"世界 snippet"}]}""" });
         });
         var model = new ModelClient(port, () => Model);
-        await using var plugins = new PluginRuntime(root, port, _ => { }, (_, _, _, _, _) => throw new NotSupportedException());
-        plugins.Load();
-        var factory = new AgentSession.Factory(port, plugins, Path.Combine(root, "attachments"), () => "", () => workspace);
-        using var session = factory.Open(AgentTemplate.BuiltIn("search"), Path.Combine(root, "search.sqlite"), () => Model, () => new()
+        using var session = TestAgentSession.Open("chat", Path.Combine(root, "search.sqlite"), model, _ => { });
+        var source = new PageSource(port, new LocalPageFetcher(port), () => new JsonObject
         {
-            ["agent"] = "search", ["preset"] = workspace.PresetId, ["chat"] = workspace.ChatId, ["room"] = workspace.ChatId
-        }, _ => { });
-        var fetch = new BrowserAgent(port, job => TestAgentSession.Open("fetch",
-            Path.Combine(root, "fetch", job + ".sqlite"), model, _ => { }));
-        var search = new SearchAgent(workspace, session, new PageSource(port, fetch, () => new()));
-        var result = await search.Run("search", "世界", CancellationToken.None);
-        Assert.AreEqual(20, result.GetArray("results").Count);
-        Assert.AreEqual(20, workspace.State.GetObject("search_cache").GetArray("世界").Count);
-        Assert.IsTrue(workspace.State.GetObject("search_cache").GetArray("世界").All(item => ResearchAssets.IsUrl(AssetUrlValue.Read(item))));
-        Assert.AreEqual(1, round);
-        var recalledResult = await search.Run("search", "世界", CancellationToken.None);
-        Assert.AreEqual(20, recalledResult.GetArray("results").Count);
-        Assert.AreEqual(3, round);
-        Assert.IsTrue(session.History.Any(message => message.GetString("role") == "tool"));
+            ["search_key"] = "fixture",
+            ["search_url"] = WebUrl.Parse("http://research.fixture.invalid")!.ToJson()
+        });
+        var search = new SearchTurn("search", "世界", workspace, session);
+        var result = await search.SearchAsync(source, "世界", 8, CancellationToken.None);
+        var hit = result.GetArray("results").Single();
+        Assert.AreEqual("https://example.com/0", WebUrl.Read(hit["url"])?.Href);
+        Assert.AreEqual("世界 snippet", hit.GetString("snippet"));
+        Assert.IsTrue(ResearchAssets.IsUrl(AssetUrlValue.Read(hit["assetUrl"])));
+        var cache = SearchCache.ForRoom(workspace);
+        var stored = cache.GetQuery("世界")!;
+        Assert.HasCount(1, stored);
+        Assert.AreEqual(AssetUrlValue.Read(hit["assetUrl"]), AssetUrlValue.Read(stored[0]!["assetUrl"]));
+        Assert.IsFalse(workspace.State.ContainsKey("search_cache"));
+        Assert.IsFalse(workspace.State.ContainsKey("pages"));
+        Assert.IsFalse(workspace.State.ContainsKey(ResearchAssets.Index));
+        Assert.AreEqual(1, requests.Count);
+        Assert.IsFalse(session.History.Any(message => message.GetString("role") == "tool"));
+
+        await using var plugins = new PluginRuntime(root, new HostPort(_ => { }), _ => { }, (_, _, _, _, _) => throw new NotSupportedException());
+        var config = new JsonObject
+        {
+            ["preset"] = workspace.PresetId, ["room"] = workspace.ChatId, ["chat"] = workspace.ChatId, ["agent"] = "chat"
+        };
+        var assets = new AgentAssets(plugins, session.Db, Path.Combine(root, "attachments"), () => config, () => workspace, role: "chat");
+        var url = await assets.LibraryResource(SearchCache.Library, default);
+        Assert.IsFalse(url.DirectWrite);
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => assets.PrepareWrite(SearchCache.Library));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => assets.PrepareWrite(SearchCache.LegacyLibrary));
     }
 
     [TestMethod]

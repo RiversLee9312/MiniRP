@@ -100,13 +100,18 @@ internal sealed class PresetConversation(Workspace workspace)
         var root = ConversationVersions.VersionRoot(workspace, id);
         Directory.CreateDirectory(root);
         ConversationStorage.Capture(session.Db, Path.Combine(root, "preset.sqlite"), paused: paused);
+        new PresetKnowledge(workspace.Root, workspace.PresetId).Capture(Path.Combine(root, KnowledgeLibrary.FileName));
         ConversationStorage.WriteWorld(Path.Combine(root, "preset.json"), JsonValues.Serialize(workspace.Config));
+        var templates = PresetTemplateStore.CaptureRunnables(workspace.Root, workspace.PresetId, workspace.Config);
+        if (templates.Count > 0)
+            ConversationStorage.WriteWorld(Path.Combine(root, "preset-templates.json"), JsonValues.Serialize(templates));
         ConversationStorage.MarkCompact(root);
         return id;
     }
 
-    public async Task<(string Id, string Name)> Fork(Workspace workspace, string blockId, bool reply, object traceGate, CancellationToken ct,
-        string? nameOverride = null, Action<string>? registerRetry = null, HostPort? port = null)
+    public async Task<(string Id, string Name, JsonObject? Input)> Fork(Workspace workspace, string blockId, bool reply,
+        object traceGate, CancellationToken ct, string? nameOverride = null, Action<string>? registerRetry = null,
+        HostPort? port = null, bool replay = false)
     {
         string version;
         JsonArray prefix;
@@ -131,8 +136,9 @@ internal sealed class PresetConversation(Workspace workspace)
         if (config["appearance"] is JsonObject appearance) appearance.Remove("background_url");
 
         registerRetry?.Invoke(id);
-        await WorkspaceTransfer.PublishPresetFork(workspace, source, config, prefix, draft, ct, port);
-        return (id, name);
+        await WorkspaceTransfer.PublishPresetFork(workspace, source, config, prefix, replay ? null : draft, ct, port,
+            retry: replay ? draft : null);
+        return (id, name, draft);
     }
 
     public static bool IsPreset(JsonNode? node) => node.GetString("agent") is "preset" or "PresetAgent" or "PluginAgent";

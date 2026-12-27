@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">ഉദ്ധരണി വളരെ ദൈർഘ്യമേറിയതാണ്.</string>
     <string name="attachment_type_unsupported">ഈ തരം അറ്റാച്ച്മെന്റ് അയയ്ക്കാൻ മോഡലിന്റെ ഈ പ്രോട്ടോക്കോളിന് കഴിയില്ല.</string>
     <string name="attachment_read_failed">അറ്റാച്ച്മെന്റ് വായിക്കാനായില്ല.</string>
-    <string name="agentic_search">തിരയൽ ഏജന്റ്</string>
-    <string name="agentic_search_hint">ഇത് ഓഫാണെങ്കിൽ ചാറ്റ് മോഡൽ നേരിട്ട് തിരയും.</string>
     <string name="latest_message">ഏറ്റവും പുതിയ സന്ദേശം</string>
     <string name="steer">വഴിതിരിക്കുക</string>
     <string name="send_as_system">സിസ്റ്റം സന്ദേശമായി അയയ്ക്കുക</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">അൺഇൻസ്റ്റാൾ ചെയ്യുക</string>
     <string name="plugin_enabled">പ്രവർത്തനക്ഷമമാക്കി</string>
     <string name="plugin_disabled">പ്രവർത്തനരഹിതമാക്കി</string>
+    <string name="plugin_compatibility_disabled">അനുയോജ്യതയ്ക്കായി പ്രവർത്തനരഹിതമാക്കി</string>
+    <string name="plugin_compatibility_detail">ഈ പതിപ്പ് പ്രവർത്തിപ്പിക്കാനാവില്ല. ഇത് പുതുക്കാൻ പ്രീസെറ്റ് ഏജന്റിനോട് ആവശ്യപ്പെടുക, അല്ലെങ്കിൽ താഴെ നിന്ന് നീക്കം ചെയ്യുക.</string>
+    <string name="plugin_base_detail">MiniRP-യിലെ ഉൾനിർമിത സവിശേഷതകൾ ലഭ്യമാക്കുന്നു. തിരച്ചിലിന് നിങ്ങളുടെ ഗവേഷണ ക്രമീകരണങ്ങൾ ഉപയോഗിക്കുന്നു.</string>
+    <string name="plugin_package">പാക്കേജ്</string>
+    <string name="plugin_version">പതിപ്പ്</string>
+    <string name="plugin_fingerprint">ഒപ്പിന്റെ വിരലടയാളം</string>
+    <string name="plugin_permissions">അനുമതികൾ</string>
+    <string name="permission_db">പ്ലഗിന്റെ ഡാറ്റ സൂക്ഷിക്കുക</string>
+    <string name="permission_harness_read">പ്രവർത്തനയിടത്തിലെ ഡാറ്റ വായിക്കുക</string>
+    <string name="permission_harness_write">പ്രവർത്തനയിടത്തിലെ ഡാറ്റ മാറ്റുക</string>
+    <string name="permission_http">നെറ്റ്‌വർക്ക് അഭ്യർഥനകൾ അയയ്ക്കുക</string>
+    <string name="permission_model">മോഡലുകൾ വിളിക്കുക</string>
+    <string name="permission_picker">ഫയലും മീഡിയയും തിരഞ്ഞെടുക്കാനുള്ള ജാലകങ്ങൾ തുറക്കുക</string>
+    <string name="permission_secrets">ക്രമീകരിച്ച പ്രാമാണീകരണ വിവരങ്ങൾ ഉപയോഗിക്കുക</string>
+    <string name="permission_settings">പ്ലഗിൻ ക്രമീകരണങ്ങൾ നിയന്ത്രിക്കുക</string>
     <string name="uninstall_plugin_title">%1$s അൺഇൻസ്റ്റാൾ ചെയ്യണോ?</string>
     <string name="built_in">അന്തർനിർമിതം</string>
     <string name="plugin_resource_request">ഫയലുകൾ തിരഞ്ഞെടുക്കാൻ %1$s ആവശ്യപ്പെടുന്നു</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">വിശദാംശങ്ങൾ ലോഡ് ചെയ്യാനായില്ല</string>
     <string name="storage_migration_title">സംരക്ഷിച്ച ഡാറ്റ അപ്‌ഡേറ്റ് ചെയ്യുന്നു</string>
     <string name="storage_migration_failed">സംരക്ഷിച്ച ഡാറ്റ അപ്‌ഡേറ്റ് ചെയ്യാനായില്ല</string>
+    <string name="plugin_projects">പ്ലഗിൻ പ്രോജക്റ്റുകൾ</string>
+    <string name="plugin_project_choose">പ്ലഗിൻ പ്രോജക്റ്റ് തിരഞ്ഞെടുക്കുക</string>
+    <string name="plugin_project_new">പുതിയ പ്ലഗിൻ പ്രോജക്റ്റ്</string>
+    <string name="plugin_project_name">പ്രോജക്റ്റിന്റെ പേര്</string>
+    <string name="plugin_project_create">പ്രോജക്റ്റ് സൃഷ്ടിക്കുക</string>
+    <string name="plugin_project_empty">ഇതുവരെ പ്ലഗിൻ പ്രോജക്റ്റുകളില്ല</string>
+    <string name="plugin_project_legacy">മാറ്റിയ ഡ്രാഫ്റ്റ്</string>
 </resources>

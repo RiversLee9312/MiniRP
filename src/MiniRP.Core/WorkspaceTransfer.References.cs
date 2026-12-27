@@ -11,6 +11,8 @@ internal sealed partial class WorkspaceTransfer
         if (!db.HasEntriesTable()) return;
         ReadContainerReferences(db, contents);
         ReadPresetResearchReferences(db, contents);
+        if (db.Get(InteractiveRun.Pending) is { } pending)
+            contents.Collect(JsonValues.ParseObject(pending));
         foreach (var owned in AgentAssetStorage.Files(db))
         {
             ct.ThrowIfCancellationRequested();
@@ -25,7 +27,7 @@ internal sealed partial class WorkspaceTransfer
     }
 
     internal static async Task PublishPresetFork(Workspace workspace, string versionRoot, JsonObject config,
-        JsonArray blocks, JsonObject? draft, CancellationToken ct, HostPort? port = null)
+        JsonArray blocks, JsonObject? draft, CancellationToken ct, HostPort? port = null, JsonObject? retry = null)
     {
         ct.ThrowIfCancellationRequested();
         var target = WorkspaceIds.Require(config.GetString("id"));
@@ -33,10 +35,34 @@ internal sealed partial class WorkspaceTransfer
         var session = SessionFiles.PresetDirectory(stage.Path, target);
         var database = SessionFiles.PresetDatabase(session);
         ConversationVersions.Restore(Path.Combine(versionRoot, "preset.sqlite"), database);
+        if (retry is not null)
+        {
+            using var staged = MemoryDb.OpenScratch(database);
+            InteractiveRun.SeedPresetRetry(staged, retry);
+        }
+        var knowledgeSnapshot = Path.Combine(versionRoot, KnowledgeLibrary.FileName);
+        if (ConversationStorage.Exists(knowledgeSnapshot))
+        {
+            var targetKnowledge = Path.Combine(session, PresetKnowledge.Folder, KnowledgeLibrary.FileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(targetKnowledge)!);
+            ConversationVersions.Restore(knowledgeSnapshot, targetKnowledge);
+            KnowledgeLibrary.ResetObservation(targetKnowledge);
+            stage.Include(targetKnowledge);
+        }
         var contents = new Contents(workspace.PresetId);
         contents.Collect(blocks);
         ReadSessionReferences(database, contents, ct);
         stage.Include(database);
+        var sourceCache = SearchCache.PresetLocation(workspace.Root, workspace.PresetId);
+        if (File.Exists(sourceCache))
+        {
+            SearchCache.ValidateFile(sourceCache);
+            contents.AddResearch(SearchCache.Hashes(sourceCache));
+            Directory.CreateDirectory(session);
+            var targetCache = Path.Combine(session, SearchCache.FileName);
+            using (var cacheDatabase = MemoryDb.ReadOnly(sourceCache)) cacheDatabase.Snapshot(targetCache);
+            stage.Include(targetCache);
+        }
         foreach (var version in contents.Versions.ToArray())
         {
             var source = Path.Combine(ConversationVersions.VersionRoot(workspace, version), "preset.sqlite");
@@ -72,7 +98,12 @@ internal sealed partial class WorkspaceTransfer
         foreach (var hash in contents.ResearchBlobs)
         {
             var snapshot = Path.Combine(stage.Path, "research-" + hash);
-            research.Copy(hash, snapshot, ct);
+            try { research.Copy(hash, snapshot, ct); }
+            catch (FileNotFoundException error)
+            {
+                if (!SearchCache.TryCopyHash(workspace.Root, workspace.PresetId, hash, snapshot, ct))
+                    throw new FileNotFoundException(error.Message, error);
+            }
             targetResearch.Import(hash, snapshot, ct);
         }
 
@@ -90,6 +121,21 @@ internal sealed partial class WorkspaceTransfer
         // Only the Library makes a new preset discoverable. Publish it last, with
         // the same cancellation and rollback boundary as an archive import.
         ct.ThrowIfCancellationRequested();
+        Dictionary<string, JsonObject>? templateSnapshot = null;
+        var templateSnapshotPath = Path.Combine(versionRoot, "preset-templates.json");
+        if (ConversationStorage.Exists(templateSnapshotPath))
+        {
+            var stored = ConversationVersions.Read(templateSnapshotPath);
+            templateSnapshot = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+            foreach (var role in AgentTemplate.Roles)
+            {
+                if (stored[role] is not JsonObject document) continue;
+                PresetTemplateStore.ValidateRecord(document, role, runnable: true);
+                templateSnapshot[role] = (JsonObject)document.DeepClone();
+            }
+        }
+        foreach (var (_, stagedTemplate) in PresetTemplateStore.MigrateConfigToStage(stage.Path, target, config, templateSnapshot))
+            stage.Include(stagedTemplate);
         var library = PresetLibrary.Location(stage.Path, target);
         Directory.CreateDirectory(Path.GetDirectoryName(library)!);
         PresetLibrary.Create(library, config);
@@ -116,7 +162,8 @@ internal sealed partial class WorkspaceTransfer
             var kind = path.EndsWith(".sqlite", StringComparison.Ordinal) ? "sqlite" :
                 Path.GetFileName(path);
             if (!scanned.Add((kind, layout.Fingerprint))) return;
-            if (kind != "sqlite" && kind != RoomFacts.FileName)
+            if (kind != "sqlite" && kind != KnowledgeLibrary.FileName && kind != RoomFacts.FileName &&
+                kind != SearchCache.FileName && kind != WorldLibrary.FileName && kind != ChatsLibrary.FileName)
             {
                 using var snapshot = new MemoryStream(checked((int)layout.Length));
                 await VersionBlocks.RestoreAsync(storage, layout, snapshot, ct, verified);
@@ -132,8 +179,28 @@ internal sealed partial class WorkspaceTransfer
             {
                 await using (var output = File.Create(temp, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
                     await VersionBlocks.RestoreAsync(storage, layout, output, ct, verified);
-                if (kind == RoomFacts.FileName)
+                if (kind == KnowledgeLibrary.FileName)
+                {
+                    KnowledgeLibrary.ValidateFile(temp);
+                    foreach (var (_, record) in KnowledgeLibrary.ReadRecordsFile(temp, ct)) contents.Collect(record);
+                }
+                else if (kind == RoomFacts.FileName)
                     foreach (var (_, record) in RoomFacts.Records(temp, ct)) contents.Collect(record);
+                else if (kind == SearchCache.FileName)
+                {
+                    SearchCache.ValidateFile(temp);
+                    contents.AddResearch(SearchCache.Hashes(temp));
+                }
+                else if (kind == WorldLibrary.FileName)
+                {
+                    WorldLibrary.ValidateFile(temp);
+                    contents.Research(WorldLibrary.ReadStateFile(temp));
+                }
+                else if (kind == ChatsLibrary.FileName)
+                {
+                    ChatsLibrary.ValidateFile(temp);
+                    contents.Chats(null, ChatsLibrary.LoadEnsembleFile(temp));
+                }
                 else ReadSessionReferences(temp, contents, ct);
             }
             finally { File.Delete(temp); }
@@ -178,8 +245,10 @@ internal sealed partial class WorkspaceTransfer
         public HashSet<string> ResearchBlobs { get; } = new(StringComparer.Ordinal);
 
         public void Research(JsonNode? world) => ResearchBlobs.UnionWith(ResearchAssets.Hashes(world));
+        public void AddResearch(IEnumerable<string> hashes) => ResearchBlobs.UnionWith(hashes);
 
         public Dictionary<string, string> ChatImages { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, JsonObject> RoomDocuments { get; } = new(StringComparer.Ordinal);
 
         private void Avatar(JsonNode? node)
         {
@@ -196,8 +265,36 @@ internal sealed partial class WorkspaceTransfer
 
         private void SceneAvatars(JsonObject group)
         {
-            foreach (var scene in group.GetArray("chats").Concat(group.GetArray("private_chats")).Concat(group.GetArray("archived_chats")).OfType<JsonObject>())
+            foreach (var scene in group.GetArray("chats").Concat(group.GetArray("private_chats")).Concat(group.GetArray("archived_chats"))
+                .Concat(group.GetArray("rooms")).OfType<JsonObject>())
                 Avatar(scene[ChatAvatars.Key]);
+        }
+
+        public void Chats(string? roomId, JsonObject ensemble)
+        {
+            SceneAvatars(ensemble);
+            if (roomId is not null && WorkspaceIds.IsValid(roomId))
+            {
+                if (!Children.TryGetValue(roomId, out var children))
+                    Children[roomId] = children = new(StringComparer.Ordinal);
+                foreach (var collection in new[] { "chats", "private_chats", "archived_chats", "rooms" })
+                    foreach (var chat in ensemble.GetArray(collection).OfType<JsonObject>())
+                        if (chat.GetString("id") is { Length: > 0 } id && WorkspaceIds.IsValid(id)) children.Add(id);
+                if (RoomDocuments.TryGetValue(roomId, out var document) && document["ensemble"] is null)
+                {
+                    document = (JsonObject)document.DeepClone();
+                    document["ensemble"] = ensemble.DeepClone();
+                    RoomDocuments[roomId] = document;
+                }
+            }
+            Collect(ensemble);
+        }
+
+        public void ObserveRetries()
+        {
+            if (Retries is null) return;
+            foreach (var (id, document) in RoomDocuments)
+                Retries.Observe(id, document);
         }
 
         public void Snapshot(string name, JsonNode? document)
@@ -220,13 +317,18 @@ internal sealed partial class WorkspaceTransfer
                 document["preset"] is JsonValue && document.GetString("preset") != Preset)
                 throw new InvalidDataException("A Room identifier does not match the archive.");
             Rooms.Add(id);
-            Retries?.Observe(id, document);
+            RoomDocuments[id] = document;
             Research(document["world"]);
-            var group = document.GetObject("ensemble");
+            var group = document["ensemble"] as JsonObject;
             Avatar(document[ChatAvatars.Key]);
-            SceneAvatars(group);
-            Children[id] = group.GetArray("chats").Concat(group.GetArray("private_chats")).Concat(group.GetArray("archived_chats"))
-                .Select(chat => WorkspaceIds.Require(chat.GetString("id"))).ToHashSet(StringComparer.Ordinal);
+            if (group is not null)
+            {
+                SceneAvatars(group);
+                var children = Children.TryGetValue(id, out var existing) ? existing : Children[id] = new(StringComparer.Ordinal);
+                foreach (var chat in group.GetArray("chats").Concat(group.GetArray("private_chats")).Concat(group.GetArray("archived_chats"))
+                    .Concat(group.GetArray("rooms")).OfType<JsonObject>())
+                    children.Add(WorkspaceIds.Require(chat.GetString("id")));
+            }
             Collect(document);
         }
 

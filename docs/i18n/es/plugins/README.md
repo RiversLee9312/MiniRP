@@ -10,7 +10,7 @@ Consulta [Plugins y Skills](foundations.md) para declarar y descubrir servicios 
 
 Cada Action, Hook o evento público se exporta mediante un Skill, incluso si solo lo usan otros plugins. Los controladores locales siguen siendo privados. El host verifica los permisos del Skill al descubrirlo, invocarlo y entregar eventos.
 
-En la conversación del escenario, pida a PresetAgent que delegue el desarrollo. En el [primer borrador](getting-started.md#topic-2), PluginAgent sigue un ejemplo de estado de guardia para consultar la documentación, editar archivos y probar una Action. Para trabajar en su editor, empiece por el [entorno local y los ejemplos](getting-started.md#topic-5).
+En la conversación del escenario, indica a PresetAgent qué complemento quieres crear o modificar. PresetAgent gestiona el borrador con `PluginDev`. Empieza por [desarrollar en un proyecto de complemento del escenario](getting-started.md#topic-2), con un ejemplo de estado de guardia para consultar la documentación, editar archivos y probar una Action. Para trabajar en tu editor, empieza por el [entorno local y los ejemplos](getting-started.md#topic-5).
 
 Para conectar agentes, estados y tarjetas, consulte el [ejemplo completo de integración](automation.md). Si ya tiene el código, véase [empaquetado, instalación y depuración](packaging.md). Tras publicar, [verifique el complemento desde una entrada real](packaging.md#topic-6).
 

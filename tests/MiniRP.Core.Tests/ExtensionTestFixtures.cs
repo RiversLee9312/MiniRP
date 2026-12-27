@@ -19,6 +19,12 @@ internal static class ExtensionTestFixtures
 
     internal static string NewRoot() => Path.Combine(Path.GetTempPath(), "minirp-extensions-" + Guid.NewGuid().ToString("N"));
 
+    internal static JsonObject StoredEnsemble(Workspace workspace) =>
+        ChatsLibrary.LoadEnsembleFile(ChatsLibrary.Location(workspace.ChatRoot));
+
+    internal static JsonObject StoredEnsemble(string roomJson) =>
+        ChatsLibrary.LoadEnsembleFile(ChatsLibrary.Location(Path.ChangeExtension(roomJson, null)));
+
     internal static string WriteEnsemblePreset(string root)
     {
         var preset = Guid.NewGuid().ToString("D");
@@ -70,9 +76,80 @@ internal static class ExtensionTestFixtures
             "{ assets?: { item?: AssetURL; secret?: AssetURL; shared?: AssetURL; generated?: AssetURL } }";
         File.WriteAllText(Path.Combine(folder, "notices.ts"),
             $"interface Notices {{ /** New notice. */ readonly {endpoint}: HookField<{state}> }}");
-        File.WriteAllBytes(Path.Combine(folder, "reference.library"),
-            LibraryDb.Document("documentation", new() { ["text"] = "Fixture notifications." }));
+        WriteGuideLibrary(Path.Combine(folder, "reference.library"),
+            new JsonObject { ["body"] = "Fixture notifications.", ["contract"] = $"readonly {endpoint}: HookField<{state}>" },
+            new JsonObject(), new JsonObject { [endpoint] = FixtureGuideRecord(endpoint, true, true) });
         File.WriteAllBytes(path, LibraryDb.Document("manifest", manifest));
+    }
+
+    private static JsonObject FixtureGuideRecord(string name, bool documented, bool hook)
+    {
+        var record = new JsonObject
+        {
+            ["usage"] = (hook ? "Read " : "Call ") + name + " in this fixture.",
+            ["examples"] = new JsonArray((hook ? "const next = client." + name + ".next();" : "await client." + name + "({});"))
+        };
+        if (!documented) record["description"] = (hook ? "Fixture Hook " : "Fixture Action ") + name + ".";
+        return record;
+    }
+
+    internal static void AddGuideMember(string path, string store, string name, bool documented)
+    {
+        using var db = LibraryDb.EditImage(File.ReadAllBytes(path));
+        db.Begin([store], "readwrite");
+        db.Put(store, name, FixtureGuideRecord(name, documented, store == "hooks"));
+        db.Commit();
+        File.WriteAllBytes(path, db.Image());
+    }
+
+    private static List<(string Name, bool Hook, bool Documented)> FixtureMembers(string contract)
+    {
+        var result = new List<(string, bool, bool)>();
+        var start = 0;
+        var depth = 0;
+        var block = false;
+        void Add(int end)
+        {
+            var trimmed = contract[start..end].Trim();
+            start = end + 1;
+            if (trimmed.Length == 0) return;
+            var documented = trimmed.Contains("/**", StringComparison.Ordinal);
+            var code = Regex.Replace(trimmed, @"/\*.*?\*/", "", RegexOptions.Singleline).Trim();
+            var match = Regex.Match(code, @"^(?:readonly\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\b");
+            if (!match.Success) return;
+            var name = match.Groups[1].Value;
+            var hook = Regex.IsMatch(code, @"^readonly\s+" + Regex.Escape(name) + @"\s*:\s*HookField\s*<");
+            result.Add((name, hook, documented));
+        }
+        for (var i = 0; i < contract.Length; i++)
+        {
+            if (block)
+            {
+                if (i + 1 < contract.Length && contract[i] == '*' && contract[i + 1] == '/') { block = false; i++; }
+                continue;
+            }
+            if (i + 1 < contract.Length && contract[i] == '/' && contract[i + 1] == '*') { block = true; i++; continue; }
+            if (contract[i] is '(' or '{' or '[') depth++;
+            else if (contract[i] is ')' or '}' or ']') depth--;
+            else if (contract[i] == ';' && depth == 0) Add(i);
+        }
+        if (start < contract.Length) Add(contract.Length);
+        return result;
+    }
+
+    internal static void WriteGuideLibrary(string path, JsonObject root, JsonObject actions, JsonObject hooks, JsonObject? properties = null)
+    {
+        using var db = new LibraryDb(":memory:", true);
+        db.Begin([], "versionchange", 1);
+        db.CreateStore("documentation", new());
+        db.Put("documentation", "root", root);
+        foreach (var (store, records) in new[] { ("actions", actions), ("hooks", hooks), ("properties", properties ?? new JsonObject()) })
+        {
+            db.CreateStore(store, new());
+            foreach (var (name, record) in records) db.Put(store, name, record!.DeepClone());
+        }
+        db.Commit();
+        File.WriteAllBytes(path, db.Image());
     }
 
     // Minimal author-owned RPC fixture. Use a real TypeScript interface and a
@@ -90,8 +167,12 @@ internal static class ExtensionTestFixtures
         if (manifest["assets"] is null) manifest["assets"] = new JsonArray();
         manifest.GetArray("assets").AddNode(new JsonObject { ["id"] = "guide", ["type"] = "file",
             ["accessibility"] = "public", ["path"] = "guide.library", ["mimeType"] = "application/vnd.sqlite3" });
-        File.WriteAllBytes(Path.Combine(folder, "guide.library"), LibraryDb.Document("documentation",
-            new() { ["body"] = skill.GetString("description"), ["contract"] = contract }));
+        var actions = new JsonObject();
+        var hooks = new JsonObject();
+        foreach (var (name, hook, documented) in FixtureMembers(contract))
+            (hook ? hooks : actions)[name] = FixtureGuideRecord(name, documented, hook);
+        WriteGuideLibrary(Path.Combine(folder, "guide.library"),
+            new JsonObject { ["body"] = skill.GetString("description"), ["contract"] = contract }, actions, hooks);
         File.WriteAllText(Path.Combine(folder, "contract.ts"), "interface Fixture { " + contract + " }");
         var method = contract.Split('(')[0];
         File.AppendAllText(Path.Combine(folder, "index.js"), $$$"""
@@ -234,7 +315,6 @@ internal static class ExtensionTestFixtures
         }
         else throw new ArgumentException("Unknown data fixture operation.");
         db.Begin(["chats"], "readwrite"); db.Put("chats", "root", doc); db.Commit();
-        await resource.PublishProjection!(db, false, ct);
         return new JsonObject { ["updated"] = true };
     }
 

@@ -41,17 +41,17 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 
 ## 读取方法签名
 
-`methods` 仓库按方法名提供用途和完整签名。签名中引用的 SDK 类型在同一库的 `documentation` 仓库中，读取 `root` 记录的 `types` 字段即可。例如，`types.NativeCommand` 列出了 FFmpeg 命令可以使用的字段。
+`actions/<方法名>` 仓库提供 Action 的用途和完整签名，本地只读属性在 `properties/<属性名>` 仓库。签名中引用的 SDK 类型在同一库的 `documentation` 仓库中，读取 `root` 记录的 `types` 字段即可。例如，`types.NativeCommand` 列出了 FFmpeg 命令可以使用的字段。
 
 ```ts
 const info = (await api.Skills.list()).find(s => s.url.href === "minirp://skills/minirp.api/FFprobe")
 if (info) {
     await using doc = await api.Library.read(info.documentation)
-    return await doc.get("methods", "run")
+    return await doc.get("actions", "run")
 }
 ```
 
-内置 `Hooks` Skill 通过 `onChatLoaded` 等只读字段公开宿主生命周期。用 `api.Skills.inspect("Hooks")` 查看可用字段，也可从文档 Library 的 `methods` 仓库读取 `event:onChatLoaded` 等记录。记录的 `url` 与反射结果的 `hooks.onChatLoaded.url` 使用相同地址的 HookURL 对象 `{type:"hook",href:...}`。将它作为 `actions.subscriptions` 条目的 `source`，绑定到本包 Skill 中返回 `Promise<void>` 的 Action。
+内置 `Hooks` Skill 通过 `onChatLoaded` 等只读字段公开宿主生命周期。用 `api.Skills.inspect("Hooks")` 查看可用字段，也可从文档 Library 的 `hooks/onChatLoaded` 记录读取。记录的 `url` 与反射结果的 `hooks.onChatLoaded.url` 使用相同地址的 HookURL 对象 `{type:"hook",href:...}`，`event` 给出 `chat.loaded` 等宿主事件名。将它作为 `actions.subscriptions` 条目的 `source`，绑定到本包 Skill 中返回 `Promise<void>` 的 Action。
 
 升级旧包时，打包器可转换受支持的旧版顶层 `hooks` 声明。保留的绑定只把已登记的宿主生命周期事件接到本包回调。标准订阅与本地回调绑定同一事件时，宿主优先投递给标准订阅。
 
@@ -59,7 +59,7 @@ Agent 在 Code Mode 中激活 `Library` 后，可从 `await api.Library.read(awa
 
 ```js
 await using db = await api.Library.read({type:"asset", href:"minirp://assets/minirp.api/ffprobe"})
-return await db.get("methods", "run")
+return await db.get("actions", "run")
 ```
 
 FFmpeg 和 cURL 直接运行在宿主上，无需 Linux 工作区。FFmpeg 能根据设备和格式使用硬件加速。访问网络需在清单中声明允许的来源。

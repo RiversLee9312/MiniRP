@@ -8,7 +8,7 @@
 
 En Android, ChatAgent puede activar la habilidad `OpenUI` cuando la necesita. La descripción se genera a partir de la biblioteca de componentes OpenUI en uso. El agente puede dar formato a su respuesta con OpenUI e insertar varias interfaces independientes entre párrafos. Por defecto aparecen dentro del texto y ya admiten interacción. Si el agente indica `openui-lang collapsed` al abrir el bloque, la interfaz se muestra como vista previa. Al tocarla, el panel ocupa toda la altura disponible y permite desplazar su contenido. La aplicación actualiza el mensaje conforme llega la respuesta, con el modelo y el protocolo de transmisión configurados.
 
-Cuando PresetAgent guarda el escenario nuevo, muestra una tarjeta «Volver al inicio». Su botón abre el inicio del escenario para empezar una conversación. Si el agente del escenario o el de complementos sigue trabajando, mantiene abierta la conversación y pide al usuario que espere.
+Cuando PresetAgent guarda el escenario nuevo, muestra una tarjeta «Volver al inicio». Su botón abre el inicio del escenario para empezar una conversación. Si PresetAgent sigue trabajando, mantiene abierta la conversación y pide al usuario que espere.
 
 OpenUI ofrece componentes de diseño, gráficos, tablas, texto enriquecido, formularios, controles deslizantes, selectores, dibujo y cálculos locales. Los mapas usan MapLibre y se pueden vincular a un selector de lugares. Una línea opcional indica el orden de los lugares. El modelo usa coordenadas y URL de imágenes facilitadas por el usuario o verificadas mediante una búsqueda.
 
@@ -18,7 +18,7 @@ Tanto en las tablas Markdown del chat como en las tarjetas OpenUI, los encabezad
 
 La implementación está en `apps/android/genui`. Gradle usa el archivo de bloqueo de npm de ese directorio para generar los recursos estáticos del APK. Compose gestiona el chat, la carga y el panel expandido. Una WebView independiente carga una página local fija, muestra OpenUI y recibe eventos de interfaz por un canal restringido al origen autorizado. La página solo ejecuta código incluido en el APK. El usuario puede abrir enlaces HTTPS y el mapa necesita conexión para descargar el plano de calles.
 
-Antes de publicar, PluginAgent puede mostrar sus tarjetas en borrador sin conexión en la misma WebView, consultar el diagnóstico, el texto y los controles, y reproducir las interacciones. La vista previa registra las acciones sobre formularios y enlaces. Los modelos con entrada de imágenes también pueden ver directamente el PNG renderizado. Consulte la [guía de integración de complementos](../plugins/automation.md#topic-4) para ejecutar las pruebas.
+Antes de publicar, PresetAgent puede mostrar las tarjetas del borrador del proyecto de complemento actual sin conexión en la misma WebView, consultar el diagnóstico, el texto y los controles, y reproducir las interacciones. La vista previa registra las acciones sobre formularios y enlaces. Los modelos con entrada de imágenes también pueden ver directamente el PNG renderizado. Consulte la [guía de integración de complementos](../plugins/automation.md#topic-4) para ejecutar las pruebas.
 
 Para probarlo, puede pedir lo siguiente:
 

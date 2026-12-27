@@ -113,142 +113,29 @@ public sealed class RoomAgentHistoryTests
     }
 
     [TestMethod]
-    public async Task EnsembleLocalFetchKeepsTheActingSceneWhenTheViewerSwitches()
+    public async Task LegacySearchAndBrowserTraceBlocksRemainReadable()
     {
         var root = NewRoot();
         var preset = WriteEnsemblePreset(root);
         var workspace = new Workspace(root, seedDefaultPreset: false);
-        workspace.UsePreset(preset);
-        var config = (JsonObject)workspace.Config.DeepClone();
-        config.GetObject("ensemble").GetArray("chats").OfType<JsonObject>()
-            .Single(chat => chat.GetString("name") == "Bridge")["members"] = new JsonArray("ada");
-        workspace.CommitConfig(config);
-        using var signer = Certificate();
-        var archive = PackService(root, "fetch-scope", signer,
-            "inspect(): Promise<{room:string,chat:string,participant:string,session:string,actualScene:string}>", "inspect", """
-            {"id":"fetch-scope","packageName":"test.fetch.scope","name":"Fetch Scope","apiVersion":2,"entry":"index.js",
-             "permissions":["harness.read"],"actions":{"handlers":{"inspect":"inspect"}},
-             "skills":[{"name":"Scope","description":"Read this browser job's scope.","access":{"agents":["fetch"]}}]}
-            """, PluginLibraryProbe.Source + """
-            globalThis.handlers = { async inspect(_, api) {
-                const scene = await sessionView(api, "chat");
-                const { room, chat, participant, session } = api.environment;
-                return { room, chat, participant, session, actualScene: scene.id };
-            } };
-            """);
+        workspace.Select(preset, null);
+        var room = workspace.ChatId;
+        workspace.Chat["blocks"] = new JsonArray(
+            new JsonObject { ["kind"] = "tool_start", ["id"] = "old-request", ["agent"] = "search",
+                ["speaker"] = "SearchAgent", ["tool"] = "search", ["arguments"] = """{"query":"old query"}""" },
+            new JsonObject { ["kind"] = "tool_end", ["id"] = "old-request", ["agent"] = "search",
+                ["speaker"] = "SearchAgent", ["tool"] = "search", ["text"] = """{"results":[]}""" },
+            new JsonObject { ["kind"] = "tool_end", ["id"] = "old-fetch", ["agent"] = "fetch",
+                ["speaker"] = "BrowserAgent", ["parent_agent"] = "SearchAgent", ["tool"] = "capturePage",
+                ["text"] = """{"title":"Old page"}""" });
+        workspace.Save();
         await using var engine = new Engine(root, seedDefaultPreset: false);
         using var scripts = new PluginScripts();
-        engine.Dispatch(new() { ["op"] = "configure",
-            ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" },
-            ["agents"] = new JsonObject { ["title"] = new JsonObject() } });
-        engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = archive });
-        await Until(engine, "plugin", scripts);
-        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
+        Configure(engine);
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = room });
         var loaded = await Until(engine, "loaded", scripts);
-        var room = loaded.GetObject("chat").GetString("id");
-        string Scene(string name) => loaded.GetArray("ensemble_chats").Single(chat => chat.GetString("name") == name).GetString("id");
-        var bridge = Scene("Bridge");
-        var lab = Scene("Lab");
-        var trace = new List<JsonObject>();
-        var pending = new List<JsonObject>();
-
-        async Task<JsonObject> NextEvent(string kind, Func<JsonObject, bool> matches)
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            while (true)
-            {
-                foreach (var item in engine.Poll().OfType<JsonObject>())
-                {
-                    if (item.GetString("kind") is "tool_start" or "tool_end") trace.Add(item);
-                    if (item.GetString("kind") is "http_request" or "browser_request" or "ensemble_chat_loaded")
-                        pending.Add(item);
-                    else Process(engine, item, scripts, timeout.Token);
-                }
-                var index = pending.FindIndex(item => item.GetString("kind") == kind && matches(item));
-                if (index >= 0)
-                {
-                    var item = pending[index];
-                    pending.RemoveAt(index);
-                    return item;
-                }
-                await Task.Delay(8, timeout.Token);
-            }
-        }
-
-        Task<JsonObject> Model(string marker, string second = "") => NextEvent("http_request", request =>
-            request.GetString("body").Contains(marker, StringComparison.Ordinal) &&
-            request.GetString("body").Contains(second, StringComparison.Ordinal));
-        async Task<JsonObject> Select(string scene)
-        {
-            engine.Dispatch(new() { ["op"] = "select_ensemble_chat", ["chat"] = room, ["conversation"] = scene });
-            return await NextEvent("ensemble_chat_loaded", item => item.GetString("conversation") == scene);
-        }
-        async Task<string> Start(string scene, string name, string url)
-        {
-            engine.Dispatch(new() { ["op"] = "message", ["chat"] = room, ["conversation"] = scene, ["text"] = "Read " + url });
-            ReplyTool(engine, await Model("Your character is " + name), "activateSkill", new() { ["name"] = "SearchFull" });
-            ReplyTool(engine, await Model("Your character is " + name), "openUrl", new() { ["url"] = WebUrl.Parse(url)!.ToJson() });
-            ReplyTool(engine, await Model("Research for " + name, url), "realFetch", new() { ["url"] = WebUrl.Parse(url)!.ToJson(), ["backend"] = "local" });
-            ReplyTool(engine, await Model("You are BrowserAgent", url), "browserNavigate", new() { ["url"] = WebUrl.Parse(url)!.ToJson() });
-            var navigate = await NextEvent("browser_request", request => request.GetString("tool") == "browser_navigate" &&
-                SkillUrlValue.Read(request.GetObject("arguments")["url"], "web") == url);
-            pending.Add(navigate);
-            return navigate.GetString("job");
-        }
-        void BrowserReply(JsonObject request, JsonObject result) => engine.Dispatch(new()
-            { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["result"] = result });
-        Task<JsonObject> Browser(string job, string tool) => NextEvent("browser_request",
-            request => request.GetString("job") == job && request.GetString("tool") == tool);
-        static JsonObject LastResult(JsonObject model) => JsonValues.ParseObject(JsonValues.ParseObject(model.GetString("body"))
-            .GetArray("messages").Last(item => item.GetString("role") == "tool").GetString("content"));
-
-        const string bridgeUrl = "https://fixture.invalid/bridge";
-        const string labUrl = "https://fixture.invalid/lab";
-        await Select(lab);
-        var adaJob = await Start(bridge, "Ada", bridgeUrl);
-        await Select("");
-        var brynJob = await Start(lab, "Bryn", labUrl);
-        Assert.AreNotEqual(adaJob, brynJob);
-        var checks = new[] { (adaJob, bridge, "ada", "Ada", bridgeUrl), (brynJob, lab, "bryn", "Bryn", labUrl) };
-        foreach (var (job, scene, participant, name, url) in checks)
-        {
-            await Select(scene == bridge ? lab : bridge);
-            BrowserReply(await Browser(job, "browser_navigate"), new() { ["snapshot"] = "Fixture page" });
-            ReplyTool(engine, await Model("You are BrowserAgent", url), "activateSkill", new() { ["name"] = "minirp://skills/test.fetch.scope/Scope" });
-            ReplyTool(engine, await Model("You are BrowserAgent", url), "inspect", new());
-            var scoped = await Model("You are BrowserAgent", url);
-            var context = LastResult(scoped);
-            Assert.AreEqual(room, context.GetString("room"));
-            Assert.AreEqual(scene, context.GetString("chat"));
-            Assert.AreEqual(scene, context.GetString("actualScene"));
-            Assert.AreEqual(participant, context.GetString("participant"));
-            Assert.AreEqual("fetch-" + job, context.GetString("session"));
-            ReplyTool(engine, scoped, "capturePage", new());
-            BrowserReply(await Browser(job, "capture_page"), new()
-                { ["title"] = name + " page", ["url"] = WebUrl.Parse(url)!.ToJson(), ["content"] = "# " + name + " fixture content" });
-            ReplyTool(engine, await Model("You are BrowserAgent", url), "finishFetch", new() { ["complete"] = true });
-            BrowserReply(await Browser(job, "browser_close"), new());
-            var research = await Model("Research for " + name, url);
-            var page = LastResult(research);
-            StringAssert.Contains(page.GetString("content"), name + " fixture content");
-            ReplyTool(engine, research, "submitPage", new() { ["ref"] = page.GetString("ref") });
-            Reply(engine, await Model("Your character is " + name, url), "Read the page.");
-            var fetched = trace.Where(item => item.GetString("agent") == "BrowserAgent" &&
-                item.GetString("session") == "fetch-" + job).ToArray();
-            Assert.IsTrue(fetched.Any(item => item.GetString("name") == "capturePage"));
-            Assert.IsTrue(fetched.All(item => item.GetString("conversation") == scene &&
-                item.GetString("preset") == preset && item.GetString("participant") == participant &&
-                item.GetString("parent_agent") == "SearchAgent"));
-            using var database = MemoryDb.ReadOnly(SessionFiles.Fetch(engine.Workspace.ChatRoot, job));
-            StringAssert.Contains(database.Get("page/markdown")!, name + " fixture content");
-            var snapshot = await Select(scene);
-            Assert.IsTrue(snapshot.GetArray("blocks").All(EnsembleConversation.IsMessage));
-            engine.Dispatch(new() { ["op"] = "ensemble_member_trace", ["preset"] = preset, ["chat"] = room, ["participant"] = participant });
-            var debug = (await Until(engine, "ensemble_member_trace", scripts)).GetArray("blocks");
-            Assert.IsTrue(debug.Any(item => item.GetString("tool") == "capturePage" &&
-                item.GetString("session") == "fetch-" + job && item.GetString("participant") == participant &&
-                item.GetString("parent_agent") == "SearchAgent"));
-            Assert.IsTrue(debug.All(item => item.GetString("participant") == participant && !item!.AsObject().ContainsKey("conversation")));
-        }
+        var blocks = loaded.GetObject("chat").GetArray("blocks");
+        Assert.IsTrue(blocks.OfType<JsonObject>().Any(block => block.GetString("speaker") == "SearchAgent" ||
+            block.GetString("agent") is "search" or "SearchAgent"));
     }
 }

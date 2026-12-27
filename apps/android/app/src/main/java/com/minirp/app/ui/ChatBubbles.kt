@@ -13,7 +13,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -297,7 +296,7 @@ internal fun BubbleHistory(chat: EnsembleChat, modifier: Modifier, scroll: LazyL
     val messages = chat.recentMessages
     val follow = remember(scroll, messages) { !scroll.canScrollForward }
     LaunchedEffect(scroll, messages) { if (follow) scroll.requestScrollToItem(Int.MAX_VALUE) }
-    LazyColumn(
+    FadingLazyColumn(
         modifier.fillMaxWidth().testTag("bubbleHistory"),
         state = scroll,
     ) {
@@ -330,8 +329,8 @@ internal fun BubbleInput(model: ChatViewModel, state: ChatState, scene: String, 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(value, { controller.drafts[key] = it }, Modifier.weight(1f).testTag("bubbleReply"),
             label = { Text(stringResource(if (scene.isEmpty()) R.string.copilot else R.string.bubble_quick_reply)) },
-            shape = MaterialTheme.shapes.large, maxLines = 3, enabled = active)
-        FilledIconButton({ controller.send(key, text, question) }, enabled = active && !busy && text.isNotBlank()) {
+            shape = MaterialTheme.shapes.large, maxLines = 3, enabled = active && !state.roomPaused)
+        FilledIconButton({ controller.send(key, text, question) }, enabled = active && !state.roomPaused && !busy && text.isNotBlank()) {
             Symbol("send", stringResource(R.string.send))
         }
     }

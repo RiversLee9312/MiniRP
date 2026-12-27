@@ -77,16 +77,24 @@ public sealed partial class Engine
             {
                 var current = workspace.RoomInfo;
                 if (!workspace.HistoryDeferred) return project(current, current.GetArray("messages"));
-                return RoomLibrary.Project(path, (_, rows) => project(current, rows), ct);
+                return RoomLibrary.Project(path, (_, rows) => project(WithChats(workspace.ChatRoot, current), rows), ct);
             }
         }
         return await Task.Run(() => RoomLibrary.Project(path, (document, messages) =>
         {
             ct.ThrowIfCancellationRequested();
-            if (document["messages"] is JsonArray) return project(document, messages);
+            if (document["messages"] is JsonArray) return project(WithChats(Path.ChangeExtension(path, null), document), messages);
             LegacyImporter.ImportChat(document);
-            return project(document, document.GetArray("messages"));
+            return project(WithChats(Path.ChangeExtension(path, null), document), document.GetArray("messages"));
         }, ct), ct);
+    }
+
+    private static JsonObject WithChats(string roomRoot, JsonObject document)
+    {
+        if (document.ContainsKey("ensemble") || !ChatsLibrary.Exists(roomRoot)) return document;
+        var copy = (JsonObject)document.DeepClone();
+        copy["ensemble"] = ChatsLibrary.LoadEnsembleFile(ChatsLibrary.Location(roomRoot));
+        return copy;
     }
 
     private void RequirePluginMembership(JsonObject context, string room, string conversation, JsonObject args)

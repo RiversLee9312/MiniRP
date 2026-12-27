@@ -4,8 +4,10 @@ using MiniRP.Protocol;
 
 namespace MiniRP.Desktop;
 
-internal sealed class AssetCommandHost(string workspace)
+internal sealed class AssetCommandHost(string workspace, Func<string, string>? resolve = null)
 {
+    internal const long MaxCommandFileBytes = 128L * 1024 * 1024;
+
     internal static string Executable(string tool)
     {
         var name = tool == "curl" ? "minirp-curl" : tool;
@@ -20,7 +22,7 @@ internal sealed class AssetCommandHost(string workspace)
         if (run.Length != 12 || !run.All(Uri.IsHexDigit) || tool is not ("curl" or "ffmpeg" or "ffprobe"))
             throw new IOException("Invalid native command request.");
         var media = tool != "curl";
-        var executable = Executable(tool);
+        var executable = (resolve ?? Executable)(tool);
         if (!File.Exists(executable)) throw new IOException($"Install the MiniRP build with the {tool} runtime.");
         var directory = Path.Combine(workspace, media ? "ffmpeg-runs" : "curl-runs", run);
         var info = new ProcessStartInfo(executable) { WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
@@ -53,15 +55,16 @@ internal sealed class AssetCommandHost(string workspace)
         var started = Stopwatch.GetTimestamp();
         var sendInput = SendInput(process, Path.Combine(directory, "stdin"), ct);
         var copy = process.StandardOutput.BaseStream.CopyToAsync(output, ct);
-        var errors = ReadErrors(process.StandardError, ct);
+        var errors = ReadErrors(process.StandardError.BaseStream, Path.Combine(directory, "stderr"), tool, ct);
         try
         {
             var completion = process.WaitForExitAsync(ct);
             while (!completion.IsCompleted)
             {
+                if (errors.IsFaulted) await errors;
                 if (seconds > 0 && Stopwatch.GetElapsedTime(started).TotalSeconds >= seconds)
                     throw new IOException($"{tool} timed out.");
-                if (Directory.EnumerateFiles(directory).Any(file => new FileInfo(file).Length > 128L * 1024 * 1024))
+                if (Directory.EnumerateFiles(directory).Any(file => new FileInfo(file).Length > MaxCommandFileBytes))
                     throw new IOException($"{tool} exceeded the Asset size limit.");
                 await Task.Delay(40, ct);
             }
@@ -81,12 +84,23 @@ internal sealed class AssetCommandHost(string workspace)
         }
     }
 
-    private static async Task<string> ReadErrors(StreamReader reader, CancellationToken ct)
+    internal static async Task<string> ReadErrors(Stream source, string path, string tool, CancellationToken ct,
+        long limit = MaxCommandFileBytes)
     {
-        var prefix = new char[2048];
-        var count = await reader.ReadBlockAsync(prefix, ct);
-        await reader.BaseStream.CopyToAsync(Stream.Null, ct);
-        return new string(prefix, 0, count).Trim();
+        await using (var output = File.Create(path, 65536, FileOptions.Asynchronous))
+        {
+            var buffer = new byte[65536];
+            long total = 0;
+            while (true)
+            {
+                var count = await source.ReadAsync(buffer, ct);
+                if (count == 0) break;
+                total += count;
+                if (total > limit) throw new IOException($"{tool} exceeded the Asset size limit.");
+                await output.WriteAsync(buffer.AsMemory(0, count), ct);
+            }
+        }
+        return await File.ReadAllTextAsync(path, ct);
     }
 
     private static async Task SendInput(Process process, string path, CancellationToken ct)

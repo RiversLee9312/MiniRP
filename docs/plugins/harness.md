@@ -12,7 +12,7 @@
 
 插件的 `api.Sessions` 只展示已授权的方法。宿主在调用时重新检查权限。通过 `api.Storage.getLibrary("sessions", scope)` 读取已授权的数据视图。
 
-所有函数均返回 Promise。可省略的目标 ID 默认取 `environment`，缺少所需上下文时会拒绝。读接口用 `offset`（从 0 开始）和 `limit`（默认 30，范围 1–100）。消息结构为 `{role,agent,text}`，只返回用户、助手及系统消息，单条文本最多 8192 UTF-16 个字符。
+所有函数均返回 Promise。可省略的目标 ID 默认取 `environment`，缺少所需上下文时会拒绝。读接口用 `offset`（从 0 开始）和 `limit`（默认 30，范围 1–100）。消息结构为 `{role,agent,text}`，只返回用户、助手及系统消息；分页只由 `offset` 和 `limit` 决定，不截断单条文本。
 
 Preset、Room 和 Chat 都使用标准小写 UUID，例如 `7844467a-14ae-48eb-8ef7-9c34d21b484d`。普通对话的 Room 和 Chat 共享一个 UUID；群像中的每条 Chat 都有自己的 UUID，Room 由独立 UUID 标识。插件应从当前回调的 `api.environment` 或 `sessions` Library 的授权列表取得实际 ID。SDK 的 `workspaceId(value)` 可对已保存或外部传入的值做格式校验。插件接口会拒绝旧短 ID，人类可读的名称适合展示和由用户选择。
 

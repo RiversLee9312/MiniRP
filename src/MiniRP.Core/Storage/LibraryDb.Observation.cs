@@ -43,15 +43,18 @@ internal sealed partial class LibraryDb
         else db.Execute("UPDATE library_observation SET epoch=?, events='[]' WHERE id=1", WorkspaceIds.New());
     }
 
-    private long? ChangeCount() => observedCommit is null ? null :
-        long.Parse(db.Query("SELECT total_changes() AS changes").Single()["changes"]);
+    private long? ChangeCount() => RawChangeCount() - discardedChanges;
 
     private string? RecordObservation(Transaction active)
     {
         if (active.StartChanges is not { } start || ChangeCount() == start) return null;
-        var feed = ReadObservation() ?? throw new InvalidDataException("Missing Library observation journal.");
+        if (observedCommit is null && committingHook is null) return null;
         var revision = WorkspaceIds.New();
-        db.Execute("UPDATE library_observation SET events=? WHERE id=1", JsonValues.Serialize(feed.Append(revision)));
+        if (observedCommit is not null)
+        {
+            var feed = ReadObservation() ?? throw new InvalidDataException("Missing Library observation journal.");
+            db.Execute("UPDATE library_observation SET events=? WHERE id=1", JsonValues.Serialize(feed.Append(revision)));
+        }
         return revision;
     }
 }

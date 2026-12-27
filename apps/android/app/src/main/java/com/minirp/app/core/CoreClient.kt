@@ -55,7 +55,7 @@ internal class CoreClient(
     private val streamingHttp = http.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
     private val calls = ConcurrentHashMap<String, Call>()
     private val platformJobs = ConcurrentHashMap<String, Job>()
-    private val scripts = PluginScripts(cryptoContext = context.applicationContext)
+    private val scripts = PluginScripts(cryptoContext = context.applicationContext, output = { send(it) })
     private val container = ContainerHost(context, workspace)
     private val assetCommands = AssetCommandHost(context, workspace)
     private val openUiPreview = OpenUiPreview(context) { previewWindow?.invoke() }

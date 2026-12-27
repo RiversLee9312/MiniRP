@@ -1,18 +1,14 @@
 {"format":"minirp.library/1","version":1}
+{"store":"actions","options":{},"indexes":{}}
+{"key":"aboutUrl","value":{"description":"Return the URL of the about text encoded as UTF-16LE.","usage":"Encode the bundled about text as UTF-16LE and return its managed AssetURL.","examples":["const about = await resources.aboutUrl();"]}}
+{"key":"announce","value":{"description":"Invalidate the sample and emit its new URL.","usage":"Invalidate the current sample so listeners receive a new sample URL through the ready and sample-changed Hooks.","examples":["await updates.announce();"]}}
+{"key":"consume","value":{"description":"Read the ready state and record the size for the current chat.","usage":"Read the ready sample URL and record its byte length for the current chat.","examples":["await updates.consume({sample});"]}}
+{"key":"measure","value":{"description":"Count the bytes of a supplied Asset URL.","usage":"Pass an authorized AssetURL from this call and receive {bytes} without transferring the bytes to another service.","examples":["const {bytes} = await resources.measure({url: sample});"]}}
+{"key":"sampleChanged","value":{"description":"Read the changed Asset and save its size for this preset.","usage":"Receive an AssetChangedEvent, read data.assetUrl, and save the byte length in the preset data Library.","examples":["await updates.sampleChanged({name: \"asset.changed\", assetUrl: sample});"]}}
+{"key":"sampleUrl","value":{"description":"Return the URL of the generated sample.","usage":"Generate a sample Asset and return its managed read-only AssetURL for the current call.","examples":["const sample = await resources.sampleUrl();"]}}
 {"store":"documentation","options":{},"indexes":{}}
-{"key":"root","value":{}}
-{"path":["title"],"value":"Stream assets example"}
-{"path":["sections"],"value":{}}
-{"path":["sections","resources"],"value":{}}
-{"path":["sections","resources","body"],"value":"Generate a sample Asset URL or count the bytes of a supplied resource."}
-{"path":["sections","resources","sampleUrl"],"value":"Return the URL of the generated sample."}
-{"path":["sections","resources","aboutUrl"],"value":"Return the URL of the about text encoded as UTF-16LE."}
-{"path":["sections","resources","measure"],"value":"Count the bytes of a supplied Asset URL."}
-{"path":["sections","resources","ready"],"value":"Emits the generated sample URL."}
-{"path":["sections","resources","sampleChanged"],"value":"Emits an AssetChangedEvent after the sample changes."}
-{"path":["sections","updates"],"value":{}}
-{"path":["sections","updates","body"],"value":"Static listeners in the sample use the updates service."}
-{"path":["sections","updates","announce"],"value":"Invalidate the sample and emit its new URL."}
-{"path":["sections","updates","sampleChanged"],"value":"Read the changed Asset and save its size for this preset."}
-{"path":["sections","updates","consume"],"value":"Read the ready state and record the size for the current chat."}
-{"path":["locales"],"value":{}}
+{"key":"root","value":{"title":"Stream assets example","sections":{"resources":{"body":"Generate a sample Asset URL or count the bytes of a supplied resource.","sampleUrl":"Return the URL of the generated sample.","aboutUrl":"Return the URL of the about text encoded as UTF-16LE.","measure":"Count the bytes of a supplied Asset URL.","ready":"Emits the generated sample URL.","sampleChanged":"Emits an AssetChangedEvent after the sample changes."},"updates":{"body":"Static listeners in the sample use the updates service.","announce":"Invalidate the sample and emit its new URL.","sampleChanged":"Read the changed Asset and save its size for this preset.","consume":"Read the ready state and record the size for the current chat."}},"locales":{},"description":"Generate sample Assets and observe changes through typed Hooks and static listeners."}}
+{"store":"hooks","options":{},"indexes":{}}
+{"key":"ready","value":{"description":"Emits the generated sample URL.","usage":"Read the current sample URL from the service stub or wait for a new value when the sample is regenerated.","examples":["const {sample} = await resources.ready.current();"]}}
+{"key":"sampleChanged","value":{"description":"Emits an AssetChangedEvent after the sample changes.","usage":"Subscribe through the Hook field or use the samples as a static event source. The event payload identifies the changed Asset.","examples":["const event = await resources.sampleChanged.next();"]}}
+{"store":"properties","options":{},"indexes":{}}

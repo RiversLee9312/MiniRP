@@ -204,19 +204,23 @@ public sealed class RoomLibraryObservationTests
                 ReplyTool(engine, await NextModel(engine, scripts), CodeMode.Name, new()
                 {
                     ["code"] = """
+                        const roomSkill = (await api.Skills.list()).find(skill => skill.name === "EnsembleChats");
+                        if (!roomSkill.active || roomSkill.callable || !roomSkill.important.includes('chats Library') ||
+                            !roomSkill.important.includes('Communications'))
+                            throw new Error("The single-chat Skill must explain its Library role in discovery.");
+                        if (typeof api.Communications.sendMessage !== "function")
+                            throw new Error("Ordinary agent messaging is unavailable.");
                         const world = await api.Storage.getLibrary("world");
-                        const facts = await api.Storage.getLibrary("facts");
                         const research = await api.Storage.getLibrary("research");
                         const knowledge = await api.Storage.getLibrary("knowledge");
                         const chats = await api.Storage.getLibrary("chats", {view:"history", current:true});
                         const chatReceipt = await api.Communications.subscribeFlow({flow:api.Library.watch(chats)});
                         const worldReceipt = await api.Communications.subscribeFlow({flow:api.Library.watch(world)});
-                        const factsReceipt = await api.Communications.subscribeFlow({flow:api.Library.watch(facts)});
                         const researchReceipt = await api.Communications.subscribeFlow({flow:api.Library.watch(research)});
                         const knowledgeReceipt = await api.Communications.subscribeFlow({flow:api.Library.watch(knowledge)});
                         if ((await api.Communications.subscribeFlow({flow:api.Library.watch(world)})).id !== worldReceipt.id)
                             throw new Error("The room source was registered twice.");
-                        if (new Set([worldReceipt.id, factsReceipt.id, researchReceipt.id, knowledgeReceipt.id, chatReceipt.id]).size !== 5) throw new Error("The sources were merged.");
+                        if (new Set([worldReceipt.id, researchReceipt.id, knowledgeReceipt.id, chatReceipt.id]).size !== 4) throw new Error("The sources were merged.");
                         return "room-libraries-subscribed";
                         """
                 });
@@ -233,23 +237,35 @@ public sealed class RoomLibraryObservationTests
             using (var db = new WorldStateSkill(offline, null).FactsLibrary(new(), default).Open())
             {
                 db.Begin([RoomFacts.Store], "readwrite");
-                db.Put(RoomFacts.Store, WorkspaceIds.New(), new JsonObject { ["title"] = "The gate", ["body"] = "The gate is open." });
+                db.Put(RoomFacts.Store, WorkspaceIds.New(), new JsonObject
+                {
+                    ["title"] = "The gate", ["category"] = "World facts", ["body"] = "The gate is open."
+                });
                 db.Commit();
             }
-            next["search_cache"] = new JsonObject { ["fixture query"] = new JsonArray() };
             offline.Chat.GetArray("messages").AddNode(new JsonObject
             {
                 ["role"] = "user", ["id"] = WorkspaceIds.New(), ["content"] = "An offline chat post."
             });
             offline.Commit(next);
             var worldCommit = RoomLibrary.ReadChanges(offline.ChatRoot, RoomLibraryView.World).Events.Last();
-            var factsCommit = RoomLibrary.ReadChanges(offline.ChatRoot, RoomLibraryView.Facts).Events.Last();
-            Assert.AreNotEqual(worldCommit.Revision, factsCommit.Revision);
-            Assert.AreEqual(worldCommit.Revision, RoomLibrary.ReadChanges(offline.ChatRoot, RoomLibraryView.Research).Events.Last().Revision);
-            var knowledge = new PresetKnowledge(root.FullName, preset);
-            LibraryProjectionFixture.EditKnowledge(knowledge, db => db.Put("entries", WorkspaceIds.New(),
-                new JsonObject { ["title"] = "The gate", ["category"] = "Lore", ["body"] = "The gate is open." }));
-            var knowledgeCommit = knowledge.ReadObservation().Events.Last();
+            var knowledgeCommit = RoomLibrary.ReadChanges(offline.ChatRoot, RoomLibraryView.Knowledge).Events.Last();
+            Assert.AreNotEqual(worldCommit.Revision, knowledgeCommit.Revision);
+            var offlineCache = SearchCache.ForRoom(offline);
+            offlineCache.EnsureMigrated();
+            var cachedAsset = SearchCache.Encode(new JsonObject
+            {
+                ["title"] = "Offline page",
+                ["url"] = "https://fixture.invalid/offline",
+                ["content"] = "Offline body"
+            }, SearchCache.NewAssetUrl(), true);
+            offlineCache.WriteRetained([cachedAsset], new Dictionary<string, JsonObject>(StringComparer.Ordinal)
+            {
+                ["https://fixture.invalid/offline"] = SearchCache.PublicRecord(cachedAsset)
+            }, new Dictionary<string, JsonArray>(StringComparer.Ordinal));
+            var researchCommit = SearchCache.ReadObservation(offlineCache.FilePath)!.Events.Last();
+            Assert.AreNotEqual(worldCommit.Revision, researchCommit.Revision);
+            var knowledgeUrl = KnowledgeLibrary.LibraryUrl(preset);
 
             await using (var reopened = new Engine(root.FullName, false, TimeProvider.System, preset))
             {
@@ -257,19 +273,20 @@ public sealed class RoomLibraryObservationTests
                 reopened.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = room });
                 var delivery = await NextModel(reopened, scripts, includeBackground: request => Notifications(request).Length != 0);
                 var events = Notifications(delivery);
-                Assert.HasCount(5, events);
-                Assert.HasCount(3, events.Where(item => item.GetObject("value").GetString("revision") == worldCommit.Revision).ToArray());
-                Assert.HasCount(1, events.Where(item => item.GetObject("value").GetString("revision") == factsCommit.Revision).ToArray());
+                Assert.HasCount(4, events, $"world={worldCommit.Revision} research={researchCommit.Revision} knowledge={knowledgeCommit.Revision}\n" +
+                    string.Join("\n", events.Select(item => item.ToJsonString())));
+                Assert.HasCount(1, events.Where(item => item.GetObject("value").GetString("revision") == worldCommit.Revision).ToArray());
+                Assert.HasCount(1, events.Where(item => item.GetObject("value").GetString("revision") == researchCommit.Revision).ToArray());
                 Assert.HasCount(1, events.Where(item => item.GetObject("value").GetString("revision") == knowledgeCommit.Revision &&
-                    AssetUrlValue.Read(item.GetObject("source")["url"]) == knowledge.Library).ToArray());
+                    AssetUrlValue.Read(item.GetObject("source")["url"]) == knowledgeUrl).ToArray());
                 var addresses = events.Select(item => AssetUrlValue.Read(item.GetObject("source")["url"])).ToArray();
-                Assert.HasCount(5, addresses.Distinct().ToArray());
+                Assert.HasCount(4, addresses.Distinct().ToArray());
                 CollectionAssert.Contains(addresses, ResearchAssets.Library);
                 Reply(reopened, delivery, "All changes were received.");
                 await Until(reopened, "completed", scripts);
                 using var saved = new MemoryDb(SessionFiles.Conversation(offline.ChatRoot, "env"));
                 Assert.IsFalse(SessionNotifications.HasPending(saved));
-                Assert.HasCount(5, saved.Query("SELECT key FROM entries WHERE key GLOB ?", "_inbox/flow-*"));
+                Assert.HasCount(4, saved.Query("SELECT key FROM entries WHERE key GLOB ?", "_inbox/flow-*"));
             }
         }
         finally { root.Delete(recursive: true); }
@@ -348,18 +365,23 @@ public sealed class RoomLibraryObservationTests
             using (var db = new MemoryDb(database))
             {
                 var research = new PresetResearch(offline, db);
+                var cache = research.EnsureSearchCache();
                 var before = research.ReadObservation();
-                var asset = research.Assets().Draft(new JsonObject
+                var asset = SearchCache.Encode(new JsonObject
                 {
                     ["title"] = "Fixture", ["url"] = "https://fixture.invalid/research", ["snippet"] = "Cached result."
-                }, page: false);
+                }, SearchCache.NewAssetUrl(), false);
+                cache.WriteAsset(asset, publish: false);
                 Assert.AreEqual(before.Latest, research.ReadObservation().Latest);
-                research.Set("search_cache", "fixture query", new JsonArray(AssetUrlValue.Write(asset)));
+                var record = SearchCache.PublicRecord(asset);
+                cache.WriteRetained([], new Dictionary<string, JsonObject>(StringComparer.Ordinal),
+                    new Dictionary<string, JsonArray>(StringComparer.Ordinal) { ["fixture query"] = new JsonArray(record.DeepClone()) });
                 var after = research.ReadObservation();
                 Assert.AreEqual(before.Latest + 1, after.Latest);
                 Assert.AreEqual(before.Epoch, after.Epoch);
                 revision = after.Events.Last().Revision;
-                research.Set("search_cache", "fixture query", new JsonArray(AssetUrlValue.Write(asset)));
+                cache.WriteRetained([], new Dictionary<string, JsonObject>(StringComparer.Ordinal),
+                    new Dictionary<string, JsonArray>(StringComparer.Ordinal) { ["fixture query"] = new JsonArray(record.DeepClone()) });
                 Assert.AreEqual(after.Latest, research.ReadObservation().Latest);
             }
 

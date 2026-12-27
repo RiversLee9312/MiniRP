@@ -152,7 +152,7 @@ internal sealed partial class BrowserHost(string root, DesktopBrowserRuntime run
                 ["function"] = "() => '" + DesktopBrowserRuntime.ProbeTitle + "'"
             }, token);
             if (!text.Contains(DesktopBrowserRuntime.ProbeTitle, StringComparison.Ordinal))
-                throw new IOException("The browser could not run the BrowserAgent tools.");
+                throw new IOException("The browser could not fetch the page.");
         }
         finally { await Close(browser); }
     }
@@ -215,10 +215,13 @@ internal sealed partial class BrowserHost(string root, DesktopBrowserRuntime run
 
     private static async Task<JsonObject> Capture(Browser job, CancellationToken token)
     {
+        var defuddle = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "browser", "defuddle.full.js"), token);
         var turndown = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "browser", "turndown.js"), token);
         var browser = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "browser", "browser.js"), token);
-        // Fixed host code only. The model cannot submit JavaScript or access the host filesystem.
-        var function = "() => { " + turndown + "\n" + browser + "\nconst meta=window.minirp.capture(); return {...meta,content:window.minirp.content}; }";
+        // Fixed host code only. The model cannot submit JavaScript, click, scroll or access the host filesystem.
+        // Defuddle removes page chrome and keeps GFM tables; Turndown remains the bounded fallback.
+        // Wait for bounded DOM/frame stability so late hydration is captured; timeouts stay unknown.
+        var function = "async () => { " + defuddle + "\n" + turndown + "\n" + browser + "\nconst readiness=await window.minirp.waitReady(); const meta=window.minirp.capture(readiness); return {...meta,content:window.minirp.content}; }";
         var text = await Call(job, "browser_evaluate", new()
         {
             ["function"] = function

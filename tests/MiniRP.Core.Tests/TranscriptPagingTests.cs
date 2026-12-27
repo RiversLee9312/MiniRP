@@ -13,6 +13,43 @@ public sealed class TranscriptPagingTests
     public Task AndroidTranscriptPagesKeepScopeOrderActionsAndAssets() => CheckPages(android: true);
 
     [TestMethod]
+    public async Task AndroidPresetEditorOpensWithOnePageAndLoadsEarlierHistoryFromHome()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var world = new Workspace(directory.FullName);
+            var preset = world.InitialPreset().Id;
+            world.Select(preset, null);
+            var conversation = new PresetConversation(world);
+            for (var index = 0; index < 205; index++) conversation.Blocks.AddNode(Block("PresetAgent", index));
+            conversation.Save();
+
+            await using var engine = new Engine(directory.FullName);
+            engine.Dispatch(new() { ["op"] = "configure", ["settings"] = new JsonObject { ["_android_transcripts"] = true } });
+            engine.Dispatch(new() { ["op"] = "home", ["preset"] = preset });
+            await Event(engine, "home");
+            Assert.AreEqual("", engine.Workspace.ChatId);
+
+            var opened = await Request(engine, new() { ["op"] = "open_preset", ["preset"] = preset });
+            Assert.HasCount(80, opened.GetArray("blocks"));
+            Assert.AreEqual("PresetAgent-125", opened.GetArray("blocks")[0].GetString("content"));
+            Assert.AreEqual("PresetAgent-204", opened.GetArray("blocks")[79].GetString("content"));
+
+            Task<JsonObject> Previous(string before) => Request(engine, new() { ["op"] = "transcript_page",
+                ["preset"] = preset, ["agent"] = "preset", ["before"] = before });
+            var page = await Previous(opened.GetObject("history").GetString("preset"));
+            Assert.HasCount(80, page.GetArray("blocks"));
+            Assert.AreEqual("PresetAgent-45", page.GetArray("blocks")[0].GetString("content"));
+            var oldest = await Previous(page.GetString("before"));
+            Assert.HasCount(45, oldest.GetArray("blocks"));
+            Assert.AreEqual("PresetAgent-0", oldest.GetArray("blocks")[0].GetString("content"));
+            Assert.IsNull(oldest["before"]);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task RoomPagesSkipUnrelatedHistoryAndKeepCursorsAfterMaterialization(bool android)

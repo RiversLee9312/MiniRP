@@ -111,6 +111,7 @@ public sealed partial class Engine
         var update = new JsonObject { ["kind"] = "tool_trace_update", ["block"] = id, ["agent"] = agent,
             ["chat"] = workspace.ChatId, ["preset"] = workspace.PresetId, ["conversation"] = conversation };
         if (block["plugin_run"] is { } run) update["plugin_run"] = run.DeepClone();
+        if (block["parent_agent"] is { } parent) update["parent_agent"] = parent.DeepClone();
         ProjectToolTrace(block, update, workspace.PresetId, locale);
         foreach (var key in ToolTrace.DisplayFields)
             if (!update.ContainsKey(key)) update[key] = null;

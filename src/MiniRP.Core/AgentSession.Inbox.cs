@@ -19,8 +19,20 @@ public sealed partial class AgentSession
         {
             if (item.Input.ContainsKey("_flow_subscription") && HookBus?.CanDeliverFlow(this, item.Input) != true)
                 SessionNotifications.Discard(Db, item.Id);
+            else if ((item.Input.GetString("_notification_type") is "outbox" or "exec_output") &&
+                     (!TryOwnedOutbox(item.Input, out _) ||
+                      !AgentOutbox.OwnsTaskForSession(Db, this, ActiveRun,
+                          item.Input.GetObject("_outbox_task").GetString("id"))))
+                SessionNotifications.Discard(Db, item.Id);
             else yield return item;
         }
+    }
+
+    private bool TryOwnedOutbox(JsonObject input, out string sessionId)
+    {
+        sessionId = Db.Get(AgentRun.Prefix + "session") ?? "";
+        return WorkspaceIds.IsValid(sessionId) &&
+            WorkspaceIds.IsValid(input.GetObject("_outbox_task").GetString("id"));
     }
 
     internal void DiscardSteer(string id) => SessionNotifications.Discard(Db, id);

@@ -60,6 +60,7 @@ internal constructor(
     private val engine = CompletableDeferred<CoreClient>()
     internal val roomActions = WorkspaceRoomActions(state, attachments, { engine.await() }, ::appLocale, ::command, ::report)
     internal val plugins = WorkspacePlugins(viewModelScope, { engine.await() }, ::appLocale, ::command, { receive(it) }, ::report)
+    internal val pluginProjects = WorkspacePluginProjects({ engine.await() }, { receive(it) })
     internal val bubbles = ChatBubbleController(application, this, preferences, viewModelScope, workspace === application)
     internal suspend fun loadOlderTranscript(role: AgentRole, before: String) {
         val source = state.value
@@ -564,7 +565,8 @@ internal constructor(
     }
 
     fun fetchMode(mode: String) {
-        mutableState.update { it.copy(fetchMode = mode) }
+        // Android only supports API page fetching; do not store an unsupported local mode.
+        mutableState.update { it.copy(fetchMode = "api") }
         persistConfiguration()
     }
 

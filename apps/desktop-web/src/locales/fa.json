@@ -25,6 +25,6 @@
   "permission_http": "ارسال درخواست‌های شبکه",
   "permission_model": "فراخوانی مدل‌ها",
   "permission_picker": "باز کردن انتخابگر پرونده و رسانه",
-  "permission_secrets": "ذخیره و خواندن اسرار افزونه",
+  "permission_secrets": "استفاده از اطلاعات احراز هویتِ تنظیم‌شده",
   "permission_settings": "مدیریت تنظیمات افزونه"
 }

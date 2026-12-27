@@ -18,6 +18,19 @@ function call(...args) {
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
 }
+function pdfText(text) {
+    if (/^[\x20-\x7e]*$/.test(text) && !/[()\\]/.test(text)) return `(${text})`;
+    const little = Buffer.from(text, 'utf16le');
+    const bytes = Buffer.alloc(little.length + 2);
+    bytes[0] = 0xfe; bytes[1] = 0xff;
+    for (let i = 0; i < little.length; i += 2) {
+        bytes[i + 2] = little[i + 1];
+        bytes[i + 3] = little[i];
+    }
+    return `<${bytes.toString('hex').toUpperCase()}>`;
+}
+const longTitle = '界😀 PDF fixture-' + 'T'.repeat(520) + '-Tail';
+const longAuthor = '作者-' + 'é'.repeat(520) + '-End';
 function fixture(path) {
     const stream = '1 0 0 rg 0 0 200 100 re f\n0 0 1 rg 200 0 200 100 re f\n';
     const objects = [
@@ -26,7 +39,7 @@ function fixture(path) {
         '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 100] /Contents 5 0 R >>',
         '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 100] /CropBox [20 10 380 90] /Rotate 90 /Contents 5 0 R >>',
         `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}endstream`,
-        '<< /Title (PDF fixture) /Author (MiniRP fixture) >>'
+        `<< /Title ${pdfText(longTitle)} /Author ${pdfText(longAuthor)} >>`
     ];
     let pdf = '%PDF-1.4\n';
     const offsets = [];
@@ -87,7 +100,9 @@ try {
     fixture(pdf);
     const metadata = JSON.parse(call('metadata', pdf));
     assert.equal(metadata.page_count, 2);
-    assert.equal(metadata.title, 'PDF fixture');
+    assert.equal(metadata.title, longTitle);
+    assert.equal(metadata.author, longAuthor);
+    assert.ok(metadata.title.length > 512);
     assert.equal(metadata.pdf_version, '1.4');
     assert.equal(metadata.encrypted, 'no');
     assert.deepEqual(JSON.parse(call('page', pdf, '1')), { width: 400, height: 100 });

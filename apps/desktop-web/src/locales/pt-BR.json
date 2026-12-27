@@ -25,6 +25,6 @@
   "permission_http": "Enviar solicitações de rede",
   "permission_model": "Chamar modelos",
   "permission_picker": "Abrir seletores de arquivos e mídia",
-  "permission_secrets": "Armazenar e ler segredos do plugin",
+  "permission_secrets": "Usar credenciais configuradas",
   "permission_settings": "Gerenciar configurações do plugin"
 }

@@ -7,9 +7,10 @@ public sealed partial class AgentSkill
     internal bool IsLibrary { get; init; }
     private const string LibraryBulletin = """
 
-        - Use api.Storage.listLibraries() to find authorized Libraries and query scopes. Pass the AssetURL from api.Storage.getLibrary(kind, scope) to api.Library.read(url) or api.Library.transform(url).
+        - For room evidence, use relevant authorized sources: api.Storage.getLibrary("knowledge") (entries: title and body), api.Storage.getLibrary("history") (this session's messages: content), or attachments. Pass the Library's AssetURL to api.Library.read(url). Use api.Storage.listLibraries() for unfamiliar Libraries or scopes. Look up specific gaps and deliver once the evidence is sufficient.
         - Prefer Explicit Resource Management: use await using scope = await api.Library.read(url) or await using edit = await api.Library.transform(url). Read individual records with await scope.get(store,key). Leaving either scope calls finish(), commits successful edits and releases resources. A failed Library operation rolls back the transaction. You can also call finish() manually.
-        - Use api.Library.read for documentation Libraries. Read documentation/root for the guide and methods by name. Search large Libraries with api.Ripgrep.search({asset:url,pattern}).
+        - Use api.Library.read for documentation Libraries. Read documentation/root for the guide, then actions/<name>, hooks/<name> and properties/<name> for member contracts and examples. Search large Libraries with api.Ripgrep.search({asset:url,pattern}).
+        - Flow notifications carry only locator IDs, sources and revisions or statuses. Read the complete authorized original value from api.Storage.getLibrary("flows") with api.Library.read: use scope.get("values", id) or scope.get("notifications", id).value. Do not expect payloads in Inbox notifications.
         """;
 
     // Each projected endpoint keeps its original implementation and policy. In
@@ -89,12 +90,13 @@ public sealed partial class AgentSkill
             var description = communications ? "Send messages and manage notifications and ongoing tool calls."
                 : string.Join(" ", sources.Select(s => s.description));
             var instructions = string.Join("\n", sources.Select(s => s.instructions).Where(text => text.Length != 0));
+            var important = string.Join("\n", sources.Select(s => s.important).Where(text => text.Length != 0));
             if (id == AgentLibrary.Name) description += LibraryBulletin;
             var hooks = sources.SelectMany(source => source.RegisteredHooks).ToArray();
             var hookOwners = sources.SelectMany(source => source.RegisteredHooks.Select(hook => (Url: hook.GetString("url"), Source: source)))
                 .ToDictionary(entry => entry.Url, entry => entry.Source, StringComparer.Ordinal);
             return new(id, description, methods, (name, args, ct) => owners[name].execute(name, args, ct),
-                Required: communications || sources.Any(s => s.required), Instructions: instructions)
+                Required: communications || sources.Any(s => s.required), Instructions: instructions, Important: important)
             {
                 IsLibrary = id == AgentLibrary.Name,
                 PublicUrl = sources.Select(skill => skill.PublicUrl).FirstOrDefault(url => url is not null) ??

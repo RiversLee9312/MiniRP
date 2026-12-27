@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">Цитатът е твърде дълъг.</string>
     <string name="attachment_type_unsupported">Протоколът на този модел не поддържа изпращане на този тип прикачен файл.</string>
     <string name="attachment_read_failed">Прикаченият файл не може да бъде прочетен.</string>
-    <string name="agentic_search">Агент за търсене</string>
-    <string name="agentic_search_hint">Ако е изключено, моделът за разговор търси директно.</string>
     <string name="latest_message">Последно съобщение</string>
     <string name="steer">Насочване на отговора</string>
     <string name="send_as_system">Изпращане като системно съобщение</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">Деинсталиране</string>
     <string name="plugin_enabled">Включена</string>
     <string name="plugin_disabled">Изключена</string>
+    <string name="plugin_compatibility_disabled">Изключена за съвместимост</string>
+    <string name="plugin_compatibility_detail">Тази версия не може да се изпълни. Поискайте от агента на профила да я обнови или я премахнете по-долу.</string>
+    <string name="plugin_base_detail">Предоставя вградените функции на MiniRP. Търсенето използва вашите настройки за проучване.</string>
+    <string name="plugin_package">Пакет</string>
+    <string name="plugin_version">Версия</string>
+    <string name="plugin_fingerprint">Отпечатък на подписа</string>
+    <string name="plugin_permissions">Разрешения</string>
+    <string name="permission_db">Съхраняване на данни на приставката</string>
+    <string name="permission_harness_read">Четене на данни от работното пространство</string>
+    <string name="permission_harness_write">Промяна на данните в работното пространство</string>
+    <string name="permission_http">Изпращане на мрежови заявки</string>
+    <string name="permission_model">Извикване на модели</string>
+    <string name="permission_picker">Отваряне на прозорци за избор на файлове и медия</string>
+    <string name="permission_secrets">Използване на настроените данни за удостоверяване</string>
+    <string name="permission_settings">Управление на настройките на приставката</string>
     <string name="uninstall_plugin_title">Да се деинсталира ли %1$s?</string>
     <string name="built_in">Вградена</string>
     <string name="plugin_resource_request">%1$s иска да изберете файлове</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">Подробностите не бяха заредени</string>
     <string name="storage_migration_title">Актуализиране на запазените данни</string>
     <string name="storage_migration_failed">Запазените данни не бяха актуализирани</string>
+    <string name="plugin_projects">Проекти на приставки</string>
+    <string name="plugin_project_choose">Изберете проект на приставка</string>
+    <string name="plugin_project_new">Нов проект на приставка</string>
+    <string name="plugin_project_name">Име на проекта</string>
+    <string name="plugin_project_create">Създаване на проект</string>
+    <string name="plugin_project_empty">Още няма проекти на приставки</string>
+    <string name="plugin_project_legacy">Прехвърлена чернова</string>
 </resources>

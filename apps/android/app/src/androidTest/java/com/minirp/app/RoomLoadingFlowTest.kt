@@ -88,7 +88,7 @@ class RoomLoadingFlowTest {
         val traceReason = "Checking the station readings."
         val backgroundUrl = if (usePluginProgress) "minirp://assets/test.loading_fixture/station" else ""
         directory.resolve("workspace").writePresetLibrary(preset, """
-            {"name":"Station", "chat_mode":"ensemble", "agentic_search":false,
+            {"name":"Station", "chat_mode":"ensemble", "search_enabled":false,
              "appearance":{"background_url":"$backgroundUrl"},
              "chat_agent":{"greeting_system_message":"Open the watch in both scenes."}, "ensemble":{
              "agents":[{"id":"ada", "name":"Ada"},{"id":"bryn", "name":"Bryn"}],

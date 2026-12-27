@@ -18,7 +18,7 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 名稱唯一的直接屬性（例如 `api.Ripgrep`）與 `await api.Skills.open("Ripgrep")` 或使用 SkillURL 開啟時指向同一 Stub。若 Skill 具有服務，`api.Actions.stub(service)` 也返回同一 Stub。短名稱重複時使用完整 SkillURL。
 
-反射記錄中的 `kind` 表明成員的實際呼叫方式。一般 RPC Action 回傳 Promise，串流 Action 回傳 AsyncIterable，宣告為 StateFlow 或 SharedFlow 的成員遵循對應的 Flow 契約。`Actions.stub` 等純本機 SDK 輔助方法為同步成員。SDK 將取決於角色、啟用狀態、提供者或權限的能力宣告為選用項目，使用前透過 `Skills.open`、`Skills.inspect` 或成員存在檢查確認。`Workspace.watchShell()` 回傳 AsyncIterable，仍可使用 `Communications.subscribeFlow` 訂閱已授權的背景工作。
+反射記錄中的 `kind` 表明成員的實際呼叫方式。一般 RPC Action 回傳 Promise，串流 Action 回傳 AsyncIterable，宣告為 StateFlow 或 SharedFlow 的成員遵循對應的 Flow 契約。標準 Action 也可以回傳 Flow：結果型別記錄 `format: "action-flow"` 和 `resultFlow`，指令碼取得繫結目前執行的 StateFlow 或 SharedFlow；一般 AsyncIterable 不能當作 Flow。標準 Action 也可使用統一 Task 契約：`Task<Controller>` 或 `ValueTask<Controller, State>`；所有工作提供 `task.controller.cancel()`，只有帶狀態的工作提供 `task.watch()` 和 `task.readHistory({cursor?,limit?})`。`kind` 是開放的已註冊工作類型。公開的 Outbox 操作只有 `api.Outbox.listTasks()` 和 `api.Outbox.getTask({id})`：`listTasks()` 傳回完整 `Task[]`（含擴充註冊工作），`getTask({id})` 傳回同一引用且不內嵌狀態或歷史陣列的可呼叫 Task。歷史 `items` 與 `SharedFlow` 公開同一 State 型別。泛型 State 為 `ShellOutput`、`ExecOutput` 和 `SubagentOutput`。`Workspace.startShell()` 傳回 `ValueTask<ShellController,ShellOutput>`，不再公開 `StateFlow`；舊 `Communications.outboxStatus`/`cancelCall` 和 `Subagents` 的 `watchRun`/`cancelRun` 不再公開。`Actions.stub` 等純本機 SDK 輔助方法為同步成員。SDK 將取決於角色、啟用狀態、提供者或權限的能力宣告為選用項目，使用前透過 `Skills.open`、`Skills.inspect` 或成員存在檢查確認。
 
 Harness 與內建外掛也會透過所屬 Skill 註冊並繫結公開的 Action 和 Hook。探索、文件、繫結、派發和訂閱都使用同一份已註冊契約。宿主捷徑使用同一個已獲授權的繫結。參閱[外掛與 Skill](foundations.md)。
 
@@ -32,7 +32,7 @@ Harness 與內建外掛也會透過所屬 Skill 註冊並繫結公開的 Action 
 - 最容易誤解的行為，例如受理回執與實際完成的差別。
 - 會影響操作的關鍵限制，例如範圍、副作用或權限。必須記住的事項可在 `important` 強調。
 
-把公開文件 Library 的 AssetURL 填在 `documentation`，宿主會隨已啟用的 Skill 提供入口。逐一在文件 Library 說明各 Action 和 Hook 的簽章、參數、回傳值或事件資料，並提供使用範例。用 TypeScript JSDoc 撰寫成員說明，發佈時會產生 `methods` 記錄，Action 依名稱查閱，Hook 依 `event:<欄位名>` 查閱。
+把公開文件 Library 的 AssetURL 填在 `documentation`，宿主會隨已啟用的 Skill 提供入口。在 `actions/<方法名>`、`hooks/<欄位名>` 和 `properties/<屬性名>` 倉庫中說明各 Action、Hook 和本機屬性，提供 `description`、可選 `usage` 和範例 `examples`，並在 `documentation/root` 提供使用說明。成員說明寫在 TypeScript JSDoc 中。發佈時宿主從 TypeScript 服務補齊契約欄位，並拒絕缺少、多餘或與契約不符的記錄。
 
 ```json
 {
@@ -51,7 +51,7 @@ Harness 與內建外掛也會透過所屬 Skill 註冊並繫結公開的 Action 
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("methods", "report")
+return await db.get("actions", "report")
 ```
 
 

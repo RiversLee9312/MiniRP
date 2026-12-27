@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
@@ -57,13 +58,22 @@ internal sealed class ResponsesProtocol(Action<string, string> delta, Func<IOExc
         else if (item["error"] is not null) throw new IOException(item.GetObject("error").GetString("message", "The model response failed."));
     }
 
-    private void CompleteItem(JsonObject item, int index)
+    private void CompleteItem(JsonObject item, int index, bool authoritative = false)
     {
+        // An item can stop incomplete before the response supplies its terminal reason and usage.
+        if (output.TryGetValue(index, out var prior) && IsIncompleteCall(prior) &&
+            (!authoritative || !CompletesCall(prior, item)))
+            return;
+
         output[index] = (JsonObject)item.DeepClone();
         if (item.GetString("type") == "function_call")
         {
-            if (item.GetString("status") == "incomplete") throw new IOException("The model did not finish the function call.");
             pendingCalls.Remove(index);
+            if (IsIncompleteCall(item))
+            {
+                calls.Remove(index);
+                return;
+            }
             calls[index] = FunctionCall(item);
         }
         text.Replay(item, index);
@@ -79,9 +89,37 @@ internal sealed class ResponsesProtocol(Action<string, string> delta, Func<IOExc
         if (status is "queued" or "in_progress" or "cancelled")
             throw new IOException("The model response did not finish.");
         awaitingCompletion = false;
-        var position = 0;
-        foreach (var completed in response.GetArray("output").OfType<JsonObject>())
-            CompleteItem(completed, position++);
+        var items = response.GetArray("output");
+        for (var position = 0; position < items.Count; position++)
+            if (items[position] is JsonObject completed)
+                CompleteItem(completed, position, authoritative: status is "" or "completed");
+        if (output.Values.Any(IsIncompleteCall))
+            throw new IOException("The model did not finish the function call.");
+    }
+
+    private static bool IsIncompleteCall(JsonObject item) =>
+        item.GetString("type") == "function_call" && item.GetString("status") == "incomplete";
+
+    private static bool CompletesCall(JsonObject prior, JsonObject item)
+    {
+        if (item.GetString("type") != "function_call" ||
+            (item.ContainsKey("status") && item.GetString("status") != "completed") ||
+            item["call_id"] is not JsonValue idValue || !idValue.TryGetValue<string>(out var callId) ||
+            string.IsNullOrWhiteSpace(callId) ||
+            item["name"] is not JsonValue nameValue || !nameValue.TryGetValue<string>(out var name) ||
+            string.IsNullOrWhiteSpace(name) ||
+            item["arguments"] is not JsonValue argsValue || !argsValue.TryGetValue<string>(out var arguments))
+            return false;
+
+        var previousCallId = prior.GetString("call_id");
+        if (previousCallId.Length > 0 && previousCallId != callId)
+            return false;
+        if (prior.GetString("id") is { Length: > 0 } previousId &&
+            (previousCallId.Length == 0 || item.ContainsKey("id")) && item.GetString("id") != previousId)
+            return false;
+
+        try { return JsonNode.Parse(arguments) is JsonObject; }
+        catch (JsonException) { return false; }
     }
 
     private IOException IncompleteResponse(JsonObject response)
@@ -92,7 +130,7 @@ internal sealed class ResponsesProtocol(Action<string, string> delta, Func<IOExc
 
     public JsonObject Finish()
     {
-        if (awaitingCompletion || pendingCalls.Count > 0)
+        if (awaitingCompletion || pendingCalls.Count > 0 || output.Values.Any(IsIncompleteCall))
             throw new ModelEvents.Interrupted(new HostPort.HttpTransportError("The Responses stream ended before completion."), responseStarted: true);
         var result = new JsonObject { ["role"] = "assistant", ["content"] = text.Content };
         if (text.Reasoning is { Length: > 0 } reasoning) result["reasoning_content"] = reasoning;

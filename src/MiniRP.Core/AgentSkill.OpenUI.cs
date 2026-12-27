@@ -6,7 +6,7 @@ internal sealed record CardSelection(SkillURL Skill, string Id);
 internal sealed record CardReceipt(bool Shown, string Id);
 
 [Skill("OpenUI", "Display an authorized card or preview a draft.", SkillAccess.Private,
-    "chat", "env", "preset", "copilot", "plugin", "temporary")]
+    "chat", "env", "preset", "copilot", "temporary")]
 internal interface IOpenUI
 {
     [Action("Show a card by its exporting SkillURL and card ID using the current authorized state. Activate the exporting Skill first. Read its URL and card IDs with Skills.inspect.")]

@@ -25,6 +25,6 @@
   "permission_http": "發出網路請求",
   "permission_model": "呼叫模型",
   "permission_picker": "開啟檔案和媒體選擇器",
-  "permission_secrets": "儲存及讀取外掛程式金鑰",
+  "permission_secrets": "使用已設定的憑證",
   "permission_settings": "管理外掛程式設定"
 }

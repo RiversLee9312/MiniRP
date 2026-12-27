@@ -24,9 +24,10 @@ public sealed class BasePluginPresentationTests
                 const {documentation, actions} = await api.Skills.inspect("Subagents");
                 await using db = await api.Library.read(documentation);
                 const root = await db.get("documentation", "root");
-                const watch = await db.get("methods", "watchRun");
-                return {collect:root.instructions.includes("watchRun"), reference:watch, reflected:actions.watchRun,
-                  actions:Object.keys(actions), oldHook:!!(await db.get("methods", "event:runUpdates"))};
+                const spawn = await db.get("actions", "subagentSpawn");
+                return {collect:root.instructions.includes("readHistory"), reference:spawn, reflected:actions.subagentSpawn,
+                  actions:Object.keys(actions), oldHook:!!(await db.get("hooks", "runUpdates")),
+                  legacy:!!(actions.watchRun || actions.cancelRun)};
                 """ });
             request = await ExtensionTestFixtures.NextModel(engine, scripts);
             var message = JsonValues.ParseObject(request.GetString("body")).GetArray("messages")
@@ -34,11 +35,16 @@ public sealed class BasePluginPresentationTests
             var guide = JsonValues.ParseObject(message.GetString("content"));
             Assert.IsTrue(guide.GetBoolean("collect"), message.GetString("content"));
             Assert.IsFalse(guide.GetBoolean("oldHook"));
-            StringAssert.Contains(guide.GetObject("reference").GetString("usage"), "subscribeFlow");
-            Assert.AreEqual("stream", guide.GetObject("reflected").GetString("kind"));
+            Assert.IsFalse(guide.GetBoolean("legacy"));
+            StringAssert.Contains(guide.GetObject("reference").GetString("usage"), "readHistory");
+            Assert.AreEqual("promise", guide.GetObject("reflected").GetString("kind"));
+            Assert.AreEqual("action-task", guide.GetObject("reflected").GetObject("resultType").GetString("format"));
+            Assert.IsTrue(guide.GetObject("reflected").GetObject("resultType").GetBoolean("valueTask"));
             CollectionAssert.DoesNotContain(guide.GetArray("actions").Select(item => JsonValues.GetText(item)).ToArray(), "waitRun");
+            CollectionAssert.DoesNotContain(guide.GetArray("actions").Select(item => JsonValues.GetText(item)).ToArray(), "watchRun");
+            CollectionAssert.DoesNotContain(guide.GetArray("actions").Select(item => JsonValues.GetText(item)).ToArray(), "cancelRun");
             Assert.IsFalse(ExtensionTestFixtures.Offers(request, "event:runUpdates"));
-            ExtensionTestFixtures.Reply(engine, request, "The packaged reference includes the run Flow.");
+            ExtensionTestFixtures.Reply(engine, request, "The packaged reference includes the run ValueTask.");
             await ExtensionTestFixtures.Until(engine, "completed", scripts);
         }
         finally { root.Delete(true); }
@@ -92,7 +98,7 @@ public sealed class BasePluginPresentationTests
         var locales = manifest.GetObject("i18n").GetObject("locales");
         var supported = Directory.GetDirectories(Path.Combine(TestWorkspace.Root, "apps", "android", "app", "src", "main", "res"), "values-b+*")
             .Select(path => Path.GetFileName(path)[9..].Replace('+', '-')).ToArray();
-        CollectionAssert.AreEquivalent(new[] { "SearchFull", "Assets", "Subagents", "PluginDev" }, skills.Select(skill => skill.GetString("name")).ToArray());
+        CollectionAssert.AreEquivalent(new[] { "Search", "Assets", "Subagents", "PluginDev" }, skills.Select(skill => skill.GetString("name")).ToArray());
         PluginSkillExports.Validate(PluginManifestEncoding.Decode(manifest));
         Assert.IsTrue(skills.All(skill => !skill.ContainsKey("tools") && !skill.ContainsKey("agents") &&
             !skill.ContainsKey("instructions") && skill.GetObject("access").GetArray("agents").Count > 0));
@@ -154,7 +160,7 @@ public sealed class BasePluginPresentationTests
                         """{"error":"Fixture failure."}""", "en", agent));
                     foreach (var (locale, value) in locales)
                     {
-                        var skillTitle = name is AgentAssetStorage.SkillId or "SearchFull" ? AgentLanguage.SkillName(name, locale) :
+                        var skillTitle = name is AgentAssetStorage.SkillId or "Search" ? AgentLanguage.SkillName(name, locale) :
                             value.GetString($"/skills/{skillIndex}/title");
                         Assert.IsFalse(string.IsNullOrWhiteSpace(skillTitle), locale);
                         var resolved = runtime.ReadToolTraceLabels(origin, preset, qualified, agent, locale);

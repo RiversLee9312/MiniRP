@@ -79,12 +79,13 @@ internal static class TranscriptTrace
         else if (kind is "tool_start" or "tool_end")
         {
             block["tool"] = item.GetString("name");
-            block["running"] = kind == "tool_start";
+            block["running"] = kind == "tool_start" && !block.ContainsKey("result");
             if (kind == "tool_start" && item[RunTraceJournal.Database] is { } database)
             {
                 block[RunTraceJournal.Database] = database.DeepClone();
                 block[RunTraceJournal.Call] = JsonValues.Clone(item[RunTraceJournal.Call]);
             }
+            if (kind == "tool_start" && item.GetBoolean(ToolTrace.ExecutionOwned)) block[ToolTrace.ExecutionOwned] = true;
             block[kind == "tool_start" ? "arguments" : "result"] = kind == "tool_start" ? item.GetString("arguments") : item.GetString("text");
             var phase = kind == "tool_start" ? ToolPresentation.Arguments : ToolPresentation.Result;
             var referenceKey = ToolPresentation.ReferenceKey(phase);

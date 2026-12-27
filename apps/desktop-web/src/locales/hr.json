@@ -25,6 +25,6 @@
   "permission_http": "Slanje mrežnih zahtjeva",
   "permission_model": "Pozivanje modela",
   "permission_picker": "Otvaranje birača datoteka i medija",
-  "permission_secrets": "Pohrana i čitanje tajni dodatka",
+  "permission_secrets": "Upotreba konfiguriranih vjerodajnica",
   "permission_settings": "Upravljanje postavkama dodatka"
 }

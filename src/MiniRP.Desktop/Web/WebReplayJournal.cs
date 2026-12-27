@@ -48,6 +48,10 @@ internal sealed class WebReplayJournal(Action requestCheckpoint)
             case "ready":
                 journal.RemoveAll(entry => entry.GetString("kind") is "ready" or "storage_migration");
                 break;
+            case "plugin_projects":
+                journal.RemoveAll(entry => entry.GetString("kind") == kind &&
+                    entry.GetString("preset") == item.GetString("preset"));
+                break;
             case "storage_migration" or "presets" or "chats" or "plugins" or "plugin_settings" or "preset_config" or
                 "ensemble_chats" or "world_changed" or "title" or "busy" or "copilot_state" or "room_pause":
                 journal.RemoveAll(entry => entry.GetString("kind") == kind);

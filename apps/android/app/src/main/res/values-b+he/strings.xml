@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">הציטוט ארוך מדי.</string>
     <string name="attachment_type_unsupported">פרוטוקול המודל הזה לא יכול לשלוח קובץ מצורף מסוג זה.</string>
     <string name="attachment_read_failed">לא ניתן לקרוא את הקובץ המצורף.</string>
-    <string name="agentic_search">חיפוש באמצעות הסוכן</string>
-    <string name="agentic_search_hint">כשהאפשרות כבויה, מודל הצ׳אט מבצע את החיפוש ישירות.</string>
     <plurals name="trace_actions">
         <item quantity="one">פעולה אחת (%1$d)</item>
         <item quantity="two">שתי פעולות (%1$d)</item>
@@ -187,6 +185,21 @@
     <string name="remove_plugin">הסרה</string>
     <string name="plugin_enabled">פעיל</string>
     <string name="plugin_disabled">מושבת</string>
+    <string name="plugin_compatibility_disabled">הושבתה מטעמי תאימות</string>
+    <string name="plugin_compatibility_detail">לא ניתן להפעיל גרסה זו. אפשר לבקש מסוכן התבנית לעדכן אותה או להסיר אותה למטה.</string>
+    <string name="plugin_base_detail">מספק את התכונות המובנות של MiniRP. החיפוש משתמש בהגדרות המחקר שלך.</string>
+    <string name="plugin_package">חבילה</string>
+    <string name="plugin_version">גרסה</string>
+    <string name="plugin_fingerprint">טביעת האצבע של החתימה</string>
+    <string name="plugin_permissions">הרשאות</string>
+    <string name="permission_db">אחסון נתוני תוסף</string>
+    <string name="permission_harness_read">קריאת נתונים מסביבת העבודה</string>
+    <string name="permission_harness_write">שינוי נתונים בסביבת העבודה</string>
+    <string name="permission_http">שליחת בקשות רשת</string>
+    <string name="permission_model">קריאה למודלים</string>
+    <string name="permission_picker">פתיחת בוררי קבצים ומדיה</string>
+    <string name="permission_secrets">שימוש בפרטי האימות שהוגדרו</string>
+    <string name="permission_settings">ניהול הגדרות התוסף</string>
     <string name="uninstall_plugin_title">להסיר את %1$s?</string>
     <string name="built_in">מובנה</string>
     <string name="plugin_resource_request">%1$s מבקש ממך לבחור קבצים</string>
@@ -383,4 +396,11 @@
     <string name="details_load_failed">לא ניתן לטעון את הפרטים</string>
     <string name="storage_migration_title">עדכון הנתונים השמורים</string>
     <string name="storage_migration_failed">לא ניתן היה לעדכן את הנתונים השמורים</string>
+    <string name="plugin_projects">פרויקטי תוספים</string>
+    <string name="plugin_project_choose">בחירת פרויקט תוסף</string>
+    <string name="plugin_project_new">פרויקט תוסף חדש</string>
+    <string name="plugin_project_name">שם הפרויקט</string>
+    <string name="plugin_project_create">יצירת פרויקט</string>
+    <string name="plugin_project_empty">עדיין אין פרויקטי תוספים</string>
+    <string name="plugin_project_legacy">טיוטה שהועברה</string>
 </resources>

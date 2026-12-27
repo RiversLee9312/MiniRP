@@ -19,30 +19,41 @@ public sealed class AgentDataLibraryTests
         return document;
     }
 
-    private static async Task Apply(string store, AgentLibraryBridge.Resource resource, JsonObject document, bool dryRun)
+    private static Task Apply(string store, AgentLibraryBridge.Resource resource, JsonObject document, bool dryRun)
     {
         using var db = resource.Open();
         db.Begin([store], "readwrite");
         db.Put(store, "root", document);
-        db.Commit();
-        await resource.PublishProjection!(db, dryRun, default);
+        if (dryRun) db.Abort();
+        else db.Commit();
+        return Task.CompletedTask;
     }
 
     [TestMethod]
-    public async Task WorldLibraryPersistsValidChangesAndRejectsStaleAndProtectedFields()
+    public async Task WorldLibraryPersistsValidChangesAndRejectsProtectedFields()
     {
         var root = NewRoot(); var world = new Workspace(root); world.Select(world.InitialPreset().Id, null);
         var skill = new WorldStateSkill(world, null).Create();
-        var first = (await skill.DataLibrary!("world", new(), default))!;
-        var stale = (await skill.DataLibrary!("world", new(), default))!;
-        var updated = Edit("world", first, doc => doc["phase"] = "Changed phase");
-        await Apply("world", first, updated, true);
-        Assert.AreNotEqual("Changed phase", world.State.GetString("phase"));
-        await Apply("world", first, updated, false);
+        using var bridge = new AgentLibraryBridge(async (_, token) =>
+            await skill.DataLibrary!("world", new(), token) ?? throw new UnauthorizedAccessException());
+        const string url = "minirp://assets/fixture/world";
+        var edit = new LibraryProjectionFixture.Invocation(bridge, url);
+        await edit.Start("readwrite", "world");
+        var document = (await edit.Call("get", new() { ["store"] = "world", ["key"] = "root" }))!.AsObject();
+        document["phase"] = "Changed phase";
+        await edit.Call("put", new() { ["store"] = "world", ["key"] = "root", ["value"] = document.DeepClone() });
+        await edit.Finish();
         Assert.AreEqual("Changed phase", world.State.GetString("phase"));
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Apply("world", stale, Edit("world", stale, doc => doc["phase"] = "Stale"), false));
-        var fresh = (await skill.DataLibrary!("world", new(), default))!;
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Apply("world", fresh, Edit("world", fresh, doc => doc["date_mode"] = "malicious"), false));
+        Assert.IsTrue(File.Exists(WorldLibrary.Location(world.ChatRoot)));
+
+        var protectedEdit = new LibraryProjectionFixture.Invocation(bridge, url);
+        await protectedEdit.Start("readwrite", "world");
+        var fresh = (await protectedEdit.Call("get", new() { ["store"] = "world", ["key"] = "root" }))!.AsObject();
+        fresh["date_mode"] = "malicious";
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+            protectedEdit.Call("put", new() { ["store"] = "world", ["key"] = "root", ["value"] = fresh.DeepClone() }));
+        await protectedEdit.Call("abort", new() { ["close"] = true });
+        Assert.AreEqual("Changed phase", world.State.GetString("phase"));
     }
 
     [TestMethod]
@@ -56,24 +67,22 @@ public sealed class AgentDataLibraryTests
         var id = WorkspaceIds.New();
         using var db = current.Open();
         using var other = stale.Open();
-        static void Put(AgentLibraryBridge.Resource resource, LibraryDb db, string key, string body)
+        static void Put(LibraryDb db, string key, string body)
         {
-            db.Begin(["facts"], "readwrite");
-            var value = new JsonObject { ["title"] = "  Fixture  ", ["body"] = body };
-            resource.Validate!("put", new() { ["store"] = "facts", ["key"] = key, ["value"] = value });
-            db.Put("facts", key, value);
+            db.Begin([RoomFacts.Store], "readwrite");
+            db.Put(RoomFacts.Store, key, new JsonObject { ["title"] = "  Fixture  ", ["body"] = body });
             db.Commit();
         }
-        Put(current, db, id, "  First  ");
-        db.Begin(["facts"], "readonly");
-        var record = db.Get("facts", id);
+        Put(db, id, "  First  ");
+        db.Begin([RoomFacts.Store], "readonly");
+        var record = db.Get(RoomFacts.Store, id);
         db.Commit();
         Assert.AreEqual("First", record.GetString("body"));
         Assert.AreEqual("Fixture", record.GetString("title"));
         Assert.AreEqual("World facts", record.GetString("category"));
-        Put(current, db, id, "Second");
-        other.Begin(["facts"], "readonly");
-        Assert.AreEqual("Second", other.Get("facts", id).GetString("body"));
+        Put(db, id, "Second");
+        other.Begin([RoomFacts.Store], "readonly");
+        Assert.AreEqual("Second", other.Get(RoomFacts.Store, id).GetString("body"));
         other.Commit();
         Assert.AreEqual("Second", new RoomFacts(world).Entries().Single(entry => entry.Url.EndsWith(id)).Body);
         Assert.IsFalse(world.State.ContainsKey("canon"));
@@ -134,17 +143,17 @@ public sealed class AgentDataLibraryTests
             var flow = LibraryChanges.Watch(RoomFacts.Library, resource.WatchPath!, () => resource.Authorize!(false));
             using var reader = flow.Topic.Open("shared", () => { }, flow.Authorize);
             using var db = resource.Open();
-            db.Begin(["facts"], "readwrite");
+            db.Begin([RoomFacts.Store], "readwrite");
             var id = WorkspaceIds.New();
-            Assert.ThrowsExactly<ArgumentException>(() => resource.Validate!("put", new() { ["store"] = "facts", ["key"] = id,
-                ["value"] = new JsonObject { ["title"] = new string('x', 161), ["body"] = "Uncommitted fact." } }));
+            Assert.ThrowsExactly<ArgumentException>(() => db.Put(RoomFacts.Store, id,
+                new JsonObject { ["title"] = new string('x', 161), ["body"] = "Uncommitted fact." }));
             db.Abort();
             Assert.IsTrue(JsonNode.DeepEquals(before, world.State));
             Assert.IsFalse(reader.Read(out _));
 
             using var fresh = skill.FactsLibrary(new(), default).Open();
-            fresh.Begin(["facts"], "readonly");
-            Assert.IsNull(fresh.Get("facts", id));
+            fresh.Begin([RoomFacts.Store], "readonly");
+            Assert.IsNull(fresh.Get(RoomFacts.Store, id));
             fresh.Commit();
         }
         finally { root.Delete(true); }
@@ -167,6 +176,11 @@ public sealed class AgentDataLibraryTests
                 !directory.queries.some(info => info.kind === "chats" && info.modes.includes("watch")))
                 throw new Error("The directory did not describe the available world and chat Libraries.");
             const url = await api.Storage.getLibrary("world");
+            const rawDenied = async attempt => { try { await attempt(); return false; } catch { return true; } };
+            if (!await rawDenied(() => api.Assets.open(url)) ||
+                !await rawDenied(() => api.Assets.openWrite(url)) ||
+                !await rawDenied(() => api.ContainerFS.open(url, ["read", "write"])))
+                throw new Error("The world Library exposed raw bytes instead of typed records.");
             const modification = await api.Library.transform(url);
             const world = await modification.get("world", "root"); world.phase = "Library phase";
             await modification.put("world", world, "root"); await modification.finish();

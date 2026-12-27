@@ -10,7 +10,25 @@ function createFlows(read, decode = value => value) {
     const freeze = Object.freeze;
     let execution = {};
     let sequence = 0;
-    const unwrap = result => result.present ? decode(result.value) : undefined;
+    const gapError = result => {
+        const skipped = result?.gap?.skipped;
+        const error = new Error(typeof skipped === "number"
+            ? "SharedFlow missed " + skipped + " value(s). Resynchronize the Flow."
+            : "SharedFlow missed values. Resynchronize the Flow.");
+        error.name = "FlowGapError";
+        error.code = "flow_gap";
+        error.needsResync = true;
+        if (typeof skipped === "number") error.skipped = skipped;
+        return error;
+    };
+    const rejectGap = result => {
+        if (result?.needsResync === true || result?.gap != null) throw gapError(result);
+        return result;
+    };
+    const unwrap = result => {
+        rejectGap(result);
+        return result.present ? decode(result.value) : undefined;
+    };
     function field(url) { return bind(freeze({type: "hook", href: url})); }
     function bind(target) {
         const owner = execution;
@@ -39,6 +57,10 @@ function createFlows(read, decode = value => value) {
                         if (done) return {done: true};
                         describe(flow);
                         const item = await read(source, mode, reader);
+                        if (item?.needsResync === true || item?.gap != null) {
+                            done = true;
+                            throw gapError(item);
+                        }
                         if (item.closed) done = true;
                         if (done) return {done: true};
                         return {done: false, value: decode(item.value)};
@@ -69,10 +91,12 @@ function createFlows(read, decode = value => value) {
         const asset = freeze({type: "asset", href: url.href});
         return collect(bind(source === "asset" ? asset : freeze({type: "library", url: asset})), "shared");
     }
-    function watchShell(input) {
-        if (typeof input?.id !== "string" || Object.keys(input).length !== 1)
-            throw new TypeError("Expected a Shell job ID.");
-        return collect(bind(freeze({type: "shellJob", id: input.id})), "state", false);
+    function result(handle, mode = "state") {
+        if (handle?.type !== "actionFlow" || typeof handle.id !== "string" || Object.keys(handle).length !== 2 ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(handle.id))
+            throw new TypeError("Expected a Flow result from this execution.");
+        if (mode !== "state" && mode !== "shared") throw new TypeError("Expected a Flow result mode.");
+        return collect(bind(freeze({type: "actionFlow", id: handle.id})), mode);
     }
     function watchRun(input) {
         if (typeof input?.run !== "string" || Object.keys(input).length !== 1)
@@ -91,7 +115,6 @@ function createFlows(read, decode = value => value) {
     // Registered Action streams are bound through the same adapters in both
     // guests. The owning service and its authorized projection select them.
     const registered = {
-        "minirp://actions/minirp.app/workspace": {watchShell},
         "minirp://actions/minirp.app/sessions": {watchCommand},
         "minirp://actions/minirp.base/subagents": {watchRun},
         "minirp://actions/minirp.app/ensemble-management": {watchLifecycle},
@@ -104,9 +127,9 @@ function createFlows(read, decode = value => value) {
         if (!adapter) throw new Error("Missing registered Flow adapter: " + member);
         return adapter;
     }
-    return { field, describe, renew() { execution = {}; },
+    return { field, describe, result, renew() { execution = {}; },
         stateFlow: field => collect(field, "state"), sharedFlow: field => collect(field, "shared"),
-        watchAsset, watchLibrary, watchShell, watchRun, watchCommand, watchLifecycle, registeredAction };
+        watchAsset, watchLibrary, watchRun, watchCommand, watchLifecycle, registeredAction };
 }
 
 function createActionStreams(owner, read, close, encode, decode) {

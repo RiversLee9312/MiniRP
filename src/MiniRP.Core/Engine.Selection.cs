@@ -46,7 +46,7 @@ public sealed partial class Engine
         var nextWeb = CreatePageSource(nextWorkspace, nextWorkspace.ChatRoot);
         try
         {
-            foreach (var role in new[] { "chat", "search", "env", "preset" })
+            foreach (var role in new[] { "chat", "env", "preset" })
             {
                 var database = role == "preset" ? nextPreset.Database : SessionFiles.Conversation(nextWorkspace.ChatRoot, role);
                 var previous = role == "preset" ? nextPreset.LegacySession : nextWorkspace.RoomInfo.GetObject(role);
@@ -88,6 +88,7 @@ public sealed partial class Engine
         }
         Volatile.Write(ref roomCharacters, nextCharacters);
         sessions.Clear();
+        subagents.ClearPresetProjects();
         trace.Clear();
         displayAssets.Clear();
         Workspace = nextWorkspace;
@@ -97,18 +98,23 @@ public sealed partial class Engine
         ensemble = nextEnsemble;
         activeEnsembleChat = "";
         lock (roomReadingGate) nextWorkspace.Pacing.ConfigureReading(readingSpeed, ensembleReadingAnimation);
+        nextWorkspace.Pacing.ObserveQuestion(change => OnQuestionChanged(nextWorkspace, change));
         nextWorkspace.Pacing.Activate();
         presetConversation = nextPreset;
         foreach (var session in nextSessions)
         {
             sessions[session.Key] = session.Value;
         }
+        QuestionRuntime.Restore(nextWorkspace, sessions, null);
+        if (!nextWorkspace.CopilotEnabled) QuestionRuntime.CancelDisabledCopilot(nextWorkspace);
+        if (sessions.TryGetValue("preset", out var presetSession))
+            BindPresetPluginProject(Workspace, presetSession, createIfMissing: false);
         containers.Select(new(Workspace.PresetId, Workspace.ChatId, sessions["chat"].Db.Path));
 
-        search = new(Workspace, sessions["search"], nextWeb);
-        chat = new(Workspace, sessions["chat"], search);
+        chat = new(Workspace, sessions["chat"], nextWeb);
         environment = new(Workspace, sessions["env"], CreatePageSource(Workspace, Workspace.ChatRoot, owner: "EnvAgent"),
-            (title, replaceManual, ct) => UpdateRoomTitle(nextWorkspace, title, "generated", replaceManual && roomMailTurn.Value is null, ct));
+            (title, replaceManual, ct) => UpdateRoomTitle(nextWorkspace, title, "generated", replaceManual && roomMailTurn.Value is null, ct),
+            () => roomMailTurn.Value is null);
         presets = CreatePresetAgent(sessions["preset"]);
         if (created || nextEnsemble?.Migrated == true) Workspace.Save();
         var mail = new RoomAgentMail(this, Workspace, nextEnsemble is null ? ["chat", "env"] : ["env"]);
@@ -127,8 +133,10 @@ public sealed partial class Engine
             Emit(new() { ["kind"] = "room_network", ["preset"] = nextWorkspace.PresetId, ["chat"] = nextWorkspace.ChatId, ["state"] = state });
             if (state.Length == 0) Volatile.Read(ref roomActivity)?.CheckIdle();
         });
+        var environmentSession = nextSessions["env"];
+        var (_, environmentSessionId) = AgentOutbox.EnsureSessionIdentity(environmentSession.Db, environmentSession.Name);
         nextWorkspace.Pacing.ObservePause(paused => NotifyEnvironmentOfPause(nextWorkspace, paused),
-            nextSessions["env"].Db.Get(EnvironmentPauseState) == "true");
+            environmentSession.Db.Get(EnvironmentPauseState) == "true", actorRole: "env", actorSession: environmentSessionId);
         await SyncCopilot();
         mail.Wake("env");
         if (nextEnsemble is null) mail.Wake("chat");
@@ -265,14 +273,14 @@ public sealed partial class Engine
         {
             var originalName = Workspace.Config.GetString("name", Workspace.PresetId);
             var name = mode == "replay" ? originalName : ConversationTitle.Branch(originalName, operationLocale.Value ?? pluginCommands.Locale);
-            var fork = await presetConversation!.Fork(Workspace, command.GetString("block"), mode == "reply", presetTraceGate, token, name, registerRetry, Port);
+            var fork = await presetConversation!.Fork(Workspace, command.GetString("block"), mode == "reply",
+                presetTraceGate, token, name, registerRetry, Port, replay: mode == "replay");
             (await catalog).Preset(fork.Id, fork.Name);
             Emit(new() { ["kind"] = "library_changed", ["presets_changed"] = true });
             await ShowHome(fork.Id, notify: false);
             OpenPresetEditor(command.GetString("request"), created: true, selected: true);
-            if (mode == "replay" && presetConversation!.Draft is { } draft)
-                await RunMessage("preset", draft.GetString("text"), false, draft.GetArray("attachments"), token,
-                    openUiAction: draft["open_ui_action"] as JsonObject, editorTurn: true, onReplayInput: Link);
+            if (mode == "replay" && fork.Input is not null && InteractiveRun.Read(sessions["preset"]) is { } retry)
+                await RunMessage("preset", "", false, new(), token, resume: retry);
             return;
         }
         var roles = sessions.Keys.Where(role => role != "preset");

@@ -1,7 +1,6 @@
 package com.minirp.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
@@ -54,7 +53,7 @@ internal fun AssignmentSheet(
         val count = filtered.size + modelOffset
         Column(Modifier.widthIn(max = ModelSettingsWidth).fillMaxWidth().heightIn(max = 600.dp)) {
             SheetHeading(stringResource(tier?.label ?: role.modelLabel), onBack = null, actions = {}, close = close)
-            LazyColumn(
+            FadingLazyColumn(
                 Modifier.fillMaxWidth().weight(1f, fill = false).selectableGroup(),
                 contentPadding = ModelListPadding,
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),

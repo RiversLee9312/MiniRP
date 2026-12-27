@@ -15,7 +15,7 @@
     "description": { "type": "string", "minLength": 1, "maxLength": 1024 },
     "i18n": { "$ref": "#/$defs/i18n" },
     "apiVersion": { "const": 2 },
-    "skillContractVersion": { "const": 2, "readOnly": true, "description": "Set by the packager in the signed archive." },
+    "skillContractVersion": { "const": 3, "readOnly": true, "description": "Set by the packager in the signed archive. Version 3 uses documentation/root, actions/<name>, hooks/<name> and properties/<name> in per-member Skill documentation Libraries." },
     "entry": { "type": "string", "pattern": "\\.m?[jt]s$", "description": "A draft .ts script or .mts module compiles to .js or .mjs during packaging. Signed archives only accept JavaScript entries." },
     "permissions": {
       "type": "array", "uniqueItems": true,
@@ -239,9 +239,46 @@
         }
       ]
     },
+    "taskController": {
+      "type": "object", "required": ["cancel"], "maxProperties": 64,
+      "propertyNames": {
+        "allOf": [{ "$ref": "#/$defs/member" }, { "not": { "enum": ["watch", "readHistory"] } }]
+      },
+      "properties": {
+        "cancel": {
+          "const": {
+            "parameters": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+            "returns": { "type": "object", "properties": { "requested": { "type": "boolean" } },
+              "required": ["requested"], "additionalProperties": false }
+          }
+        }
+      },
+      "additionalProperties": {
+        "type": "object", "required": ["parameters", "returns"], "additionalProperties": false,
+        "properties": {
+          "parameters": { "$ref": "#/$defs/actionObject" },
+          "returns": { "$ref": "#/$defs/actionValue" }
+        }
+      }
+    },
+    "taskValue": {
+      "type": "object", "required": ["type", "format", "version"], "additionalProperties": false,
+      "properties": {
+        "type": { "const": "object" },
+        "format": { "const": "action-task" },
+        "version": { "const": 1 },
+        "valueTask": { "type": "boolean" },
+        "controller": { "$ref": "#/$defs/taskController" },
+        "state": { "$ref": "#/$defs/actionValue" }
+      },
+      "if": { "required": ["valueTask"], "properties": { "valueTask": { "const": true } } },
+      "then": { "required": ["controller", "state"] },
+      "else": { "not": { "required": ["state"] } }
+    },
     "actionValue": {
       "oneOf": [
         { "$ref": "#/$defs/actionObject" },
+        { "$ref": "#/$defs/taskValue" },
         { "type": "object", "required": ["type", "items"], "additionalProperties": false,
           "properties": { "type": { "const": "array" }, "items": { "$ref": "#/$defs/actionValue" } } },
         { "type": "object", "required": ["type", "format"], "additionalProperties": false,

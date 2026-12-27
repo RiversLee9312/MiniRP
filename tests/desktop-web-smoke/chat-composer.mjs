@@ -61,13 +61,8 @@ export async function verifyChatComposer(page, settings, presetSession) {
     }, [handle, direction === "rtl"]);
   }
   await composerModels.evaluate(row => { row.removeAttribute("dir"); row.style.removeProperty("max-width"); row.scrollLeft = 0; });
-  const searchModel = composerModels.getByRole("button", { name: /^Search subagent · / });
-  await searchModel.click();
-  const searchPicker = page.getByRole("dialog", { name: "Search subagent", exact: true });
-  await searchPicker.getByRole("radio")
-    .filter({ has: page.getByText("fixture-model", { exact: true }) })
-    .filter({ has: page.getByText(longProvider, { exact: true }) }).click();
-  await searchModel.getByText("fixture-model · " + longProvider, { exact: true }).waitFor();
+  assert.equal(await composerModels.getByRole("button", { name: /^Search subagent · / }).count(), 0);
+  assert.equal(await composerModels.locator(".composer-model-chip").count(), 1);
   await chatModel.click();
   const chatPicker = page.getByRole("dialog", { name: "Chat", exact: true });
   await verifyTravel(chatPicker, "transform", "bottom", page.viewportSize().height);
@@ -145,7 +140,7 @@ export async function verifyChatComposer(page, settings, presetSession) {
   assert.deepEqual(titleRequests[0].tools.map(tool => tool.function.name).sort(), ["activateSkill", "exec", "reset"]);
   const worldSkills = catalog(titleRequests[0]);
   assert.ok(Object.hasOwn(worldSkills, "WorldState") && Object.hasOwn(worldSkills, "Library") && Object.hasOwn(worldSkills, "Storage"));
-  assert.ok(titleRequests[0].messages.some(item => item.role === "system" && String(item.content).includes("managing story and established facts")));
+  assert.ok(titleRequests[0].messages.some(item => item.role === "system" && String(item.content).includes("You are EnvAgent, managing story and established knowledge")));
   const chatRequest = await configuredChatRequest.promise;
   assert.equal(chatRequest.model, longModel);
   assert.equal(chatRequest.effort, "high");

@@ -25,6 +25,6 @@
   "permission_http": "Hantar permintaan rangkaian",
   "permission_model": "Panggil model",
   "permission_picker": "Buka pemilih fail dan media",
-  "permission_secrets": "Simpan dan baca rahsia pemalam",
+  "permission_secrets": "Gunakan kelayakan yang dikonfigurasi",
   "permission_settings": "Urus tetapan pemalam"
 }

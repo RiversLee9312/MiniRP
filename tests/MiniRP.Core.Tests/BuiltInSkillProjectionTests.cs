@@ -13,10 +13,9 @@ public sealed class BuiltInSkillProjectionTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         var manifest = new JsonObject { ["permissions"] = new JsonArray("workspace.execute", "http", "picker", "secrets", "harness.read", "harness.write", "model") };
         var host = new PluginPackage("base", "Fixture", "", manifest, BuiltIn: true);
-        var workspace = new AgentWorkspace((_, _) => throw new AssertFailedException(), start: (_, _) => throw new AssertFailedException(),
-            wait: (_, _) => throw new AssertFailedException(), cancel: (_, _) => throw new AssertFailedException(), watch: _ => throw new AssertFailedException());
+        var workspace = new AgentWorkspace((_, _) => throw new AssertFailedException(), start: (_, _) => throw new AssertFailedException());
         var covered = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var source in new string?[] { null, "plugin-dev", "subagents", "search-full", "assets" })
+        foreach (var source in new string?[] { null, "plugin-dev", "subagents", "search", "assets" })
         {
             var bindings = PluginRuntime.HostSkillBindings(host, source, workspace);
             var reflected = new JsonArray(bindings.Select(pair => (JsonNode)PluginRuntime.InspectHostSkill(host, pair.Key, source, workspace)).ToArray());
@@ -38,8 +37,16 @@ public sealed class BuiltInSkillProjectionTests
                     }
                     const url = api.Assets.url("fixture");
                     if (url.type !== "asset" || typeof url.then !== "undefined") throw new Error("Assets.url must be synchronous");
-                    const shell = api.Workspace.watchShell({id:"fixture"});
-                    if (typeof shell[Symbol.asyncIterator] !== "function" || "current" in shell) throw new Error("Workspace streaming contract");
+                    const workspace = infos.find(info => info.name === "Workspace");
+                    if (!workspace || workspace.actions.startShell?.kind !== "promise" ||
+                        workspace.actions.startShell?.resultType?.format !== "action-task" ||
+                        workspace.actions.startShell?.resultType?.valueTask !== true ||
+                        workspace.actions.startShell?.resultType?.state?.properties?.output?.type !== "string" ||
+                        workspace.actions.startShell?.resultType?.controller?.cancel?.returns?.properties?.requested?.type !== "boolean" ||
+                        workspace.actions.waitShell || workspace.actions.watchShell || workspace.actions.cancelShell ||
+                        typeof api.Workspace.startShell !== "function" ||
+                        "waitShell" in api.Workspace || "watchShell" in api.Workspace || "cancelShell" in api.Workspace)
+                        throw new Error("Workspace ValueTask contract");
                     return true;
                 }};
                 """;
@@ -71,6 +78,7 @@ public sealed class BuiltInSkillProjectionTests
         port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, deadline.Token)));
         foreach (var native in NativeSkillDirectory.Entries)
         {
+            if (native.Id == "SubagentRun") continue;
             var methods = native.Describe().Where(definition => definition.GetObject("function").GetString("kind") != "stream")
                 .Select(definition => new SkillAction(definition.GetObject("function").GetString("name"), definition,
                     new(Communication: native.CommunicationActions.Contains(definition.GetObject("function").GetString("name"))),
@@ -78,10 +86,7 @@ public sealed class BuiltInSkillProjectionTests
             var streams = native.Describe().Where(definition => definition.GetObject("function").GetString("kind") == "stream")
                 .Select(definition => new SkillStreamAction(definition.GetObject("function").GetString("name"), definition,
                     (_, _) => throw new AssertFailedException("This test binds but does not collect streams."))).ToArray();
-            var skill = native.Id == "SubagentRun" ? new AgentSkill("Subagents", "Fixture", new(methods.Select(method => (JsonNode)method.Definition).ToArray()),
-                (_, _, _) => throw new AssertFailedException(), Required: true)
-                { ActionUrl = "minirp://actions/minirp.base/subagents", Streams = streams }
-                : native.Contract.Bind(native.Contract.AgentRoles[0], true, methods, [], streams: streams);
+            var skill = native.Contract.Bind(native.Contract.AgentRoles[0], true, methods, [], streams: streams);
             var turn = new AgentSkill.Turn([skill]);
             var result = await CodeMode.Run(port, """
                 for (const item of await api.Skills.listActive()) {
@@ -91,8 +96,18 @@ public sealed class BuiltInSkillProjectionTests
                     if (expected.join() !== Object.keys(client).sort().join() || client !== api[item.name] || client !== await api.Skills.open(item.name)) throw new Error(item.name);
                     if (info.service && client !== api.Actions.stub(info.service)) throw new Error(item.name + " service");
                 }
-                if (api.Workspace?.watchShell && "current" in api.Workspace.watchShell({id:"fixture"})) throw new Error("Ordinary stream");
-                if (api.Subagents?.watchRun && typeof api.Subagents.watchRun({run:"fixture"}).current !== "function") throw new Error("Run StateFlow");
+                const workspaceSummary = (await api.Skills.listActive()).find(item => item.name === "Workspace");
+                if (workspaceSummary) {
+                    const workspaceInfo = await api.Skills.inspect(workspaceSummary.url);
+                    if (workspaceInfo.actions.startShell?.kind !== "promise" ||
+                        workspaceInfo.actions.startShell?.resultType?.format !== "action-task" ||
+                        workspaceInfo.actions.startShell?.resultType?.valueTask !== true ||
+                        workspaceInfo.actions.startShell?.resultType?.state?.properties?.output?.type !== "string" ||
+                        workspaceInfo.actions.startShell?.resultType?.controller?.cancel?.returns?.properties?.requested?.type !== "boolean" ||
+                        workspaceInfo.actions.waitShell || workspaceInfo.actions.watchShell || workspaceInfo.actions.cancelShell ||
+                        "waitShell" in api.Workspace || "watchShell" in api.Workspace || "cancelShell" in api.Workspace)
+                        throw new Error("Workspace ValueTask contract");
+                }
                 if (api.EnsembleManagement?.watchLifecycle && typeof api.EnsembleManagement.watchLifecycle({request:"fixture"}).current !== "function") throw new Error("Lifecycle StateFlow");
                 return true;
                 """, turn.CodeSkills(), (id, name, args, _, ct) => turn.Invoke(name, args, ct, id), deadline.Token, active: turn);

@@ -25,6 +25,6 @@
   "permission_http": "Ağ istekleri gönder",
   "permission_model": "Modelleri çağır",
   "permission_picker": "Dosya ve medya seçicilerini aç",
-  "permission_secrets": "Eklenti sırlarını sakla ve oku",
+  "permission_secrets": "Yapılandırılmış kimlik bilgilerini kullan",
   "permission_settings": "Eklenti ayarlarını yönet"
 }

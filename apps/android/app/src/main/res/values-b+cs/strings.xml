@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Citace je příliš dlouhá.</string>
     <string name="attachment_type_unsupported">Tento protokol modelu neumí odesílat tento typ přílohy.</string>
     <string name="attachment_read_failed">Přílohu se nepodařilo přečíst.</string>
-    <string name="agentic_search">Vyhledávání agentem</string>
-    <string name="agentic_search_hint">Když je vypnuté, model chatu vyhledává přímo.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d akce</item>
         <item quantity="few">%1$d akce</item>
@@ -189,6 +187,21 @@
     <string name="remove_plugin">Odinstalovat</string>
     <string name="plugin_enabled">Zapnuto</string>
     <string name="plugin_disabled">Vypnuto</string>
+    <string name="plugin_compatibility_disabled">Vypnuto kvůli kompatibilitě</string>
+    <string name="plugin_compatibility_detail">Tuto verzi nelze spustit. Požádejte agenta předvolby o aktualizaci nebo ji níže odeberte.</string>
+    <string name="plugin_base_detail">Poskytuje vestavěné funkce MiniRP. Vyhledávání používá vaše nastavení průzkumu.</string>
+    <string name="plugin_package">Balíček</string>
+    <string name="plugin_version">Verze</string>
+    <string name="plugin_fingerprint">Otisk podpisu</string>
+    <string name="plugin_permissions">Oprávnění</string>
+    <string name="permission_db">Ukládat data doplňku</string>
+    <string name="permission_harness_read">Číst data pracovního prostoru</string>
+    <string name="permission_harness_write">Měnit data pracovního prostoru</string>
+    <string name="permission_http">Odesílat síťové požadavky</string>
+    <string name="permission_model">Volat modely</string>
+    <string name="permission_picker">Otevírat dialogy pro výběr souborů a médií</string>
+    <string name="permission_secrets">Používat nastavené přihlašovací údaje</string>
+    <string name="permission_settings">Spravovat nastavení doplňku</string>
     <string name="uninstall_plugin_title">Odinstalovat %1$s?</string>
     <string name="built_in">Vestavěné</string>
     <string name="plugin_resource_request">%1$s chce, abyste vybrali soubory</string>
@@ -385,4 +398,11 @@
     <string name="details_load_failed">Podrobnosti se nepodařilo načíst</string>
     <string name="storage_migration_title">Aktualizace uložených dat</string>
     <string name="storage_migration_failed">Uložená data se nepodařilo aktualizovat</string>
+    <string name="plugin_projects">Projekty doplňků</string>
+    <string name="plugin_project_choose">Vybrat projekt doplňku</string>
+    <string name="plugin_project_new">Nový projekt doplňku</string>
+    <string name="plugin_project_name">Název projektu</string>
+    <string name="plugin_project_create">Vytvořit projekt</string>
+    <string name="plugin_project_empty">Zatím žádné projekty doplňků</string>
+    <string name="plugin_project_legacy">Přenesený koncept</string>
 </resources>

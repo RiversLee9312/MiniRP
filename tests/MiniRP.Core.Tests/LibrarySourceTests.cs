@@ -19,14 +19,15 @@ public sealed class LibrarySourceTests
             using var bytes = new MemoryStream();
             stream.CopyTo(bytes);
             using var library = LibraryDb.ReadImage(bytes.ToArray());
-            library.BeginSkillReference();
-            foreach (var record in library.Scan("methods", new()).Select(row => row.GetObject("value")))
-            {
-                var context = name + "/" + record.GetString("name");
-                Check(record.GetObject("parameters"), context);
-                Check(record.GetObject("returns"), context);
-                Check(record.GetObject("data"), context);
-            }
+            library.BeginSkillReferenceV3();
+            foreach (var store in new[] { "actions", "hooks" })
+                foreach (var record in library.Scan(store, new()).Select(row => row.GetObject("value")))
+                {
+                    var context = name + "/" + store + "/" + record.GetString("name");
+                    if (record["parameters"] is JsonObject parameters) Check(parameters, context);
+                    if (record["returns"] is JsonObject returns) Check(returns, context);
+                    if (record["data"] is JsonObject data) Check(data, context);
+                }
         }
 
         static void Check(JsonObject schema, string context)

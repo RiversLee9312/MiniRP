@@ -19,17 +19,19 @@ internal sealed partial class PluginRuntime
 
         foreach (var native in NativeSkillDirectory.Entries)
         {
+            // SubagentRun holds the typed producer state codec for Subagents. Its
+            // public methods come from the Subagents host contract; never expose
+            // the internal compatibility actions in generated Skills.
+            if (native.Id == "SubagentRun") continue;
             foreach (var definition in native.Describe())
             {
                 var method = definition.GetObject("function");
-                var owner = native.Id == "SubagentRun" ? "Subagents" : AgentSkill.ProjectedOwnerName(native.Id,
+                var owner = AgentSkill.ProjectedOwnerName(native.Id,
                     native.CommunicationActions.Contains(method.GetString("name"), StringComparer.Ordinal));
                 Add(owner, method);
             }
             foreach (var hook in native.DescribeHooks()) Add(native.Id, hook);
-            // SubagentRun is projected onto Subagents, including its service.
-            if (native.Id != "SubagentRun")
-                services.Add(native.Contract.Service, native.Id);
+            services.Add(native.Contract.Service, native.Id);
         }
         foreach (var symbol in new[] { "Harness", "Actions", "Skills", "Storage", "Library", "ContainerFS", "Text", "Hooks", "Ripgrep" })
             services.Add(HostServiceUrl(symbol), symbol);
@@ -79,7 +81,7 @@ internal sealed partial class PluginRuntime
     {
         "Communications" => name is "chatSend" or "sendMessage",
         "Workspace" => name != "shell",
-        "SearchFull" => name is "realSearch" or "realFetch",
+        "Search" => false,
         "Subagents" => name is "watchRun" or "cancelRun",
         "Assets" or "OpenUI" or "EnsembleChats" or "PlayerChats" or "ChatAgentLifecycle" => true,
         _ => false

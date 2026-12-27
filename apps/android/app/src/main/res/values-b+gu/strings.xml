@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">અવતરણ ઘણું લાંબું છે.</string>
     <string name="attachment_type_unsupported">આ મૉડલના પ્રોટોકૉલથી આ પ્રકારનું જોડાણ મોકલી શકાતું નથી.</string>
     <string name="attachment_read_failed">જોડાણ વાંચી શકાયું નહીં.</string>
-    <string name="agentic_search">શોધ એજન્ટ</string>
-    <string name="agentic_search_hint">બંધ હોય ત્યારે ચૅટ મૉડલ સીધી શોધ કરે છે.</string>
     <string name="latest_message">સૌથી નવો સંદેશ</string>
     <string name="steer">જવાબને દિશા આપો</string>
     <string name="send_as_system">સિસ્ટમ સંદેશ તરીકે મોકલો</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">અનઇન્સ્ટૉલ કરો</string>
     <string name="plugin_enabled">ચાલુ છે</string>
     <string name="plugin_disabled">બંધ છે</string>
+    <string name="plugin_compatibility_disabled">સુસંગતતા માટે બંધ</string>
+    <string name="plugin_compatibility_detail">આ સંસ્કરણ ચલાવી શકાતું નથી. પ્રીસેટ એજન્ટને તેને અપડેટ કરવા કહો અથવા નીચેથી દૂર કરો.</string>
+    <string name="plugin_base_detail">MiniRPની બિલ્ટ-ઇન સુવિધાઓ આપે છે. શોધ તમારા સંશોધન સેટિંગ્સનો ઉપયોગ કરે છે.</string>
+    <string name="plugin_package">પૅકેજ</string>
+    <string name="plugin_version">સંસ્કરણ</string>
+    <string name="plugin_fingerprint">હસ્તાક્ષરની ફિંગરપ્રિન્ટ</string>
+    <string name="plugin_permissions">પરવાનગીઓ</string>
+    <string name="permission_db">પ્લગઇનનો ડેટા સાચવો</string>
+    <string name="permission_harness_read">કાર્યસ્થળનો ડેટા વાંચો</string>
+    <string name="permission_harness_write">કાર્યસ્થળનો ડેટા બદલો</string>
+    <string name="permission_http">નેટવર્ક વિનંતીઓ મોકલો</string>
+    <string name="permission_model">મોડલને કૉલ કરો</string>
+    <string name="permission_picker">ફાઇલ અને મીડિયા પસંદ કરવા માટેનાં સાધનો ખોલો</string>
+    <string name="permission_secrets">ગોઠવેલી ઓળખ માહિતીનો ઉપયોગ કરો</string>
+    <string name="permission_settings">પ્લગઇનની સેટિંગ્સ સંચાલિત કરો</string>
     <string name="uninstall_plugin_title">%1$s અનઇન્સ્ટૉલ કરવું છે?</string>
     <string name="built_in">ઍપમાં સામેલ</string>
     <string name="plugin_resource_request">%1$s તમને ફાઇલો પસંદ કરવાનું કહે છે</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">વિગતો લોડ થઈ શકી નથી</string>
     <string name="storage_migration_title">સાચવેલો ડેટા અપડેટ થઈ રહ્યો છે</string>
     <string name="storage_migration_failed">સાચવેલો ડેટા અપડેટ કરી શકાયો નહીં</string>
+    <string name="plugin_projects">પ્લગઇન પ્રોજેક્ટ</string>
+    <string name="plugin_project_choose">પ્લગઇન પ્રોજેક્ટ પસંદ કરો</string>
+    <string name="plugin_project_new">નવો પ્લગઇન પ્રોજેક્ટ</string>
+    <string name="plugin_project_name">પ્રોજેક્ટનું નામ</string>
+    <string name="plugin_project_create">પ્રોજેક્ટ બનાવો</string>
+    <string name="plugin_project_empty">હજી સુધી કોઈ પ્લગઇન પ્રોજેક્ટ નથી</string>
+    <string name="plugin_project_legacy">સ્થાનાંતરિત ડ્રાફ્ટ</string>
 </resources>

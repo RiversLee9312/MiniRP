@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">ఉల్లేఖనం చాలా పొడవుగా ఉంది.</string>
     <string name="attachment_type_unsupported">ఈ మోడల్ ప్రోటోకాల్ ఈ రకం అటాచ్‌మెంట్‌ను పంపలేదు.</string>
     <string name="attachment_read_failed">అటాచ్‌మెంట్‌ను చదవలేకపోయాం.</string>
-    <string name="agentic_search">శోధన ఏజెంట్</string>
-    <string name="agentic_search_hint">ఆఫ్‌లో ఉంటే చాట్ మోడల్ నేరుగా వెతుకుతుంది.</string>
     <string name="latest_message">తాజా సందేశం</string>
     <string name="steer">జవాబుకు దిశానిర్దేశం చేయండి</string>
     <string name="send_as_system">సిస్టమ్ సందేశంగా పంపండి</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">అన్‌ఇన్‌స్టాల్ చేయండి</string>
     <string name="plugin_enabled">ఆన్‌లో ఉంది</string>
     <string name="plugin_disabled">ఆఫ్‌లో ఉంది</string>
+    <string name="plugin_compatibility_disabled">అనుకూలత కోసం నిలిపివేయబడింది</string>
+    <string name="plugin_compatibility_detail">ఈ సంస్కరణను అమలు చేయలేరు. దీన్ని అప్‌డేట్ చేయమని ప్రీసెట్ ఏజెంట్‌ను అడగండి లేదా దిగువన తొలగించండి.</string>
+    <string name="plugin_base_detail">MiniRP అంతర్నిర్మిత ఫీచర్‌లను అందిస్తుంది. శోధన మీ పరిశోధన సెట్టింగ్‌లను ఉపయోగిస్తుంది.</string>
+    <string name="plugin_package">ప్యాకేజీ</string>
+    <string name="plugin_version">సంస్కరణ</string>
+    <string name="plugin_fingerprint">సంతకం ఫింగర్‌ప్రింట్</string>
+    <string name="plugin_permissions">అనుమతులు</string>
+    <string name="permission_db">ప్లగిన్ డేటాను నిల్వ చేయడం</string>
+    <string name="permission_harness_read">కార్యస్థల డేటాను చదవడం</string>
+    <string name="permission_harness_write">కార్యస్థల డేటాను మార్చడం</string>
+    <string name="permission_http">నెట్‌వర్క్ అభ్యర్థనలను పంపడం</string>
+    <string name="permission_model">మోడళ్లను పిలవడం</string>
+    <string name="permission_picker">ఫైల్, మీడియా ఎంపిక సాధనాలను తెరవడం</string>
+    <string name="permission_secrets">కాన్ఫిగర్ చేసిన ప్రామాణీకరణ వివరాలను ఉపయోగించండి</string>
+    <string name="permission_settings">ప్లగిన్ సెట్టింగులను నిర్వహించడం</string>
     <string name="uninstall_plugin_title">%1$s అన్‌ఇన్‌స్టాల్ చేయాలా?</string>
     <string name="built_in">యాప్‌లో భాగం</string>
     <string name="plugin_resource_request">ఫైళ్లను ఎంచుకోమని %1$s కోరుతోంది</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">వివరాలను లోడ్ చేయలేకపోయాము</string>
     <string name="storage_migration_title">సేవ్ చేసిన డేటా అప్‌డేట్ అవుతోంది</string>
     <string name="storage_migration_failed">సేవ్ చేసిన డేటాను అప్‌డేట్ చేయలేకపోయాం</string>
+    <string name="plugin_projects">ప్లగిన్ ప్రాజెక్ట్‌లు</string>
+    <string name="plugin_project_choose">ప్లగిన్ ప్రాజెక్ట్‌ను ఎంచుకోండి</string>
+    <string name="plugin_project_new">కొత్త ప్లగిన్ ప్రాజెక్ట్</string>
+    <string name="plugin_project_name">ప్రాజెక్ట్ పేరు</string>
+    <string name="plugin_project_create">ప్రాజెక్ట్‌ను సృష్టించండి</string>
+    <string name="plugin_project_empty">ఇంకా ప్లగిన్ ప్రాజెక్ట్‌లు లేవు</string>
+    <string name="plugin_project_legacy">తరలించిన డ్రాఫ్ట్</string>
 </resources>

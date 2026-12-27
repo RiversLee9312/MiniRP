@@ -13,7 +13,6 @@ internal sealed partial class AgentContainer
         private RoomVm? current;
         private int closing;
         internal CancellationToken Lifetime => port.Lifetime;
-        internal ShellJobFlows ShellJobs { get; } = new();
 
         internal sealed record Selection(string Preset, string Room, string Database);
 

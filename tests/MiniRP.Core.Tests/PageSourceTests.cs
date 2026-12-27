@@ -21,7 +21,7 @@ public sealed class PageSourceTests
         string service, string endpoint, string header, string credential, string response)
     {
         var (source, port, requests) = Fixture(service);
-        var search = source.Request("search", new() { ["query"] = "test query", ["count"] = 3 }, TestContext.CancellationToken);
+        var search = source.Search("test query", 3, TestContext.CancellationToken);
         var request = requests.Single();
         Assert.StartsWith(endpoint, SkillUrlValue.Read(request["url"], "web"));
         Assert.AreEqual(credential, request.GetObject("headers").GetString(header));
@@ -38,7 +38,7 @@ public sealed class PageSourceTests
             Assert.AreEqual(3, body.GetInt32(service == "exa" ? "numResults" : "max_results"));
         }
         Respond(port, request, response);
-        var result = (await search).GetArray("results").Single();
+        var result = (await search).Single();
         Assert.AreEqual(Page, SkillUrlValue.Read(result!["url"], "web"));
         Assert.AreEqual("Fixture", result.GetString("title"));
         Assert.AreEqual("Excerpt", result.GetString("snippet"));
@@ -51,7 +51,7 @@ public sealed class PageSourceTests
         string service, string endpoint, string header, string credential, string contentField)
     {
         var (source, port, requests) = Fixture("brave", service);
-        var fetch = source.Request("fetch", new() { ["url"] = WebUrl.Parse(Page)!.ToJson() }, TestContext.CancellationToken);
+        var fetch = source.Fetch(Page, TestContext.CancellationToken);
         var request = requests.Single();
         Assert.AreEqual(endpoint, SkillUrlValue.Read(request["url"], "web"));
         Assert.AreEqual(credential, request.GetObject("headers").GetString(header));
@@ -71,7 +71,7 @@ public sealed class PageSourceTests
     public async Task UnavailablePaidSearchFallsBackWithoutForwardingCredentials()
     {
         var (source, port, requests) = Fixture("tavily");
-        var search = source.Request("search", new() { ["query"] = "retry" }, TestContext.CancellationToken);
+        var search = source.Search("retry", 8, TestContext.CancellationToken);
         Assert.IsTrue(requests.TryDequeue(out var paid));
         Respond(port, paid, "{}", status: 429);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
@@ -81,7 +81,7 @@ public sealed class PageSourceTests
         Assert.StartsWith("https://api.mwmbl.org/", SkillUrlValue.Read(free["url"], "web"));
         Assert.AreEqual("", free.GetObject("headers").GetString("Authorization"));
         Respond(port, free, """{"results":[{"url":"https://example.test/article","content":"Free excerpt"}]}""");
-        Assert.AreEqual("Free excerpt", (await search).GetArray("results").Single().GetString("snippet"));
+        Assert.AreEqual("Free excerpt", (await search).Single().GetString("snippet"));
     }
 
     [TestMethod]
@@ -97,7 +97,7 @@ public sealed class PageSourceTests
         });
         for (var index = 0; index < 2; index++)
         {
-            await source.Request("search", new() { ["query"] = "fixture query" }, TestContext.CancellationToken);
+            await source.Search("fixture query", 8, TestContext.CancellationToken);
             credential = "fixture-rotated";
         }
         CollectionAssert.AreEqual(new[] { "Bearer fixture-first", "Bearer fixture-rotated" }, sent);
@@ -127,9 +127,11 @@ public sealed class PageSourceTests
         var requests = new ConcurrentQueue<JsonObject>();
         var port = new HostPort(item =>
         {
+            if (item.GetString("kind") == "browser_request")
+                throw new AssertFailedException("Unexpected browser fallback.");
             if (item.GetString("kind") == "http_request") requests.Enqueue(item);
         });
-        var browser = new BrowserAgent(port, _ => throw new AssertFailedException("Unexpected browser fallback."));
+        var browser = new LocalPageFetcher(port);
         var keys = new JsonObject { [search] = "search-key", [fetch] = "fetch-key" };
         return (new(port, browser, () => new() { ["search_provider"] = search, ["fetch_provider"] = fetch, ["research_keys"] = keys }), port, requests);
     }

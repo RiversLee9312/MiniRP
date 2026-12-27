@@ -24,7 +24,7 @@ _このプレイでのエージェントの応答とプラグインは、Android
 
 > 一局の始まりには灯油が3つ分、舟は港まであと2区間。「灯りをつけて」とアランに言ったら油を1つ分使い、舟が1区間進む。港に着く前に接岸しようとしたら止めてほしい。
 
-前の航海の記録も残したい、という希望を受け、プリセット担当がプラグイン担当に開発を依頼します。灯油の仕組みを書き上げ、試しに早すぎる接岸を指示すると、舟は止まったまま。読み直しても油は3つ分、残りは2区間です。テストしたプラグインがこのプリセットに導入されました。
+プレイヤーは前の航海の記録も残したいと伝えました。画面に示した旧バージョンでは、プラグイン専用のエージェントが灯油の仕組みを実装し、早すぎる接岸を試しました。舟は止まったまま。読み直しても油は3つ分、残りは2区間です。テストしたプラグインがこのプリセットに導入されました。現在は PresetAgent が `PluginDev` で直接開発します。
 
 <p>
   <img src="docs/screenshots/ja/tide-preset.webp" width="32%" alt="Android のプリセット作成画面。保存した人物、無線のルール、導入が一覧になっています。" />
@@ -55,7 +55,7 @@ _このプレイでのエージェントの応答とプラグインは、Android
 
 ## 会話と遊び方
 
-- **資料を調べる。** 人物は検索エージェントに調査を依頼できます。ツールトレースを展開すると検索先や読んだページが分かります。
+- **資料を調べる。** 人物は統一された `Search` スキルでウェブを検索したりリンクを読んだりできます。ツールトレースを展開すると検索先や読んだページが分かります。
 - **世界を変える。** 世界パネルで「港が停電した。次の当番まで進めて」と伝えれば、ルールに従って事実と進行が更新されます。
 - **画面を操作する。** Android とデスクトップ WebUI では返信内の OpenUI で状態の確認、フォーム入力、数値調整ができます。
 - **別の展開を試す。** スナップショットのあるメッセージから分岐し、その時点の世界とエージェント状態を引き継いで遊べます。生成中の返信はいつでも止められます。Android とデスクトップ WebUI では、再試行すると送信直前の状態から別の返信を生成します。番号の左右の矢印で、モデルを再度呼び出さずにこの端末の再試行結果を切り替えられます。 明示的な分岐には現在の会話またはプリセットのタイトルを使った名前が付きます。たとえば「港からの分岐」です。再試行の候補はサイドバーの一つの項目にまとまり、元のメッセージの矢印から引き続き切り替えられます。
@@ -64,16 +64,14 @@ _このプレイでのエージェントの応答とプラグインは、Android
 
 ## エージェントの役割
 
-- **ChatAgent** は主な会話を担当し、検索エージェントや Web ツールを使います。システムプロンプトはプリセットごとに設定でき、`{date}` に対応します。
+- **ChatAgent** は主な会話を担当し、`Search` スキルでウェブ検索やリンクの読み取りを行います。システムプロンプトはプリセットごとに設定でき、`{date}` に対応します。
 - **EnvAgent** は会話、確定した事実、ルールに基づき、物語を進める時機を決めます。事実、世界の状態、物語上の日付を編集し、完了後に変更を確定します。
 - **PresetAgent** は専用ツールでプリセットを編集し、設定資料やキャラクターカードを読んで人物、ルール、導入を整理します。Android とデスクトップでは、プリセットの会話にある添付ボタンからファイルを送ります。未完成のプリセットは設定完了ツールを実行するまで開くたびに PresetAgent に戻ります。
-- **SearchAgent** は一ターンに一つの検索または Web リクエストを完了します。検索の要否、ターン数、取得するページ、取り出して編集・キャッシュする資料を自分で決めます。最終結果の数に上限はありません。
-- **BrowserAgent** は一時的なブラウザー担当で、ページを操作して全文を取得し、DB で Markdown を整えて本文と独立した要約を提出します。
-- **PluginAgent** は PresetAgent から開発を引き継ぎ、そのプリセットに属するプラグインを書き、デバッグ、署名、デプロイします。
+- **プラグイン開発**：作成または変更したいプラグインを PresetAgent に伝えます。PresetAgent が `PluginDev` で既存の下書きを開くか新規作成し、デバッグを行い、許可を得て署名、公開します。
 
 各エージェントは `AgentSession` のストリーミングイベント、ツールループ、キャンセル、コンテキスト圧縮、記憶ツールを共用します。UI の展開と折りたたみは表示のみを変え、モデルの思考設定には影響しません。
 
-ChatAgent、PresetAgent、PluginAgent は `Workspace` スキルで ARM64 Alpine 3.25 コマンドを実行し、Asset とゲストファイル間でデータを転送できます。同じプリセットの PresetAgent と PluginAgent は Asset URL とコンテナ作業ディレクトリを共有します。Android と Windows x64 はランタイムとイメージを同梱し、作業ディレクトリは分岐やセーブとともに移行します。ビルド前に共通の[エージェントコンテナイメージと各プラットフォームのランタイム](docs/i18n/ja/project/agent-container.md)を準備してください。
+ChatAgent と PresetAgent は `Workspace` を有効にして、ARM64 版 Alpine 3.25 でコマンドを実行し、Asset と Linux 環境のファイルの間でデータを転送できます。PresetAgent はプリセットの共有作業ディレクトリと許可された Asset を使います。Android は PRoot、デスクトップ版は VirtIO 9p 対応の QEMU を使います。4 つのプラットフォームすべてで、永続作業ディレクトリ、分岐、セーブデータを LayerFS が管理します。ビルド前に共通の[エージェントコンテナイメージと各プラットフォームのランタイム](docs/i18n/ja/project/agent-container.md)を準備してください。
 
 各エージェントは `FFprobe` と `FFmpeg` を個別に有効化し、メディアのメタデータ読み取り、変換、切り抜きができます。両スキルはホストで実行し、セッションの Asset を直接交換します。[ホストのメディアスキル](docs/i18n/ja/project/agent-container.md#topic-2)
 
@@ -131,7 +129,7 @@ Windows と Linux のどちらも `MINIRP_WEB_PREBUILT` でビルド済み静的
 
 Linux ARM64 の出力は `linux-arm64` です。準備済み Alpine Room イメージと Linux 用スタンドアロン curl を収録します。別の場所は `MINIRP_CONTAINER_IMAGE`、`MINIRP_QEMU_RUNTIME`、`MINIRP_CURL_RUNTIME` で指定します。Linux はシステムの `qemu-system-aarch64` も使用できます。イメージと curl の準備は[エージェントコンテナ](docs/i18n/ja/project/agent-container.md)を参照してください。
 
-WebUI ウィンドウと BrowserAgent は検証済みのブラウザーバイナリを共有しますが、各ウィンドウと取得タスクのプロファイル、Cookie、キャッシュは独立します。Windows は WebView2 Evergreen、システムの Chrome、Edge の順、Linux は Playwright Chromium の完全版、システムの Chromium、Chrome、Edge の順に試し、起動可能な Snap Chromium にも対応します。headless shell 単体ではアプリウィンドウを開けません。Linux は一般ユーザーで実行し、ブラウザーのサンドボックスを有効にしてください。
+WebUI ウィンドウとローカルページ取得は検証済みのブラウザーバイナリを共有しますが、各ウィンドウと取得タスクのプロファイル、Cookie、キャッシュは独立します。Windows は WebView2 Evergreen、システムの Chrome、Edge の順、Linux は Playwright Chromium の完全版、システムの Chromium、Chrome、Edge の順に試し、起動可能な Snap Chromium にも対応します。headless shell 単体ではアプリウィンドウを開けません。Linux は一般ユーザーで実行し、ブラウザーのサンドボックスを有効にしてください。
 
 適切なランタイムがないと、まず互換性のあるローカル CEF を探します。初回ダウンロードは目的とサイズを示し、確認後に進捗を表示します。いつでも取消可能です。検証後はユーザーディレクトリのバージョン別キャッシュに保存して元の操作を続けます。「後で」なら次の必要時に確認します。Linux の GUI 案内には Zenity を使います。`MINIRP_BROWSER` で優先設定、`MINIRP_BROWSER=cef` で CEF を直接使用できます。ポータブル環境では絶対パスの環境変数 `MINIRP_BROWSER_DATA_DIR` でキャッシュのルートを指定できます。
 
@@ -187,38 +185,25 @@ Web 検索は DeepSeek、Tavily、Exa、Brave Search、ページ取得は DeepSe
 
 デスクトップ WebUI のリサーチ設定でサービスとキーを指定します。`MINIRP_SEARCH_PROVIDER` と `MINIRP_FETCH_PROVIDER` でもサービスを選べます。キーは `MINIRP_SEARCH_API_KEY`（DeepSeek）、`MINIRP_TAVILY_API_KEY`、`MINIRP_EXA_API_KEY`、`MINIRP_BRAVE_SEARCH_API_KEY` を使います。
 
-検索・取得のキーは任意です。`realSearch` は選択先が未設定、失敗、結果なしなら [Mwmbl のキー不要検索 API](https://developer.mwmbl.org/) を試します。結果がなければ BrowserAgent がローカルブラウザーで、中国本土なら百度、Bing、他地域は Google、DuckDuckGo、Bing の順に試します。各経路とも同じ結果形式を使います。既定のページ取得は API が利用できない場合にローカルブラウザーの Fetch を使います。
+検索・取得のキーは任意です。選択した検索サービスが未設定または失敗した場合、`search` は [Mwmbl のキー不要検索 API](https://developer.mwmbl.org/) を試します。ホストはローカルブラウザーで検索エンジンを操作しません。既定のページ取得は API が失敗した、空の本文を返した、切り詰めを明示した場合にモデルを使わないローカルブラウザーを使います。隔離ブラウザープロファイルのない Android は API のみを使います。
 
 <a id="topic-11"></a>
 
-## Web のワークフロー
+## ウェブ検索
 
-プリセットの `agentic_search` は既定で有効です。有効な場合 ChatAgent の `Search` スキルは `search` と `openUrl` で SearchAgent に委任します。EnvAgent、PresetAgent、PluginAgent にも二つだけを提供し、各スコープの検索・取得キャッシュを直接使います。無効なら ChatAgent が `SearchFull` で調査し、EnvAgent は世界に関する検索の指示を補えます。
+プリセット共通の `search_enabled` 真偽値がプリセット全体のウェブ検索を制御し、既定は有効です。有効ならチャットの人物、EnvAgent、PresetAgent が統一された `Search` スキルを共有します。無効なら `Search` スキル、`search`、`openUrl` は使えませんが、既存の検索キャッシュは引き続き読めます。
 
-`realFetch({ url, backend })` は共通のツールインターフェースを使います。
+検索は設定済みの検索 API（DeepSeek、Tavily、Exa、Brave Search）のみを呼び、未設定または失敗した場合は [Mwmbl のキー不要な検索 API](https://developer.mwmbl.org/) を試します。ホストはクエリを書き換えず、ローカルブラウザーで検索エンジンを操作しません。`search({ query, limit? })` は完全な結果レコードを返し、`limit` は件数だけを制限します（1〜50、既定 8）。
 
-- `api` は選択したページ取得 API のみ呼びます。
-- `local` は一時 BrowserAgent を明示使用します。途切れた疑いのあるページの再取得にも使えます。
-- `api_then_local` は API エラー、タイムアウト、空の本文が返った場合にローカルブラウザーを使います。
-- `auto` は設定済みの既定方針を使います。
+`openUrl({ url, backend? })` はページの Markdown を読みます。`auto` はまずキャッシュを再利用し、ホスト方針に従って設定済みの取得 API（DeepSeek、Tavily、Exa）を優先します。API が失敗した、空の本文を返した、切り詰めを明示した場合に限り、モデルを使わないローカルブラウザーへフォールバックします。`backend` で `api`、`local`、`api_then_local` を明示できます。ローカルブラウザーはページの JavaScript を実行して本文全体を取得し、モデルがクリック、スクロール、検索エンジン操作、本文の捏造をすることはありません。ローカル取得は本文 DOM と同一オリジンの埋め込みフレームが安定するまで一定時間だけ待機します。読み取れない埋め込みフレームは `partial`、待機タイムアウトは `unknown` になります。デスクトップ版は隔離ブラウザープロファイルを使用し、Android は現在提供しないため API のみを使用して明示的な `local` を拒否します。デスクトップ版のローカル本文抽出は Defuddle 0.19.13 でテンプレートのノイズを取り除き、GFM テーブル、絶対リンク、長い本文全体を保持します。同一オリジンの埋め込みフレームの本文は結果の末尾に追加されます。
 
-API に信頼できる完全性フィールドがなければ `unknown` と記録します。ローカル収集には本文文字数の上限を設けず、原文を全量保管し、編集稿を `page/markdown` に保存します。長い内容は DB からページ単位で読みます。要約は別フィールドです。アクセス不能な埋め込みフレームには印を付け、全文取得済みと誤認しないようにします。
-
-セッションの調査キャッシュは `api.Library.read(await api.Storage.getLibrary("research"))` で取得し、候補を読んで編集が許可された項目を更新できます。SearchAgent は `SearchWorkflow` で選択結果を提出します。分岐やセーブにはキャッシュのバージョンが保存されます。
-
-BrowserAgent は `Browser` で現在のページを操作・収集し、取得タスクは `BrowserFetchWorkflow` で本文を、結果ページのタスクは `BrowserSearchWorkflow` で結果を提出します。`SearchFull` で設定済み API やキャッシュにもアクセスできます。ローカルページの操作は現在のブラウザータスクが行います。
+`search` と `openUrl` は標準 Library トランザクションで完全なレコードと本文を現在の Room またはプリセットの読み取り専用 `searchCache` Library と管理対象 Asset に書き込みます。Agent とプラグインはキャッシュを読むだけで書き込めません。旧 `research` アドレスと旧調査 Asset も読めます。分岐とセーブは対応するキャッシュ版を保持します。
 
 エージェントは `api.ContainerFS` / `api.Assets` でセッションのファイルを作成・管理し、Markdown の返信にダウンロードリンクを含められます。Android の OpenUI カードも Asset 画像とダウンロードリンクに対応します。
 
-ブラウザーツールはスナップショットの要素参照で操作対象を特定します。`browserNavigate`、`browserSnapshot`、`browserClick`、`browserType`、`browserPressKey`、`browserScroll`、`browserWait` を使い、`capturePage` / `finishFetch` で提出します。デスクトップは公式 Playwright MCP と C# MCP SDK、Android は WebView で同じインターフェースを実装します。ページの JavaScript は固定された収集コードだけが実行し、モデルはホスト上でコードを実行するツールを持ちません。
-
-設計の参考：[Playwright MCP](https://playwright.dev/mcp/introduction)、[スナップショットと参照](https://playwright.dev/mcp/snapshots)、[agent-browser](https://github.com/vercel-labs/agent-browser)、[browser-use](https://docs.browser-use.com/open-source/tools)、[Microsoft UFO MCP](https://microsoft.github.io/UFO/mcp/overview/)、[OpenAI computer-use ドライバー](https://developers.openai.com/api/docs/guides/tools-computer-use-sdk-drivers)。
-
-<a id="topic-12"></a>
-
 ## コンテキストとストレージ
 
-ChatAgent、EnvAgent、SearchAgent のセッションと SQLite DB は `conversations/<preset>/<chat>/agents` に個別に保存します。PresetAgent のセッションと DB は `preset_sessions/<preset>` にあり、同じプリセットの全チャットで共有します。一時 BrowserAgent の DB は対象会話の `fetch` ディレクトリに置きます。
+ChatAgent と EnvAgent のセッションと SQLite DB は `conversations/<preset>/<chat>/agents` に個別に保存します。PresetAgent のセッションと DB は `preset_sessions/<preset>` にあり、同じプリセットの全チャットで共有します。
 
 現在のエージェントの記憶庫の URL を `api.Storage.getLibrary("memory")` で取得し、`api.Library.read(url)` で開いて `notes` にアクセスします。`history` の `messages` は読み取り専用です。レコードは `api.Ripgrep.search` で検索し、書き込み可能なフィールドを `api.Ripgrep.replace` で部分編集します。コミット後の変更は生成を停止しても Code Mode をリセットしても残ります。
 
@@ -239,14 +224,14 @@ ChatAgent、EnvAgent、SearchAgent のセッションと SQLite DB は `conversa
 - 右上のその他メニューからチャット設定を開くと、画像の選択や既定画像への復元ができます。通常のチャットと群像劇の各グループチャットで個別に画像を設定できます。サイドバーの一覧にはタイトルなどを表示し、画像はメッセージなどの必要な画面で引き続き使われます。
 - Android とデスクトップ WebUI の群像劇ルームでは、参加中のほかのグループチャットをバブルで確認できます。Copilot がオフなら直接返信できます。Android ではフローティング表示をオンにして、MiniRP に他のアプリの上に表示する権限を与えると、バックグラウンドでも同じ操作パネルを使えます。参加中の全グループチャットが表示され、Copilot がオンの場合は Copilot のみが表示されます。新着メッセージの通知は別に設定でき、利用には通知の許可が必要です。
 - プロモードでは、分岐の横の ⓘ で「返信の詳細」、右上から「会話の詳細」を開けます。トークン使用量はモデルへのリクエストの合計です。キャッシュ分は入力、推論分は出力に含まれます。コンテキストウィンドウには直近のリクエストの入力使用量が表示され、推定値にはその旨が示されます。
-- Android では通常・群像劇チャットの「その他」から JSONL のトランスクリプトをエクスポートできます。世界、プリセット、プラグインのサブエージェント画面のダウンロードボタンも利用できます。プラグインのサブエージェントは選択中の実行を出力します。生成中の返信やツールがあれば、完了か停止後に行います。デスクトップでは対象会話またはパネルの入力欄で `/export-transcript 文件名.jsonl` を実行します。
+- Android とデスクトップの WebUI では、会話メニューの「会話ログをエクスポート」または「ルームを共有」から会話を JSONL 形式で書き出せます。世界やプリセットの画面では、エクスポート機能が表示されていれば利用できます。旧プラグインサブエージェントの履歴では、選択した実行だけが対象です。返信の生成やツールの実行が続いている場合は、完了を待つか停止してから書き出してください。
 - JSONL は UTF-8 です。先頭行に種類と出所、その後の各行にメッセージ、思考、ツール呼び出しと結果、カード、サブエージェント状態のいずれかを記録します。添付はファイル名とメディア型のみです。個人的な会話を含み得るため、共有前に内容を確認してください。
 - Android のチャット一覧で Room を長押しすると、その Room をエクスポートできます。群像劇の Room には全チャットが含まれます。
 - Android のプリセット一覧で長押しするとプリセットまたはセーブをエクスポートできます。プリセットには設定と所有プラグインが、セーブにはさらにそのプリセットの Room、会話、添付、分岐のスナップショット、スコープ内のプラグインデータが含まれます。
 - Android またはデスクトップ WebUI のプリセット選択画面で、下部の「インポート…」からファイル形式を選ぶか説明を確認します。デスクトップ WebUI では、チャットアーカイブ `.minirp-room` を直接インポートできます。
-- デスクトップはプリセットか Room を選択後 `/export-room <文件>`、`/export-preset <文件>`、`/export-save <文件>` を実行できます。復元は `/import-preset <文件>` または `/import-save <文件>` です。
+- デスクトップ WebUI では、通常のルームはサイドバーのメニューからチャットをエクスポートします。群像ルームは会話メニューからルームの共有を開きます。会話メニューのプリセット管理から、プリセットや完全なセーブをエクスポートできます。復元するにはプリセット選択画面の「インポート…」を使います。
 
-インポートは元の UUID とプラグイン署名を保持します。同じ ID で内容が競合したら停止してローカルデータを残します。セーブには非公開の会話や添付が含まれることがあります。プロバイダーの認証情報、署名秘密鍵、未公開の草稿はエクスポートに含めません。
+インポートは元の UUID とプラグイン署名を保持します。同じ ID で内容が競合したら停止してローカルデータを残します。完全なセーブには非公開の会話、添付ファイル、編集可能なプラグインの草稿が含まれることがあります。共有前に内容を確認してください。MiniRP が管理するプロバイダーの認証情報と署名用の秘密鍵は含まれません。デプロイ記録のある草稿を更新するには、元の署名情報が必要です。
 
 <a id="topic-14"></a>
 

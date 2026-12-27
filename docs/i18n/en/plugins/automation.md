@@ -22,7 +22,7 @@ Start with the [terminal status example](../../../../examples/room-status/plugin
 
 Expand the tool trace for `report` to see the report and the value actually saved. Two read-only cards display them. Raw arguments and results remain available to copy. Cards receive the data for that tool invocation. See [tool trace presentation](skills-settings.md#topic-3).
 
-Package and sign the example source, then enable it in the preset. To have an agent do it, ask PresetAgent to delegate to PluginAgent, with instructions to read this page, create a project, debug and deploy as requested. For manual packaging see the [development guide](packaging.md).
+Package and sign the example source, then enable it in the preset. To have PresetAgent do it, ask it to read this page, open or create a draft in the current preset, and debug and publish it as requested. For manual packaging see the [development guide](packaging.md).
 
 The example uses `manifest.library` and its `i18n` to provide Simplified Chinese settings, card titles and Skill text. It uses the callback’s `api.environment.locale` at runtime to generate errors for invalid status input. See [manifest and runtime localization](runtime.md#topic-6).
 
@@ -59,14 +59,14 @@ return await db.get("state", "station")
 
 ## Debug cards in a draft
 
-After activating `PluginDev`, PluginAgent can complete the following loop independently on Android.
+After activating `PluginDev` in the current plugin project, PresetAgent can complete the following loop independently on Android.
 
 1. Open the read-only Library at `(await api.Skills.inspect("OpenUI")).catalog`. Read `root` in the `catalog` store, check `available` and search its `text` for component signatures from the Android renderer.
 2. Write the card into the draft’s `manifest.library` and preview the declared card with `api.OpenUI.preview({id})`. Preview signs and loads the draft and reports OpenUI diagnostics, rendered text, dimensions, horizontal overflow and controls. Specify `width` and `dark` to test layouts and light/dark themes.
 3. Pass the package’s handler HookURL, for example `parseURL("minirp://hooks/<owner>/<handler>", "hook")` with the actual identifiers, as `handler` and supply `event` to run a draft callback and seed test data first. Ordinary sessions use the same virtual Chat and Room ID. `ensemble: true` uses different IDs. Each preview starts with independent temporary storage.
 4. Take control labels from the preview and use `steps` to replay up to six steps. Omitting `value` clicks the control. Native inputs that support direct assignment also accept `value`. Check each interaction, rendered output and state. Form submission and link opening record the action and arguments for inspecting the actual payload.
 5. Models with image input can pass `screenshot: true`. The host captures the card after interaction and attaches the PNG to the next model request. For long cards it captures the first screen. The result includes `cropped`.
-6. Get the source Asset URL with `PluginDev`, correct the source through `Assets` and rerun the same preview. If the delegation requests deployment, submit a standalone Action test with `pluginPublish`. Display the card via the corresponding Skill in a chat under the target preset and observe a real interaction. See [verifying a deployed plugin](packaging.md#topic-6) for test roles and entry points.
+6. Locate the current plugin project with `await api.Storage.getContainer("pluginDraft")`, get the source PathURL with `api.ContainerFS.getFile`, and use `api.Ripgrep.search` and `api.Ripgrep.replace` as needed to locate, edit and rerun the same previews. When publishing is requested, submit a standalone Action test with `pluginPublish`. Display the card via the corresponding Skill in a chat under the target preset and observe a real interaction. See [verifying a deployed plugin](packaging.md#topic-6) for test roles and entry points.
 
 The preview reuses Android’s chat WebView and OpenUI components. It returns structured results offline. Remote images and map tiles need network access in actual use. The desktop WebUI opens the interactive preview in the browser.
 
@@ -103,4 +103,4 @@ Name events for their domain meaning, such as “handover confirmed” or “lea
 
 Test at least a normal update, duplicate input, concurrent writes, missing room context, identically named keys in two Chats in one Room, scope revocation and reopening an existing chat. Check actual state and visible outcomes: a queued receipt only confirms delivery to the queue. For ensemble boundaries use two Chats in one Room and at least one character belonging to only one of them.
 
-Ensemble characters and their optional SearchAgents prepare concurrently. While the Room is open, characters process messages in their scenes and can invoke tools even if the user switches scenes or leaves the scene view. Declare shared preparation and opening state in the manifest or initialize it idempotently in the first tool that uses it. `Hooks.onRoomLoaded` is delivered asynchronously after openings finish and suits operations that should start only then. Handle concurrent updates by revision. Different characters’ start and end events may arrive in different orders.
+Ensemble characters prepare concurrently. While the Room is open, characters process messages in their scenes and can invoke tools even if the user switches scenes or leaves the scene view. Declare shared preparation and opening state in the manifest or initialize it idempotently in the first tool that uses it. `Hooks.onRoomLoaded` is delivered asynchronously after openings finish and suits operations that should start only then. Handle concurrent updates by revision. Different characters’ start and end events may arrive in different orders.

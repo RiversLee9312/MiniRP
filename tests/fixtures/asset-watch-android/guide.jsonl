@@ -1,35 +1,16 @@
-{"format":"minirp.library/1","version":3}
-{"store":"documentation","options":{},"indexes":{}}
-{"key":"root","value":{}}
-{"path":["title"],"value":"Asset watch fixture"}
-{"path":["sections"],"value":{"updates":{"body":"Return the Asset to watch.","grant":"Grant access to the watch fixture."}}}
-{"path":["locales"],"value":{}}
-{"store":"methods","options":{},"indexes":{}}
-{"key":"event:currentChanged","value":{}}
-{"path":["data"],"value":{}}
-{"path":["data","type"],"value":"object"}
-{"path":["data","properties"],"value":{}}
-{"path":["data","properties","name"],"value":{"type":"string","const":"asset.changed"}}
-{"path":["data","properties","url"],"value":{"type":"object","format":"typed-url","kind":"asset"}}
-{"path":["data","properties","source"],"value":{"type":"object","format":"typed-url","kind":"hook"}}
-{"path":["data","properties","sender"],"value":{"type":"string"}}
-{"path":["data","properties","reason"],"value":{"type":"string","enum":["write","invalidate"]}}
-{"path":["data","properties","size"],"value":{"type":"number"}}
-{"path":["data","properties","assets"],"value":{"type":"object","properties":{"asset":{"type":"object","format":"typed-url","kind":"asset"}},"required":["asset"],"additionalProperties":false}}
-{"path":["data","required"],"value":["name","url","source","sender","reason","assets"]}
-{"path":["data","additionalProperties"],"value":false}
-{"path":["signature"],"value":"readonly currentChanged: HookField<AssetChangedEvent>;"}
-{"path":["description"],"value":"The current Asset changed."}
-{"path":["kind"],"value":"event"}
-{"path":["name"],"value":"event:currentChanged"}
-{"path":["url"],"value":{"type":"hook","href":"minirp://hooks/test.asset_watch/current-changed"}}
+{"format":"minirp.library/1","version":1}
+{"store":"actions","options":{},"indexes":{}}
 {"key":"grant","value":{}}
+{"path":["name"],"value":"grant"}
+{"path":["signature"],"value":"grant(): Promise<AssetURL>;"}
 {"path":["parameters"],"value":{"type":"object","properties":{},"required":[],"additionalProperties":false}}
 {"path":["returns"],"value":{"type":"object","format":"typed-url","kind":"asset"}}
-{"path":["signature"],"value":"grant(): Promise<AssetURL>;"}
 {"path":["description"],"value":"Return the current Asset."}
-{"path":["name"],"value":"grant"}
+{"path":["usage"],"value":"Return the current Asset URL from the watch fixture for this authorized call."}
+{"path":["examples"],"value":["const url = await updates.grant();"]}
 {"key":"listen","value":{}}
+{"path":["name"],"value":"listen"}
+{"path":["signature"],"value":"listen(event: {name: string; url: AssetURL; source: HookURL; reason: string; sender: string; size?: number; assets: {asset: AssetURL}}): Promise<void>;"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{}}
@@ -43,6 +24,34 @@
 {"path":["parameters","required"],"value":["name","url","source","reason","sender","assets"]}
 {"path":["parameters","additionalProperties"],"value":false}
 {"path":["returns"],"value":{"type":"null"}}
-{"path":["signature"],"value":"listen(event: {name: string; url: AssetURL; source: HookURL; reason: string; sender: string; size?: number; assets: {asset: AssetURL}}): Promise<void>;"}
 {"path":["description"],"value":"Record the Asset change."}
-{"path":["name"],"value":"listen"}
+{"path":["usage"],"value":"Receive an AssetChangedEvent from the current-changed subscription and record it in the fixture receipt."}
+{"path":["examples"],"value":["await updates.listen(event);"]}
+{"store":"documentation","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["title"],"value":"Asset watch fixture"}
+{"path":["sections"],"value":{"updates":{"body":"Return the Asset to watch.","grant":"Grant access to the watch fixture."}}}
+{"path":["locales"],"value":{}}
+{"path":["description"],"value":"Return the Asset to watch and record its changes."}
+{"store":"hooks","options":{},"indexes":{}}
+{"key":"currentChanged","value":{}}
+{"path":["name"],"value":"currentChanged"}
+{"path":["kind"],"value":"event"}
+{"path":["url"],"value":{"type":"hook","href":"minirp://hooks/test.asset_watch/current-changed"}}
+{"path":["signature"],"value":"readonly currentChanged: HookField<AssetChangedEvent>;"}
+{"path":["data"],"value":{}}
+{"path":["data","type"],"value":"object"}
+{"path":["data","properties"],"value":{}}
+{"path":["data","properties","name"],"value":{"type":"string","const":"asset.changed"}}
+{"path":["data","properties","url"],"value":{"type":"object","format":"typed-url","kind":"asset"}}
+{"path":["data","properties","source"],"value":{"type":"object","format":"typed-url","kind":"hook"}}
+{"path":["data","properties","sender"],"value":{"type":"string"}}
+{"path":["data","properties","reason"],"value":{"type":"string","enum":["write","invalidate"]}}
+{"path":["data","properties","size"],"value":{"type":"number"}}
+{"path":["data","properties","assets"],"value":{"type":"object","properties":{"asset":{"type":"object","format":"typed-url","kind":"asset"}},"required":["asset"],"additionalProperties":false}}
+{"path":["data","required"],"value":["name","url","source","sender","reason","assets"]}
+{"path":["data","additionalProperties"],"value":false}
+{"path":["description"],"value":"The current Asset changed."}
+{"path":["usage"],"value":"Subscribe to the current-changed Hook or bind it as the listenable current Asset change event."}
+{"path":["examples"],"value":["const event = await updates.currentChanged.next();"]}
+{"store":"properties","options":{},"indexes":{}}

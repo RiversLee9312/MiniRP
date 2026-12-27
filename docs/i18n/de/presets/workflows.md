@@ -25,7 +25,7 @@ Teile PresetAgent mit, wie das Datum fortschreiten soll, etwa „Folge dem reale
 - **Reales Datum** folgt dem lokalen Kalender des Geräts. Das ist die Voreinstellung für neue Vorlagen.
 - **Vom Plugin gesteuertes Datum:** Jeder Room speichert ein eigenes Datum. Plugins lesen und schreiben es über die Ansicht `worldDate` der Library `sessions`. Beim erneuten Öffnen, Verzweigen, Exportieren und Importieren bleibt die jeweilige Zeitlinie erhalten. Bestehende Vorlagen behalten ihre simulierten Daten.
 
-Um das Datum manuell zu ändern, nenne es EnvAgent. Dieser setzt es im aktuellen Room mit das Feld `sim_date` in der `world`-Library, im Format `YYYY-MM-DD`. Im Modus „Reales Datum“ gilt die Änderung bis zum nächsten lokalen Datumswechsel. Bei delegierter Suche kennen EnvAgent und SearchAgent das Weltdatum, während `{date}` bei ChatAgent weiterhin das reale Datum meint. Ein Plugin-Skill oder EnvAgent kann der Figur bei Bedarf das Weltdatum mitteilen.
+Um das Datum manuell zu ändern, nenne es EnvAgent. Dieser setzt es im aktuellen Room mit das Feld `sim_date` in der `world`-Library, im Format `YYYY-MM-DD`. Im Modus „Reales Datum“ gilt die Änderung bis zum nächsten lokalen Datumswechsel. EnvAgent kennt das Weltdatum, während `{date}` bei ChatAgent weiterhin das reale Datum meint. Ein Plugin-Skill oder EnvAgent kann der Figur bei Bedarf das Weltdatum mitteilen.
 
 <a id="topic-4"></a>
 
@@ -34,3 +34,9 @@ Um das Datum manuell zu ändern, nenne es EnvAgent. Dieser setzt es im aktuellen
 Figuren können Plugin-Skills aufrufen. Ein Plugin kann einen Zustand ändern, ein Ereignis auslösen oder EnvAgent um eine Aktualisierung der Welt bitten. EnvAgent entscheidet anhand der Regeln, was sich ändert, und informiert betroffene Figuren per Systemnachricht. So lassen sich etwa Schichtübergaben, Ermittlungen in Gruppen, Ressourcenverteilung, Rätsel, Spielanalysen oder gemeinsame Aufgabenlisten umsetzen.
 
 Trenne Regeln, Zustand, Ereignisse und Oberfläche. EnvAgent oder explizite Plugin-Logik kann über die Regeln entscheiden. Der Zustand liegt im persistenten Speicher des Plugins, Zustandskarten lesen aus dieser einen Quelle. Wer einen Zustand fortlaufend beobachten muss, kann dessen DB-Projektion abonnieren. Ein vollständiges Beispiel bietet der [Leitfaden zur Plugin-Integration](../plugins/automation.md).
+
+## Veränderungen für Spieler verständlich machen
+
+Lass EnvAgent zum Beispiel nach dem Fortschritt einer Ermittlung eine OpenUI-Karte im Chat senden, die den neuen Hinweis und die möglichen nächsten Schritte zeigt. Das Plugin liest den Zustand, den der aktuelle Spieler sehen darf, berechnet Unterschiede und verwendet das Layout wieder. Sende nur geänderte Felder, statt jede Runde das ganze Panel neu zu erzeugen. Zeige keine GM-Notizen, private Hinweise anderer Gruppen oder noch unenthüllte Enden.
+
+Lass PresetAgent die Karte zuerst in der Entwurfsvorschau und danach in einem kleinen Testraum mit der installierten Karte prüfen. Achte besonders auf schmale Bildschirme, größere Schrift, Rechts-nach-links-Layouts, barrierefreien Text und den Zustandserhalt nach Sprachwechsel. Prüfe beim Absenden einer Aktion Berechtigungen und aktuelle Version erneut und lass wiederholte Klicks nur einmal wirken. Ist die neue Plugin-Version nicht verfügbar, bitte PresetAgent, den Entwurf desselben Projekts zu öffnen und die Probleme einzeln zu beheben. Behalte das ursprüngliche Projekt, die Signatur und den Geltungsbereich bei. Beziehe keine weiteren Vorlagen ein.

@@ -24,7 +24,7 @@ _이 플레이에서 에이전트의 답변과 플러그인은 Android의 OpenCo
 
 > 시작할 때 기름은 세 칸, 항구까지는 두 구간이야. 아란에게 불을 켜라고 하면 기름 한 칸을 쓰고 한 구간 가까워져. 항구에 도착해야 접안할 수 있고, 일찍 접안하려 하면 막아 줘.
 
-지난 항해 기록도 남겨 달라는 요청을 받은 프리셋 에이전트가 플러그인 에이전트에게 작업을 맡깁니다. 플러그인 에이전트는 등유 규칙을 구현한 뒤 조기 접안을 시험합니다. 배는 움직이지 않았고 다시 조회해도 기름 세 칸, 남은 거리 두 구간입니다. 검증한 플러그인을 이 프리셋에 설치합니다.
+플레이어는 지난 항해 기록도 남겨 달라고 요청했습니다. 화면에 보이는 이전 버전에서는 플러그인 전담 에이전트가 등유 규칙을 구현한 뒤 조기 접안을 시험했습니다. 배는 움직이지 않았고 다시 조회해도 기름 세 칸, 남은 거리 두 구간이 그대로였습니다. 검증을 마친 플러그인을 이 프리셋에 설치했습니다. 현재는 PresetAgent가 `PluginDev`로 직접 개발합니다.
 
 <p>
   <img src="docs/screenshots/ko/tide-preset.webp" width="32%" alt="Android 프리셋 생성 화면에 저장한 인물, 무전 규칙, 도입부가 나열되어 있습니다." />
@@ -55,7 +55,7 @@ _이 플레이에서 에이전트의 답변과 플러그인은 Android의 OpenCo
 
 ## 대화와 플레이
 
-- **자료 조사.** 대화 속 인물은 검색 에이전트에게 출처 조사를 맡길 수 있습니다. 도구 추적을 펼치면 검색하거나 읽은 페이지를 확인할 수 있습니다.
+- **자료 조사.** 대화 속 인물은 통합 `Search` 스킬로 웹을 검색하거나 링크를 읽을 수 있습니다. 도구 추적을 펼치면 검색하거나 읽은 페이지를 확인할 수 있습니다.
 - **세계 바꾸기.** 세계 패널에서 “항구가 정전됐어. 다음 교대까지 진행해”라고 하면 프리셋 규칙에 따라 사실과 이야기 진행도를 갱신합니다.
 - **화면 조작.** Android와 데스크톱 WebUI에서는 답변 안에 OpenUI 컴포넌트를 표시해 상태를 확인하거나 폼을 채우거나 수치를 조정할 수 있습니다.
 - **다른 전개 시도.** 스냅샷이 있는 메시지에서 분기해 당시 세계와 에이전트 상태로 플레이를 이어 갈 수 있습니다. 생성 중인 답변은 언제든 멈출 수 있습니다. Android와 데스크톱 WebUI에서 다시 시도하면 메시지를 보내기 직전 상태에서 새 답변을 생성합니다. 번호 양쪽의 화살표로 모델을 다시 호출하지 않고 이 기기에 저장된 재시도 결과를 전환할 수 있습니다. 직접 만든 분기에는 현재 대화나 프리셋 제목에 따라 “항구에서 분기”와 같이 현지화된 이름이 붙습니다. 다시 시도한 변형은 사이드바의 한 항목으로 합쳐지며 원래 메시지의 화살표로 계속 전환할 수 있습니다.
@@ -64,16 +64,14 @@ _이 플레이에서 에이전트의 답변과 플러그인은 Android의 OpenCo
 
 ## 에이전트 역할
 
-- **ChatAgent**는 주 대화를 담당하고 에이전트 검색과 웹 도구를 사용합니다. 시스템 프롬프트는 프리셋별로 설정할 수 있으며 `{date}`를 지원합니다.
+- **ChatAgent**는 주 대화를 담당하고 `Search` 스킬로 웹을 검색하거나 링크를 읽습니다. 시스템 프롬프트는 프리셋별로 설정할 수 있으며 `{date}`를 지원합니다.
 - **EnvAgent**는 대화, 확정된 사실, 프리셋 규칙을 바탕으로 이야기 진행 시점을 판단합니다. 사실과 세계 상태, 이야기 날짜를 편집하고 변경을 확정합니다.
 - **PresetAgent**는 전용 도구로 프리셋을 편집하고 설정 문서와 캐릭터 카드를 읽어 인물, 규칙, 도입을 정리합니다. Android와 데스크톱의 프리셋 대화에서는 첨부 버튼으로 파일을 선택해 보냅니다. 미완성 프리셋을 열면 설정 완료 도구를 호출할 때까지 PresetAgent로 이어집니다.
-- **SearchAgent**는 턴마다 검색 또는 웹 요청 하나를 완료합니다. 검색 여부와 횟수, 가져올 페이지, 불러오고 편집하며 캐시할 자료를 스스로 정합니다. 최종 결과 개수에는 상한이 없습니다.
-- **BrowserAgent**는 임시 브라우저 에이전트로 페이지 조작과 전문 수집을 수행하고 DB에서 Markdown을 다듬어 본문과 별도 요약을 제출합니다.
-- **PluginAgent**는 PresetAgent가 위임한 개발을 맡아 해당 프리셋의 플러그인을 작성하고 디버깅, 서명, 배포합니다.
+- **플러그인 개발**: PresetAgent에게 만들거나 수정할 플러그인을 알려 주세요. PresetAgent가 `PluginDev`로 해당 초안을 열거나 새로 만들어 디버깅하고, 허가를 받아 서명하고 게시합니다.
 
 에이전트는 `AgentSession`의 스트리밍 이벤트, 도구 루프, 취소, 컨텍스트 압축, 기억 도구를 공유합니다. UI 펼치기·접기는 표시만 바꾸며 모델 요청의 사고 설정은 유지합니다.
 
-ChatAgent, PresetAgent, PluginAgent는 `Workspace` 스킬로 ARM64 Alpine 3.25 명령을 실행하고 Asset과 게스트 파일 사이에 데이터를 전송합니다. 같은 프리셋의 PresetAgent와 PluginAgent는 Asset URL과 컨테이너 작업 디렉터리를 공유합니다. Android와 Windows x64에는 런타임과 이미지가 포함되며 작업 디렉터리는 분기 및 저장 파일과 함께 이동합니다. 빌드 전 공통 [에이전트 컨테이너 이미지와 플랫폼별 런타임](docs/i18n/ko/project/agent-container.md)을 준비하세요.
+ChatAgent와 PresetAgent는 `Workspace`를 활성화해 ARM64용 Alpine 3.25에서 명령을 실행하고 Asset과 Linux 환경의 파일 간에 데이터를 전송할 수 있습니다. PresetAgent는 프리셋의 공유 작업 디렉터리와 허가된 Asset을 사용합니다. Android는 PRoot를, 데스크톱은 VirtIO 9p를 지원하는 QEMU를 사용합니다. 네 플랫폼 모두 LayerFS로 영구 작업 디렉터리, 분기, 저장 파일을 관리합니다. 빌드 전 공통 [에이전트 컨테이너 이미지와 플랫폼별 런타임](docs/i18n/ko/project/agent-container.md)을 준비하세요.
 
 에이전트는 `FFprobe`와 `FFmpeg`를 각각 활성화해 미디어 메타데이터를 읽거나 변환 및 자르기를 수행합니다. 두 스킬은 호스트에서 실행되며 세션 Asset을 직접 교환합니다. [호스트 미디어 스킬](docs/i18n/ko/project/agent-container.md#topic-2)
 
@@ -131,7 +129,7 @@ Windows와 Linux 빌드 스크립트 모두 `MINIRP_WEB_PREBUILT`로 이미 빌�
 
 Linux ARM64 출력 디렉터리는 `linux-arm64`입니다. 준비한 Alpine Room 이미지와 Linux 독립 실행형 curl을 포함합니다. 다른 위치는 `MINIRP_CONTAINER_IMAGE`, `MINIRP_QEMU_RUNTIME`, `MINIRP_CURL_RUNTIME`로 지정합니다. Linux는 시스템의 `qemu-system-aarch64`를 사용할 수 있으며 이미지와 curl 준비는 [에이전트 컨테이너](docs/i18n/ko/project/agent-container.md)를 참고하세요.
 
-WebUI 창과 BrowserAgent는 검증된 브라우저 바이너리를 공유하며 각 창과 수집 작업은 별도 프로필, 쿠키, 캐시를 사용합니다. Windows는 WebView2 Evergreen을 우선하고 시스템 Chrome과 Edge를 시도합니다. Linux는 전체 Playwright Chromium을 우선하고 시스템 Chromium, Chrome, Edge를 시도하며 실행 가능한 Snap Chromium도 지원합니다. 단독 headless shell은 앱 창을 제공하지 못합니다. 브라우저 샌드박스를 사용하도록 Linux 일반 사용자로 실행하세요.
+WebUI 창과 로컬 페이지 수집은 검증된 브라우저 바이너리를 공유하며 각 창과 수집 작업은 별도 프로필, 쿠키, 캐시를 사용합니다. Windows는 WebView2 Evergreen을 우선하고 시스템 Chrome과 Edge를 시도합니다. Linux는 전체 Playwright Chromium을 우선하고 시스템 Chromium, Chrome, Edge를 시도하며 실행 가능한 Snap Chromium도 지원합니다. 단독 headless shell은 앱 창을 제공하지 못합니다. 브라우저 샌드박스를 사용하도록 Linux 일반 사용자로 실행하세요.
 
 적합한 런타임이 없으면 먼저 호환되는 로컬 CEF를 찾습니다. 최초 다운로드는 용도와 크기를 알리고 확인 후 진행도를 표시하며 언제든 취소할 수 있습니다. 검증 후 사용자 디렉터리의 버전별 캐시에 저장해 하던 작업을 계속합니다. ‘나중에’를 선택하면 다음에 필요할 때 다시 확인합니다. Linux 그래픽 안내는 Zenity를 사용합니다. `MINIRP_BROWSER`로 우선순위를 설정하고 `MINIRP_BROWSER=cef`로 CEF를 직접 사용합니다. 포터블 환경은 절대 경로 환경 변수 `MINIRP_BROWSER_DATA_DIR`로 캐시 루트를 지정합니다.
 
@@ -187,38 +185,25 @@ Android 또는 데스크톱 WebUI에서 설정 → 에이전트로 이동해 이
 
 데스크톱 WebUI의 검색 설정에서 서비스와 키를 지정하거나 `MINIRP_SEARCH_PROVIDER` 및 `MINIRP_FETCH_PROVIDER`로 서비스를 선택합니다. 키는 각각 `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` 또는 `MINIRP_BRAVE_SEARCH_API_KEY`를 사용합니다.
 
-검색 및 수집 키는 선택 사항입니다. `realSearch`는 선택한 서비스가 미설정이거나 실패하거나 결과가 없으면 [Mwmbl의 키 없는 검색 API](https://developer.mwmbl.org/)를 시도합니다. 그래도 결과가 없으면 BrowserAgent가 로컬 브라우저에서 중국 본토는 바이두와 Bing, 다른 지역은 Google, DuckDuckGo, Bing을 순서대로 시도합니다. 모든 출처의 결과 형식은 같습니다. 기본 페이지 수집 정책은 API를 사용할 수 없을 때 로컬 브라우저 Fetch를 사용합니다.
+검색 및 수집 키는 선택 사항입니다. 선택한 검색 서비스가 미설정이거나 실패하면 `search`는 [Mwmbl의 키 없는 검색 API](https://developer.mwmbl.org/)를 시도합니다. 호스트는 로컬 브라우저로 검색 엔진을 조작하지 않습니다. 기본 페이지 수집 정책은 API가 실패하거나 빈 본문을 반환하거나 잘림을 명시한 경우 모델 없는 로컬 브라우저를 사용하며, 격리 브라우저 프로필이 없는 Android는 API만 사용합니다.
 
 <a id="topic-11"></a>
 
-## 웹 작업 흐름
+## 웹 검색
 
-프리셋의 `agentic_search`는 기본적으로 켜져 있습니다. 켜면 ChatAgent의 `Search` 스킬이 `search` 및 `openUrl`로 SearchAgent에 위임합니다. EnvAgent, PresetAgent, PluginAgent도 이 두 도구만 받아 각 범위의 검색·수집 캐시를 직접 사용합니다. 끄면 ChatAgent가 `SearchFull`로 직접 조사하고 EnvAgent가 현재 세계에 대한 검색 지침을 보충할 수 있습니다.
+프리셋 전체에 적용되는 불리언 `search_enabled`가 웹 검색을 제어하며 기본값은 켜짐입니다. 켜면 채팅 인물, EnvAgent, PresetAgent가 통합 `Search` 스킬을 공유합니다. 끄면 `Search` 스킬과 `search`, `openUrl`을 쓸 수 없지만 기존 검색 캐시는 계속 읽을 수 있습니다.
 
-`realFetch({ url, backend })`는 동일한 도구 인터페이스를 유지합니다.
+검색은 설정된 검색 API(DeepSeek, Tavily, Exa, Brave Search)만 호출하고, 미설정이거나 실패하면 [Mwmbl의 키 없는 검색 API](https://developer.mwmbl.org/)를 시도합니다. 호스트는 질의를 바꾸지 않으며 로컬 브라우저로 검색 엔진을 조작하지 않습니다. `search({ query, limit? })`는 전체 결과 레코드를 반환하고 `limit`은 결과 개수만 제한합니다(1~50, 기본 8).
 
-- `api`는 선택한 페이지 수집 API만 호출합니다.
-- `local`는 임시 BrowserAgent를 명시적으로 사용합니다. 일부가 잘렸다고 의심되는 페이지를 다시 가져올 때도 쓸 수 있습니다.
-- `api_then_local`는 API 오류, 시간 초과, 빈 본문 발생 시 로컬 브라우저를 사용합니다.
-- `auto`는 설정된 기본 정책을 사용합니다.
+`openUrl({ url, backend? })`는 페이지 Markdown을 읽습니다. `auto`는 먼저 캐시를 재사용하고 호스트 정책에 따라 설정된 수집 API(DeepSeek, Tavily, Exa)를 우선 호출합니다. API가 실패하거나 빈 본문을 반환하거나 잘림을 명시한 경우에만 모델 없는 로컬 브라우저로 대체합니다. `backend`로 `api`, `local`, `api_then_local`을 명시할 수 있습니다. 로컬 브라우저는 페이지 JavaScript를 실행해 전체 본문을 수집하며 모델이 클릭, 스크롤, 검색 엔진 조작, 본문 조작을 하지 않습니다. 로컬 수집은 본문 DOM과 동일 출처 포함 프레임이 안정될 때까지 제한된 시간만 기다립니다. 읽을 수 없는 포함 프레임은 `partial`, 대기 시간 초과는 `unknown`으로 표시합니다. 데스크톱 앱은 격리 브라우저 프로필을 사용하며 Android는 현재 제공하지 않으므로 API만 사용하고 명시적 `local`을 거부합니다. 데스크톱 버전의 로컬 본문 추출은 Defuddle 0.19.13을 사용해 템플릿 노이즈를 제거하고 GFM 표, 절대 링크, 전체 장문 본문을 보존합니다. 동일 출처 포함 프레임의 본문은 결과 끝에 추가됩니다.
 
-API에 신뢰할 만한 완전성 필드가 없으면 `unknown`로 기록합니다. 로컬 수집은 본문 문자 수 제한 없이 원문을 보관하고 편집본을 `page/markdown`에 저장합니다. 긴 내용은 DB에서 나누어 읽습니다. 요약은 별도 필드에 저장합니다. 접근 불가 임베디드 프레임을 표시해 전체를 수집했다는 오해를 방지합니다.
-
-`api.Library.read(await api.Storage.getLibrary("research"))`로 현재 세션의 조사 캐시를 찾고 결과를 읽거나 허용된 항목을 편집합니다. SearchAgent는 `SearchWorkflow`로 선택한 결과를 제출합니다. 분기와 저장 파일에는 캐시 버전이 유지됩니다.
-
-BrowserAgent는 `Browser`로 현재 페이지를 조작·수집하고 수집 작업은 `BrowserFetchWorkflow`로 본문을, 결과 페이지 작업은 `BrowserSearchWorkflow`로 결과를 제출합니다. `SearchFull`로 설정된 API를 호출하거나 캐시를 조회할 수 있으며 로컬 페이지 조작은 현재 브라우저 작업이 수행합니다.
+`search`와 `openUrl`은 표준 Library 트랜잭션으로 전체 레코드와 본문을 현재 Room 또는 프리셋의 읽기 전용 `searchCache` Library와 관리 Asset에 기록합니다. Agent와 플러그인은 캐시를 읽기만 하며 직접 쓸 수 없습니다. 예전 `research` 주소와 예전 조사 Asset도 읽을 수 있습니다. 분기와 저장 파일은 해당 캐시 버전을 유지합니다.
 
 에이전트는 `api.ContainerFS` / `api.Assets`로 세션 파일을 만들고 관리하며 Markdown 답변에 다운로드 링크를 넣을 수 있습니다. Android OpenUI 카드도 Asset 이미지와 다운로드 링크를 지원합니다.
 
-브라우저 도구는 스냅샷의 요소 참조로 페이지 내용을 찾습니다. `browserNavigate`, `browserSnapshot`, `browserClick`, `browserType`, `browserPressKey`, `browserScroll`, `browserWait`를 사용하고 `capturePage` / `finishFetch`로 제출합니다. 데스크톱은 공식 Playwright MCP와 C# MCP SDK를, Android는 WebView로 같은 플랫폼 인터페이스를 구현합니다. 페이지 JavaScript는 고정 수집 코드만 실행하며 모델에 호스트 코드 실행 도구는 제공하지 않습니다.
-
-설계 참고 자료: [Playwright MCP](https://playwright.dev/mcp/introduction), [스냅샷과 참조](https://playwright.dev/mcp/snapshots), [agent-browser](https://github.com/vercel-labs/agent-browser), [browser-use](https://docs.browser-use.com/open-source/tools), [Microsoft UFO MCP](https://microsoft.github.io/UFO/mcp/overview/), [OpenAI computer-use 드라이버](https://developers.openai.com/api/docs/guides/tools-computer-use-sdk-drivers).
-
-<a id="topic-12"></a>
-
 ## 컨텍스트 및 저장소
 
-ChatAgent, EnvAgent, SearchAgent의 세션과 SQLite DB는 `conversations/<preset>/<chat>/agents`에 독립적으로 저장합니다. PresetAgent 세션과 DB는 `preset_sessions/<preset>`에 저장해 같은 프리셋의 모든 채팅에서 공유합니다. 임시 BrowserAgent의 DB는 해당 대화의 `fetch` 디렉터리에 둡니다.
+ChatAgent와 EnvAgent의 세션과 SQLite DB는 `conversations/<preset>/<chat>/agents`에 독립적으로 저장합니다. PresetAgent 세션과 DB는 `preset_sessions/<preset>`에 저장해 같은 프리셋의 모든 채팅에서 공유합니다.
 
 `api.Storage.getLibrary("memory")`로 현재 에이전트의 메모리 URL을 얻은 후 `api.Library.read(url)`로 열어 `notes`에 접근합니다. `history`의 `messages`는 읽기 전용입니다. `api.Ripgrep.search`로 레코드를 찾고 `api.Ripgrep.replace`로 쓰기 가능한 필드를 부분 수정합니다. 커밋한 변경 사항은 생성을 중지하거나 Code Mode를 초기화해도 유지됩니다.
 
@@ -239,14 +224,14 @@ ChatAgent, EnvAgent, SearchAgent의 세션과 SQLite DB는 `conversations/<prese
 - 오른쪽 위 더보기 메뉴에서 채팅 설정을 열어 이미지를 선택하거나 기본값으로 돌릴 수 있습니다. 일반 채팅과 군상극 방의 각 그룹 채팅은 별도 사진을 설정할 수 있습니다. 사이드바 목록은 제목 등 정보를 표시하며 사진은 메시지와 관련 화면에서 계속 사용됩니다.
 - Android와 데스크톱 WebUI의 군상극 방에서는 버블로 현재 참여 중인 다른 그룹 채팅을 확인할 수 있습니다. Copilot을 끄면 바로 답장할 수 있습니다. Android에서 플로팅 창을 켜고 MiniRP가 다른 앱 위에 표시되도록 허용하면 백그라운드에서도 같은 플로팅 메뉴를 사용할 수 있습니다. 참여 중인 모든 그룹 채팅이 표시되며 Copilot을 켜면 Copilot만 표시됩니다. 새 메시지 알림은 별도로 켤 수 있으며 알림 권한이 필요합니다.
 - 전문가 모드에서 분기 버튼 옆의 ⓘ를 누르면 답변 세부 정보를, 오른쪽 위에서는 대화 세부 정보를 볼 수 있습니다. 토큰 사용량은 모델 요청별 사용량을 합산합니다. 캐시 적중분은 입력에, 추론 토큰은 출력에 포함됩니다. 컨텍스트 창에는 최근 요청의 입력 사용량이 표시되며 추정치에는 별도 표시가 붙습니다.
-- Android는 일반 및 군상극 채팅의 ‘더보기’에서 JSONL 대화 기록을 내보냅니다. 세계, 프리셋, 플러그인 하위 에이전트 기록 화면의 다운로드 버튼도 사용할 수 있습니다. 플러그인 하위 에이전트는 현재 선택한 실행을 내보냅니다. 답변이나 도구가 생성 중이면 완료 또는 중지 후 내보내세요. 데스크톱은 현재 대화나 패널 입력란에서 `/export-transcript 文件名.jsonl`를 실행합니다.
+- Android와 데스크톱 WebUI에서는 대화 메뉴의 ‘대화 기록 내보내기’를 선택하거나 ‘방 공유’에서 채팅을 내보내면 JSONL 파일이 저장됩니다. 세계와 프리셋 화면에서도 내보내기 기능이 표시되면 사용할 수 있습니다. 이전 플러그인 하위 에이전트의 기록에서는 선택한 실행만 내보냅니다. 답변을 생성하거나 도구를 실행 중이면 완료를 기다리거나 중지한 뒤 내보내세요.
 - JSONL은 UTF-8입니다. 첫 줄에는 기록 유형과 출처, 이후 각 줄에는 메시지, 사고 과정, 도구 호출 및 응답, 카드 또는 하위 에이전트 상태를 기록합니다. 첨부는 파일명과 미디어 타입만 포함합니다. 사적인 대화가 들어갈 수 있으니 공유 전 확인하세요.
 - Android 채팅 목록에서 Room을 길게 눌러 해당 Room을 내보냅니다. 군상극 Room에는 그 안의 모든 채팅이 포함됩니다.
 - Android 프리셋 목록에서 길게 눌러 프리셋이나 저장 파일을 내보냅니다. 프리셋에는 설정과 소유 플러그인이, 저장 파일에는 추가로 Room, 세션, 첨부, 분기 스냅샷, 범위 안의 플러그인 데이터가 포함됩니다.
 - Android 또는 데스크톱 WebUI의 프리셋 선택기에서 하단 ‘가져오기…’를 열어 파일 유형을 선택하거나 안내를 확인합니다. 데스크톱 WebUI는 `.minirp-room` 채팅 보관 파일을 바로 가져올 수 있습니다.
-- 데스크톱은 프리셋이나 Room을 선택한 뒤 `/export-room <文件>`, `/export-preset <文件>`, `/export-save <文件>`를 실행합니다. 복원에는 `/import-preset <文件>` 또는 `/import-save <文件>`를 사용합니다.
+- 데스크톱 WebUI에서 일반 방은 사이드바 메뉴의 채팅 내보내기를 사용합니다. 앙상블 방은 대화 메뉴에서 방 공유를 엽니다. 대화 메뉴의 프리셋 관리에서는 프리셋이나 전체 저장 파일을 내보낼 수 있습니다. 복원하려면 프리셋 선택 화면에서 ‘가져오기…’를 누릅니다.
 
-가져오기는 원래 UUID와 플러그인 서명을 유지합니다. 같은 ID의 내용이 충돌하면 가져오기를 중지하고 로컬 데이터를 보존합니다. 저장 파일 공유 시 비공개 채팅과 첨부도 공유될 수 있습니다. 제공자 자격 증명, 플러그인 서명 개인 키, 미배포 초안은 내보내지 않습니다.
+가져오기는 원래 UUID와 플러그인 서명을 유지합니다. 같은 ID의 내용이 충돌하면 가져오기를 중지하고 로컬 데이터를 보존합니다. 전체 저장 파일에는 비공개 채팅, 첨부 파일 및 편집 가능한 플러그인 초안이 포함될 수 있습니다. 공유하기 전에 이 내용을 확인하세요. MiniRP에서 관리하는 제공자 인증 정보와 플러그인 서명 개인 키는 내보내지 않습니다. 배포 기록이 있는 초안을 업데이트하려면 원래 서명 자료가 필요합니다.
 
 <a id="topic-14"></a>
 

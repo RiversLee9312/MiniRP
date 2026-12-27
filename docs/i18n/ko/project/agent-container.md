@@ -6,9 +6,9 @@
 [简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · [English](../../en/project/agent-container.md) · [日本語](../../ja/project/agent-container.md) · **한국어** · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Windows, Linux, macOS는 헤드리스 QEMU를 사용하고 Android는 단일 APK의 PRoot를 사용합니다. 네 플랫폼은 Alpine 3.25 ARM64 사용자 공간과 LayerFS 파일 버전을 공유합니다. 각 작업 공간은 영구 디렉터리를 가지며 데스크톱은 VirtIO 9p, Android는 PRoot를 사용합니다. ChatAgent, PresetAgent, PluginAgent는 `Workspace`를 활성화할 수 있다. PresetAgent와 소속 PluginAgent는 프리셋 작업 공간과 허가된 Asset을 공유한다. `workspace.execute`를 선언한 플러그인은 `api.Storage.getContainer("workspace")`로 현재 Linux 컨테이너의 ContainerURL을 얻는다. 호스트 FFmpeg와 cURL은 가상 머신 없이 동작하며 대개 더 빠르다. FFmpeg는 하드웨어 가속도 이용할 수 있다.
+Windows, Linux, macOS는 헤드리스 QEMU를 사용하고 Android는 단일 APK의 PRoot를 사용합니다. 네 플랫폼은 Alpine 3.25 ARM64 사용자 공간과 LayerFS 파일 버전을 공유합니다. 각 작업 공간은 영구 디렉터리를 가지며 데스크톱은 VirtIO 9p, Android는 PRoot를 사용합니다. ChatAgent, PresetAgent는 `Workspace`를 활성화할 수 있다. PresetAgent는 프리셋 공용 작업 공간과 허가된 Asset을 사용한다. `workspace.execute`를 선언한 플러그인은 `api.Storage.getContainer("workspace")`로 현재 Linux 컨테이너의 ContainerURL을 얻는다. 호스트 FFmpeg와 cURL은 가상 머신 없이 동작하며 대개 더 빠르다. FFmpeg는 하드웨어 가속도 이용할 수 있다.
 
-`Workspace.shell(input)`은 현재 실행에서 결과를 기다립니다. 백그라운드 작업은 `Workspace.startShell(input)`으로 시작하고 반환된 `id`를 `watchShell({id})` 또는 `waitShell({id})`에 전달합니다. 에이전트는 `Communications.subscribeFlow({flow})`로 세션 Inbox에 Flow를 구독할 수 있습니다. 수집을 끝내면 리더가 해제됩니다. 작업 취소는 `cancelShell({id})`를 사용합니다. 출력 AssetURL에는 리소스 권한이 적용됩니다.
+`Workspace.shell(input)`은 현재 실행 안에서 결과를 기다리며 stdout과 stderr를 합쳐 게스트 출력 한도까지 완전히 전달하고 초과하면 명확히 실패합니다. `Workspace.startShell(input)`은 `ValueTask<ShellController,ShellOutput>`를 반환합니다. Shell 작업은 시작한 세션의 Outbox가 관리하며, 생성한 `exec`가 끝나도 작업을 취소하지 않습니다. `task.watch()`로 `SharedFlow<ShellOutput>`을, `task.readHistory({cursor?,limit?})`로 기록을(인수를 생략하면 기본 기록) 읽고 `task.controller.cancel()`로 취소를 요청합니다. `const outbox = await api.Skills.open("Outbox")` 후 `outbox.listTasks()`와 `outbox.getTask({id})`로 같은 작업 참조를 얻습니다. 종료 상태에는 시작 시 정해져 전체 출력을 기록하는 고유 AssetURL이 있으며 리소스 권한이 적용됩니다. 출력 값은 크기에 따라 Asset으로 바뀌지 않습니다. 기존 `waitShell`, `watchShell`, `cancelShell`은 제거되었고 `startShell`은 더 이상 `StateFlow`를 공개하지 않습니다.
 
 `shell`, `Curl`, `FFmpeg`, `FFprobe`의 `seconds`는 선택적 제한 시간이다. 생략하면 완료되거나 취소될 때까지 실행된다.
 - 이미지에는 Alpine `apk`, BusyBox, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, ripgrep(`rg`), `sqlite3`, `pdftotext`, `unzip`, `zstd`, GNU diffutils가 있다. 데스크톱 QEMU는 공통 사용자 모드 네트워크를, Android PRoot는 호스트 네트워크를 사용합니다. 도구 인수는 공통입니다.
@@ -68,7 +68,7 @@ await api.FFmpeg.run({args, readAssets, writeAssets})
 await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url.href], readAssets: [url]})
 ```
 
-호스트가 FFmpeg를 제공하면 ChatAgent, EnvAgent, PresetAgent, SearchAgent, BrowserAgent, PluginAgent와 플러그인이 만든 TemporaryAgent가 두 스킬을 쓸 수 있다. TemporaryAgent는 표준 출력으로 현재 세션에 임시 Asset을 만들 수 있다.
+호스트가 FFmpeg를 제공하면 ChatAgent, EnvAgent, PresetAgent, TemporaryAgent가 두 스킬을 쓸 수 있다. TemporaryAgent는 표준 출력으로 현재 세션에 임시 Asset을 만들 수 있다.
 
 `image2` 입력은 `minirp:frame-%d`로 0부터 `readAssets`의 선언 순서대로 이미지를 읽는다. JPEG 한 장을 출력하려면 `image2`의 대상을 선언된 쓰기 가능 Asset으로 지정한다. `lavfi`로 테스트 영상과 음원을 생성할 수 있다.
 

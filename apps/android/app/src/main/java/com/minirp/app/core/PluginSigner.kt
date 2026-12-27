@@ -32,7 +32,7 @@ internal object PluginSigner {
         val projects = workspace.resolve("preset_sessions").canonicalFile
         val segments = path.relativeTo(projects).path.split(File.separatorChar)
         require(
-            segments.size == 4 && ".." !in segments && segments[1] == "plugin_agents" &&
+            segments.size == 4 && ".." !in segments && segments[1] in setOf("plugin_projects", "plugin_agents") &&
                 segments[3] == "signer.json" && path.parentFile?.isDirectory == true
         ) { "Invalid plugin signer path." }
 

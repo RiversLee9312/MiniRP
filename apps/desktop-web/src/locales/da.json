@@ -25,6 +25,6 @@
   "permission_http": "Send netværksanmodninger",
   "permission_model": "Kald modeller",
   "permission_picker": "Åbn fil- og medievalg",
-  "permission_secrets": "Gem og læs pluginets hemmeligheder",
+  "permission_secrets": "Brug konfigurerede legitimationsoplysninger",
   "permission_settings": "Administrér pluginets indstillinger"
 }

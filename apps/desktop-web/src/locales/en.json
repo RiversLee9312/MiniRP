@@ -25,6 +25,6 @@
   "permission_http": "Send network requests",
   "permission_model": "Call models",
   "permission_picker": "Open file and media pickers",
-  "permission_secrets": "Store and read plugin secrets",
+  "permission_secrets": "Use configured credentials",
   "permission_settings": "Manage plugin settings"
 }

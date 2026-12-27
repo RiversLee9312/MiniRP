@@ -154,7 +154,7 @@ class ChatBubblesTest {
         assertFalse(active.copy(roomPaused = true).canSubmitBubble(pilot, null))
         val paused = active.copy(roomPaused = true, copilot = active.copilot.copy(
             question = CopilotQuestion("new", "question", emptyList())))
-        assertTrue(paused.canSubmitBubble(pilot, "new"))
+        assertFalse(paused.canSubmitBubble(pilot, "new"))
         assertFalse(paused.canSubmitBubble(pilot, null))
         assertFalse(paused.canSubmitBubble(pilot, "old"))
         assertFalse(paused.copy(presetUpgradeRequired = true).canSubmitBubble(pilot, "new"))
@@ -165,7 +165,7 @@ class ChatBubblesTest {
         assertTrue(room.canQuickReply("one"))
         assertFalse(room.canQuickReply("two"))
         assertFalse(room.copy(roomPaused = true).canQuickReply("one"))
-        assertFalse(room.copy(roomQuestion = CopilotQuestion("id", "question", emptyList())).canQuickReply("one"))
+        assertFalse(room.copy(roomQuestion = CopilotQuestion("id", "question", emptyList(), conversation = "lab")).canQuickReply("one"))
         assertFalse(room.copy(copilot = CopilotState(enabled = true)).canQuickReply("one"))
     }
 }

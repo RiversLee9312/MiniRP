@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Het citaat is te lang.</string>
     <string name="attachment_type_unsupported">Dit modelprotocol kan dit type bijlage niet verzenden.</string>
     <string name="attachment_read_failed">De bijlage kan niet worden gelezen.</string>
-    <string name="agentic_search">Zoeken met agent</string>
-    <string name="agentic_search_hint">Als dit uitstaat, voert het chatmodel de zoekopdracht rechtstreeks uit.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d actie</item>
         <item quantity="other">%1$d acties</item>
@@ -185,6 +183,21 @@
     <string name="remove_plugin">Verwijderen</string>
     <string name="plugin_enabled">Ingeschakeld</string>
     <string name="plugin_disabled">Uitgeschakeld</string>
+    <string name="plugin_compatibility_disabled">Uitgeschakeld vanwege compatibiliteit</string>
+    <string name="plugin_compatibility_detail">Deze versie kan niet worden uitgevoerd. Vraag de presetagent om een update of verwijder de versie hieronder.</string>
+    <string name="plugin_base_detail">Biedt de ingebouwde functies van MiniRP. Zoeken gebruikt je onderzoeksinstellingen.</string>
+    <string name="plugin_package">Pakket</string>
+    <string name="plugin_version">Versie</string>
+    <string name="plugin_fingerprint">Vingerafdruk van handtekening</string>
+    <string name="plugin_permissions">Machtigingen</string>
+    <string name="permission_db">Plug-ingegevens opslaan</string>
+    <string name="permission_harness_read">Werkruimtegegevens lezen</string>
+    <string name="permission_harness_write">Werkruimtegegevens wijzigen</string>
+    <string name="permission_http">Netwerkverzoeken verzenden</string>
+    <string name="permission_model">Modellen aanroepen</string>
+    <string name="permission_picker">Bestands- en mediakiezers openen</string>
+    <string name="permission_secrets">Ingestelde inloggegevens gebruiken</string>
+    <string name="permission_settings">Plug-ininstellingen beheren</string>
     <string name="uninstall_plugin_title">%1$s verwijderen?</string>
     <string name="built_in">Ingebouwd</string>
     <string name="plugin_resource_request">%1$s wil dat je bestanden kiest</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">Kan details niet laden</string>
     <string name="storage_migration_title">Opgeslagen gegevens bijwerken</string>
     <string name="storage_migration_failed">Kan opgeslagen gegevens niet bijwerken</string>
+    <string name="plugin_projects">Plug-inprojecten</string>
+    <string name="plugin_project_choose">Plug-inproject kiezen</string>
+    <string name="plugin_project_new">Nieuw plug-inproject</string>
+    <string name="plugin_project_name">Projectnaam</string>
+    <string name="plugin_project_create">Project maken</string>
+    <string name="plugin_project_empty">Nog geen plug-inprojecten</string>
+    <string name="plugin_project_legacy">Gemigreerd concept</string>
 </resources>

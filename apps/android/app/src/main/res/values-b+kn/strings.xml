@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">ಉಲ್ಲೇಖವು ತುಂಬಾ ಉದ್ದವಾಗಿದೆ.</string>
     <string name="attachment_type_unsupported">ಈ ಮಾದರಿಯ ಪ್ರೋಟೋಕಾಲ್ ಈ ರೀತಿಯ ಲಗತ್ತನ್ನು ಕಳುಹಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.</string>
     <string name="attachment_read_failed">ಲಗತ್ತನ್ನು ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.</string>
-    <string name="agentic_search">ಹುಡುಕಾಟ ಏಜೆಂಟ್</string>
-    <string name="agentic_search_hint">ಆಫ್ ಮಾಡಿದಾಗ ಚಾಟ್ ಮಾದರಿಯೇ ನೇರವಾಗಿ ಹುಡುಕುತ್ತದೆ.</string>
     <string name="latest_message">ಇತ್ತೀಚಿನ ಸಂದೇಶ</string>
     <string name="steer">ಪ್ರತ್ಯುತ್ತರಕ್ಕೆ ದಿಕ್ಕು ನೀಡಿ</string>
     <string name="send_as_system">ಸಿಸ್ಟಂ ಸಂದೇಶವಾಗಿ ಕಳುಹಿಸಿ</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">ಅಸ್ಥಾಪಿಸಿ</string>
     <string name="plugin_enabled">ಸಕ್ರಿಯವಾಗಿದೆ</string>
     <string name="plugin_disabled">ನಿಷ್ಕ್ರಿಯವಾಗಿದೆ</string>
+    <string name="plugin_compatibility_disabled">ಹೊಂದಾಣಿಕೆಗಾಗಿ ನಿಷ್ಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ</string>
+    <string name="plugin_compatibility_detail">ಈ ಆವೃತ್ತಿಯನ್ನು ಚಲಾಯಿಸಲಾಗುವುದಿಲ್ಲ. ಇದನ್ನು ನವೀಕರಿಸಲು ಪ್ರಿಸೆಟ್ ಏಜೆಂಟ್‌ಗೆ ಹೇಳಿ ಅಥವಾ ಕೆಳಗೆ ತೆಗೆದುಹಾಕಿ.</string>
+    <string name="plugin_base_detail">MiniRP ಯ ಅಂತರ್ನಿರ್ಮಿತ ಸೌಲಭ್ಯಗಳನ್ನು ಒದಗಿಸುತ್ತದೆ. ಹುಡುಕಾಟವು ನಿಮ್ಮ ಸಂಶೋಧನಾ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಬಳಸುತ್ತದೆ.</string>
+    <string name="plugin_package">ಪ್ಯಾಕೇಜ್</string>
+    <string name="plugin_version">ಆವೃತ್ತಿ</string>
+    <string name="plugin_fingerprint">ಸಹಿಯ ಫಿಂಗರ್‌ಪ್ರಿಂಟ್</string>
+    <string name="plugin_permissions">ಅನುಮತಿಗಳು</string>
+    <string name="permission_db">ಪ್ಲಗಿನ್ ಡೇಟಾ ಸಂಗ್ರಹಿಸಿ</string>
+    <string name="permission_harness_read">ಕಾರ್ಯಕ್ಷೇತ್ರದ ಡೇಟಾ ಓದಿ</string>
+    <string name="permission_harness_write">ಕಾರ್ಯಕ್ಷೇತ್ರದ ಡೇಟಾ ಬದಲಿಸಿ</string>
+    <string name="permission_http">ನೆಟ್‌ವರ್ಕ್ ವಿನಂತಿಗಳನ್ನು ಕಳುಹಿಸಿ</string>
+    <string name="permission_model">ಮಾದರಿಗಳನ್ನು ಕರೆ ಮಾಡಿ</string>
+    <string name="permission_picker">ಫೈಲ್ ಮತ್ತು ಮಾಧ್ಯಮ ಆಯ್ಕೆ ಸಾಧನಗಳನ್ನು ತೆರೆಯಿರಿ</string>
+    <string name="permission_secrets">ಕಾನ್ಫಿಗರ್ ಮಾಡಿದ ದೃಢೀಕರಣ ವಿವರಗಳನ್ನು ಬಳಸಿ</string>
+    <string name="permission_settings">ಪ್ಲಗಿನ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ನಿರ್ವಹಿಸಿ</string>
     <string name="uninstall_plugin_title">%1$s ಅನ್ನು ಅಸ್ಥಾಪಿಸಬೇಕೇ?</string>
     <string name="built_in">ಆ್ಯಪ್‌ನಲ್ಲೇ ಸೇರಿದೆ</string>
     <string name="plugin_resource_request">ಫೈಲ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡುವಂತೆ %1$s ಕೇಳುತ್ತಿದೆ</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">ವಿವರಗಳನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ</string>
     <string name="storage_migration_title">ಉಳಿಸಿದ ಡೇಟಾವನ್ನು ನವೀಕರಿಸಲಾಗುತ್ತಿದೆ</string>
     <string name="storage_migration_failed">ಉಳಿಸಿದ ಡೇಟಾವನ್ನು ನವೀಕರಿಸಲಾಗಲಿಲ್ಲ</string>
+    <string name="plugin_projects">ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್‌ಗಳು</string>
+    <string name="plugin_project_choose">ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್ ಆಯ್ಕೆಮಾಡಿ</string>
+    <string name="plugin_project_new">ಹೊಸ ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್</string>
+    <string name="plugin_project_name">ಪ್ರಾಜೆಕ್ಟ್ ಹೆಸರು</string>
+    <string name="plugin_project_create">ಪ್ರಾಜೆಕ್ಟ್ ರಚಿಸಿ</string>
+    <string name="plugin_project_empty">ಇನ್ನೂ ಯಾವುದೇ ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್ ಇಲ್ಲ</string>
+    <string name="plugin_project_legacy">ವರ್ಗಾಯಿಸಿದ ಕರಡು</string>
 </resources>

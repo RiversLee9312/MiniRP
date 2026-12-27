@@ -25,6 +25,6 @@
   "permission_http": "Netzwerkanfragen senden",
   "permission_model": "Modelle aufrufen",
   "permission_picker": "Datei- und Medienauswahl öffnen",
-  "permission_secrets": "Geheime Daten der Plugin speichern und lesen",
+  "permission_secrets": "Eingerichtete Zugangsdaten verwenden",
   "permission_settings": "Einstellungen der Plugin verwalten"
 }

@@ -99,6 +99,42 @@ internal sealed class ResearchLibrary(string root, string preset)
         return ExistingLength(hash) ?? throw new InvalidDataException("The research Asset was not migrated.");
     }
 
+    // Existing immutable content is readable without migrating a legacy blob
+    // into the old live content Library.
+    internal byte[] ReadExisting(string hash, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (File.Exists(DatabasePath) && ExistingLength(hash) is { } length)
+        {
+            var bytes = new byte[length];
+            var offset = 0;
+            using var db = OpenReadExisting();
+            foreach (var part in Parts(db, hash, length, ct))
+            {
+                part.CopyTo(bytes, offset);
+                offset += part.Length;
+            }
+            db.Commit();
+            return bytes;
+        }
+        var file = LegacyFile(hash);
+        if (file.Length > MessageAttachments.MaxAssetBytes) throw new InvalidDataException("Research Asset is too large.");
+        var data = File.ReadAllBytes(file.FullName);
+        if (data.Length > MessageAttachments.MaxAssetBytes) throw new InvalidDataException("Research Asset is too large.");
+        return data;
+    }
+
+    private LibraryDb OpenReadExisting()
+    {
+        var db = new LibraryDb(DatabasePath, false);
+        try
+        {
+            db.Begin([Payloads, Text, Revisions], "readonly");
+            return db;
+        }
+        catch { db.Dispose(); throw; }
+    }
+
     private FileInfo LegacyFile(string hash)
     {
         var path = ResearchAssets.PathFor(root, preset, hash);

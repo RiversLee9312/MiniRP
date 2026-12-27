@@ -10,7 +10,7 @@
 
 다른 플러그인만 사용하는 경우에도 공개하는 모든 Action, Hook, 이벤트는 Skill을 통해 내보내야 합니다. 로컬에 등록한 핸들러는 비공개입니다. 호스트는 검색, 호출, 이벤트 전달 시 Skill 접근 권한을 확인합니다.
 
-프리셋 대화에서 PresetAgent에게 플러그인 개발 위임을 요청할 수 있습니다. PluginAgent는 [처음으로 초안 인수하기](getting-started.md#topic-2)에서 출발해 당번 상태 예제를 따라 문서를 찾고 파일을 편집하며 Action을 테스트합니다. 직접 편집기에서 개발하려면 [로컬 환경과 예제](getting-started.md#topic-5)부터 시작하세요.
+프리셋 대화에서 PresetAgent에게 어떤 플러그인을 만들거나 수정할지 알려 주세요. PresetAgent가 `PluginDev`로 초안을 관리합니다. [프리셋 플러그인 프로젝트에서 개발하기](getting-started.md#topic-2)에서 출발해 당번 상태 예제를 따라 문서를 찾고 파일을 편집하며 Action을 테스트합니다. 직접 편집기에서 개발하려면 [로컬 환경과 예제](getting-started.md#topic-5)부터 시작하세요.
 
 여러 에이전트와 상태, 카드를 함께 쓰려면 [전체 연동 예제](automation.md)를 참고하세요. 소스가 이미 있다면 [패키징, 설치 및 디버깅](packaging.md)을 확인하고, 배포 후에는 [실제 진입점에서 배포한 플러그인을 검증](packaging.md#topic-6)하세요.
 

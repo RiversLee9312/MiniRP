@@ -82,7 +82,7 @@ class PluginNavigationDuringGenerationTest {
                             chat -> JSONObject().put("content", "Chat reply after navigating")
                             body.contains(setupChoice) -> when (setupStep++) {
                                 0 -> JSONObject().put("tool_calls", JSONArray().put(toolCall(0, "exec",
-                                    JSONObject().put("code", CodeModeFixture.editPreset("doc.chat_mode = 'character'; doc.agentic_search = false;")).toString())))
+                                    JSONObject().put("code", CodeModeFixture.editPreset("doc.chat_mode = 'character'; doc.search_enabled = false;")).toString())))
                                 1 -> JSONObject().put("tool_calls", JSONArray().put(toolCall(1, "exec",
                                     JSONObject().put("code", CodeModeFixture.editPreset("doc.setup_status = 'complete';")).toString())))
                                 else -> JSONObject().put("content", "Preset ready.")

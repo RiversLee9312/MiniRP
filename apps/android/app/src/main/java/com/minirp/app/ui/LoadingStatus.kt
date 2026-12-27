@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,6 +27,7 @@ internal fun LoadingStatus(
     compact: Boolean = false,
     indicatorModifier: Modifier = Modifier,
     subtitle: (@Composable () -> Unit)? = null,
+    showTitle: Boolean = true,
 ) {
     val confirmed = progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
     val size = if (compact) 64.dp else 96.dp
@@ -55,25 +55,27 @@ internal fun LoadingStatus(
                 )
             }
         }
-        Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
-            Text(
-                title,
-                Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite; if (!compact) heading() },
-                style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            if (confirmed != null || subtitle != null) {
-                CompositionLocalProvider(
-                    LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
-                    LocalTextStyle provides MaterialTheme.typography.bodyMedium,
-                ) {
-                    if (subtitle != null) {
-                        subtitle()
-                    } else if (confirmed != null) {
-                        val locale = LocalConfiguration.current.locales[0]
-                        Text(NumberFormat.getPercentInstance(locale).format(confirmed), textAlign = TextAlign.Center)
+        if (showTitle || confirmed != null || subtitle != null) {
+            Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
+                if (showTitle) Text(
+                    title,
+                    Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite; if (!compact) heading() },
+                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                if (confirmed != null || subtitle != null) {
+                    CompositionLocalProvider(
+                        LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+                        LocalTextStyle provides MaterialTheme.typography.bodyMedium,
+                    ) {
+                        if (subtitle != null) {
+                            subtitle()
+                        } else if (confirmed != null) {
+                            val locale = LocalConfiguration.current.locales[0]
+                            Text(NumberFormat.getPercentInstance(locale).format(confirmed), textAlign = TextAlign.Center)
+                        }
                     }
                 }
             }
@@ -98,7 +100,7 @@ internal fun LoadingDialog(
             Column(Modifier.fillMaxWidth().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Column(Modifier.weight(1f, fill = false).fillMaxWidth().fadingVerticalScroll(rememberScrollState())) {
                     content()
                 }
                 Button(onClick = onAction, modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp),

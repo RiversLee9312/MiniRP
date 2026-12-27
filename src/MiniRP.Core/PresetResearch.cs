@@ -6,6 +6,24 @@ internal sealed class PresetResearch(Workspace workspace, MemoryDb db, Action? w
 {
     internal const string StateKey = "_context/preset-research";
     private const string Observation = "_observation";
+    private SearchCache? searchCache;
+
+    internal SearchCache SearchCache => searchCache ??= SearchCache.ForPreset(workspace,
+        () => JsonValues.ParseObject(db.Get(StateKey) ?? "{}"),
+        cleaned => db.UpdateInternal(StateKey, _ => JsonValues.Serialize(cleaned)),
+        () =>
+        {
+            var state = JsonValues.ParseObject(db.Get(StateKey) ?? "{}");
+            if (state[Observation] is not JsonObject observation) return null;
+            var feed = LibraryChangeFeed.Read(observation.GetString("epoch"), observation["events"]);
+            return feed.Epoch.Length > 0 ? feed : null;
+        }, ObservationPath, wakeFlows);
+
+    internal SearchCache EnsureSearchCache()
+    {
+        SearchCache.EnsureMigrated();
+        return SearchCache;
+    }
 
     private static LibraryChangeFeed Feed(JsonObject state)
     {
@@ -15,6 +33,9 @@ internal sealed class PresetResearch(Workspace workspace, MemoryDb db, Action? w
 
     internal LibraryChangeFeed ReadObservation()
     {
+        var path = SearchCache.FilePath;
+        if (File.Exists(path))
+            return SearchCache.ReadObservation(path) ?? throw new InvalidDataException("Missing search cache observation journal.");
         var state = Read();
         if (state.ContainsKey(Observation)) return Feed(state);
         db.UpdateInternal(StateKey, saved =>
@@ -79,6 +100,10 @@ internal sealed class PresetResearch(Workspace workspace, MemoryDb db, Action? w
 
     internal ResearchAssets Assets() => new(workspace, new(), this);
 
-    internal Task<JsonObject> Run(AgentSession session, PageSource source, Func<Task<JsonObject>> run) =>
-        SearchAgent.InResearch(session, new SearchTurn("direct", "", workspace, session, Read(), this), source, run);
+    internal Task<JsonObject> Run(AgentSession session, PageSource source, Func<Task<JsonObject>> run)
+    {
+        if (!workspace.SearchEnabled) return run();
+        var turn = new SearchTurn("direct", "", workspace, session, Read(), this);
+        return SearchTurn.InContext(session, turn, source, run);
+    }
 }

@@ -4,7 +4,7 @@
 
 在外掛 Action 和 Code Mode 中，Promise 在同一次 Execution 中完成。主機持有 `AbortController`，以唯讀 `api.Harness.signal` 提供 `AbortSignal`，C# 接收 `CancellationToken`。一般 Action 回傳 `Promise<Result>`。進度 Action 用 `async *` 實作，服務介面聲明 `AsyncIterable<Progress>`，主機按需拉取並逐項驗證。生命週期從標準 Hooks Skill 的唯讀 `onXxx` 欄位發送，本套件回呼用 `{handler}` 綁定。
 
-清單及 API 的結構化 URL 採用 `{type, href}`，優先保留 API 傳回的 URL 物件。SDK 的 `parseURL(text, type)` 會驗證純文字 URL。聊天內容、Markdown 連結和命令文字仍是文字，主機另外檢查資源權限。打包器會為簽署清單寫入 `skillContractVersion: 2`。
+清單及 API 的結構化 URL 採用 `{type, href}`，優先保留 API 傳回的 URL 物件。SDK 的 `parseURL(text, type)` 會驗證純文字 URL。聊天內容、Markdown 連結和命令文字仍是文字，主機另外檢查資源權限。打包器會為簽署清單寫入 `skillContractVersion: 3`。
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · **繁體中文** · [English](../../en/plugins/runtime.md) · [日本語](../../ja/plugins/runtime.md) · [한국어](../../ko/plugins/runtime.md) · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · [Deutsch](../../de/plugins/runtime.md)
@@ -16,10 +16,10 @@
 
 內建的 `base` 外掛隨 MiniRP 釋出，提供應用設定、預設建立引導和開放原始碼授權條款頁。
 
-- 啟動時宿主載入已安裝包，驗證簽名，隨後向啟用的外掛投遞 `app.ready`。內建外掛隨應用釋出，擁有保留身分。啟用的外掛在手動安裝、更新或由 PluginAgent 部署後收到 `plugin.enabled`，重新啟用時也會收到該事件。如果目前預設在允許的範圍內，事件會使用它的上下文。限定預設的外掛沒有匹配上下文時，宿主會使用一個允許的預設。作用域為空時，啟用事件可以執行，但無法存取工作區。停用、更新和解除安裝都會取消舊例項的呼叫、關閉它的 Asset 控制代碼並拒絕它仍在排隊的 Harness 寫入。已提交的資料按包名和憑證指紋保留。停用狀態由宿主持久化，簽名包仍可匯出。目前沒有解除安裝 Hook。
+- 啟動時宿主載入已安裝包，驗證簽名，隨後向啟用的外掛投遞 `app.ready`。內建外掛隨應用釋出，擁有保留身分。啟用的外掛在手動安裝、更新或由 PresetAgent 透過 `PluginDev` 發佈後收到 `plugin.enabled`，重新啟用時也會收到該事件。如果目前預設在允許的範圍內，事件會使用它的上下文。限定預設的外掛沒有匹配上下文時，宿主會使用一個允許的預設。作用域為空時，啟用事件可以執行，但無法存取工作區。停用、更新和解除安裝都會取消舊例項的呼叫、關閉它的 Asset 控制代碼並拒絕它仍在排隊的 Harness 寫入。已提交的資料按包名和憑證指紋保留。停用狀態由宿主持久化，簽名包仍可匯出。目前沒有解除安裝 Hook。
 - 每個已載入外掛按需建立一個 V8 isolate。入口指令碼每次 isolate 初始化執行一次，定義 `globalThis.handlers`。同一 isolate 內可以複用全域快取和記憶體狀態，升級、解除安裝、應用退出或 isolate 因異常重建時會丟失它們。
 - 每個外掛有獨立且有界的事件佇列。普通 Hook 和 Actions 按入隊順序執行。技能工具、附件處理和動態資源由各自的呼叫方等待，可以在同一 isolate 內和普通 Hook 交錯執行。每次呼叫擁有自己的參數、環境和待完成 Promise。單次 V8 執行仍是單執行緒，兩個呼叫可在 `await` 邊界交錯。
-- V8 步驟和宿主 I/O 在背景執行。一個外掛等待模型、檔案選擇或網路時，別的外掛照常接收事件。動態資源在首次拉取時執行。開啟的 Asset 控制代碼 5 分鐘後過期。單次 V8 步驟和 JS 清理均有 2 秒執行限制。取消宿主 I/O 後，宿主會清理對應呼叫。同一個 isolate 上的 V8 執行如果被中斷、超時或未能完成清理，宿主會關閉它並在下一次呼叫時重新載入入口指令碼。獨立 isolate 繼續執行。佇列容量為 128，宿主流式事件在佇列滿時可能被丟棄，Actions 有明確的接受回傳結果。
+- V8 步驟和宿主 I/O 在背景執行。一個外掛等待模型、檔案選擇或網路時，別的外掛照常接收事件。動態資源在首次拉取時執行。開啟的 Asset 控制代碼 5 分鐘後過期。單次 V8 步驟和 JS 清理均有 2 秒執行限制。取消宿主 I/O 後，宿主會清理對應呼叫。同一個 isolate 上的 V8 執行如果被中斷、超時或未能完成清理，宿主會關閉它並在下一次呼叫時重新載入入口指令碼。獨立 isolate 繼續執行。佇列容量為 128。靜態 Hook 訂閱會在發布前預留佇列位置，佇列已滿時發布失敗而不會默默略過；宿主流式事件在佇列滿時仍可能被丟棄，Actions 有明確的接受回傳結果。
 - JavaScript 基線是 ECMAScript 2022，宿主提供 WHATWG Streams。可以用原生 `Uint8Array`、`ArrayBuffer`、`DataView` 和 Promise。執行環境是內嵌 V8，可用能力以本文所列為準。HTTP、檔案選擇、模型和持久化透過各自的宿主 API 完成。
 
 <a id="topic-3"></a>

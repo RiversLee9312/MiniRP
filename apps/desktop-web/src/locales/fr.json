@@ -25,6 +25,6 @@
   "permission_http": "Envoyer des requêtes réseau",
   "permission_model": "Appeler des modèles",
   "permission_picker": "Ouvrir les sélecteurs de fichiers et de médias",
-  "permission_secrets": "Stocker et lire les secrets de l’extension",
+  "permission_secrets": "Utiliser les identifiants configurés",
   "permission_settings": "Gérer les réglages de l’extension"
 }

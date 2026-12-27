@@ -15,6 +15,218 @@ namespace MiniRP.Core.Tests;
 public sealed class RoomAgentFlowTests
 {
     [TestMethod]
+    public async Task ExistingEnsembleUsesPublishedCharacterInstructionsOnTheNextTurn()
+    {
+        const string oldShared = "SHARED-VOICE-OLD";
+        const string newShared = "SHARED-VOICE-PUBLISHED";
+        const string oldAda = "ADA-VOICE-OLD";
+        const string newAda = "ADA-VOICE-PUBLISHED";
+        const string brynVoice = "BRYN-VOICE-STABLE";
+        const string draftAda = "ADA-VOICE-UNPUBLISHED";
+        const string firstMessage = "Preserve this original room message.";
+        const string firstReply = "Preserve this original character reply.";
+        var root = NewRoot();
+        var seed = new Workspace(root, seedDefaultPreset: false);
+        var preset = seed.CreatePreset("Cast");
+        seed.UsePreset(preset);
+        var initial = seed.Config.DeepClone().AsObject();
+        initial["chat_mode"] = "ensemble";
+        initial["search_enabled"] = false;
+        initial["ensemble"] = PresetDesign.EnsembleDefinition(new()
+        {
+            ["agents"] = new JsonArray(
+                new JsonObject { ["id"] = "ada", ["name"] = "Ada", ["prompt"] = oldAda },
+                new JsonObject { ["id"] = "bryn", ["name"] = "Bryn", ["prompt"] = brynVoice }),
+            ["chats"] = new JsonArray(new JsonObject { ["name"] = "Bridge", ["members"] = new JsonArray("ada", "bryn") })
+        });
+        AgentTemplate.Save(initial, AgentTemplate.BuiltIn("chat"), oldShared);
+        seed.CommitConfig(initial);
+
+        static string SystemPrompt(JsonObject request) => string.Join("\n",
+            JsonValues.ParseObject(request.GetString("body")).GetArray("messages")
+                .Where(message => message.GetString("role") == "system").Select(message => message.GetString("content")));
+        static JsonObject AsCharacter(IEnumerable<JsonObject> requests, string id) =>
+            requests.Single(request => SystemPrompt(request).Contains($"Your agent ID is {id}.", StringComparison.Ordinal));
+        static JsonNode? Bridge(JsonObject room) =>
+            room.GetArray("chats").Single(chat => chat.GetString("name") == "Bridge");
+
+        using var scripts = new PluginScripts();
+        async Task<JsonObject> Edit(Engine engine, string code)
+        {
+            engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset, ["chat"] = engine.Workspace.ChatId });
+            await Until(engine, "preset_opened", scripts);
+            engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Edit the fixture voices." });
+            var request = await NextModel(engine, scripts);
+            ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
+                async function edit(path, store, change) {
+                    const dir = await api.Storage.getContainer("preset");
+                    const fs = api.ContainerFS;
+                    const asset = await fs.open(await fs.getFile(dir, path), ["read", "write"]);
+                    try {
+                        await using db = await api.Library.transform(asset);
+                        const doc = await db.get(store, "root");
+                        change(doc);
+                        await db.put(store, doc, "root");
+                        await db.finish();
+                        return db.diagnostic ?? null;
+                    } finally { await fs.close(asset); }
+                }
+                """ + "\n" + code });
+            var result = await NextModel(engine, scripts);
+            var history = JsonValues.ParseObject(result.GetString("body")).GetArray("messages");
+            var reply = history.Last(item => item.GetString("role") == "tool").GetString("content");
+            Reply(engine, result, "Fixture edit saved.");
+            await Until(engine, "completed", scripts, match: item => item.GetString("agent") == "preset");
+            return JsonValues.ParseObject(reply);
+        }
+
+        string roomId;
+        string scene;
+        JsonNode? savedAgents;
+        JsonNode? savedGroups;
+        JsonNode? savedMembers;
+        JsonNode? savedFirst;
+        string versionSnapshot;
+        byte[] savedVersion;
+        JsonNode? savedWorld;
+        async Task<List<JsonObject>> StartCharacters(Engine engine, string room, string chat, string text)
+        {
+            engine.Dispatch(new() { ["op"] = "message", ["chat"] = room, ["conversation"] = chat, ["text"] = text });
+            return await NextModels(engine, scripts, 2);
+        }
+        async Task FinishCharacters(Engine engine, List<JsonObject> requests, string reply = "Fixture response.")
+        {
+            var stopped = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var request in requests) Reply(engine, request, reply);
+            await Until(engine, "ensemble_activity", scripts, match: item =>
+            {
+                if (!item.GetBoolean("running") && item.GetString("participant") is "ada" or "bryn")
+                    stopped.Add(item.GetString("participant"));
+                return stopped.Count == 2;
+            });
+        }
+
+        try
+        {
+            await using (var engine = new Engine(root, seedDefaultPreset: false))
+            {
+                Configure(engine);
+                engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
+                var preparing = await NextModels(engine, scripts, 2);
+                StringAssert.Contains(SystemPrompt(AsCharacter(preparing, "ada")), oldAda);
+                foreach (var request in preparing) CompletePreparation(engine, request);
+                var loaded = await Until(engine, "loaded", scripts);
+                roomId = loaded.GetObject("chat").GetString("id");
+                scene = loaded.GetArray("ensemble_chats").Single(chat => chat.GetString("name") == "Bridge").GetString("id");
+                var inFlight = await StartCharacters(engine, roomId, scene, firstMessage);
+                StringAssert.Contains(SystemPrompt(AsCharacter(inFlight, "ada")), oldShared);
+                StringAssert.Contains(SystemPrompt(AsCharacter(inFlight, "ada")), oldAda);
+                var opened = engine.Workspace;
+                var original = StoredEnsemble(opened);
+                savedAgents = original["agents"]?.DeepClone();
+                savedGroups = original["groups"]?.DeepClone();
+                savedMembers = Bridge(original)?["members"]?.DeepClone();
+                savedFirst = Bridge(original).GetArray("messages").Single()!.DeepClone();
+                savedWorld = opened.State.DeepClone();
+                versionSnapshot = Path.Combine(ConversationVersions.VersionRoot(opened, savedFirst.GetString("version")),
+                    "world.json" + VersionBlocks.Extension);
+                savedVersion = File.ReadAllBytes(versionSnapshot);
+
+                var published = await Edit(engine, $$"""
+                    const preset = await edit("preset.library", "preset", p => {
+                        p.ensemble.agents.find(a => a.id === "ada").prompt = "{{newAda}}";
+                        delete p.ensemble.agents.find(a => a.id === "bryn").prompt;
+                    });
+                    const template = await edit("templates/chat.library", "template", t => t.instructions = "{{newShared}}");
+                    return {preset, template};
+                    """);
+                Assert.IsNull(published["preset"]);
+                Assert.IsNull(published["template"]);
+                Assert.AreSame(opened, engine.Workspace);
+                Assert.AreEqual(newAda, opened.Config.GetObject("ensemble").GetArray("agents")[0].GetString("prompt"));
+                Assert.IsFalse(opened.Config.GetObject("ensemble").GetArray("agents")[1]!.AsObject().ContainsKey("prompt"));
+                Assert.AreEqual(newShared, opened.AgentPrompt("chat"));
+
+                var ada = AsCharacter(inFlight, "ada");
+                ReplyTool(engine, ada, CodeMode.Name, new() { ["code"] = """return "Continue the same turn.";""" });
+                inFlight.Remove(ada);
+                var continuation = await NextModel(engine, scripts);
+                StringAssert.Contains(SystemPrompt(continuation), oldShared);
+                StringAssert.Contains(SystemPrompt(continuation), oldAda);
+                Assert.DoesNotContain(newAda, SystemPrompt(continuation));
+                inFlight.Add(continuation);
+                await FinishCharacters(engine, inFlight, firstReply);
+
+                var next = await StartCharacters(engine, roomId, scene, "Use the published voices.");
+                var adaRequest = AsCharacter(next, "ada");
+                StringAssert.Contains(SystemPrompt(adaRequest), newShared);
+                StringAssert.Contains(SystemPrompt(adaRequest), newAda);
+                Assert.DoesNotContain(oldShared, SystemPrompt(adaRequest));
+                Assert.DoesNotContain(oldAda, SystemPrompt(adaRequest));
+                StringAssert.Contains(adaRequest.GetString("body"), firstMessage);
+                StringAssert.Contains(adaRequest.GetString("body"), firstReply);
+                StringAssert.Contains(SystemPrompt(AsCharacter(next, "bryn")), brynVoice);
+                await FinishCharacters(engine, next);
+
+                var rejected = await Edit(engine, $$"""
+                    const preset = await edit("preset.library", "preset", p => {
+                        p.name = "";
+                        p.ensemble.agents.find(a => a.id === "ada").prompt = "{{draftAda}}";
+                    });
+                    return {preset};
+                    """);
+                StringAssert.StartsWith(rejected.GetString("preset"), "Unpublished working version:");
+                var live = await StartCharacters(engine, roomId, scene, "Use the saved voices while the edit is unpublished.");
+                StringAssert.Contains(SystemPrompt(AsCharacter(live, "ada")), newAda);
+                Assert.DoesNotContain(draftAda, SystemPrompt(AsCharacter(live, "ada")));
+                await FinishCharacters(engine, live);
+            }
+
+            await using var reopened = new Engine(root, seedDefaultPreset: false);
+            Configure(reopened);
+            reopened.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = roomId });
+            var restored = await Until(reopened, "loaded", scripts);
+            Assert.AreEqual(roomId, restored.GetObject("chat").GetString("id"));
+            Assert.AreEqual(scene, restored.GetArray("ensemble_chats").Single(chat => chat.GetString("name") == "Bridge").GetString("id"));
+            var reopenedTurn = await StartCharacters(reopened, roomId, scene, "Use the published voices after reopening.");
+            var reopenedPrompt = SystemPrompt(AsCharacter(reopenedTurn, "ada"));
+            StringAssert.Contains(reopenedPrompt, newShared);
+            StringAssert.Contains(reopenedPrompt, newAda);
+            Assert.DoesNotContain(draftAda, reopenedPrompt);
+            Assert.DoesNotContain(oldAda, reopenedPrompt);
+            Assert.DoesNotContain(oldShared, reopenedPrompt);
+            await FinishCharacters(reopened, reopenedTurn);
+
+            var cleared = await Edit(reopened, """
+                const preset = await edit("preset.library", "preset", p => {
+                    p.name = "Cast";
+                    p.ensemble.agents.find(a => a.id === "ada").prompt = "";
+                    p.ensemble.agents[p.ensemble.agents.findIndex(a => a.id === "bryn")] = {id: "new-role", name: "New role"};
+                    for (const chat of p.ensemble.chats)
+                        chat.members = chat.members.map(id => id === "bryn" ? "new-role" : id);
+                });
+                return {preset};
+                """);
+            Assert.IsNull(cleared["preset"]);
+            var current = await StartCharacters(reopened, roomId, scene, "Keep the original room members.");
+            var clearedPrompt = SystemPrompt(AsCharacter(current, "ada"));
+            StringAssert.Contains(clearedPrompt, newShared);
+            foreach (var obsolete in new[] { oldAda, newAda, draftAda }) Assert.DoesNotContain(obsolete, clearedPrompt);
+            StringAssert.Contains(SystemPrompt(AsCharacter(current, "bryn")), brynVoice);
+            await FinishCharacters(reopened, current);
+
+            var retained = StoredEnsemble(reopened.Workspace);
+            Assert.IsTrue(JsonNode.DeepEquals(savedAgents, retained["agents"]));
+            Assert.IsTrue(JsonNode.DeepEquals(savedGroups, retained["groups"]));
+            Assert.IsTrue(JsonNode.DeepEquals(savedMembers, Bridge(retained)?["members"]));
+            Assert.IsTrue(JsonNode.DeepEquals(savedFirst, Bridge(retained).GetArray("messages")[0]));
+            Assert.IsTrue(JsonNode.DeepEquals(savedWorld, reopened.Workspace.State));
+            CollectionAssert.AreEqual(savedVersion, File.ReadAllBytes(versionSnapshot));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task EnsembleTurnsUseChatMembershipAndSeparateCharacterSessions(bool changeModelWhileHidden)
@@ -30,7 +242,8 @@ public sealed class RoomAgentFlowTests
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "configure",
             ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" },
-            ["agents"] = new JsonObject { ["title"] = new JsonObject() } });
+            ["agents"] = new JsonObject { ["title"] = new JsonObject() },
+            ["settings"] = new JsonObject { ["search_key"] = "fixture", ["search_url"] = WebUrl.Parse("http://research.fixture.invalid")!.ToJson() } });
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
         var loaded = await Until(engine, "loaded", scripts);
         var chats = loaded.GetArray("ensemble_chats");
@@ -58,7 +271,8 @@ public sealed class RoomAgentFlowTests
             engine.Dispatch(new() { ["op"] = "configure",
                 ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(),
                     ["model"] = changeModelWhileHidden ? $"replacement-{refresh}" : "fixture" },
-                ["agents"] = new JsonObject { ["title"] = new JsonObject() } });
+                ["agents"] = new JsonObject { ["title"] = new JsonObject() },
+                ["settings"] = new JsonObject { ["search_key"] = "fixture", ["search_url"] = WebUrl.Parse("http://research.fixture.invalid")!.ToJson() } });
             if (changeModelWhileHidden)
                 engine.Dispatch(new() { ["op"] = "agent_foreground", ["visible"] = true });
         }
@@ -80,57 +294,34 @@ public sealed class RoomAgentFlowTests
         foreach (var request in requests)
         {
             StringAssert.Contains(request.GetString("body"), "Status?");
-            ReplyTool(engine, request, "activateSkill", new() { ["name"] = "SearchFull" });
-        }
-        foreach (var request in await NextModels(engine, scripts, 2))
-        {
-            Assert.IsTrue(Offers(request, "search"));
+            Assert.IsTrue(Offers(request, "search") && Offers(request, "openUrl"));
             var character = IsCharacter(request, "Ada") ? "Ada" : "Bryn";
             ReplyTool(engine, request, "search", new() { ["query"] = character + " forecast" });
         }
-        async Task<JsonObject[]> SearchRequests(string tool)
+        var searches = await NextModels(engine, scripts, 2);
+        foreach (var search in searches.OrderBy(item => item.GetString("body")))
         {
-            var search = new List<JsonObject>();
-            while (search.Count < 2)
-            {
-                foreach (var request in await NextModels(engine, scripts, 1))
+            StringAssert.EndsWith(SkillUrlValue.Read(search["url"], "web"), "/v1/tools/search");
+            var query = JsonValues.ParseObject(search.GetString("body")).GetString("query");
+            var name = query.Split(' ')[0];
+            engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = search.GetString("id"), ["done"] = true,
+                ["data"] = JsonValues.Serialize(new JsonObject { ["results"] = new JsonArray(new JsonObject
                 {
-                    if (Offers(request, tool))
-                    {
-                        search.Add(request);
-                        continue;
-                    }
-
-                    // A room post can wake the character while its delegated search is still running.
-                    var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
-                    Assert.IsTrue(Offers(request, "chatSend") && messages.Any(message => message.GetString("role") == "tool" &&
-                        message.GetString("content").Contains("\"status\":\"pending\"", StringComparison.Ordinal)));
-                    Reply(engine, request, "");
-                }
-            }
-            return search.ToArray();
+                    ["url"] = "https://fixture.invalid/" + name, ["title"] = name + " forecast", ["snippet"] = "Forecast for " + name + "."
+                }) }) });
         }
-        foreach (var request in await SearchRequests("submitSearchResults"))
-        {
-            var query = request.GetString("body").Contains("Request search: Ada forecast", StringComparison.Ordinal) ? "Ada forecast" : "Bryn forecast";
-            ReplyTool(engine, request, "exec", new() { ["code"] = $$"""
-                await using research = await api.Library.transform(await api.Storage.getLibrary("research"));
-                await research.put("queries", [{title:"Fixture forecast", url:parseURL("https://fixture.invalid/forecast", "web")}], "{{query}}");
-                await research.finish();
-                """ });
-        }
-        foreach (var request in await SearchRequests("submitSearchResults"))
-            ReplyTool(engine, request, "submitSearchResults", new());
         requests = await NextModels(engine, scripts, 2);
         Assert.IsTrue(requests.All(request => Offers(request, "chatSend")),
-            "Both searches must submit successfully and resume their own character sessions.");
+            "Both cached searches must return to their own character sessions.");
         ada = requests.Single(request => IsCharacter(request, "Ada"));
         bryn = requests.Single(request => IsCharacter(request, "Bryn"));
+        StringAssert.Contains(bryn.GetString("body"), "Forecast for Bryn.");
+        StringAssert.Contains(ada.GetString("body"), "Forecast for Ada.");
+        var searchCache = SearchCache.ForRoom(engine.Workspace);
         CollectionAssert.AreEquivalent(new[] { "Ada forecast", "Bryn forecast" },
-            engine.Workspace.State.GetObject("search_cache").Select(item => item.Key).ToArray());
-        var published = engine.Workspace.State.GetObject(ResearchAssets.Index);
-        Assert.HasCount(2, published);
-        Assert.HasCount(1, published.Select(item => item.Value.GetString("hash")).Distinct());
+            searchCache.QueryRecords().Keys.ToArray());
+        Assert.IsFalse(engine.Workspace.State.ContainsKey("search_cache"));
+        Assert.IsFalse(engine.Workspace.State.ContainsKey(ResearchAssets.Index));
         ReplyTool(engine, ada, "chatSend", new() { ["chat"] = labId, ["text"] = "Unauthorized" });
         var denied = await NextModel(engine, scripts);
         StringAssert.Contains(denied.GetString("body"), "not a member");
@@ -153,8 +344,8 @@ public sealed class RoomAgentFlowTests
             .Single(message => message.GetString("content").Contains("Ada reported in.", StringComparison.Ordinal));
         JsonObject savedRoom;
         lock (engine.Workspace.RoomGate)
-            savedRoom = RoomLibrary.Read(Path.Combine(root, "conversations", preset, room + ".json"));
-        var adaPost = savedRoom.GetObject("ensemble").GetArray("chats").Single(chat => chat.GetString("id") == bridgeId)
+            savedRoom = StoredEnsemble(engine.Workspace);
+        var adaPost = savedRoom.GetArray("chats").Single(chat => chat.GetString("id") == bridgeId)
             .GetArray("messages").Single(message => message.GetString("content") == "Ada reported in.");
         StringAssert.Contains(peerTrigger.GetString("content"), adaPost.GetString("id"));
         var checkpoint = ConversationVersions.VersionRoot(engine.Workspace, adaPost.GetString("version"));
@@ -182,13 +373,15 @@ public sealed class RoomAgentFlowTests
         JsonObject roomDocument;
         lock (engine.Workspace.RoomGate)
             roomDocument = RoomLibrary.Read(Path.Combine(root, "conversations", preset, room + ".json"));
-        Assert.AreEqual(1, roomDocument.GetArray("messages").Count(item => item.GetString("content") == "Check the forecast."));
+        Assert.IsFalse(roomDocument.ContainsKey("ensemble"));
+        Assert.IsFalse(roomDocument.GetArray("messages").Any(item => item.GetString("content") == "Check the forecast."));
+        Assert.IsTrue(StoredEnsemble(engine.Workspace).GetArray("chats").SelectMany(chat => chat.GetArray("messages"))
+            .Any(item => item.GetString("content") == "Check the forecast."));
         var adaSession = engine.LoadedCharacterSession("ada", "chat");
         var brynSession = engine.LoadedCharacterSession("bryn", "chat");
-        var brynSearch = engine.LoadedCharacterSession("bryn", "search");
         Assert.IsNotNull(adaSession);
         Assert.IsNotNull(brynSession);
-        Assert.IsNotNull(brynSearch);
+        Assert.IsNull(engine.LoadedCharacterSession("bryn", "search"));
         Assert.AreNotSame(adaSession, brynSession);
         engine.Dispatch(new() { ["op"] = "message", ["chat"] = room, ["conversation"] = labId, ["text"] = "Anything from the bridge?" });
         var followUp = await NextModel(engine, scripts);
@@ -199,14 +392,12 @@ public sealed class RoomAgentFlowTests
         Assert.AreEqual(1, labPrompt.Split("Ada reported in.", StringSplitOptions.None).Length - 1);
         Assert.AreSame(adaSession, engine.LoadedCharacterSession("ada", "chat"));
         Assert.AreSame(brynSession, engine.LoadedCharacterSession("bryn", "chat"));
-        Assert.AreSame(brynSearch, engine.LoadedCharacterSession("bryn", "search"));
         Reply(engine, followUp, "Private lab follow-up.");
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = room });
         await Until(engine, "loaded", scripts);
         Assert.AreSame(brynSession, engine.LoadedCharacterSession("bryn", "chat"));
         foreach (var character in new[] { "ada", "bryn" })
-            foreach (var role in new[] { "chat", "search" })
-                Assert.IsTrue(File.Exists(Path.Combine(engine.Workspace.ChatRoot, "ensemble", character, role + ".sqlite")));
+            Assert.IsTrue(File.Exists(Path.Combine(engine.Workspace.ChatRoot, "ensemble", character, "chat.sqlite")));
 
         engine.Dispatch(new() { ["op"] = "message", ["chat"] = room, ["conversation"] = labId, ["text"] = "Check before departure." });
         var pending = await NextModel(engine, scripts);

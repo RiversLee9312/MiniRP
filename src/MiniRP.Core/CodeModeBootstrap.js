@@ -20,14 +20,23 @@
     let id = 0;
     let done = false;
     let result;
+    let resultUndefined = false;
     let snapshot;
     let error;
+    let errorCode;
     let failure;
     let runVm = false;
     let savedVm;
     let preparedVm;
     let reusable = false;
     let handlers;
+    const outputInlineChars = 16 * 1024;
+    const maxChunkChars = 16 * 1024;
+    let pendingInput = null;
+    let inputKind;
+    let inputRun;
+    let pendingOutput;
+    let outputOffset = 0;
 
     // The host functions installed in a hot guest remain stable by name, but
     // their implementation always delegates to the current execution table.
@@ -54,7 +63,12 @@
         diagnostics.clear();
         handlers = undefined;
         lifecycle = undefined;
-        key = result = snapshot = error = failure = undefined;
+        pendingInput = null;
+        inputKind = inputRun = undefined;
+        pendingOutput = undefined;
+        outputOffset = 0;
+        key = result = snapshot = error = errorCode = failure = undefined;
+        resultUndefined = false;
         done = reusable = false;
         id = 0;
     }
@@ -138,6 +152,11 @@
             __skillStreams: bindHost("__skillStreams", ([id]) => skillStreams.get(id) ?? []),
             __actionStreamNext: bindHost("__actionStreamNext", ([args]) => call("ActionStreams", "next", args), true),
             __actionStreamClose: bindHost("__actionStreamClose", ([args]) => call("ActionStreams", "close", args), true),
+            __taskRequest: bindHost("__taskRequest", ([op, args]) => {
+                if (!["taskCancel", "taskCall", "taskWatch", "taskHistory"].includes(op))
+                    throw new Error("Unknown task operation.");
+                return call("Outbox", op, args);
+            }, true),
             __identity: bindHost("__identity", ([caller]) => caller ? callerInfo : executionInfo),
             __signalState: bindHost("__signalState", ([execution]) => execution !== executionInfo?.execution
                 ? "Execution ended." : lifecycle.signal.aborted ? "Execution cancelled." : null),
@@ -311,7 +330,11 @@
                     if (!client) throw new Error("Activate an authorized Skill for this service.");
                     return client;
                 }
-                function __bindSkills() {
+                const __bindSkills = (() => {
+                    ${__minirpTaskSource}
+                    const tasks = createTaskClient(__taskRequest, __wire, __flows);
+                    return function bindSkills() {
+                    tasks.clear();
                     const {clients, live} = __clientInfo();
                     const byUrl = Object.create(null);
                     const shapes = Object.create(null);
@@ -324,10 +347,20 @@
                         const methods = id === "Skills" || id === "CodeMode" ? {} : __skills[binding];
                         const rpc = Object.create(null);
                         const streams = __skillStreams(id);
-                        for (const {name: member} of id === "Skills" || id === "CodeMode" ? [] : contracts) {
+                        for (const contract of id === "Skills" || id === "CodeMode" ? [] : contracts) {
+                            const member = contract.name;
                             const call = methods[member];
-                            rpc[member] = streams.includes(member)
-                                ? input => __actionStreams.open({skill:id, method:member}, input) : __wire.wrap(call);
+                            if (streams.includes(member)) {
+                                rpc[member] = input => __actionStreams.open({skill:id, method:member}, input);
+                            } else {
+                                const action = __wire.wrap(call);
+                                const hydrate = hasTaskResult(contract.returns)
+                                    ? async input => tasks.hydrate(await action(input), contract.returns)
+                                    : action;
+                                rpc[member] = contract.resultFlow
+                                    ? async input => __flows.result(await action(input), contract.resultFlow)
+                                    : hydrate;
+                            }
                         }
                         if (id === "Communications" && rpc.subscribeFlow) rpc.subscribeFlow = __flows.subscribe;
                         if (service) __flows.bindService(rpc, service, contracts);
@@ -353,7 +386,8 @@
                     __clientShapes = Object.freeze(shapes);
                     __serviceClients = Object.freeze(byService);
                     api = Object.freeze(aliases);
-                }
+                    };
+                })();
             `;
             const vm = prepared ? preparedVm.vm : reuse ? savedVm : previous ? runtime.experimental.restore(__minirpDecodeSession(previous.data))
                 : runtime.experimental.session({ runId: key });
@@ -370,12 +404,14 @@
                 // PsychoScript flattens unhandled exceptions to text. Only forward diagnostics
                 // previously returned by this run's host, never a script-supplied object.
                 error = outcome.error.message;
+                if (outcome.error.kind === "SnapshotError") errorCode = "resource_exhausted";
                 const name = error.split(":", 1)[0];
                 const diagnostic = diagnostics.get(name);
                 if (diagnostic && error.startsWith(name + ": " + diagnostic.message)) failure = diagnostic.result;
                 return;
             }
             result = outcome.value;
+            resultUndefined = result === undefined;
             if (pending.size || reads.size)
                 throw new Error("Await all tool calls before returning from the script.");
             const idle = await vm.eval("__releaseExecutionSignal(false); __actionStreams.assertIdle(); __storageApi.assertIdle()",
@@ -388,6 +424,10 @@
             }
         } catch (problem) {
             error = String(problem?.message ?? problem);
+            result = undefined;
+            resultUndefined = false;
+            if (problem?.name === "SuspendError" || problem?._tag === "SuspendError" || problem?.name === "SnapshotError")
+                errorCode = /limit|larger|too large|exceed|memory/i.test(error) ? "resource_exhausted" : "snapshot_error";
         } finally { done = true; }
     }
 
@@ -395,58 +435,149 @@
         if (run !== key) throw new Error("The program is unavailable.");
     }
 
+    function emitOutput(text) {
+        if (text.length <= outputInlineChars) return text;
+        pendingOutput = text;
+        outputOffset = 0;
+        return stringify({ __minirpStream: true });
+    }
+
+    function startExecution(run, payload) {
+        if (key !== undefined) throw new Error("The program was already started.");
+        key = run;
+        lifecycle = new AbortController();
+        void main(payload);
+    }
+
+    function replyExecution(run, payload) {
+        requireRun(run);
+        const reply = parse(payload);
+        if (reply.flow) {
+            const reader = reads.get(reply.flow);
+            if (!reader) throw new Error("Unknown flow read.");
+            reads.delete(reply.flow);
+            if (reply.error) reader.reject(new Error(reply.error));
+            else reader.resolve(reply);
+            return;
+        }
+        const resume = pending.get(reply.id);
+        if (!resume) throw new Error("Unknown tool call result.");
+        pending.delete(reply.id);
+        if (reply.failed) {
+            const issue = new Error(reply.result.error || reply.result.diagnostic?.code || "Skill failed");
+            issue.name = "SkillError" + reply.id;
+            diagnostics.set(issue.name, { message: issue.message, result: reply.result });
+            issue.toolResult = reply.result;
+            resume.reject(issue);
+        } else resume.resolve(reply.result);
+    }
+
+    function finishExecution(run, abort) {
+        requireRun(run);
+        pendingInput = null;
+        inputKind = inputRun = undefined;
+        pendingOutput = undefined;
+        outputOffset = 0;
+        if (!abort || done) return;
+        lifecycle.abort();
+        const reason = new Error("Execution cancelled.");
+        reason.name = "AbortError";
+        for (const item of pending.values()) item.reject(reason);
+        for (const item of reads.values()) item.reject(reason);
+        pending.clear();
+        reads.clear();
+        requests.length = flowRequests.length = 0;
+    }
+
+    function pollExecution(run) {
+        requireRun(run);
+        if (pendingOutput !== undefined) throw new Error("Previous Code Mode output has not been read.");
+        let text;
+        if (requests.length || flowRequests.length) {
+            text = stringify({ requests: requests.splice(0), flows: flowRequests.splice(0) });
+        } else if (!done) {
+            text = stringify({ requests: requests.splice(0), flows: flowRequests.splice(0) });
+        } else {
+            try {
+                text = stringify({ done, result, error, failure, snapshot,
+                    ...(resultUndefined ? { resultUndefined: true } : {}),
+                    ...(errorCode !== undefined ? { errorCode } : {}),
+                    ...(runVm ? { hot_eligible: reusable } : {}) });
+            } catch (problem) {
+                // Never return a shortened value as a completed result. Keep the true
+                // resource failure for the host err block and discard hot commit state.
+                error = "OutputSerializationError: " + String(problem?.message ?? problem);
+                errorCode = "resource_exhausted";
+                result = snapshot = failure = undefined;
+                resultUndefined = false;
+                reusable = false;
+                return stringify({ done: true, error, errorCode });
+            }
+        }
+        return emitOutput(text);
+    }
+
+    function beginInput(run, kind) {
+        if (!["prepare", "start", "reply"].includes(kind))
+            throw new TypeError("Invalid Code Mode input kind.");
+        if (pendingInput !== null) throw new Error("Code Mode input is already in progress.");
+        if (kind === "start" && key !== undefined) throw new Error("The program was already started.");
+        if (kind === "reply" && run !== key) throw new Error("The program is unavailable.");
+        inputRun = run;
+        inputKind = kind;
+        pendingInput = [];
+    }
+
+    function chunkInput(run, chunk) {
+        if (pendingInput === null || run !== inputRun || typeof chunk !== "string" || chunk.length > 65536)
+            throw new TypeError("Invalid Code Mode input chunk.");
+        pendingInput.push(chunk);
+    }
+
+    function endInput(run, kind) {
+        if (pendingInput === null || run !== inputRun || kind !== inputKind)
+            throw new Error("Code Mode input is not active.");
+        const payload = pendingInput.join("");
+        pendingInput = null;
+        inputRun = inputKind = undefined;
+        if (kind === "prepare") prepare(run, payload);
+        else if (kind === "start") startExecution(run, payload);
+        else replyExecution(run, payload);
+    }
+
+    function takeOutputChunk(run, maxChars) {
+        requireRun(run);
+        if (pendingOutput === undefined) throw new Error("No Code Mode output is pending.");
+        if (!Number.isSafeInteger(maxChars) || maxChars < 1 || maxChars > maxChunkChars)
+            throw new TypeError("Invalid Code Mode output chunk size.");
+        let end = Math.min(outputOffset + maxChars, pendingOutput.length);
+        if (end < pendingOutput.length) {
+            const unit = pendingOutput.charCodeAt(end - 1);
+            if (unit >= 0xD800 && unit <= 0xDBFF) end--;
+        }
+        if (end <= outputOffset) throw new Error("Invalid Code Mode output boundary.");
+        const chunk = pendingOutput.slice(outputOffset, end);
+        outputOffset = end;
+        if (outputOffset >= pendingOutput.length) { pendingOutput = undefined; outputOffset = 0; }
+        return (pendingOutput === undefined ? "1" : "0") + chunk;
+    }
+
     Object.defineProperty(globalThis, "__minirp", { value: freeze({
         prepare,
-        start(run, payload) {
-            if (key !== undefined) throw new Error("The program was already started.");
-            key = run;
-            lifecycle = new AbortController();
-            void main(payload);
-        },
+        start: startExecution,
         commit(run) {
             requireRun(run);
             if (!runVm || !done || !reusable || error || failure || pending.size || reads.size ||
-                requests.length || flowRequests.length) throw new Error("The Run context cannot be reused.");
+                requests.length || flowRequests.length || pendingInput !== null || pendingOutput !== undefined)
+                throw new Error("The Run context cannot be reused.");
             clearExecution();
         },
-        finish(run, abort) {
-            requireRun(run);
-            if (!abort || done) return;
-            lifecycle.abort();
-            const reason = new Error("Execution cancelled.");
-            reason.name = "AbortError";
-            for (const item of pending.values()) item.reject(reason);
-            for (const item of reads.values()) item.reject(reason);
-            pending.clear();
-            reads.clear();
-            requests.length = flowRequests.length = 0;
-        },
-        reply(run, payload) {
-            requireRun(run);
-            const reply = parse(payload);
-            if (reply.flow) {
-                const reader = reads.get(reply.flow);
-                if (!reader) throw new Error("Unknown flow read.");
-                reads.delete(reply.flow);
-                if (reply.error) reader.reject(new Error(reply.error));
-                else reader.resolve(reply);
-                return;
-            }
-            const resume = pending.get(reply.id);
-            if (!resume) throw new Error("Unknown tool call result.");
-            pending.delete(reply.id);
-            if (reply.failed) {
-                const issue = new Error(reply.result.error || reply.result.diagnostic?.code || "Skill failed");
-                issue.name = "SkillError" + reply.id;
-                diagnostics.set(issue.name, { message: issue.message, result: reply.result });
-                issue.toolResult = reply.result;
-                resume.reject(issue);
-            } else resume.resolve(reply.result);
-        },
-        poll(run) {
-            requireRun(run);
-            if (requests.length || flowRequests.length) return stringify({ requests: requests.splice(0), flows: flowRequests.splice(0) });
-            return stringify(done ? { done, result, error, failure, snapshot, ...(runVm ? { hot_eligible: reusable } : {}) } : { requests: requests.splice(0), flows: flowRequests.splice(0) });
-        }
+        finish: finishExecution,
+        reply: replyExecution,
+        poll: pollExecution,
+        beginInput,
+        chunkInput,
+        endInput,
+        takeOutputChunk,
     }) });
 })();

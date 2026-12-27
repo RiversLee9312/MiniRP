@@ -3,6 +3,7 @@ package com.minirp.app
 import android.app.Activity
 import android.content.ContextWrapper
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.WindowManager
@@ -28,9 +29,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
+import com.minirp.app.core.CoreClient
 import com.minirp.app.data.Preferences
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.MiniRP
+import com.minirp.app.ui.runtimeConfiguration
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -61,7 +64,12 @@ class PresetImportDeviceTest {
 
     @Test
     fun welcomeCanImportADocumentAndPngCardUsingContainerAndResearch() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("livePresetResearch") == "true")
+        val live = InstrumentationRegistry.getArguments().getString("livePresetResearch") == "true"
+        assumeTrue(
+            "Live research opt-in requires an external Fetch API credential and network; " +
+                "the isolated fixture does not read real app configuration or keys.",
+            !live,
+        )
         val app = compose.activity.application
         val directory = temporary.newFolder()
         val workspace = object : ContextWrapper(app) {
@@ -121,6 +129,7 @@ class PresetImportDeviceTest {
                 }
                 val create = compose.onNodeWithText(label(R.string.create_preset))
                 waitFor { model.state.value.ready && create.isDisplayed() }
+                configureLoopbackResearch(model, app, server.url("/").toString())
                 create.performClick()
                 waitFor {
                     model.state.value.presetEditorOpen && !model.state.value.busy &&
@@ -146,13 +155,28 @@ class PresetImportDeviceTest {
                 val imported = preset.readPresetLibrary()
                 assertEquals(Setting, imported.getJSONObject("world").getString("summary"))
                 val agent = imported.getJSONObject("chat_agent")
-                val chatTemplate = imported.getJSONObject("agentTemplates").getString("chat")
-                assertEquals(CharacterDescription,
-                    imported.getJSONObject("agentTemplateAssets").getJSONObject(chatTemplate).getString("instructions"))
+                val chatTemplate = imported.getJSONObject("agentTemplates").getJSONObject("chat")
+                assertEquals("asset", chatTemplate.getString("type"))
+                val chatTemplateUrl = chatTemplate.getString("href")
+                assertTrue(chatTemplateUrl.startsWith("minirp://assets/minirp.preset/agent-"))
+                assertTrue(chatTemplateUrl.endsWith("-chat"))
+                val templateFile = directory.resolve("workspace/preset_sessions/${model.state.value.preset}/templates/chat.library")
+                assertTrue("Missing chat template Library", templateFile.isFile)
+                val templateInstructions = SQLiteDatabase.openDatabase(
+                    templateFile.path, null, SQLiteDatabase.OPEN_READONLY,
+                ) { error("Unable to read the chat template Library") }.use { db ->
+                    db.rawQuery(
+                        "SELECT value FROM records WHERE store = ? AND original = ?",
+                        arrayOf("template", JSONObject.quote("root")),
+                    ).use { rows ->
+                        check(rows.moveToFirst()) { "Missing chat template record" }
+                        JSONObject(rows.getString(0)).getString("instructions")
+                    }
+                }
+                assertEquals(CharacterDescription, templateInstructions)
                 assertEquals(CharacterGreeting, agent.getString("greeting_system_message"))
                 assertEquals("", model.state.value.chatId)
                 assertFalse(directory.resolve("workspace/conversations").exists())
-                assertEquals(3, fixture.fetchRounds.get())
 
                 val presetId = model.state.value.preset
                 val close = compose.onNode(hasContentDescription(label(R.string.back)) and inEditor)
@@ -184,20 +208,68 @@ class PresetImportDeviceTest {
         }
     }
 
+    private fun configureLoopbackResearch(model: ChatViewModel, app: android.app.Application, baseUrl: String) {
+        val field = ChatViewModel::class.java.getDeclaredField("core").apply { isAccessible = true }
+        val core = checkNotNull(field.get(model) as? CoreClient) { "The native Core is not ready." }
+        val instructions = runCatching {
+            app.assets.open("openui/prompt.txt").bufferedReader().use { it.readText() }
+        }.getOrDefault("")
+        val configuration = runtimeConfiguration(model.state.value, false, instructions)
+        val settings = configuration.getJSONObject("settings").apply {
+            put("search_provider", "deepseek")
+            put("fetch_provider", "deepseek")
+            put("search_key", FixtureResearchKey)
+            put("search_url", json("type" to "web", "href" to baseUrl))
+            put("_research_secret_storage", false)
+        }
+        core.send(json(
+            "op" to "configure", "locale" to "en",
+            "provider" to configuration.getJSONObject("provider"),
+            "agents" to configuration.getJSONObject("agents"),
+            "settings" to settings,
+        ))
+    }
+
     private class PresetModel(private val download: String, private val lore: String) : Dispatcher() {
         val failure = AtomicReference<Throwable>()
-        val fetchRounds = AtomicInteger()
         private val settingRounds = AtomicInteger()
         private val cardRounds = AtomicInteger()
         private val setupRounds = AtomicInteger()
+        private val searchRounds = AtomicInteger()
+        private val fetchRounds = AtomicInteger()
         private val callIds = AtomicInteger()
         private lateinit var character: JSONObject
+        private var firstPageAsset = ""
 
         override fun dispatch(request: RecordedRequest): MockResponse = try {
             when (request.url.encodedPath) {
                 "/download" -> MockResponse.Builder().setHeader("Content-Type", "text/plain").body(CurlMarker).build()
                 "/lore" -> MockResponse.Builder().setHeader("Content-Type", "text/html; charset=utf-8")
                     .body("<html><head><title>Harbor lore</title></head><body><main><h1>Harbor lore</h1><p>$WebMarker</p></main></body></html>").build()
+                "/v1/tools/search" -> {
+                    searchRounds.incrementAndGet()
+                    assertEquals("Bearer $FixtureResearchKey", request.headers["Authorization"])
+                    val payload = JSONObject(checkNotNull(request.body).utf8())
+                    assertTrue("Expected a search query", payload.optString("query").isNotBlank())
+                    MockResponse.Builder().setHeader("Content-Type", "application/json")
+                        .body(json(
+                            "results" to JSONArray().put(json(
+                                "url" to lore, "title" to "Harbor lore", "snippet" to "Harbor lore search hit",
+                            )),
+                        ).toString()).build()
+                }
+                "/v1/tools/fetch" -> {
+                    fetchRounds.incrementAndGet()
+                    assertEquals("Bearer $FixtureResearchKey", request.headers["Authorization"])
+                    val payload = JSONObject(checkNotNull(request.body).utf8())
+                    assertEquals(lore, payload.getString("url"))
+                    MockResponse.Builder().setHeader("Content-Type", "application/json")
+                        .body(json(
+                            "url" to lore, "title" to "Harbor lore",
+                            "content" to "<html><head><title>Harbor lore</title></head>" +
+                                "<body><main><h1>Harbor lore</h1><p>$WebMarker</p></main></body></html>",
+                        ).toString()).build()
+                }
                 "/v1/chat/completions" -> model(checkNotNull(request.body).utf8())
                 else -> MockResponse.Builder().code(404).build()
             }
@@ -214,24 +286,19 @@ class PresetImportDeviceTest {
                 ?.optString("content").orEmpty()
             val result = history.lastOrNull { it.optString("role") == "tool" }?.optString("content").orEmpty()
             val delta = when {
-                history.first().getString("content").startsWith("You are BrowserAgent") -> when (fetchRounds.getAndIncrement()) {
-                    0 -> { assertTrue(user.contains(lore)); tool("browserNavigate", "url" to json("type" to "web", "href" to lore)) }
-                    1 -> { assertTrue(result.contains(WebMarker)); tool("capturePage") }
-                    2 -> { assertTrue(result.contains(WebMarker)); tool("finishFetch", "complete" to true) }
-                    else -> error("Unexpected browser step")
-                }
                 user.startsWith(ImportSetting) -> setting(user, result)
                 user.startsWith(ImportCard) -> card(user, result)
                 user == CompleteSetup -> when (setupRounds.getAndIncrement()) {
-                    0 -> tool("exec", "code" to CodeModeFixture.editPreset("doc.chat_mode = 'character'; doc.agentic_search = true;"))
+                    0 -> tool("exec", "code" to CodeModeFixture.editPreset("doc.chat_mode = 'character'; doc.search_enabled = true;"))
                     1 -> { assertTrue(JSONObject(result).getBoolean("committed")); tool("exec", "code" to CodeModeFixture.editPreset("doc.setup_status = 'complete';")) }
                     2 -> { assertTrue(JSONObject(result).getBoolean("committed")); json("content" to SetupDone) }
                     else -> error("Unexpected setup completion step")
                 }
                 else -> {
                     assertTrue(history.any { it.optString("role") == "system" &&
-                        it.optString("content").contains("SillyTavern") &&
-                        it.optString("content").contains("automatically import") })
+                        it.optString("content").contains("You are PresetAgent") &&
+                        it.optString("content").contains("offer to import a setting or character card") &&
+                        it.optString("content").contains("Reply immediately without calling tools or reading files") })
                     json("content" to Welcome)
                 }
             }
@@ -292,17 +359,30 @@ class PresetImportDeviceTest {
             }
             10 -> {
                 val hits = JSONObject(result).getJSONArray("results")
-                assertTrue("Expected a live web search result: $result", hits.length() > 0)
+                assertEquals("Expected the synthetic search result: $result", 1, hits.length())
+                assertEquals(1, searchRounds.get())
                 val address = hits.getJSONObject(0).getJSONObject("url")
                 assertEquals("web", address.getString("type"))
-                assertTrue(address.getString("href").startsWith("http"))
-                tool("openUrl", "url" to json("type" to "web", "href" to lore), "backend" to "local")
+                assertEquals(lore, address.getString("href"))
+                tool("openUrl", "url" to address)
             }
             11 -> {
-                assertTrue(JSONObject(result).getString("content").contains(WebMarker))
+                val page = JSONObject(result)
+                assertTrue("openUrl result: $result", page.optString("content").contains(WebMarker))
+                val asset = page.getJSONObject("assetUrl")
+                assertEquals("asset", asset.getString("type"))
+                firstPageAsset = asset.getString("href")
+                assertTrue(firstPageAsset.startsWith("minirp://assets/"))
+                assertEquals(1, fetchRounds.get())
                 tool("openUrl", "url" to json("type" to "web", "href" to lore))
             }
-            12 -> { assertTrue(JSONObject(result).getString("content").contains(WebMarker)); json("content" to CardDone) }
+            12 -> {
+                val cached = JSONObject(result)
+                assertTrue("cached openUrl result: $result", cached.optString("content").contains(WebMarker))
+                assertEquals(firstPageAsset, cached.getJSONObject("assetUrl").getString("href"))
+                assertEquals(1, fetchRounds.get())
+                json("content" to CardDone)
+            }
             else -> error("Unexpected card import step")
         }
 
@@ -319,10 +399,11 @@ class PresetImportDeviceTest {
         private const val CharacterGreeting = "Mira raises her lantern at the dock."
         private const val SettingDone = "I imported your harbor setting."
         private const val CardDone = "I imported Mira and checked the lore."
-        private const val CompleteSetup = "Confirm a single character with delegated search and finish setup."
+        private const val CompleteSetup = "Confirm a single character with web search and finish setup."
         private const val SetupDone = "The preset is ready to play."
         private const val CurlMarker = "Curl downloaded the tide ledger."
         private const val WebMarker = "Brown sails indicate a low tide."
+        private const val FixtureResearchKey = "fixture-loopback-key"
 
         private val ReadPngCard = """
             python3 - <<'PY'

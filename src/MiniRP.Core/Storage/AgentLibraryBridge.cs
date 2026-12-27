@@ -8,6 +8,9 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
 {
     internal const string LocatorPrefix = "minirp://assets/minirp.agent/data-";
 
+    internal static bool IsLocator(string url) =>
+        url.StartsWith(LocatorPrefix, StringComparison.Ordinal);
+
     internal sealed record Resource(byte[] Image,
         Action<bool>? Authorize = null, string? ReadOnlyPath = null, bool DirectWrite = false,
         Action<string, JsonObject>? Validate = null,
@@ -17,8 +20,23 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
         JsonObject? LocatorScope = null, string? LockPath = null, JsonObject? QuerySchema = null,
         string? ObservationPath = null, bool PublishesChanges = false, FlowOrigin? DurableChanges = null,
         RoomLibrarySource? RoomObservation = null, Action<LibraryDb>? ConfigureWritable = null,
-        PresetLibraryView? PresetObservation = null, Func<(string Epoch, Action Validate)>? PrepareWatch = null)
+        PresetLibraryView? PresetObservation = null, Func<(string Epoch, Action Validate)>? PrepareWatch = null,
+        LibraryPolicy? Policy = null, string? Role = null)
     {
+        internal LibraryDb Configure(LibraryDb db)
+        {
+            if (Policy is null) return db;
+            if (Role is null) throw new InvalidOperationException("A managed Library requires a host-selected role.");
+            if (Validate is not null || PublishProjection is not null)
+                throw new InvalidOperationException("A managed Library cannot use custom validation or projection publication.");
+            return db.ConfigurePolicy(Policy, Role);
+        }
+
+        private LibraryDb Opened(LibraryDb db)
+        {
+            try { return Configure(db); }
+            catch { db.Dispose(); throw; }
+        }
         internal string? ScopePath => LockPath ?? ReadOnlyPath ?? File?.Path;
         internal string? WatchPath => ObservationPath ?? (File is not null ? ScopePath : ReadOnlyPath);
         internal async Task<JsonObject> Ripgrep(JsonObject request, bool replace, CancellationToken ct)
@@ -61,7 +79,7 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
             {
                 ct.ThrowIfCancellationRequested();
                 Authorize?.Invoke(false);
-                return db;
+                return Configure(db);
             }
             catch { db.Dispose(); throw; }
         }
@@ -69,20 +87,20 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
         internal LibraryDb Open()
         {
             Authorize?.Invoke(false);
-            if (File is not null) return File.Read();
-            if (Connect is not null) return Connect();
+            if (File is not null) return Opened(File.Read());
+            if (Connect is not null) return Opened(Connect());
             if (ReadOnlyPath is not null)
             {
                 var db = new LibraryDb(ReadOnlyPath, DirectWrite);
                 try
                 {
                     if (DirectWrite) ConfigureWritable?.Invoke(db);
-                    return db;
+                    return Configure(db);
                 }
                 catch { db.Dispose(); throw; }
             }
             if (Image.Length > MessageAttachments.MaxAssetBytes) throw new InvalidDataException("The library is too large.");
-            return LibraryDb.ReadImage(Image);
+            return Opened(LibraryDb.ReadImage(Image));
         }
     }
 
@@ -150,12 +168,26 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
             if (Active || candidate is not null) throw new InvalidOperationException("A transaction is already active.");
             _ = revision.Length();
             var input = PluginAssetStore.OpenSample(revision.Path, "application/vnd.sqlite3", "source.library");
-            candidate = await AssetCodecs.Stage(Path.GetDirectoryName(revision.Path)!, input,
+            var staged = await AssetCodecs.Stage(Path.GetDirectoryName(revision.Path)!, input,
                 AgentAssetStorage.FilePrefix, MessageAttachments.MaxAssetBytes, ct);
-            ct.ThrowIfCancellationRequested();
-            Resource.Authorize?.Invoke(true);
-            writer = new LibraryDb(candidate, true);
-            writer.Invocation = Database.Invocation;
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                Resource.Authorize?.Invoke(true);
+                var created = new LibraryDb(staged, true);
+                try
+                {
+                    writer = Resource.Configure(created);
+                    writer.Invocation = Database.Invocation;
+                }
+                catch { created.Dispose(); throw; }
+                candidate = staged;
+            }
+            catch
+            {
+                try { File.Delete(staged); } catch { }
+                throw;
+            }
         }
 
         internal async Task Publish(Revision revision, CancellationToken ct)
@@ -165,14 +197,25 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
             var next = revision with { Path = candidate! };
             // Validate before publishing. Keep the read connection open across
             // the atomic reference update so a failed reopen cannot lose the edit.
-            var replacement = next.Read();
+            var opened = next.Read();
+            LibraryDb replacement;
             try
             {
+                replacement = Resource.Configure(opened);
                 ct.ThrowIfCancellationRequested();
                 Resource.Authorize?.Invoke(true);
                 await revision.Publish(revision.Path, next.Path, ct);
             }
-            catch { replacement.Dispose(); throw; }
+            catch
+            {
+                opened.Dispose();
+                if (candidate is { } failed)
+                {
+                    candidate = null;
+                    try { File.Delete(failed); } catch { }
+                }
+                throw;
+            }
             candidate = null;
             Resource = Resource with { File = next };
             replacement.Invocation = Database.Invocation;

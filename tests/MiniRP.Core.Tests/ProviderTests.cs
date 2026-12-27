@@ -76,6 +76,51 @@ public sealed class ProviderTests
     }
 
     [TestMethod]
+    [DataRow("{}")]
+    [DataRow("""{"max_output":null}""")]
+    [DataRow("""{"max_output":""}""")]
+    [DataRow("""{"max_output":"unknown"}""")]
+    public void OldResponsesOptionsKeepTheDefaultOutputBudget(string settings)
+    {
+        var options = JsonValues.ParseObject(settings);
+        options["protocol"] = "responses";
+        var provider = Provider.From(options);
+        Assert.IsFalse(provider.UseProviderOutputDefault);
+        Assert.AreEqual(8192, provider.MaxOutput);
+    }
+
+    [TestMethod]
+    public void ProviderDefaultChangesOnlyTheResponsesOutputFieldAndContextRoute()
+    {
+        const string url = "https://opencode.ai/inference/go/openai/v1";
+        var options = new JsonObject
+        {
+            ["id"] = "fixture", ["protocol"] = "responses", ["url"] = ProviderEndpoint.Parse(url)!.Url.ToJson(),
+            ["model"] = "fixture", ["key"] = "fixture", ["reasoning_effort"] = "high"
+        };
+        var fixedBudget = Provider.From(options);
+        options["max_output"] = " ProVider ";
+        var providerDefault = Provider.From(options);
+        Assert.IsTrue(providerDefault.UseProviderOutputDefault);
+        Assert.AreEqual(ContextUsage.Fingerprint("""["fixture","responses","https://opencode.ai/inference/go/openai/v1","fixture",false,"high",128000,8192]"""),
+            ContextUsage.Route(fixedBudget));
+        Assert.AreNotEqual(ContextUsage.Route(fixedBudget), ContextUsage.Route(providerDefault));
+
+        var messages = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "Fixture" });
+        var model = new ModelClient(new HostPort(_ => { }), () => providerDefault);
+        var fixedRequest = model.Request(fixedBudget, messages, null, "ses_fixture");
+        var defaultRequest = model.Request(providerDefault, messages, null, "ses_fixture");
+        Assert.AreEqual(url + "/responses", SkillUrlValue.Read(defaultRequest["url"], "web"));
+        Assert.AreEqual("ses_fixture", defaultRequest.GetObject("headers").GetString("x-opencode-session"));
+        var fixedBody = JsonValues.ParseObject(fixedRequest.GetString("body"));
+        var defaultBody = JsonValues.ParseObject(defaultRequest.GetString("body"));
+        Assert.AreEqual(8192, fixedBody.GetInt32("max_output_tokens"));
+        Assert.IsFalse(defaultBody.ContainsKey("max_output_tokens"));
+        fixedBody.Remove("max_output_tokens");
+        Assert.IsTrue(JsonNode.DeepEquals(fixedBody, defaultBody));
+    }
+
+    [TestMethod]
     [DataRow(32768, null, 32768)]
     [DataRow(32768, 32768, 32768)]
     [DataRow(32768, 16384, 16384)]
@@ -735,7 +780,10 @@ public sealed class ProviderTests
     }
 
     [TestMethod]
-    public async Task ResponsesRetainsEncryptedReasoningAndFunctionCallIds()
+    [DataRow(null)]
+    [DataRow("""{"type":"function_call","id":"f1","call_id":"call-1","name":"db_list","arguments":"{}","status":"completed"}""")]
+    [DataRow("""{"type":"function_call","call_id":"call-1","name":"db_list","arguments":"{}"}""")]
+    public async Task ResponsesRetainsEncryptedReasoningAndFunctionCallIds(string? correction)
     {
         var model = Fixture("responses", (request, round) =>
         {
@@ -747,10 +795,19 @@ public sealed class ProviderTests
                 Assert.IsTrue(input.Any(item => item.GetString("type") == "function_call_output" && item.GetString("call_id") == "call-1"));
                 return Event(JsonValues.ParseObject("""{"type":"response.output_text.done","text":"done"}"""));
             }
-            return Event(JsonValues.ParseObject("""{"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"r1","encrypted_content":"encrypted-state","summary":[]}}""")) +
+            var initial = Event(JsonValues.ParseObject("""{"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"r1","encrypted_content":"encrypted-state","summary":[]}}""")) +
                 Event(JsonValues.ParseObject("""{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"f1","call_id":"call-1","name":"db_list","arguments":"","status":"in_progress"}}""")) +
-                Event(JsonValues.ParseObject("""{"type":"response.function_call_arguments.done","output_index":1,"item_id":"f1","arguments":"{}"}""")) +
-                Event(JsonValues.ParseObject("""{"type":"response.completed","response":{"status":"completed"}}"""));
+                Event(JsonValues.ParseObject("""{"type":"response.function_call_arguments.done","output_index":1,"item_id":"f1","arguments":"{}"}"""));
+            if (correction is null)
+                return initial + Event(JsonValues.ParseObject("""{"type":"response.completed","response":{"status":"completed"}}"""));
+            return initial +
+                Event(JsonValues.ParseObject("""{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","id":"f1","call_id":"call-1","name":"db_list","arguments":"{","status":"incomplete"}}""")) +
+                Event(JsonValues.ParseObject($$$"""
+                    {"type":"response.completed","response":{"status":"completed","output":[
+                      {"type":"reasoning","id":"r1","encrypted_content":"encrypted-state","summary":[]},
+                      {{{correction}}}
+                    ]}}
+                    """));
         });
         using var session = TestAgentSession.Open("chat", ":memory:", model, _ => { });
         Assert.AreEqual("done", (await session.Run("Provider fixture", "test", CancellationToken.None)).GetString("content"));
@@ -758,16 +815,88 @@ public sealed class ProviderTests
     }
 
     [TestMethod]
-    public async Task ResponsesReplaysInterruptedStreamsWithoutExecutingToolsAndRendersRefusals()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ResponsesReplaysInterruptedStreamsWithoutExecutingToolsAndRendersRefusals(bool incompleteCall)
     {
-        var model = Fixture("responses", (_, round) => round == 0
-            ? Event(JsonValues.ParseObject("""{"type":"response.created","response":{"status":"in_progress"}}""")) +
-              Event(JsonValues.ParseObject("""{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"discarded","name":"db_list","arguments":"{}"}}"""))
-            : Event(JsonValues.ParseObject("""{"type":"response.refusal.delta","delta":"Cannot "}""")) +
-              Event(JsonValues.ParseObject("""{"type":"response.refusal.done","refusal":"Cannot comply."}""")) +
-              Event(JsonValues.ParseObject("""{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"refusal","refusal":"Cannot comply."}]}]}}""")));
-        using var session = TestAgentSession.Open("chat", ":memory:", model, _ => { });
+        var model = Fixture("responses", (request, round) =>
+        {
+            if (round == 0)
+            {
+                var ready = Event(JsonValues.ParseObject("""{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"discarded","name":"db_list","arguments":"{}"}}"""));
+                return incompleteCall ? ready +
+                    Event(JsonValues.ParseObject("""{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"partial","name":"db_list","arguments":"{","status":"incomplete"}}""")) +
+                    Event(JsonValues.ParseObject("""{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"partial","name":"db_list","arguments":"{}","status":"completed"}}"""))
+                    : Event(JsonValues.ParseObject("""{"type":"response.created","response":{"status":"in_progress"}}""")) + ready;
+            }
+            Assert.AreEqual(1, round);
+            var input = JsonValues.ParseObject(request.GetString("body")).GetArray("input");
+            Assert.IsFalse(input.Any(item => item.GetString("type") is "function_call" or "function_call_output"));
+            return Event(JsonValues.ParseObject("""{"type":"response.refusal.delta","delta":"Cannot "}""")) +
+                Event(JsonValues.ParseObject("""{"type":"response.refusal.done","refusal":"Cannot comply."}""")) +
+                Event(JsonValues.ParseObject("""{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"refusal","refusal":"Cannot comply."}]}]}}"""));
+        });
+        var events = new List<JsonObject>();
+        using var session = TestAgentSession.Open("chat", ":memory:", model, events.Add);
         Assert.AreEqual("Cannot comply.", (await session.Run("Provider fixture", "test", CancellationToken.None)).GetString("content"));
+        Assert.IsFalse(events.Any(item => item.GetString("kind") == "tool_start"));
+        Assert.IsFalse(session.History.Any(message => message.GetString("role") == "tool"));
+    }
+
+    [TestMethod]
+    [DataRow("""{"type":"function_call","call_id":"partial","name":"db_list","arguments":"{}","status":"incomplete"}""")]
+    [DataRow("""{"type":"function_call","call_id":"partial","name":"db_list","arguments":"{","status":"completed"}""")]
+    [DataRow("""{"type":"function_call","call_id":"partial","name":"db_list","status":"completed"}""")]
+    [DataRow("""{"type":"function_call","call_id":"unrelated","name":"db_list","arguments":"{}","status":"completed"}""")]
+    [DataRow("null")]
+    public async Task ResponsesRejectsCompletedBatchesWithUnresolvedCalls(string finalItem)
+    {
+        var model = Fixture("responses", (_, round) =>
+        {
+            Assert.AreEqual(0, round);
+            const string ready = """{"type":"function_call","call_id":"ready","name":"db_list","arguments":"{}","status":"completed"}""";
+            const string partial = """{"type":"function_call","call_id":"partial","name":"db_list","arguments":"{","status":"incomplete"}""";
+            return Event(JsonValues.ParseObject($$"""{"type":"response.output_item.done","output_index":0,"item":{{ready}}}""")) +
+                Event(JsonValues.ParseObject($$"""{"type":"response.output_item.done","output_index":1,"item":{{partial}}}""")) +
+                Event(JsonValues.ParseObject($$$"""{"type":"response.completed","response":{"status":"completed","output":[{{{ready}}},{{{finalItem}}}]}}"""));
+        });
+        var events = new List<JsonObject>();
+        using var session = TestAgentSession.Open("chat", ":memory:", model, events.Add);
+        await Assert.ThrowsExactlyAsync<IOException>(() => session.Run("Provider fixture", "test", CancellationToken.None));
+        Assert.IsFalse(events.Any(item => item.GetString("kind") == "tool_start"));
+        Assert.IsFalse(session.History.Any(message => message.GetString("role") == "tool"));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ResponsesReportsIncompleteFunctionCallReasonAndUsage(bool useProviderOutputDefault)
+    {
+        var model = Fixture("responses", (_, round) =>
+        {
+            Assert.AreEqual(0, round);
+            return Event(JsonValues.ParseObject("""{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"ready","name":"db_list","arguments":"{}","status":"completed"}}""")) +
+                Event(JsonValues.ParseObject("""{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"partial","name":"db_list","arguments":"{","status":"incomplete"}}""")) +
+                Event(JsonValues.ParseObject("""
+                    {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},
+                      "usage":{"input_tokens":120,"input_tokens_details":{"cached_tokens":64},"output_tokens":20,
+                        "output_tokens_details":{"reasoning_tokens":12},"total_tokens":140}}}
+                    """));
+        });
+        model = model.Bind(model.SelectedProvider with { UseProviderOutputDefault = useProviderOutputDefault });
+        var events = new List<JsonObject>();
+        using var session = TestAgentSession.Open("chat", ":memory:", model, events.Add);
+        var error = await Assert.ThrowsExactlyAsync<IOException>(() => session.Run("Provider fixture", "test", CancellationToken.None));
+        StringAssert.Contains(error.Message, "max_output_tokens");
+        var metrics = events.Single(item => item.GetString("kind") == "turn_end").GetObject("metrics");
+        Assert.AreEqual("failed", metrics.GetString("outcome"));
+        Assert.AreEqual("max_output_tokens", metrics.GetString("finish_reason"));
+        var usage = metrics.GetObject("usage");
+        Assert.AreEqual(120, usage.GetInt32("input_tokens"));
+        Assert.AreEqual(64, usage.GetInt32("cached_input_tokens"));
+        Assert.AreEqual(20, usage.GetInt32("output_tokens"));
+        Assert.AreEqual(12, usage.GetInt32("reasoning_tokens"));
+        Assert.IsFalse(events.Any(item => item.GetString("kind") == "tool_start"));
         Assert.IsFalse(session.History.Any(message => message.GetString("role") == "tool"));
     }
 

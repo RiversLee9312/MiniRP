@@ -26,10 +26,12 @@ internal static partial class WebDesktop
         "cancel", "branch", "rename", "delete_chat", "delete_preset",
         "model_help_send", "model_help_stop", "model_help_close",
         "memory", "models", "model_effort_levels", "plugins_list", "plugin_locale", "plugin_settings", "plugin_page",
-        "plugin_setting", "plugin_secret_configure", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command"
+        "plugin_setting", "plugin_secret_configure", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command", "plugin_permission",
+        "plugin_projects", "plugin_project_list", "plugin_project_create", "plugin_project_select", "plugin_project_open", "open_plugin_project"
     };
     private static readonly HashSet<string> Queries = new(StringComparer.Ordinal)
-        { "set_chat_avatar", "plugin_secret_configure", "library_page", "search_chats", "memory", "models", "model_effort_levels", "plugin_page", "open_ensemble_dm", "ensemble_member_trace", "set_ensemble_presence", "message", "system_message", "steer", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused" };
+        { "set_chat_avatar", "plugin_secret_configure", "library_page", "search_chats", "memory", "models", "model_effort_levels", "plugin_page", "open_ensemble_dm", "ensemble_member_trace", "set_ensemble_presence", "message", "system_message", "steer", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused",
+        "plugin_projects", "plugin_project_list", "plugin_project_create", "plugin_project_select", "plugin_project_open", "open_plugin_project" };
 
     public static string ContentType(string name) =>
         Types.TryGetContentType(name, out var type) ? type : "application/octet-stream";

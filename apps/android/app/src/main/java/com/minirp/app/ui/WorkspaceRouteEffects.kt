@@ -67,7 +67,7 @@ internal fun BindPresetEditorRoute(
                 // home underneath them so the return uses the same container motion.
                 val anchor = snapshotFlow { homePreset.anchor }.first { it != null } ?: return@LaunchedEffect
                 if (model.state.value.presetEditorOpen && navigation.currentBackStackEntry == destination && !homePreset.presented)
-                    homePreset.showOpenedEditor(anchor)
+                    homePreset.show(anchor)
             } else navigation.pushPage(AppRoute.AgentChat("preset"), destination)
         } else if (state.presetEditor == PresetEditorPhase.Closed &&
             (destination.destination.hasRoute<AppRoute.HomePreset>() ||

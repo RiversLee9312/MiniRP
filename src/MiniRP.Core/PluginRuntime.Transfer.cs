@@ -40,6 +40,7 @@ internal sealed partial class PluginRuntime
         if (HasLegacyProject(preset, config, Path.GetDirectoryName(root)!)) return true;
         var templates = config.GetObject("agentTemplates");
         var localPrefix = AgentTemplate.Preset + "agent-" + preset.Replace("-", "") + "-";
+        var workspaceRoot = Path.GetDirectoryName(root) ?? root;
         HashSet<string>? published = null;
         try
         {
@@ -47,12 +48,14 @@ internal sealed partial class PluginRuntime
             {
                 var url = PresetLibrary.AssetReference(templates, role, AgentTemplate.BaseUrl(role));
                 if (url == AgentTemplate.BaseUrl(role)) continue;
+                if (PresetTemplateStore.IsValidAssignment(workspaceRoot, preset, role, url)) continue;
                 if (url.StartsWith(localPrefix, StringComparison.Ordinal) &&
                     config.GetObject("agentTemplateAssets")[url] is JsonObject local)
                 {
                     if (AgentTemplate.Parse(url, local).Role != role) return true;
                 }
-                else if (url.StartsWith(AgentTemplate.Base, StringComparison.Ordinal) ||
+                else if (url.StartsWith(AgentTemplate.Preset, StringComparison.Ordinal) ||
+                    url.StartsWith(AgentTemplate.Base, StringComparison.Ordinal) ||
                     !(published ??= TemplateUrls(preset).ToHashSet(StringComparer.Ordinal)).Contains(url))
                     return true;
             }
@@ -69,10 +72,22 @@ internal sealed partial class PluginRuntime
     private static bool LegacyOwner(string workspace, string preset, JsonObject config, string id, string signer)
     {
         if (config.GetObject(LegacyOwners).GetString(id) == signer) return true;
-        var deployment = Path.Combine(SessionFiles.PluginDirectory(workspace, preset), id[6..], "deployment.json");
-        if (!File.Exists(deployment)) return false;
-        try { return JsonValues.ParseObject(File.ReadAllText(deployment)).GetString("signer") == signer; }
-        catch (JsonException) { return false; }
+        if (id.Length <= 6) return false;
+        foreach (var directory in new[]
+                 {
+                     SessionFiles.PluginDirectory(workspace, preset),
+                     Path.Combine(SessionFiles.PresetDirectory(workspace, preset), PluginProjects.Folder)
+                 })
+        {
+            var deployment = Path.Combine(directory, id[6..], "deployment.json");
+            if (!File.Exists(deployment)) continue;
+            try
+            {
+                if (JsonValues.ParseObject(File.ReadAllText(deployment)).GetString("signer") == signer) return true;
+            }
+            catch (JsonException) { }
+        }
+        return false;
     }
 
     internal void ImportPresetPlugins(string preset, JsonObject config, string stage, string[] archives,
@@ -138,7 +153,7 @@ internal sealed partial class PluginRuntime
                     else
                     {
                         package.CheckGroup(installed.Concat(added));
-                        added.Add(package with { ArchivePath = target, Enabled = ReadEnabled(package) });
+                        added.Add(ReadPolicy(package with { ArchivePath = target }));
                     }
                 }
                 var settings = Path.Combine(root, "data", identity.StorageKey, "settings.sqlite");

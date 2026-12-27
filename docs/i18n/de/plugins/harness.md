@@ -18,7 +18,7 @@ Eine Warteschlangenbestätigung bestätigt nur den Eingang. Vor der Ausführung 
 
 Plugins sehen in `api.Sessions` nur zulässige Methoden. Der Host prüft die Rechte bei jedem Aufruf erneut. Mit `api.Storage.getLibrary("sessions", scope)` liest du freigegebene Ansichten.
 
-Alle Funktionen geben ein Promise zurück. Optionale Ziel-IDs stammen standardmäßig aus `environment`. Fehlt der erforderliche Kontext, wird der Aufruf abgelehnt. Leseoperationen verwenden `offset` (ab 0) und `limit` (Standard 30, Bereich 1–100). Nachrichten haben die Form `{role,agent,text}`. Zurückgegeben werden nur Nutzer-, Assistenten- und Systemnachrichten mit höchstens 8.192 UTF-16-Codeeinheiten pro Text.
+Alle Funktionen geben ein Promise zurück. Optionale Ziel-IDs stammen standardmäßig aus `environment`. Fehlt der erforderliche Kontext, wird der Aufruf abgelehnt. Leseoperationen verwenden `offset` (ab 0) und `limit` (Standard 30, Bereich 1–100). Nachrichten haben die Form `{role,agent,text}`. Zurückgegeben werden nur Nutzer-, Assistenten- und Systemnachrichten. Die Seiteneinteilung erfolgt ausschließlich über `offset` und `limit`; Texte werden nicht gekürzt.
 
 Presets, Rooms und Chats verwenden standardkonforme kleingeschriebene UUIDs, etwa `7844467a-14ae-48eb-8ef7-9c34d21b484d`. Bei einem gewöhnlichen Gespräch haben Room und Chat dieselbe UUID. Im Ensemble besitzen jeder Chat und der Room jeweils eine eigene. Plugins erhalten die tatsächlichen IDs aus der Environment oder einer Listen-API. Die SDK-Funktion `workspaceId(value)` prüft die Form gespeicherter oder extern übergebener Werte. Plugin-Schnittstellen lehnen alte Kurz-IDs ab. Lesbare Namen eignen sich zur Anzeige und zur Auswahl durch Nutzer.
 

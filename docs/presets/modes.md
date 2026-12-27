@@ -5,7 +5,7 @@
 | 方式 | 你会看到什么 | 智能体怎样分工 |
 | --- | --- | --- |
 | 单角色与世界演进 | 和一位角色交流，外面的世界也会变化。 | ChatAgent 扮演该角色，EnvAgent 管理已确认的事实和变化。需要查证时，搜索遵循角色能够知道的范围。 |
-| 群像与世界演进 | 打开一个房间，选择其中的一条聊天。一位角色可以加入同一房间内的多条聊天。 | 每位角色保留自己的会话、记忆和搜索会话。EnvAgent 管理该房间内的聊天和成员。成员收到标明发送者和聊天来源的消息。 |
+| 群像与世界演进 | 打开一个房间，选择其中的一条聊天。一位角色可以加入同一房间内的多条聊天。 | 每位角色保留自己的会话和记忆。EnvAgent 管理该房间内的聊天和成员。成员收到标明发送者和聊天来源的消息。 |
 | 桌游主持 | 和主持人交谈。主持人描述场景、解释规则、处理行动后果，你决定怎么行动。 | 默认由 ChatAgent 主持。导入含 GM 或旁白的设定时，交给 EnvAgent 主持和管理世界，明确为 ChatAgent 分配其他角色。需要掷骰时，主持人可调用已启用的规则插件，或请玩家提供点数。搜索优先找规则和背景资料，并区分原始规则与变体。 |
 
 单角色和桌游使用一个 ChatAgent、一条 Chat 的 Room。群像 Room 可以容纳多位角色和多条 Chat。三种方式采用相同的 Room 生命周期。普通与群像两种房间格式之间切换需要新建预设。单角色和桌游共用普通房间格式。
@@ -20,9 +20,9 @@ PresetAgent 在 `ensemble.groups` 里声明每个群组的 `id`、`name` 和 `si
 
 ChatAgent 通过 `chats` Library 查询自己的参与状态，通过 `api.EnsembleChats.chatJoin` 和 `api.EnsembleChats.chatLeave` 移动，也可附上 `note`。需要在场的群组只把普通群聊消息投递给发送时在场的角色。加入、移动和离开通知会投递给受影响 Chat 中获准参与的角色及 EnvAgent，因此角色可以根据通知决定是否加入。
 
-**Room 中每位人物都独占一个 ChatAgent。** 房间并发准备所有人物及其可选的 SearchAgent。用户留在 Room 期间，所有人物持续接收已加入场景的消息，独立决定何时行动、发言或等待。用户切换场景或返回房间概览时，角色继续工作。角色通过 `api.Communications.chatSend` 向已加入的 Chat 发言。EnvAgent 管理世界和成员关系，通过 Chat 或私信告知相应人物。
+**Room 中每位人物都独占一个 ChatAgent。** 房间并发准备所有人物。用户留在 Room 期间，所有人物持续接收已加入场景的消息，独立决定何时行动、发言或等待。用户切换场景或返回房间概览时，角色继续工作。角色通过 `api.Communications.chatSend` 向已加入的 Chat 发言。EnvAgent 管理世界和成员关系，通过 Chat 或私信告知相应人物。
 
-群像 EnvAgent 在自己的 Session 中接收 ChatAgent 发送的群聊发言、私信和 Agent 消息。EnvAgent 按消息 ID 去重，并用 `api.Communications.sendMessage` 联系指定的角色。受委派的 SearchAgent、BrowserAgent 和 PluginAgent 可以用 `api.Communications.sendMessage({to, text})` 给发起者发送消息，按原有工具完成各自的任务。
+群像 EnvAgent 在自己的 Session 中接收 ChatAgent 发送的群聊发言、私信和 Agent 消息。EnvAgent 按消息 ID 去重，并用 `api.Communications.sendMessage` 联系指定的角色。受委派的临时子代理可以用 `api.Communications.sendMessage({to, text})` 给发起者发送消息，按原有工具完成各自的任务。
 
 `chatSend` 和 `sendMessage` 的可选 `attachments` 参数为已授权的 `AssetURL[]`，例如 `[assetUrl]`，其中每项都是 `{type:"asset",href:...}` 对象，并向接收方授予读取权。正文 `text` 仍是文本，需要 Markdown 链接时使用 `assetUrl.href`。
 
@@ -49,7 +49,7 @@ PresetAgent 设计群像时，应先列清每项状态的归属、修改者、�
 - **人物私有信息**放在人物会话、私信或明确限定角色的插件状态中。单条 Chat 的秘密留在该 Chat 的适用范围内。Preset scope 适合各 Room 共用的规则和起始模板。
 - **同步流程**先由插件校验并提交新修订，再向应知角色发布带来源的 Chat 消息。接收方可以通过插件 Skill 读取、订阅结构化状态，并在下一次行动前按当前修订核对关键事实。对会重试的事件定义稳定标识。用修订号检测并发修改，遇到冲突先重新读取再判断。
 
-需要实现共享状态时，向负责该预设的 PluginAgent 提供状态字段、作用域、读写权限、事件与验证情景。用一个 Room 内至少两条 Chat 验证共同成员能衔接状态、非成员拿不到局部信息、同一事件重复送达只提交一次。再核对重新打开 Room 后的恢复和不同 Room 的隔离。实现细节见[插件联动指南](../plugins/automation.md)。
+需要实现共享状态时，请 PresetAgent 用 `PluginDev` 实现，并提供插件名称、状态字段、作用域、读写权限、事件与验证情景。用一个 Room 内至少两条 Chat 验证共同成员能衔接状态、非成员拿不到局部信息、同一事件重复送达只提交一次。再核对重新打开 Room 后的恢复和不同 Room 的隔离。实现细节见[插件联动指南](../plugins/automation.md)。
 
 ## Copilot 自动推进
 

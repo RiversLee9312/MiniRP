@@ -67,7 +67,7 @@ internal sealed partial class StorageSession
                         if (dirty)
                         {
                             if (keyPath.Length > 0) LibraryDb.RequireInlineKey(record, keyPath, key);
-                            if (mount is not null && !mount.Keys.Contains(JsonValues.GetText(key)))
+                            if (mount is not null && mount.Policy is null && !mount.Keys.Contains(JsonValues.GetText(key)))
                                 throw new UnauthorizedAccessException("This state key is read-only.");
                             if (validate is not null)
                             {

@@ -59,9 +59,10 @@ export function useScrollEdgeFade(ref, orientation, enabled = true) {
     const scroll = ref.current;
     if (!scroll || !enabled) return;
     function measure() {
-      let start = Math.max(0, scroll.scrollTop);
-      let end = Math.max(0, scroll.scrollHeight - scroll.clientHeight - start);
       let length = scroll.clientHeight;
+      const verticalOverflow = Math.max(0, scroll.scrollHeight - length);
+      let start = Math.min(verticalOverflow, Math.max(0, scroll.scrollTop));
+      let end = verticalOverflow - start;
       if (orientation === "horizontal") {
         length = scroll.clientWidth;
         const overflow = Math.max(0, scroll.scrollWidth - length);
@@ -74,13 +75,33 @@ export function useScrollEdgeFade(ref, orientation, enabled = true) {
       // Scroll offsets and extents can round differently at the last pixel.
       scroll.style.setProperty("--fade-start", (start <= 1 ? 0 : Math.min(reach, start)) + "px");
       scroll.style.setProperty("--fade-end", (end <= 1 ? 0 : Math.min(reach, end)) + "px");
+      if (orientation === "vertical") {
+        scroll.toggleAttribute("data-scroll-overflow", start > 1 || end > 1);
+        // A measured footer keeps its full fade span; near the end of the list only its strength changes.
+        scroll.style.setProperty("--fade-bottom-bar-opacity", end <= 1 ? 1 : 1 - Math.min(16, end) / 16);
+      }
     }
     const observer = new ResizeObserver(measure);
-    observer.observe(scroll);
-    for (const child of scroll.children) observer.observe(child);
+    function observeContent() {
+      observer.disconnect();
+      observer.observe(scroll);
+      for (const child of scroll.children) observer.observe(child);
+      measure();
+    }
+    // Dialog routes, filtered lists and previews can replace their content without replacing the viewport.
+    const content = new MutationObserver(observeContent);
+    content.observe(scroll, { childList: true });
     scroll.addEventListener("scroll", measure, { passive: true });
-    measure();
-    return () => { observer.disconnect(); scroll.removeEventListener("scroll", measure); };
+    observeContent();
+    return () => {
+      content.disconnect();
+      observer.disconnect();
+      scroll.removeEventListener("scroll", measure);
+      scroll.removeAttribute("data-scroll-overflow");
+      scroll.style.removeProperty("--fade-start");
+      scroll.style.removeProperty("--fade-end");
+      scroll.style.removeProperty("--fade-bottom-bar-opacity");
+    };
   }, [ref, orientation, enabled]);
 }
 
@@ -230,12 +251,14 @@ export function Notice({ message, close, t }) {
 }
 
 export function Modal({ title, close, back, children, t, wide = false, heading = true, className = "", closeDisabled = false,
-  pageKey, pageDirection, dismissOnBackdrop = false, actions }) {
+  pageKey, pageDirection, dismissOnBackdrop = false, actions, fadeContent = true }) {
   const ref = useRef(null);
+  const content = useRef(null);
   const [footer, setFooter] = useState(null);
   const pickerEscape = useRef(false);
   const backdropPress = useRef(false);
   const closing = useSurface(ref, true);
+  useScrollEdgeFade(content, "vertical", fadeContent && !closing);
   function onBackdrop(event) {
     if (event.target !== event.currentTarget) return false;
     const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
@@ -270,7 +293,7 @@ export function Modal({ title, close, back, children, t, wide = false, heading =
       {actions && <div className="dialog-actions">{actions}</div>}
       <IconButton icon="close" label={t("close")} disabled={closeDisabled} onClick={close} />
     </header>}
-    <div className="dialog-content"><DialogFooterTarget value={footer}>{children}</DialogFooterTarget></div>
+    <div className="dialog-content scroll-fade-y" ref={content}><DialogFooterTarget value={footer}>{children}</DialogFooterTarget></div>
     <footer className="dialog-footer" ref={setFooter} />
   </dialog>;
 }
@@ -295,8 +318,8 @@ export function FileChoice({ label, choose, accept, multiple = false, disabled, 
       aria-label={iconOnly ? label : undefined} title={iconOnly ? label : undefined} onClick={() => file.current.click()}>
       {icon && <Icon name={icon} />}{!iconOnly && label}
     </button>
-    <input type="file" ref={file} hidden accept={accept} multiple={multiple} onChange={(event) => {
-      if (event.target.files.length) choose(Array.from(event.target.files));
+    <input type="file" ref={file} hidden accept={accept} multiple={multiple} disabled={disabled} onChange={(event) => {
+      if (!disabled && event.target.files.length) choose(Array.from(event.target.files));
       event.target.value = "";
     }} />
   </>;

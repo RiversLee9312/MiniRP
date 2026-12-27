@@ -132,7 +132,7 @@ function DeterminateIndicator({ progress, compact, title }) {
   </div>;
 }
 
-export function LoadingStatus({ title, subtitle, progress, locale, compact = false, className = "" }) {
+export function LoadingStatus({ title, subtitle, progress, locale, compact = false, className = "", showTitle = true }) {
   const confirmed = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : null;
   const Title = compact ? "p" : "h2";
   const description = subtitle ?? (confirmed === null ? null :
@@ -140,9 +140,9 @@ export function LoadingStatus({ title, subtitle, progress, locale, compact = fal
   return <div className={"loading-status " + className} data-compact={compact || undefined} role="status">
     {confirmed === null ? <><LoadingIndicator /><progress className="sr-only" aria-label={title} max={1} /></>
       : <DeterminateIndicator {...{ progress: confirmed, compact, title }} />}
-    <div className="loading-status-copy">
-      <Title className="loading-status-title" dir="auto">{title}</Title>
+    {(showTitle || description !== null) && <div className="loading-status-copy">
+      {showTitle && <Title className="loading-status-title" dir="auto">{title}</Title>}
       {description !== null && <div className="loading-status-subtitle" dir="auto">{description}</div>}
-    </div>
+    </div>}
   </div>;
 }

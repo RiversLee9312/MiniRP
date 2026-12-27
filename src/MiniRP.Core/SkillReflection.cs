@@ -77,6 +77,7 @@ internal static class SkillReflection
                 ["kind"] = action.GetString("kind", "promise"),
                 ["source"] = action["source"]?.DeepClone(),
                 ["flow"] = action["flow"]?.DeepClone(),
+                ["resultFlow"] = action["resultFlow"]?.DeepClone(),
                 ["argTypes"] = action["parameters"]?.DeepClone() ?? HostTypes("args"),
                 ["resultType"] = action["returns"]?.DeepClone() ?? HostTypes("result"),
                 ["signature"] = action["signature"]?.DeepClone()

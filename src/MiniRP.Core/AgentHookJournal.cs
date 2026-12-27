@@ -47,13 +47,14 @@ internal sealed partial class AgentHookJournal(object packageGate, Func<PluginPa
                 if (db.Query("SELECT name FROM sqlite_master WHERE name IN ('hook_events','hook_subscribers')").Count == 0)
                     return value;
                 EnsureTables(db);
-                foreach (var row in db.Query("SELECT preset FROM hook_subscribers UNION SELECT preset FROM hook_events UNION SELECT preset FROM hook_current"))
+                foreach (var row in db.Query("SELECT preset FROM hook_subscribers UNION SELECT preset FROM hook_events UNION SELECT preset FROM hook_current UNION SELECT preset FROM hook_values"))
                 {
                     var preset = row["preset"];
                     if (allowed?.Allows(preset) == true) continue;
                     db.Execute("DELETE FROM hook_subscribers WHERE preset=?", preset);
                     db.Execute("DELETE FROM hook_events WHERE preset=?", preset);
                     db.Execute("DELETE FROM hook_current WHERE preset=?", preset);
+                    db.Execute("DELETE FROM hook_values WHERE preset=?", preset);
                     db.Execute("INSERT OR REPLACE INTO hook_revocations(preset,grant_id) VALUES(?,?)", preset, WorkspaceIds.New());
                 }
                 return value;
@@ -70,9 +71,11 @@ internal sealed partial class AgentHookJournal(object packageGate, Func<PluginPa
     {
         log.Execute("CREATE TABLE IF NOT EXISTS hook_revocations(preset TEXT PRIMARY KEY, grant_id TEXT NOT NULL)");
         log.Execute("CREATE TABLE IF NOT EXISTS hook_events(seq INTEGER PRIMARY KEY, preset TEXT NOT NULL, url TEXT NOT NULL, payload TEXT NOT NULL, delivery TEXT)");
+        log.Execute("CREATE TABLE IF NOT EXISTS hook_values(delivery TEXT PRIMARY KEY, preset TEXT NOT NULL, url TEXT NOT NULL, contract TEXT NOT NULL, payload TEXT NOT NULL)");
         log.Execute("CREATE TABLE IF NOT EXISTS hook_subscribers(preset TEXT, url TEXT, session TEXT, PRIMARY KEY(preset,url,session))");
         log.Execute("CREATE TABLE IF NOT EXISTS hook_current(preset TEXT, url TEXT, contract TEXT NOT NULL, payload TEXT NOT NULL, delivery TEXT NOT NULL, PRIMARY KEY(preset,url))");
         log.Execute("CREATE INDEX IF NOT EXISTS hook_source ON hook_events(preset,url,seq)");
+        log.Execute("CREATE INDEX IF NOT EXISTS hook_value_source ON hook_values(preset,url,delivery)");
     }
 
     private static void EnsureHookJournal(MemoryDb log)

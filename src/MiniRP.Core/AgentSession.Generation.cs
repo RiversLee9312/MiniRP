@@ -63,7 +63,8 @@ public sealed partial class AgentSession
                     var requestToken = generation?.Token ?? ct;
                     Action? starting = ModelRequestStarting is { } observer ? () => observer(interruptions) : null;
                     if (!retryingNetwork && Pacing is { } beforeModel)
-                        await beforeModel.WaitForRoom(requestToken, CanRunDuringCopilotResponse, RunsWhileRoomPaused, starting);
+                        await beforeModel.WaitForRoom(requestToken, CanRunDuringCopilotResponse, RunsWhileRoomPaused, starting,
+                            actorRole: PacingRole, actorSession: PacingSessionId);
                     else
                     {
                         requestToken.ThrowIfCancellationRequested();

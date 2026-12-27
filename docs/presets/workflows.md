@@ -15,7 +15,7 @@
 - **真实日期**随设备本地日历更新，是新预设的默认值。
 - **由插件推进**时，每个 Room 保存自己的日期。插件通过 `sessions` Library 的 `worldDate` 视图读写日期。关闭并重开 Room、分支、导出存档和再导入都会保留对应的时间线。旧预设的模拟日期会沿用。
 
-需要手动改日期时，向 EnvAgent 指定日期。它通过 `world` Library 的 `sim_date` 字段设置当前 Room，格式为 `YYYY-MM-DD`。真实日期模式下，这次手动覆盖持续到下一个本地日期。委派搜索时，EnvAgent 和 SearchAgent 持有世界日期，ChatAgent 的 `{date}` 仍指现实日期。需要告诉角色世界日期时，可由插件 Skill 或 EnvAgent 通知。
+需要手动改日期时，向 EnvAgent 指定日期。它通过 `world` Library 的 `sim_date` 字段设置当前 Room，格式为 `YYYY-MM-DD`。真实日期模式下，这次手动覆盖持续到下一个本地日期。EnvAgent 持有世界日期，ChatAgent 的 `{date}` 仍指现实日期。需要告诉角色世界日期时，可由插件 Skill 或 EnvAgent 通知。
 
 ## 让世界对行动有反应
 
@@ -27,7 +27,7 @@
 
 例如调查任务推进后，让 EnvAgent 在聊天中发送一张 OpenUI 卡片，显示刚发现的线索和下一步可选行动。插件负责读取当前玩家有权查看的状态、计算差异并复用布局。只传变化字段，避免每轮重新生成整个面板。不要显示 GM 笔记、其他分组私密线索或未揭晓的结局。
 
-由 PluginAgent 用小型测试房间检查卡片。重点验证窄屏、大字号、从右向左布局、无障碍文本和切换语言后的状态保留。提交动作时重新核对权限与当前版本，重复点击只生效一次。若新版插件不可用，保留旧项目、原签名和作用域，逐项修复，避免扩大到其他预设。
+由 PresetAgent 先用草稿卡片预览检查，再用小型测试房间验证已安装卡片。重点验证窄屏、大字号、从右向左布局、无障碍文本和切换语言后的状态保留。提交动作时重新核对权限与当前版本，重复点击只生效一次。若新版插件不可用，请 PresetAgent 打开同一项目中的草稿并逐项修复，保留原项目、签名和作用域。
 
 <!-- doc-languages -->
 **简体中文** · [繁體中文](../i18n/zh-TW/presets/workflows.md) · [English](../i18n/en/presets/workflows.md) · [日本語](../i18n/ja/presets/workflows.md) · [한국어](../i18n/ko/presets/workflows.md) · [Español](../i18n/es/presets/workflows.md) · [Français](../i18n/fr/presets/workflows.md) · [Deutsch](../i18n/de/presets/workflows.md)

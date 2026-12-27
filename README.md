@@ -20,7 +20,7 @@ _本次试玩中的智能体回复和插件由 DeepSeek V4.1 Flash 1017（Androi
 
 > 每局开始有三格灯油，小船离港两段。跟阿澜说“点灯”就花一格油、靠近一段；到了港口才可以“靠岸”，提前靠岸要拦住。
 
-玩家还希望下次能翻到上一趟的记录。预设智能体把这些要求交给插件子智能体。它写出「潮渡灯油」，试了一次提前靠岸：插件拦住了船，再查仍是三格油、两段航程。测试过的插件随后装进了这个预设。
+玩家还希望下次能翻到上一趟的记录。智能体写出「潮渡灯油」，试了一次提前靠岸：插件拦住了船，再查仍是三格油、两段航程。测试过的插件随后装进了这个预设。下图为旧版界面；当前由 PresetAgent 直接管理插件项目。
 
 <p>
   <img src="docs/screenshots/tide-preset.webp" width="32%" alt="Android 创建预设：智能体列出已保存的角色、无线电规则和故事开场。" />
@@ -47,23 +47,21 @@ _本次试玩中的智能体回复和插件由 DeepSeek V4.1 Flash 1017（Androi
 
 ## 对话与玩法
 
-- **查资料。** 聊天中的角色可以委托搜索智能体查找来源。展开工具轨迹，就能看到它搜索或读过哪些网页。
+- **查资料。** 聊天中的角色可以使用统一的 `Search` 技能搜索网页或读取链接。展开工具轨迹，就能看到它搜索或读过哪些网页。
 - **改变世界。** 在世界面板告诉智能体「港口停电了，推进到下一班岗」，它会根据预设规则更新事实和剧情进度。
 - **操作界面。** Android 和桌面 WebUI 都支持在回复中直接显示 OpenUI 组件，用来查状态、填表或调整数值。
 - **尝试另一条剧情。** 从有快照的消息创建分支，可以带上当时的世界和智能体状态继续玩。正在生成的回复也可以随时停止。在 Android 和桌面 WebUI 中，点「重试」可从发送前的状态生成另一条回复。用序号两侧的箭头切换本机已有的重试分支，切换不会再次请求模型。显式创建的分支以当前会话或预设标题命名，例如「分支·海港」。重试变体在侧栏合并成一个入口，仍可在原消息处用重试箭头切换。
 
 ## 智能体如何分工
 
-- **ChatAgent**：主对话，调用 agentic 搜索和网页工具；system prompt 可按预设配置，支持 `{date}`。
+- **ChatAgent**：主对话，通过 `Search` 技能搜索网页和读取链接；system prompt 可按预设配置，支持 `{date}`。
 - **EnvAgent**：根据对话、已确认的事实和预设规则判断何时推进剧情。它可以编辑事实、世界状态和剧情日期，完成后提交修改。
 - **PresetAgent**：用精确工具编辑预设，也能读取设定文档和角色卡，整理角色、世界规则和开场。在 Android 或桌面预设对话中，用附件按钮选择并发送文件。未完成的预设打开时会继续进入 PresetAgent，直到它调用工具完成设置。
-- **SearchAgent**：每轮完成一次搜索或网页请求，自主决定是否搜索、搜索多少轮、抓取哪些页面，以及召回、编辑和缓存哪些材料。最终结果数量不设上限。
-- **BrowserAgent**：临时浏览器智能体，操作网页、采集全文、在 DB 中精修 Markdown，再提交正文和单独的摘要。
-- **PluginAgent**：接手 PresetAgent 委派的插件开发，编写、调试、签名和部署属于该预设的插件。
+- **插件开发**：PresetAgent 通过 `PluginDev` 管理草稿、调试、签名和部署当前预设的插件。在预设对话中直接告诉它要处理哪个插件。
 
 智能体共用 `AgentSession` 的流式事件、工具循环、取消、上下文压缩和记忆工具。UI 展开/折叠只影响展示，不修改模型请求中的思考设置。
 
-ChatAgent、PresetAgent 和 PluginAgent 可激活 `Workspace` 技能运行 ARM64 Alpine 3.25 命令，并在 Asset 和客户机文件间传递数据。同一预设下的 PresetAgent 和 PluginAgent 共用 Asset URL 和容器工作目录。Android 随包提供 PRoot，Windows x64 使用带 VirtIO 9p 的 QEMU，四端统一通过 LayerFS 管理持久工作目录、分支与历史存档。构建前准备同一份 [智能体容器镜像和各平台运行时](docs/project/agent-container.md)。
+获准使用的智能体可激活 `Workspace` 技能运行 ARM64 Alpine 3.25 命令，并在 Asset 和客户机文件间传递数据。Android 随包提供 PRoot，桌面使用带 VirtIO 9p 的 QEMU，四端统一通过 LayerFS 管理持久工作目录、分支与历史存档。构建前准备同一份 [智能体容器镜像和各平台运行时](docs/project/agent-container.md)。
 
 智能体可分别激活 `FFprobe` 和 `FFmpeg`，读取媒体元数据或转码、裁剪媒体。两个技能在宿主运行，直接交换会话 Asset。 [宿主媒体技能](docs/project/agent-container.md#宿主媒体技能)
 
@@ -117,7 +115,7 @@ Windows 和 Linux 的构建脚本都可用 `MINIRP_WEB_PREBUILT` 指定已生成
 
 Linux ARM64 的输出目录是 `linux-arm64`。构建会收录已准备的 Alpine Room 镜像和 Linux 独立 curl。用 `MINIRP_CONTAINER_IMAGE`、`MINIRP_QEMU_RUNTIME`、`MINIRP_LAYERFS_RUNTIME` 和 `MINIRP_CURL_RUNTIME` 指定已核验输入。Linux 可用支持 VirtIO 9p 和 mapped-xattr 的 `qemu-system-aarch64`，Windows 须使用项目固定补丁构建的 QEMU。镜像、运行时及旧盘迁移器的准备步骤见[智能体容器](docs/project/agent-container.md)。
 
-WebUI 窗口与 BrowserAgent 共用经过验证的浏览器二进制，每个窗口和每个抓取任务使用各自的浏览器配置、Cookie 和缓存。Windows 优先使用 WebView2 Evergreen，再尝试系统 Chrome、Edge。Linux 优先复用完整的 Playwright Chromium，再尝试系统 Chromium、Chrome 或 Edge，包含可正常启动的 Snap Chromium。独立的 headless shell 无法提供应用窗口。用普通 Linux 用户启动，以便启用浏览器沙盒。
+WebUI 窗口与本地网页抓取共用经过验证的浏览器二进制，每个窗口和每个抓取任务使用各自的浏览器配置、Cookie 和缓存。Windows 优先使用 WebView2 Evergreen，再尝试系统 Chrome、Edge。Linux 优先复用完整的 Playwright Chromium，再尝试系统 Chromium、Chrome 或 Edge，包含可正常启动的 Snap Chromium。独立的 headless shell 无法提供应用窗口。用普通 Linux 用户启动，以便启用浏览器沙盒。
 
 找不到合适的运行时时，MiniRP 会先查找本地兼容的 CEF。首次下载会显示用途和大小，确认后显示进度，可随时取消。校验成功后保存到用户目录的版本化缓存，并继续刚才的操作。选「稍后」可以在下一次需要时再确认。Linux 图形化安装提示使用 Zenity。`MINIRP_BROWSER` 可设置首选项，`MINIRP_BROWSER=cef` 直接使用 CEF。便携环境可用绝对路径环境变量 `MINIRP_BROWSER_DATA_DIR` 指定缓存根目录。
 
@@ -169,34 +167,23 @@ Android 和桌面 WebUI 都可在提供商设置中选择 [Coding Plan、Agent P
 
 桌面版也支持用 `MINIRP_SEARCH_PROVIDER` 与 `MINIRP_FETCH_PROVIDER` 选择服务。密钥分别使用 `MINIRP_SEARCH_API_KEY`（DeepSeek）、`MINIRP_TAVILY_API_KEY`、`MINIRP_EXA_API_KEY` 或 `MINIRP_BRAVE_SEARCH_API_KEY`。
 
-搜索和网页抓取密钥可选。`realSearch` 在所选服务未配置、失败或没有结果时尝试 [Mwmbl 的免密钥搜索 API](https://developer.mwmbl.org/)。Mwmbl 也没有可用结果时，BrowserAgent 用现有的本地浏览器顺序尝试搜索网站。中国大陆尝试百度和 Bing，其他地区尝试 Google、DuckDuckGo 和 Bing。所有来源沿用相同的搜索结果格式。默认网页抓取策略会在 API 不可用时使用本地浏览器 Fetch。
+搜索和网页抓取密钥可选。`search` 在所选搜索服务未配置或失败时尝试 [Mwmbl 的免密钥搜索 API](https://developer.mwmbl.org/)。宿主不会让本地浏览器驱动搜索引擎。默认网页抓取策略在 API 失败、返回空正文或明确报告截断时使用无模型的本地浏览器；Android 没有隔离浏览器配置，只使用 API。
 
-## 网页工作流
+## 网页搜索
 
-预设的 `agentic_search` 默认开启。开启时，ChatAgent 的 `Search` 技能通过 `search` 和 `openUrl` 委托 SearchAgent。EnvAgent、PresetAgent 和 PluginAgent 也只得到这两个工具，直接使用各自作用域中的搜索和网页缓存。关闭时，ChatAgent 使用 `SearchFull` 自行处理研究，EnvAgent 可以为当前世界补充搜索指引。
+预设的 `search_enabled` 布尔字段控制整份预设的网页搜索，默认开启。开启后，获准使用的智能体可调用统一的 `Search` 技能。关闭后，`Search` 技能、`search` 和 `openUrl` 不可用，已有搜索缓存仍可读取。
 
-`realFetch({ url, backend })` 保持同一工具接口：
+搜索只调用配置的搜索 API（DeepSeek、Tavily、Exa 或 Brave Search），未配置或失败时尝试 [Mwmbl 的免密钥搜索 API](https://developer.mwmbl.org/)。宿主不改写查询，也不会让本地浏览器驱动搜索引擎。`search({ query, limit? })` 返回完整结果记录，`limit` 只限制条数（1–50，默认 8）。
 
-- `api`：只调用所选网页抓取 API。
-- `local`：显式使用临时 BrowserAgent；可用于重抓疑似截断的页面。
-- `api_then_local`：API 出错、超时或返回空正文时使用本地浏览器。
-- `auto`：采用配置的默认策略。
+`openUrl({ url, backend? })` 读取网页 Markdown。`auto` 先复用缓存，再按宿主策略优先调用抓取 API（DeepSeek、Tavily 或 Exa）；只有 API 失败、返回空正文或明确报告截断时才回退到无模型的本地浏览器。`backend` 可显式选择 `api`、`local` 或 `api_then_local`。本地浏览器执行页面 JavaScript 并采集完整正文，不让模型点击、滚动、驱动搜索引擎或编造页面内容。本地抓取会在有限时间内等待正文 DOM 与同源嵌入框架稳定；无法读取的嵌入框架标记为 `partial`，等待超时标记为 `unknown`。桌面版使用隔离浏览器配置；Android 当前不提供隔离浏览器配置，只调用 API 并拒绝显式 `local`。桌面版本地正文提取使用 Defuddle 0.19.13 清理模板噪声，保留 GFM 表格、绝对链接和完整长正文；同源嵌入框架的正文会追加到结果末尾。
 
-API 没有可靠的完整性字段时记录为 `unknown`。本地采集不加正文字符上限：原文完整归档，编辑稿存入 `page/markdown`，长内容通过 DB 分页读取。摘要保存在独立字段。无法访问的嵌入框架会被标记，避免宣称已完整采集。
-
-通过 `api.Library.read(await api.Storage.getLibrary("research"))` 打开当前会话的研究缓存，在授权范围内读取和编辑候选结果。SearchAgent 用 `SearchWorkflow` 提交所选结果。分支和存档会保留缓存版本。
-
-BrowserAgent 使用 `Browser` 操作和采集当前网页。抓取任务通过 `BrowserFetchWorkflow` 提交正文，结果页任务通过 `BrowserSearchWorkflow` 提交结果。BrowserAgent 也可使用 `SearchFull` 调用配置的 API 或查询缓存，本地网页操作由当前浏览器任务完成。
+`search` 和 `openUrl` 通过标准 Library 事务把完整记录和正文写入当前 Room 或预设的只读 `searchCache` Library 与受管 Asset。Agent 和插件只能读取，不能直接写入缓存；旧 `research` 地址和旧研究 Asset 继续可读。分支和存档保留对应缓存版本。
 
 智能体可用 `api.ContainerFS` / `api.Assets` 创建和管理会话文件，并在回答中提供 Markdown 下载链接。Android 的 OpenUI 卡片也支持 Asset 图片和下载链接。
 
-浏览器工具通过快照中的元素引用定位页面内容：`browserNavigate`、`browserSnapshot`、`browserClick`、`browserType`、`browserPressKey`、`browserScroll`、`browserWait`，再用 `capturePage` / `finishFetch` 提交。桌面复用官方 Playwright MCP 和 C# MCP SDK；Android 用 WebView 实现相同平台接口。页面 JavaScript 仅由固定采集代码执行，模型没有宿主代码执行工具。
-
-相关设计来源：[Playwright MCP](https://playwright.dev/mcp/introduction)、[快照和引用](https://playwright.dev/mcp/snapshots)、[agent-browser](https://github.com/vercel-labs/agent-browser)、[browser-use](https://docs.browser-use.com/open-source/tools)、[Microsoft UFO MCP](https://microsoft.github.io/UFO/mcp/overview/)、[OpenAI computer-use 驱动](https://developers.openai.com/api/docs/guides/tools-computer-use-sdk-drivers)。
-
 ## 上下文与存储
 
-ChatAgent、EnvAgent、SearchAgent 的会话和 SQLite DB 分别保存在 `conversations/<preset>/<chat>/agents`，彼此独立。PresetAgent 的会话和 DB 保存在 `preset_sessions/<preset>`，供该预设的所有聊天共享。临时 BrowserAgent 的 DB 保存在该对话的 `fetch` 目录。
+ChatAgent 和 EnvAgent 的会话与 SQLite DB 分别保存在 `conversations/<preset>/<chat>/agents`，彼此独立。PresetAgent 的会话和 DB 保存在 `preset_sessions/<preset>`，供该预设的所有聊天共享。
 
 用 `api.Storage.getLibrary("memory")` 获取当前智能体的记忆库地址，再用 `api.Library.read(url)` 打开 `notes`。历史库 `history` 的 `messages` 只读。优先用 `api.Ripgrep.search` 定位记录，用 `api.Ripgrep.replace` 局部修改可写字段。事务提交后，即使停止生成或重置代码环境，修改也会保留。
 
@@ -215,14 +202,14 @@ ChatAgent、EnvAgent、SearchAgent 的会话和 SQLite DB 分别保存在 `conve
 - 从右上角更多选项中的「聊天设置」选择图片或恢复默认头像。普通聊天和群像房间内的各个群聊都能单独设置。侧栏聊天列表只显示名称等列表信息，头像仍用于消息等相应位置。
 - 群像房间的聊天气泡可在 Android 和桌面 WebUI 预览你在场的其他群聊。关闭 Copilot 后可直接回复。在 Android 上开启跨应用悬浮，并允许 MiniRP 显示在其他应用上层，切到后台后就能继续使用同一套悬浮控件。此时可查看所有在场群聊，启用 Copilot 时只显示 Copilot。新消息通知可单独开关，开启需要通知权限。
 - 仅在「专业模式」下，点分支旁的 ⓘ 查看「回复详情」，或从右上角打开「会话详情」。Token 用量按模型请求累计，缓存命中和推理已包含在对应的输入、输出中。上下文窗口显示最近一次请求的输入占用，估算值会单独标注。
-- Android 可从普通聊天和群像聊天的「更多选项」导出 JSONL 转录。世界、预设和插件子智能体转录页的下载按钮也可导出。插件子智能体导出当前选中的运行。该转录中的回复或工具仍在生成时，等它完成或停止后再导出。桌面在当前对话或面板的输入框运行 `/export-transcript 文件名.jsonl`。
+- Android 可从普通聊天和群像聊天的「更多选项」导出 JSONL 转录。世界、预设和子智能体转录页的下载按钮也可导出。旧插件工作进程的只读历史仍可导出当前选中的运行。回复或工具仍在生成时，等它完成或停止后再导出。桌面 WebUI 从当前对话或面板菜单选择「导出转录」。
 - JSONL 使用 UTF-8。首行记录转录类型和来源，之后每行记录一条消息、思考过程、工具调用与回执、卡片或子智能体状态。附件只附带文件名与媒体类型。导出的内容可能包含私人对话，分享前请检查。
 - 在 Android 聊天列表长按 Room 导出单个 Room，群像 Room 包含其中所有聊天。
 - 在 Android 预设列表长按预设可导出预设或存档。预设文件包含配置和归属插件。存档还包含该预设的 Room、会话、附件、分支快照和作用域内的插件数据。
 - 在 Android 或桌面 WebUI 打开预设选择器，从底部的「导入…」选择文件类型或查看说明。桌面 WebUI 可直接导入 `.minirp-room` 聊天档案。
-- 桌面可在选定预设或 Room 后运行 `/export-room <文件>`、`/export-preset <文件>`、`/export-save <文件>`。恢复使用 `/import-preset <文件>` 或 `/import-save <文件>`。
+- 桌面 WebUI 中，普通房间从侧栏菜单选择「导出聊天」；群像房间从对话菜单打开「分享房间」。对话菜单里的预设管理可导出预设或完整存档。恢复存档用预设选择器里的「导入…」。
 
-导入保留原 UUID 和插件签名。标识相同且内容冲突时停止导入，保留本地数据。分享存档可能会分享私人聊天和附件。应用的提供商凭据、插件签名私钥和未发布草稿不随包导出。
+导入保留原 UUID 和插件签名。标识相同且内容冲突时停止导入，保留本地数据。完整存档可包含私人聊天、附件和可继续编辑的插件草稿，分享前请检查这些内容。应用管理的提供商凭据和插件签名私钥不随包导出。更新有部署记录的草稿时，仍需原签名材料。
 
 ## 插件
 

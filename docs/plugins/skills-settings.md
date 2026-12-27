@@ -17,7 +17,7 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 名称唯一的直接属性（例如 `api.Ripgrep`）与 `await api.Skills.open("Ripgrep")` 或通过 SkillURL 打开时指向同一个 Stub。对于具有服务的 Skill，`api.Actions.stub(service)` 也返回该 Stub。短名称重复时使用完整 SkillURL。
 
-反射记录的 `kind` 说明成员的实际调用形式。普通 RPC Action 返回 Promise，流式 Action 返回 AsyncIterable，声明为 StateFlow 或 SharedFlow 的成员遵循对应 Flow 契约。`Actions.stub` 等纯本地 SDK 辅助方法是同步成员。SDK 将依赖角色、激活状态、提供商或权限的能力声明为可选项，使用前通过 `Skills.open`、`Skills.inspect` 或成员存在检查确认。`Workspace.watchShell()` 返回 AsyncIterable，仍可经 `Communications.subscribeFlow` 订阅已授权的后台作业。
+反射记录的 `kind` 说明成员的实际调用形式。普通 RPC Action 返回 Promise，流式 Action 返回 AsyncIterable，声明为 StateFlow 或 SharedFlow 的成员遵循对应 Flow 契约。标准 Action 也可以返回 Flow：结果类型记录 `format: "action-flow"` 和 `resultFlow`，脚本得到绑定当前执行的 StateFlow 或 SharedFlow，不能把普通 AsyncIterable 当作 Flow。标准 Action 也可使用统一 Task 契约：`Task<Controller>` 或 `ValueTask<Controller, State>`；所有任务提供 `task.controller.cancel()`，只有带状态的任务提供 `task.watch()` 和 `task.readHistory({cursor?,limit?})`。`kind` 是开放的已注册任务类型。公开的 Outbox 操作只有 `api.Outbox.listTasks()` 和 `api.Outbox.getTask({id})`；`listTasks()` 返回完整 `Task[]`（含扩展注册任务），`getTask({id})` 返回同一引用的完整可调用 Task，但不内嵌状态或历史数组。历史 `items` 与 `SharedFlow` 公开同一 State 类型。泛型 State 为 `ShellOutput`、`ExecOutput` 和 `SubagentOutput`。`Workspace.startShell()` 返回 `ValueTask<ShellController,ShellOutput>`，不再公开 `StateFlow`；旧 `Communications.outboxStatus`/`cancelCall` 和 `Subagents` 的 `watchRun`/`cancelRun` 不再公开。`Actions.stub` 等纯本地 SDK 辅助方法是同步成员。SDK 将依赖角色、激活状态、提供商或权限的能力声明为可选项，使用前通过 `Skills.open`、`Skills.inspect` 或成员存在检查确认。
 
 ### 导出与说明
 
@@ -31,7 +31,7 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 - 最容易误解的行为，例如受理回执与实际完成的区别。
 - 会影响操作的关键约束，例如作用域、副作用或权限。可在 `important` 中强调必须记住的事项。
 
-把公开文档 Library 的 AssetURL 填在 `documentation`，宿主会随已启用 Skill 提供入口。逐个 Action 和 Hook 的签名、参数、返回值或事件数据及使用示例都放进文档 Library。用 TypeScript JSDoc 提供成员说明，发布时生成 `methods` 记录，Action 按名称读取，Hook 按 `event:<字段名>` 读取。
+把公开文档 Library 的 AssetURL 填在 `documentation`，宿主会随已启用 Skill 提供入口。在 `actions/<方法名>`、`hooks/<字段名>` 和 `properties/<属性名>` 仓库中说明各 Action、Hook 和本地属性，提供 `description`、可选 `usage` 和示例 `examples`，并在 `documentation/root` 提供使用说明。成员说明写在 TypeScript JSDoc 中。发布时宿主从 TypeScript 服务补齐契约字段，并拒绝缺失、多余或与契约不符的记录。
 
 ```json
 {
@@ -50,7 +50,7 @@ ChatAgent 先调用 `activateSkill`，参数为 `{"names":[{"type":"skill","href
 const reportSkill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(reportSkill)
 await using db = await api.Library.read(url)
-return await db.get("methods", "report")
+return await db.get("actions", "report")
 ```
 
 

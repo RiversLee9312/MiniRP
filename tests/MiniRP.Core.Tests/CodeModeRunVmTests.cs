@@ -286,6 +286,7 @@ public sealed class CodeModeRunVmTests
             port = new(item =>
             {
                 var action = item.GetString("action");
+                ScriptProtocolFixtures.InlinePayload(port!, item);
                 if (action == "load")
                 {
                     Loads++;

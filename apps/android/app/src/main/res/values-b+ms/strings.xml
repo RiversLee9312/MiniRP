@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">Petikan terlalu panjang.</string>
     <string name="attachment_type_unsupported">Protokol model ini tidak boleh menghantar lampiran jenis ini.</string>
     <string name="attachment_read_failed">Lampiran tidak dapat dibaca.</string>
-    <string name="agentic_search">Ejen carian</string>
-    <string name="agentic_search_hint">Apabila dimatikan, model sembang mengendalikan carian secara langsung.</string>
     <string name="latest_message">Mesej terbaharu</string>
     <string name="steer">Beri panduan</string>
     <string name="send_as_system">Hantar sebagai mesej sistem</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">Nyahpasang</string>
     <string name="plugin_enabled">Didayakan</string>
     <string name="plugin_disabled">Dilumpuhkan</string>
+    <string name="plugin_compatibility_disabled">Dinyahdayakan atas sebab keserasian</string>
+    <string name="plugin_compatibility_detail">Versi ini tidak boleh dijalankan. Minta ejen praset mengemas kininya atau alih keluar di bawah.</string>
+    <string name="plugin_base_detail">Menyediakan ciri terbina dalam MiniRP. Carian menggunakan tetapan penyelidikan anda.</string>
+    <string name="plugin_package">Pakej</string>
+    <string name="plugin_version">Versi</string>
+    <string name="plugin_fingerprint">Cap jari tandatangan</string>
+    <string name="plugin_permissions">Kebenaran</string>
+    <string name="permission_db">Simpan data pemalam</string>
+    <string name="permission_harness_read">Baca data ruang kerja</string>
+    <string name="permission_harness_write">Ubah data ruang kerja</string>
+    <string name="permission_http">Hantar permintaan rangkaian</string>
+    <string name="permission_model">Panggil model</string>
+    <string name="permission_picker">Buka pemilih fail dan media</string>
+    <string name="permission_secrets">Gunakan kelayakan yang dikonfigurasi</string>
+    <string name="permission_settings">Urus tetapan pemalam</string>
     <string name="uninstall_plugin_title">Nyahpasang %1$s?</string>
     <string name="built_in">Terbina dalam</string>
     <string name="plugin_resource_request">%1$s meminta anda memilih fail</string>
@@ -379,4 +392,11 @@
     <string name="details_load_failed">Tidak dapat memuatkan butiran</string>
     <string name="storage_migration_title">Mengemas kini data tersimpan</string>
     <string name="storage_migration_failed">Tidak dapat mengemas kini data tersimpan</string>
+    <string name="plugin_projects">Projek pemalam</string>
+    <string name="plugin_project_choose">Pilih projek pemalam</string>
+    <string name="plugin_project_new">Projek pemalam baharu</string>
+    <string name="plugin_project_name">Nama projek</string>
+    <string name="plugin_project_create">Cipta projek</string>
+    <string name="plugin_project_empty">Belum ada projek pemalam</string>
+    <string name="plugin_project_legacy">Draf yang dipindahkan</string>
 </resources>

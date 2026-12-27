@@ -1,7 +1,6 @@
 package com.minirp.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -10,7 +9,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -92,10 +90,10 @@ private fun ModelTierAssignments(
     scroll: LazyListState, modifier: Modifier,
 ) {
     val mediaRoles = remember { AgentRole.entries.filter { it.independentModel } }
-    LazyColumn(modifier, state = scroll, contentPadding = ModelListPadding,
+    FadingLazyColumn(modifier, state = scroll, contentPadding = ModelListPadding,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         itemsIndexed(AgentModelTier.entries, key = { _, tier -> "tier:${tier.id}" }, contentType = { _, _ -> "tier" }) { index, tier ->
-            val roles = AgentRole.entries.filter { it.modelTier == tier && !it.independentModel }
+            val roles = AgentRole.entries.filter { it.assignable && it.modelTier == tier && !it.independentModel }
             val roleLabels = roles.map { stringResource(it.modelLabel) }.joinToString(" · ")
             val fallback = if (tier == AgentModelTier.Primary) R.string.select_model else R.string.use_chat_model
             SegmentedListItem(
@@ -125,9 +123,9 @@ private fun ModelAssignments(
     scroll: LazyListState,
     modifier: Modifier,
 ) {
-    val assignmentRoles = remember { AgentRole.entries.filter { !it.independentModel } }
+    val assignmentRoles = remember { AgentRole.entries.filter { it.assignable && !it.independentModel } }
     val descriptionRoles = remember { AgentRole.entries.filter { it.independentModel } }
-    LazyColumn(modifier, state = scroll, contentPadding = ModelListPadding,
+    FadingLazyColumn(modifier, state = scroll, contentPadding = ModelListPadding,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         modelAssignmentRows(assignmentRoles, state, onAssign)
         item(key = "assignment-gap", contentType = "space") { Spacer(Modifier.height(14.dp)) }
@@ -181,7 +179,7 @@ private fun ModelCatalogContent(
     var editingModel by rememberSaveable(provider?.id) { mutableStateOf<String?>(null) }
     var addingById by rememberSaveable(provider?.id) { mutableStateOf(false) }
     if (provider == null) {
-        Column(modifier.verticalScroll(rememberScrollState()).padding(ModelListPadding), horizontalAlignment = Alignment.CenterHorizontally,
+        Column(modifier.fadingVerticalScroll(rememberScrollState()).padding(ModelListPadding), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer) {
                 Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { Symbol("cloud", size = 28) }
@@ -207,7 +205,7 @@ private fun ModelCatalogContent(
             .distinctBy { it.id }
             .filter { it.name.contains(keyword, true) || it.id.contains(keyword, true) }
     }
-    LazyColumn(modifier, state = scroll, contentPadding = ModelListPadding,
+    FadingLazyColumn(modifier, state = scroll, contentPadding = ModelListPadding,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         item(key = "catalog-controls", contentType = "controls") {
             Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

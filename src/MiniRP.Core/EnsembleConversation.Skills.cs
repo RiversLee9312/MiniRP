@@ -6,7 +6,8 @@ internal sealed partial class EnsembleConversation
 {
     public AgentSkill CharacterSkill(string member, string currentChat, Action<string, JsonObject> posted,
         Func<string, string, string, JsonObject> send, Action<JsonObject, string>? publish = null,
-        bool opening = false, bool environment = false, Action<JsonObject>? presenceChanged = null)
+        bool opening = false, bool environment = false, Action<JsonObject>? presenceChanged = null,
+        Func<AskQuestionInput, CancellationToken, Task<SkillTask<QuestionController>>>? askQuestion = null)
     {
         T Run<T>(CancellationToken token, Func<T> operation)
         {
@@ -61,6 +62,8 @@ internal sealed partial class EnsembleConversation
                 MailReceipt.From(send(member, input.To, RequireText(input.Text)))))
         };
         if (!environment || world.EnvironmentChatIdentity.Length > 0) actions.Add(EnsembleChatsSkill.MethodChatSend.BindSync(Send));
+        if (environment && askQuestion is not null && world.EnvironmentChatIdentity.Length > 0)
+            actions.Add(EnsembleChatsSkill.MethodAskQuestion.Bind(askQuestion));
         if (!environment)
         {
             actions.Add(EnsembleChatsSkill.MethodChatJoin.BindSync((input, token) => Move(input, true, token)));
@@ -68,7 +71,8 @@ internal sealed partial class EnsembleConversation
         }
         return EnsembleChatsSkill.Contract.Bind(environment ? "env" : "chat", true, [..actions], new(),
             (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, SyncRoot, Read, token, includeParticipation: !environment,
-                historyStart: environment ? null : id => Chat(id).GetObject("members").GetInt32(member), roomPath: world.ChatRoot, audience: audience, member: environment ? "" : member));
+                historyStart: environment ? null : id => Chat(id).GetObject("members").GetInt32(member), roomPath: world.ChatRoot, audience: audience,
+                member: environment ? "" : member, workspace: world));
     }
 
 
@@ -175,7 +179,8 @@ internal sealed partial class EnsembleConversation
             EnsembleManagementSkill.MethodCancelLifecycle.BindSync((input, token) => cancelLifecycle?.Invoke(input, token) ??
                 throw new InvalidOperationException("The room worker is unavailable."))
         ], new(), (kind, scope, token) => ChatDataLibrary.Open(kind, scope, true, SyncRoot, Data, token,
-            validateMutation: ValidateManagementChange, roomPath: world.ChatRoot, audience: ChatAudience.Management),
+            validateMutation: ValidateManagementChange, roomPath: world.ChatRoot, audience: ChatAudience.Management,
+            workspace: world, chatsChanged: chatsChanged),
             streams: [EnsembleManagementSkill.MethodWatchLifecycle.Bind(ReadLifecycle)], lifecycleFlow: WatchLifecycle);
     }
 }

@@ -299,7 +299,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   min-block-size: 0;
-  mask-image: linear-gradient(to bottom, transparent, black var(--fade-start, 0px), black calc(100% - var(--fade-end, 0px)), transparent);
 }
 .copilot-question-scroll h2, .copilot-question-summary {
   margin: 0;

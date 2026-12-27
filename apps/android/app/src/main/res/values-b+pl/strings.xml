@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Cytat jest za długi.</string>
     <string name="attachment_type_unsupported">Ten protokół modelu nie obsługuje wysyłania tego typu załącznika.</string>
     <string name="attachment_read_failed">Nie udało się odczytać załącznika.</string>
-    <string name="agentic_search">Wyszukiwanie agenta</string>
-    <string name="agentic_search_hint">Gdy jest wyłączone, model czatu samodzielnie obsługuje wyszukiwanie.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d działanie</item>
         <item quantity="few">%1$d działania</item>
@@ -189,6 +187,21 @@
     <string name="remove_plugin">Odinstaluj</string>
     <string name="plugin_enabled">Włączono</string>
     <string name="plugin_disabled">Wyłączono</string>
+    <string name="plugin_compatibility_disabled">Wyłączono ze względu na zgodność</string>
+    <string name="plugin_compatibility_detail">Tej wersji nie można uruchomić. Poproś agenta presetu o aktualizację lub odinstaluj ją poniżej.</string>
+    <string name="plugin_base_detail">Udostępnia wbudowane funkcje MiniRP. Wyszukiwanie korzysta z Twoich ustawień badań.</string>
+    <string name="plugin_package">Pakiet</string>
+    <string name="plugin_version">Wersja</string>
+    <string name="plugin_fingerprint">Odcisk podpisu</string>
+    <string name="plugin_permissions">Uprawnienia</string>
+    <string name="permission_db">Zapisuj dane wtyczki</string>
+    <string name="permission_harness_read">Odczytuj dane obszaru roboczego</string>
+    <string name="permission_harness_write">Zmieniaj dane obszaru roboczego</string>
+    <string name="permission_http">Wysyłaj żądania sieciowe</string>
+    <string name="permission_model">Wywołuj modele</string>
+    <string name="permission_picker">Otwieraj okna wyboru plików i multimediów</string>
+    <string name="permission_secrets">Używaj skonfigurowanych danych uwierzytelniających</string>
+    <string name="permission_settings">Zarządzaj ustawieniami wtyczki</string>
     <string name="uninstall_plugin_title">Odinstalować %1$s?</string>
     <string name="built_in">Wbudowane</string>
     <string name="plugin_resource_request">%1$s prosi o wybranie plików</string>
@@ -385,4 +398,11 @@
     <string name="details_load_failed">Nie udało się wczytać szczegółów</string>
     <string name="storage_migration_title">Aktualizowanie zapisanych danych</string>
     <string name="storage_migration_failed">Nie udało się zaktualizować zapisanych danych</string>
+    <string name="plugin_projects">Projekty wtyczek</string>
+    <string name="plugin_project_choose">Wybierz projekt wtyczki</string>
+    <string name="plugin_project_new">Nowy projekt wtyczki</string>
+    <string name="plugin_project_name">Nazwa projektu</string>
+    <string name="plugin_project_create">Utwórz projekt</string>
+    <string name="plugin_project_empty">Brak projektów wtyczek</string>
+    <string name="plugin_project_legacy">Zmigrowany szkic</string>
 </resources>

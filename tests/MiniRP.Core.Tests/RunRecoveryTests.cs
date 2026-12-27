@@ -856,11 +856,18 @@ public sealed class RunRecoveryTests
     }
 
     [TestMethod]
-    public void ResponsesRetainsTheSpecificIncompleteReason()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ResponsesRetainsTheSpecificIncompleteReason(bool checkpoint)
     {
-        var stream = new ResponsesProtocol((_, _) => { }, null);
-        Assert.ThrowsExactly<IOException>(() => stream.Read(JsonValues.ParseObject(
+        var checkpointFailure = new IOException("Checkpoint was incomplete.");
+        var stream = new ResponsesProtocol((_, _) => { }, checkpoint ? () => checkpointFailure : null);
+        stream.Read(JsonValues.ParseObject(
+            """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"partial","name":"fixture","arguments":"{","status":"incomplete"}}"""));
+        var error = Assert.ThrowsExactly<IOException>(() => stream.Read(JsonValues.ParseObject(
             """{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}""")));
+        if (checkpoint) Assert.AreSame(checkpointFailure, error);
+        else StringAssert.Contains(error.Message, "max_output_tokens");
         Assert.AreEqual("max_output_tokens", stream.FinishReason);
     }
 

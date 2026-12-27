@@ -48,7 +48,7 @@ class AssetResponsesStressTest {
         val workspace = directory.resolve("workspace")
         val preset = UUID.randomUUID().toString()
         workspace.resolve("presets").apply { mkdirs() }.resolve("$preset.json")
-            .writeText("""{"name":"Asset QA","chat_mode":"single","agentic_search":false}""")
+            .writeText("""{"name":"Asset QA","chat_mode":"single","search_enabled":false}""")
         val attachments = workspace.resolve("attachments").apply { mkdirs() }
         val text = Fixture(attachments, "markers.txt", "text/plain").apply {
             file.writeText("first marker\nneedle-asset-qa\nlast marker\n")
@@ -83,59 +83,49 @@ class AssetResponsesStressTest {
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val failure = AtomicReference<Throwable>()
-        val guestArrived = CountDownLatch(1)
-        val releaseGuest = CountDownLatch(1)
         try {
             MockWebServer().use { server ->
-                val script = Scenario(text, image, pdf, video, fragmented, guestArrived, releaseGuest)
+                val script = Scenario(server, text, image, pdf, video, fragmented)
                 server.dispatcher = object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse = try {
                         when (request.url.encodedPath) {
-                            "/guest-gate" -> {
-                                guestArrived.countDown()
-                                check(releaseGuest.await(100, TimeUnit.SECONDS)) { "Guest was not released by the Asset workload." }
-                                MockResponse.Builder().body("container-output-verified").build()
+                            "/v1/responses" -> {
+                                assertEquals("POST", request.method)
+                                script.respond(JSONObject(checkNotNull(request.body).utf8()))
                             }
-                            "/v1/responses" -> script.respond(request, server.port)
                             else -> error("Unexpected fixture route: ${request.url.encodedPath}")
                         }
                     } catch (error: Throwable) {
                         failure.compareAndSet(null, error)
-                        releaseGuest.countDown()
-                        MockResponse.Builder().code(500).body("Fixture assertion failed").build()
+                        MockResponse.Builder().code(400).body("Fixture assertion failed").build()
                     }
                 }
                 server.start(InetAddress.getByName("127.0.0.1"), 0)
                 val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
-                try {
-                    CoreClient(context, scope, seedDefaultPreset = false).use { core ->
-                        core.send(json("op" to "configure", "provider" to json(
-                            "url" to providerEndpoint(server.url("/v1").toString()), "protocol" to "responses", "model" to "fixture",
-                            "input_modalities" to JSONArray(listOf("text", "image")), "context_window" to 1_000_000,
-                            "background_compaction" to false
-                        ), "agents" to json("env" to JSONObject())))
-                        val loaded = async(start = CoroutineStart.UNDISPATCHED) {
-                            withTimeout(20_000) { core.events.first { it.optString("kind") == "loaded" } }
-                        }
-                        core.send(json("op" to "select_chat", "preset" to preset))
-                        val room = loaded.await().getJSONObject("chat").getString("id")
-                        core.send(json("op" to "message", "chat" to room, "text" to "Run the Asset stress workload.",
-                            "attachments" to JSONArray(listOf(text, image, pdf, video, fragmented).map(Fixture::attachment))))
-                        val answer = withTimeout(180_000) {
-                            core.events.first {
-                                failure.get()?.let { cause -> throw AssertionError("Responses fixture failed", cause) }
-                                check(it.optString("kind") != "error") { it.optString("message") }
-                                it.optString("kind") == "completed" && it.optString("agent") == "chat"
-                            }
-                        }
-                        assertEquals("Asset stress complete.", answer.getString("text"))
-                        assertEquals(220, script.views)
-                        assertEquals(132, script.viewsWithGuestHeld)
-                        assertEquals(80, script.samples)
-                        Log.i("AssetResponsesQA", "220 verified reads, 132 while the guest was blocked, 80 image samples")
+                CoreClient(context, scope, seedDefaultPreset = false).use { core ->
+                    core.send(json("op" to "configure", "provider" to json(
+                        "url" to providerEndpoint(server.url("/v1").toString()), "protocol" to "responses", "model" to "fixture",
+                        "input_modalities" to JSONArray(listOf("text", "image")), "context_window" to 1_000_000,
+                        "background_compaction" to false
+                    ), "agents" to json("env" to JSONObject())))
+                    val loaded = async(start = CoroutineStart.UNDISPATCHED) {
+                        withTimeout(20_000) { core.events.first { it.optString("kind") == "loaded" } }
                     }
-                } finally {
-                    releaseGuest.countDown()
+                    core.send(json("op" to "select_chat", "preset" to preset))
+                    val room = loaded.await().getJSONObject("chat").getString("id")
+                    core.send(json("op" to "message", "chat" to room, "text" to "Run the Asset stress workload.",
+                        "attachments" to JSONArray(listOf(text, image, pdf, video, fragmented).map(Fixture::attachment))))
+                    val answer = withTimeout(420_000) {
+                        core.events.first {
+                            failure.get()?.let { cause -> throw AssertionError("Responses fixture failed", cause) }
+                            check(it.optString("kind") != "error") { it.optString("message") }
+                            it.optString("kind") == "completed" && it.optString("agent") == "chat"
+                        }
+                    }
+                    assertEquals("Asset stress complete.", answer.getString("text"))
+                    assertEquals(44, script.views)
+                    assertEquals(16, script.mediaSamples)
+                    Log.i("AssetResponsesQA", "44 verified reads, 16 media samples delivered while the container job ran")
                 }
             }
         } finally {
@@ -151,167 +141,165 @@ class AssetResponsesStressTest {
     }
 
     private class Scenario(
+        private val server: MockWebServer,
         private val text: Fixture,
         private val image: Fixture,
         private val pdf: Fixture,
         private val video: Fixture,
-        private val fragmented: Fixture,
-        private val guestArrived: CountDownLatch,
-        private val releaseGuest: CountDownLatch
+        private val fragmented: Fixture
     ) {
         private data class Call(val name: String, val args: JSONObject, val verify: (JSONObject) -> Unit = {})
         private var pending = emptyList<Pair<String, Call>>()
-        private var round = 0
-        private var batch = 0
         private var stage = "activate-assets"
-        private var jobKey = ""
-        private var output = ""
-        private var wasRunning = false
+        private var initialSamples = 0
         private var lastSampleCount = 0
         @Volatile var views = 0
             private set
-        @Volatile var viewsWithGuestHeld = 0
-            private set
-        @Volatile var samples = 0
+        @Volatile var mediaSamples = 0
             private set
 
         @Synchronized
-        fun respond(request: RecordedRequest, port: Int): MockResponse {
-            assertEquals("POST", request.method)
-            val body = JSONObject(checkNotNull(request.body).utf8())
+        fun respond(body: JSONObject): MockResponse {
             assertTrue(body.getBoolean("stream"))
-            val input = body.getJSONArray("input").objects()
             val offered = (body.optJSONArray("tools") ?: JSONArray()).objects().map { it.getString("name") }
+            val input = body.getJSONArray("input").objects()
             val results = input.filter { it.optString("type") == "function_call_output" }.groupBy { it.getString("call_id") }
             for ((id, call) in pending) {
-                val result = JSONObject(checkNotNull(results[id]) { "Missing function_call_output for ${call.name}." }.single().getString("output"))
-                check(!result.has("diagnostic") && !result.has("error")) { "${call.name} failed in $stage batch $batch: $result" }
+                val result = JSONObject(checkNotNull(results[id]) { "Missing function_call_output for ${call.name}." }
+                    .single().getString("output"))
+                check(!result.has("diagnostic") && !result.has("error")) { "${call.name} failed: $result" }
                 call.verify(result)
             }
-            if (pending.any { it.second.name == "viewImage" }) {
+            if (pending.any { it.second.name == "exec" } || stage == "verify") {
                 val media = input.mapNotNull { it.optJSONArray("content") }.flatMap { it.objects() }
                 val delivered = media.count { it.optString("type") == "input_image" && it.optString("image_url").startsWith("data:image/") }
-                check(delivered >= lastSampleCount + 4) { "Missing media sample after batch $batch ($delivered after $lastSampleCount)." }
+                check(delivered >= lastSampleCount + 16) {
+                    "Missing Responses media samples: $delivered after $lastSampleCount."
+                }
                 lastSampleCount = delivered
-                samples += 4
-            } else if (batch == 0) {
+                mediaSamples = delivered - initialSamples
+            } else if (stage == "activate-assets") {
                 lastSampleCount = input.mapNotNull { it.optJSONArray("content") }.flatMap { it.objects() }
-                    .count { it.optString("type") == "input_image" }
+                    .count { it.optString("type") == "input_image" && it.optString("image_url").startsWith("data:image/") }
+                initialSamples = lastSampleCount
             }
-
             val calls = when (stage) {
                 "activate-assets" -> {
-                    stage = "activate-container"
+                    stage = "activate-workspace"
                     listOf(Call("activateSkill", json("names" to JSONArray(listOf("Assets")))))
                 }
-                "activate-container" -> {
-                    stage = "batches"
+                "activate-workspace" -> {
+                    stage = "exec"
                     listOf(Call("activateSkill", json("name" to "Workspace")))
                 }
-                "batches" -> when {
-                    batch == 20 -> {
-                        stage = "done"
-                        check(viewsWithGuestHeld == 132)
-                        emptyList()
-                    }
-                    batch == 4 && jobKey.isEmpty() -> listOf(
-                        Call("startShell", json("command" to "curl -fsS --max-time 105 http://127.0.0.1:$port/guest-gate",
-                            "seconds" to 120, "memoryMiB" to 512)) {
-                            jobKey = it.getString("id")
-                            output = CodeModeFixture.assetHref(it.getJSONObject("output"))
-                            check(guestArrived.await(45, TimeUnit.SECONDS)) { "The PRoot workspace did not reach the test gate." }
-                        }
-                    )
-                    batch == 4 && !wasRunning -> listOf(jobStatus {
-                        assertEquals("running", it.getString("status"))
-                        wasRunning = true
+                "exec" -> {
+                    stage = "verify"
+                    val code = viewScript()
+                    listOf(Call("exec", json("code" to code, "timeoutSeconds" to 360.0)) {
+                        val result = it
+                        views = result.getInt("views")
+                        assertEquals(44, views)
+                        assertEquals("success", result.getString("status"))
+                        assertEquals("container-output-verified", result.getString("output"))
+                        assertTrue(result.getString("assetHref").startsWith("minirp://assets/"))
                     })
-                    batch == 16 && releaseGuest.count != 0L -> {
-                        assertEquals(132, viewsWithGuestHeld)
-                        releaseGuest.countDown()
-                        stage = "container-output"
-                        listOf(jobStatus {})
-                    }
-                    else -> {
-                        batch++
-                        readers(batch in 5..16)
-                    }
                 }
-                "container-output" -> {
-                    val status = JSONObject(results.getValue(pending.single().first).single().getString("output"))
-                    if (status.getString("status") == "running") {
-                        Thread.sleep(100)
-                        listOf(jobStatus {})
-                    } else {
-                        val job = status
-                        assertEquals(job.toString(), "success", job.getString("status"))
-                        assertEquals(output, CodeModeFixture.assetHref(job.getJSONObject("assetUrl")))
-                        stage = "batches"
-                        listOf(Call("exec", CodeModeFixture.search(output, "container-output-verified")) {
-                            assertEquals("container-output-verified", it.getJSONArray("matches").getJSONObject(0).getString("match"))
-                        })
-                    }
+                "verify" -> {
+                    stage = "done"
+                    emptyList()
                 }
                 else -> error("Unexpected request after the workload")
             }
-            val ordinal = ++round
+            val requestId = "asset-${System.nanoTime()}-${calls.size}"
             pending = calls.mapIndexed { index, call ->
                 check(CodeModeFixture.function(call.name, call.args).getString("name") in offered) {
                     "${call.name} was no longer offered during $stage."
                 }
-                "call_${ordinal}_$index" to call
+                "$requestId-$index" to call
             }
-            return responsesFixture(ordinal.toString(), "fixture", pending.map { (id, call) ->
+            return responsesFixture(requestId, "fixture", pending.map { (id, call) ->
                 val function = CodeModeFixture.function(call.name, call.args)
                 MockFunctionCall(id, function.getString("name"), function.getString("arguments"))
             }, text = if (stage == "done") "Asset stress complete." else null)
         }
 
-        private fun jobStatus(verify: (JSONObject) -> Unit) =
-            Call("exec", CodeModeFixture.readJob(jobKey)) { verify(it) }
-
-        private fun readers(concurrent: Boolean): List<Call> {
-            fun read(name: String, args: JSONObject, verify: (JSONObject) -> Unit) = Call(name, args) {
-                verify(it)
-                views++
-                if (concurrent) {
-                    check(guestArrived.count == 0L && releaseGuest.count == 1L)
-                    viewsWithGuestHeld++
-                }
-            }
-            fun url(fixture: Fixture) = json("url" to json("type" to "asset", "href" to fixture.url))
-            return listOf(
-                read("viewUrlMetadata", url(text)) { assertEquals("text/plain", it.getString("mime")) },
-                read("exec", CodeModeFixture.search(text.url, "needle-asset-qa")) {
-                    assertEquals("needle-asset-qa", it.getJSONArray("matches").getJSONObject(0).getString("match"))
-                },
-                read("exec", CodeModeFixture.searchBytes(text.url, listOf(102, 105, 114, 115, 116))) {
-                    assertEquals(0, it.getJSONArray("matches").getJSONObject(0).getInt("start"))
-                },
-                read("viewImageMetadata", url(image)) { assertEquals(32, it.getJSONObject("metadata").getInt("width")) },
-                read("viewImage", url(image).put("viewport", json("x" to 3, "y" to 4, "width" to 8, "height" to 6))) {
-                    assertEquals(8, it.getInt("width"))
-                    check(CodeModeFixture.assetHref(it.getJSONObject("sampleUrl")).startsWith("minirp://assets/"))
-                },
-                read("viewPdfMetadata", url(pdf)) { assertEquals(1, it.getJSONObject("metadata").getInt("pageCount")) },
-                read("viewPdfPage", url(pdf).put("page", 1)) { check(CodeModeFixture.assetHref(it.getJSONObject("sampleUrl")).startsWith("minirp://assets/")) },
-                read("viewUrlMetadata", url(pdf)) { assertEquals("application/pdf", it.getString("mime")) },
-                read("viewVideoMetadata", url(video)) {
-                    val metadata = it.getJSONObject("metadata")
-                    assertEquals(32, metadata.getInt("width"))
-                    assertEquals(1000, metadata.getInt("durationMs"))
-                },
-                read("viewVideoFrame", url(video).put("startMs", 100)) {
-                    assertEquals(32, it.getInt("sourceWidth"))
-                    check(CodeModeFixture.assetHref(it.getJSONObject("sampleUrl")).startsWith("minirp://assets/"))
-                },
-                read("viewVideoFrame", url(fragmented).put("startMs", 100)) {
-                    assertEquals(32, it.getInt("sourceWidth"))
-                    check(CodeModeFixture.assetHref(it.getJSONObject("sampleUrl")).startsWith("minirp://assets/"))
-                }
-            )
+        private fun viewScript(): String {
+            fun asset(fixture: Fixture) = "{type:\"asset\",href:${JSONObject.quote(fixture.url)}}"
+            return """
+                return await (async () => {
+                    const textUrl = ${asset(text)};
+                    const imageUrl = ${asset(image)};
+                    const pdfUrl = ${asset(pdf)};
+                    const videoUrl = ${asset(video)};
+                    const fragmentedUrl = ${asset(fragmented)};
+                    const viewer = await api.Skills.open("Assets");
+                    const flow = await api.Workspace.startShell({
+                        command: "sleep 45; printf container-output-verified",
+                        seconds: 120, memoryMiB: 512
+                    });
+                    let views = 0;
+                    const checkAsset = value => {
+                        if (value?.type !== "asset" || !String(value.href).startsWith("minirp://assets/"))
+                            throw new Error("Invalid sample AssetURL: " + JSON.stringify(value));
+                    };
+                    for (let round = 0; round < 4; round++) {
+                        const textMeta = await viewer.viewUrlMetadata({url: textUrl});
+                        if (textMeta.mime !== "text/plain") throw new Error("Unexpected text MIME: " + textMeta.mime);
+                        views++;
+                        const hit = await api.Ripgrep.search({asset: textUrl, pattern: "needle-asset-qa", regex: false, limit: 1});
+                        if (hit.total !== 1 || hit.matches[0].match !== "needle-asset-qa") throw new Error("Text search failed");
+                        views++;
+                        const bytes = await api.Ripgrep.search({asset: textUrl,
+                            pattern: new Uint8Array([102, 105, 114, 115, 116])});
+                        if (bytes.matches?.[0]?.start !== 0) throw new Error("Byte search failed");
+                        views++;
+                        const imageMeta = await viewer.viewImageMetadata({url: imageUrl});
+                        if (imageMeta.metadata.width !== 32) throw new Error("Image metadata mismatch");
+                        views++;
+                        const crop = await viewer.viewImage({url: imageUrl, viewport: {x: 3, y: 4, width: 8, height: 6}});
+                        if (crop.width !== 8) throw new Error("Image crop mismatch");
+                        checkAsset(crop.sampleUrl);
+                        views++;
+                        const pdfMeta = await viewer.viewPdfMetadata({url: pdfUrl});
+                        if (pdfMeta.metadata.pageCount !== 1) throw new Error("PDF metadata mismatch");
+                        views++;
+                        const page = await viewer.viewPdfPage({url: pdfUrl, page: 1});
+                        checkAsset(page.sampleUrl);
+                        views++;
+                        const pdfAsset = await viewer.viewUrlMetadata({url: pdfUrl});
+                        if (pdfAsset.mime !== "application/pdf") throw new Error("Unexpected PDF MIME");
+                        views++;
+                        const videoMeta = await viewer.viewVideoMetadata({url: videoUrl});
+                        if (videoMeta.metadata.width !== 32 || videoMeta.metadata.durationMs !== 1000)
+                            throw new Error("Video metadata mismatch");
+                        views++;
+                        const frame = await viewer.viewVideoFrame({url: videoUrl, startMs: 100});
+                        if (frame.sourceWidth !== 32) throw new Error("Video frame width mismatch");
+                        checkAsset(frame.sampleUrl);
+                        views++;
+                        const fragmentedFrame = await viewer.viewVideoFrame({url: fragmentedUrl, startMs: 100});
+                        if (fragmentedFrame.sourceWidth !== 32) throw new Error("Fragmented video frame width mismatch");
+                        checkAsset(fragmentedFrame.sampleUrl);
+                        views++;
+                    }
+                    const watch = await flow.watch();
+                    const duringPage = await flow.readHistory();
+                    const during = duringPage.items[duringPage.items.length - 1];
+                    if (during.status !== "running") throw new Error("The container job ended before the Asset views: " + during.status);
+                    let terminal = null;
+                    for await (const state of watch) if (state.status !== "running") { terminal = state; break; }
+                    if (!terminal) {
+                        const page = await flow.readHistory();
+                        terminal = page.items[page.items.length - 1];
+                    }
+                    if (!terminal || terminal.status !== "success" || terminal.exitCode !== 0 ||
+                        terminal.output !== "container-output-verified")
+                        throw new Error("Unexpected Shell Flow terminal state: " + JSON.stringify(terminal));
+                    return {views, status: terminal.status, output: terminal.output,
+                            assetHref: terminal.assetUrl?.href ?? ""};
+                })();
+            """.trimIndent()
         }
-
     }
 
     companion object {

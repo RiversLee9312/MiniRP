@@ -112,7 +112,8 @@ public sealed partial class Engine
                     var selected = Volatile.Read(ref engine.routing);
                     if (selected.For(role) is not { Url.Length: > 0, Model.Length: > 0 }) continue;
                     var session = engine.sessions[role];
-                    if (InteractiveRun.IsPending(session)) continue;
+                    engine.ReadRoomHooks(session, role);
+                    if (!AgentSession.HasPendingSteers(session.Db)) continue;
                     using var turn = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
                     lock (workspace.RoomGate) receiver.Active = turn;
                     try

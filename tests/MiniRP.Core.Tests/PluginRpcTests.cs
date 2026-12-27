@@ -435,7 +435,7 @@ public sealed class PluginRpcTests
                         const skills = await api.Skills.list();
                         const lifecycle = skills.find(s => s.url.href === "minirp://skills/minirp.api/Hooks");
                         await using guide = await api.Library.read(lifecycle.documentation);
-                        const event = await guide.get("methods", "event:onChatLoaded"); await guide.finish();
+                        const event = await guide.get("hooks", "onChatLoaded"); await guide.finish();
                         if (event.event !== "chat.loaded" || lifecycle.exports !== undefined ||
                             event.url?.type !== "hook" || event.url.href !== "minirp://hooks/minirp.app/chat-loaded" || !event.description)
                             throw new Error("Missing lifecycle declaration");
@@ -443,7 +443,7 @@ public sealed class PluginRpcTests
                         if (visible) {
                             const skill = await api.Skills.inspect(url);
                             await using reference = await api.Library.read(skill.documentation);
-                            const declaration = await reference.get("methods", "event:announce");
+                            const declaration = await reference.get("hooks", "announce");
                             if (declaration.url?.type !== "hook" || declaration.url.href !== skill.hooks.announce.url.href)
                                 throw new Error("The signed Hook guide differs from its reflected URL");
                         }
@@ -610,7 +610,15 @@ public sealed class PluginRpcTests
                 "skills":[{"name":"Reports","description":"Generate reports.",
                     "service":"minirp://actions/test.report/report","documentation":"minirp://assets/test.report/docs"}]}
                 """);
-            File.WriteAllBytes(Path.Combine(source, "docs.library"), LibraryDb.Document("documentation", new() { ["text"] = "Report" }));
+            ExtensionTestFixtures.WriteGuideLibrary(Path.Combine(source, "docs.library"), new JsonObject { ["text"] = "Report" },
+                new JsonObject
+                {
+                    ["echo"] = new JsonObject(),
+                    ["wrong"] = new JsonObject { ["description"] = "Reject the wrong fixture." },
+                    ["report"] = new JsonObject { ["description"] = "Report a value." },
+                    ["inspect"] = new JsonObject { ["description"] = "Inspect a report result." }
+                },
+                new JsonObject { ["ready"] = new JsonObject() });
             File.WriteAllText(Path.Combine(source, "index.ts"), """
                 interface Request { line: string }
                 type Source = {string:string}|{blob:Blob}|{asset:AssetURL}|{path:PathURL}
@@ -693,8 +701,8 @@ public sealed class PluginRpcTests
             var reference = turn.LibraryReference("minirp://assets/test.report/docs")!;
             var bytes = await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, default);
             using var guide = LibraryDb.ReadImage(bytes);
-            guide.Begin(["methods"], "readonly");
-            var method = guide.Get("methods", "echo");
+            guide.BeginSkillReferenceV3();
+            var method = guide.Get("actions", "echo");
             guide.Commit();
             Assert.AreEqual("Echo a line with its caller.", method.GetString("description"));
             Assert.AreEqual("string", method.GetObject("returns").GetString("type"));
@@ -815,10 +823,45 @@ public sealed class PluginRpcTests
                  "skills":[{"name":"Workspace","access":{"agents":["chat"]},"description":"Check workspace.",
                     "service":"minirp://actions/test.workspace/workspace","documentation":"minirp://assets/test.workspace/docs"}]}
                 """);
-            File.WriteAllBytes(Path.Combine(source, "docs.library"), LibraryDb.Document("documentation", new() { ["text"] = "Workspace" }));
+             ExtensionTestFixtures.WriteGuideLibrary(Path.Combine(source, "docs.library"), new JsonObject { ["text"] = "Workspace" },
+                 new JsonObject
+                 {
+                     ["run"] = new JsonObject { ["description"] = "Check workspace." },
+                      ["forge"] = new JsonObject { ["description"] = "Return a synthetic task descriptor." },
+                      ["forward"] = new JsonObject { ["description"] = "Forward an issued Workspace task." },
+                      ["stale"] = new JsonObject { ["description"] = "Attempt to forward a closed invocation's task." },
+                      ["data"] = new JsonObject { ["description"] = "Return ordinary data with task-like fields." }
+                 }, new JsonObject());
             File.WriteAllText(Path.Combine(source, "index.ts"), """
-                interface Workspace { run(input: { scenario: string }): Promise<string> }
-                globalThis.services = {workspace: {
+                 interface Workspace {
+                     run(input: { scenario: string }): Promise<string>
+                     forge(): Promise<Task>
+                     forward(): Promise<{ tasks: ValueTask<TaskController, ShellState>[] }>
+                     stale(): Promise<Task>
+                     data(): Promise<{ type: string; id: string }>
+                 }
+                 interface ShellState {
+                     exitCode?: number; output?: string; outputTruncated?: boolean; outputBytes?: number;
+                     status?: string; id?: string; assetUrl?: AssetURL; error?: string; timedOut?: boolean;
+                     size?: number; instruction?: string;
+                 }
+                 globalThis.services = {workspace: {
+                     async forward(_, api) {
+                         const task = await api.Workspace.startShell({command:"pwd",seconds:10,memoryMiB:512});
+                         globalThis.forwardedTask = task;
+                         return {tasks:[task]};
+                     },
+                     async stale() { return globalThis.forwardedTask; },
+                     async data() { return {type:"actionTask", id:"00000000-0000-4000-8000-000000000001"}; },
+                    async forge() {
+                        return {
+                            type:"actionTask", version:1, id:"00000000-0000-4000-8000-000000000001",
+                            kind:"shell", status:"running", valueTask:false, controller:{cancel:{
+                                parameters:{type:"object",properties:{},required:[],additionalProperties:false},
+                                returns:{type:"object",properties:{requested:{type:"boolean"}},required:["requested"],additionalProperties:false}
+                            }}
+                        };
+                    },
                     async run(input, api) {
                         try {
                             if (input.scenario === "reflect") {
@@ -829,9 +872,16 @@ public sealed class PluginRpcTests
                                 const guide = await api.Library.read(parseURL("minirp://assets/minirp.api/workspace", "asset")).catch(() => null);
                                 try {
                                     return JSON.stringify({listed, inspected: !!info, bound: typeof client?.shell === "function",
-                                        direct: typeof api.Workspace?.shell === "function", stream: info?.actions.watchShell?.kind === "stream",
-                                        field: typeof client?.watchShell === "function", guide: !!guide,
-                                        documented: !!(await guide?.get("methods", "watchShell"))});
+                                        direct: typeof api.Workspace?.shell === "function",
+                                        task: info?.actions.startShell?.kind === "promise" &&
+                                            info?.actions.startShell?.resultType?.format === "action-task" &&
+                                            info?.actions.startShell?.resultType?.valueTask === true &&
+                                            !!info?.actions.startShell?.resultType?.state &&
+                                            !!info?.actions.startShell?.resultType?.controller?.cancel,
+                                        field: typeof client?.startShell === "function",
+                                        legacy: "waitShell" in (client ?? {}) || "watchShell" in (client ?? {}) ||
+                                            "cancelShell" in (client ?? {}),
+                                        guide: !!guide, documented: !!(await guide?.get("actions", "startShell"))});
                                 } finally { await guide?.finish(); }
                             }
                             const shell = api.Workspace.shell;
@@ -850,46 +900,60 @@ public sealed class PluginRpcTests
                                 case "oldAsync": await shell({command, async:true}); break;
                                 case "fraction": await shell({command, memoryMiB:256.5}); break;
                                 case "missing": await shell({}); break;
-                                case "waitInvalid": await api.Workspace.watchShell({id:"missing"})[Symbol.asyncIterator]().next(); break;
-                                case "wait": {
-                                    const results = [];
-                                    for await (const value of api.Workspace.watchShell({id:"00000000-0000-4000-8000-000000000001"})) results.push(value);
-                                    if (results.length !== 1) throw new Error("Missing Shell terminal state");
-                                    return JSON.stringify(results[0]);
-                                }
                                 case "run": return JSON.stringify(await shell({command,seconds:10,memoryMiB:512}));
-                                case "job": return JSON.stringify(await api.Workspace.startShell({command,seconds:10,memoryMiB:512}));
+                                 case "job": {
+                                     const task = await api.Workspace.startShell({command,seconds:10,memoryMiB:512});
+                                     if (!task || task.kind !== "shell" || task.status !== "running" ||
+                                         typeof task.controller.cancel !== "function" || typeof task.watch !== "function" ||
+                                         "state" in task || "type" in task)
+                                         throw new Error("Missing Shell ValueTask");
+                                     globalThis.previousJob = task;
+                                     const history = await task.readHistory({cursor:"0", limit:1});
+                                     const flow = await task.watch();
+                                     const {requested} = await task.controller.cancel();
+                                     return JSON.stringify({id:task.id, kind:task.kind, status:task.status,
+                                         cursor:history.cursor, output:history.items[0].output,
+                                         watching:typeof flow[Symbol.asyncIterator] === "function", requested});
+                                 }
+                                 case "stale": await globalThis.previousJob.controller.cancel(); break;
                             }
                             return "accepted invalid request";
                         } catch { return "denied"; }
                     }
                 }};
                 """);
-            var preset = WorkspaceIds.New();
-            const string jobId = "00000000-0000-4000-8000-000000000001";
-            var output = new AssetURL("minirp://assets/test.workspace/output");
-            var terminal = new ShellResult(0, null, null, null, "success", jobId, output, null, false, null, null);
-            var calls = 0;
+             var preset = WorkspaceIds.New();
+             const string jobId = "00000000-0000-4000-8000-000000000001";
+             using var session = TestAgentSession.Open("chat", Path.Combine(root.FullName, "session.sqlite"),
+                 new ModelClient(new HostPort(_ => { }), () => throw new AssertFailedException("Unexpected model call.")), _ => { });
+             session.Db.WriteInternal((AgentRun.Prefix + "session", WorkspaceIds.New()));
+             var context = AgentOutbox.Context(session);
+             var sourceId = "shellProbe" + WorkspaceIds.New().Replace("-", "");
+             AgentOutbox.RegisterSource(new(sourceId, ValueTask: true, StateSchema: WorkspaceSkill.StateStartShell.Schema, Kind: "shell"));
+             using var job = AgentOutbox.Begin(session.Db, jobId, sourceId, context.Owner, context.SessionId, "probe",
+                 null, null, default);
+             AgentOutbox.PublishState(session.Db, jobId, context.Owner, context.SessionId,
+                 WorkspaceSkill.StateStartShell.Write(new ShellOutput(0, "fixture", false, 7, "running", jobId, null,
+                     null, false, null, null)));
+             var calls = 0;
             var workspace = new AgentWorkspace((args, ct) =>
             {
                 Assert.AreEqual("pwd", args.Command);
                 Assert.AreEqual(10, args.Seconds);
                 Assert.AreEqual(512, args.MemoryMiB);
                 calls++;
-                return Task.FromResult(new ShellResult(0, "/workspace", true, 12345, null, null, null, null, false, null, null));
+                return Task.FromResult(new ShellOutput(0, "/workspace", true, 12345, null, null, null, null, false, null, null));
             }, start: (args, _) =>
             {
                 Assert.AreEqual("pwd", args.Command);
+                Assert.AreEqual(10, args.Seconds);
+                Assert.AreEqual(512, args.MemoryMiB);
                 calls++;
-                return Task.FromResult(new ShellJob(jobId, output));
-            }, wait: (_, _) => Task.FromResult(terminal), cancel: (_, _) => Task.FromResult(new CancelReceipt(false)), watch: id =>
-            {
-                if (id != jobId) throw new UnauthorizedAccessException();
-                var topic = new FlowTopic();
-                topic.Emit(WorkspaceSkill.MethodWaitShell.WriteResult(terminal), null);
-                topic.Complete();
-                return new(topic, _ => { });
-            });
+                var returns = WorkspaceSkill.MethodStartShell.Definition().GetObject("function").GetObject("returns");
+                var task = new SkillValueTask<ShellController, ShellOutput>(jobId, "shell", "running",
+                    returns.GetObject("controller"), returns.GetObject("state"));
+                return Task.FromResult(task);
+             }).ForPlugin(session);
             using var cancelled = new CancellationTokenSource();
             cancelled.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() =>
@@ -897,9 +961,17 @@ public sealed class PluginRpcTests
             using var scripts = new PluginScripts();
             HostPort? port = null;
             port = new(item => Assert.IsTrue(Script(port!, scripts, item)));
-            foreach (var permission in new[] { false, true })
-            {
-                if (permission) manifest["permissions"] = new JsonArray("workspace.execute");
+             foreach (var permission in new[] { false, true })
+             {
+                 if (permission)
+                 {
+                     manifest["permissions"] = new JsonArray("workspace.execute");
+                     manifest.GetArray("skills")[0].GetObject("access")["plugins"] = new JsonArray(new JsonObject
+                     {
+                         ["packageName"] = "test.taskconsumer",
+                         ["signer"] = signer.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256).ToLowerInvariant()
+                     });
+                 }
                 WriteManifest(source, manifest.ToJsonString());
                 var archive = Path.Combine(root.FullName, $"workspace-{permission}.plugin");
                 PluginArchive.Pack(source, archive, signer);
@@ -913,52 +985,115 @@ public sealed class PluginRpcTests
                         workspace: current), ["minirp://skills/test.workspace/Workspace"]);
                     return JsonValues.GetText(await turn.Invoke("run", new() { ["scenario"] = scenario }, default, "minirp://skills/test.workspace/Workspace"));
                 }
-                async Task CheckReflection(AgentWorkspace? current, bool available, bool hook)
+                async Task CheckReflection(AgentWorkspace? current, bool available, bool startable)
                 {
                     var observed = JsonValues.ParseObject(await Run(current, "reflect"));
                     foreach (var key in new[] { "listed", "inspected", "bound", "direct", "guide" })
                         Assert.AreEqual(available, observed.GetBoolean(key, !available), key);
-                    foreach (var key in new[] { "stream", "field", "documented" })
-                        Assert.AreEqual(hook, observed.GetBoolean(key, !hook), key);
+                    foreach (var key in new[] { "task", "field", "documented" })
+                        Assert.AreEqual(startable, observed.GetBoolean(key, !startable), key + " " + observed.ToJsonString());
+                    Assert.IsFalse(observed.GetBoolean("legacy", true), "legacy");
                 }
                 await CheckReflection(null, false, false);
                 await CheckReflection(workspace, permission, permission);
                 Assert.AreEqual("denied", await Run(null, "run"));
-                Assert.AreEqual("denied", await Run(null, "wait"));
+                Assert.AreEqual("denied", await Run(null, "job"));
                 if (!permission)
                 {
                     Assert.AreEqual("denied", await Run(workspace, "run"));
-                    Assert.AreEqual("denied", await Run(workspace, "wait"));
+                    Assert.AreEqual("denied", await Run(workspace, "job"));
                     continue;
                 }
                 await CheckReflection(new AgentWorkspace((_, _) => throw new AssertFailedException()), true, false);
                 foreach (var scenario in new[] { "private", "active", "legacy", "foreign", "snake", "array", "empty",
-                    "tooLong", "negative", "type", "oldAsync", "fraction", "missing", "waitInvalid" })
+                    "tooLong", "negative", "type", "oldAsync", "fraction", "missing" })
                     Assert.AreEqual("denied", await Run(workspace, scenario), scenario);
-                var finished = JsonValues.ParseObject(await Run(workspace, "wait"));
-                Assert.AreEqual("success", finished.GetString("status"));
-                Assert.AreEqual(jobId, finished.GetString("id"));
-                Assert.AreEqual("minirp://assets/test.workspace/output", finished.GetObject("assetUrl").GetString("href"));
                 Assert.AreEqual(0, calls);
-                foreach (var scenario in new[] { "run", "job" })
-                {
-                    var observed = JsonValues.ParseObject(await Run(workspace, scenario));
-                    var method = scenario == "job" ? "startShell" : "shell";
-                    var direct = await workspace.ShellAction(method).Execute(new JsonObject { ["command"] = "pwd", ["seconds"] = 10,
-                        ["memoryMiB"] = 512 }, default);
-                    Assert.IsTrue(JsonNode.DeepEquals(direct, observed));
-                    if (scenario == "job") Assert.AreEqual(jobId, observed.GetString("id"));
-                    else
-                    {
-                        Assert.AreEqual(0, observed.GetInt32("exitCode", -1));
-                        Assert.AreEqual("/workspace", observed.GetString("output"));
-                        Assert.IsTrue(observed.GetBoolean("outputTruncated"));
-                        Assert.AreEqual(12345, observed.GetInt32("outputBytes"));
-                        Assert.IsFalse(observed.GetBoolean("timedOut", true));
-                    }
-                }
+                var observedRun = JsonValues.ParseObject(await Run(workspace, "run"));
+                var directRun = await workspace.ShellAction("shell").Execute(new JsonObject { ["command"] = "pwd", ["seconds"] = 10,
+                    ["memoryMiB"] = 512 }, default);
+                Assert.IsTrue(JsonNode.DeepEquals(directRun, observedRun));
+                Assert.AreEqual(0, observedRun.GetInt32("exitCode", -1));
+                Assert.AreEqual("/workspace", observedRun.GetString("output"));
+                Assert.IsTrue(observedRun.GetBoolean("outputTruncated"));
+                Assert.AreEqual(12345, observedRun.GetInt32("outputBytes"));
+                Assert.IsFalse(observedRun.GetBoolean("timedOut", true));
+                 var observedJob = JsonValues.ParseObject(await Run(workspace, "job"));
+                 Assert.AreEqual(jobId, observedJob.GetString("id"));
+                 Assert.AreEqual("shell", observedJob.GetString("kind"));
+                 Assert.AreEqual("running", observedJob.GetString("status"));
+                 Assert.AreEqual("0", observedJob.GetString("cursor"));
+                 Assert.AreEqual("fixture", observedJob.GetString("output"));
+                 Assert.IsTrue(observedJob.GetBoolean("watching"));
+                 Assert.IsTrue(observedJob.GetBoolean("requested"));
+                 Assert.AreEqual("denied", await Run(workspace, "stale"));
+                  var turn = ActivatedTurn(runtime.Skills("chat", new() { ["preset"] = preset, ["agent"] = "chat" },
+                      workspace: workspace).Append(OutboxSkill.Bind(new AgentRun(session, null), session)),
+                      ["minirp://skills/test.workspace/Workspace"]);
+                  var forged = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                      turn.Invoke("forge", new(), default, "minirp://skills/test.workspace/Workspace"));
+                  StringAssert.Contains(forged.Message, "Only a host-issued task");
+                  var lookups = new List<string>();
+                  var forwarded = await CodeMode.Run(port, """
+                      const relay = await api.Skills.open({type:"skill", href:"minirp://skills/test.workspace/Workspace"});
+                      const {tasks:[task]} = await relay.forward();
+                      const outbox = await api.Skills.open("Outbox");
+                      const tasks = await outbox.listTasks();
+                      if (tasks.length !== 1 || tasks[0] !== task || await outbox.getTask({id:task.id}) !== task)
+                          throw new Error("Forwarding did not preserve the same Outbox task.");
+                      const history = await task.readHistory({cursor:"0", limit:1});
+                      const ordinary = await relay.data();
+                      if (ordinary.type !== "actionTask" || ordinary.id !== task.id ||
+                          "controller" in ordinary || "watch" in ordinary)
+                          throw new Error("An ordinary result gained Task methods.");
+                      let denied = false;
+                      try { await relay.stale(); } catch { denied = true; }
+                      if (!denied) throw new Error("An old invocation issued a task.");
+                      return history.items[0].output;
+                      """, turn.CodeSkills(), (skill, name, args, _, ct) => turn.Invoke(name, args, ct, skill),
+                      default, active: turn, taskTransport: OutboxSkill.Transport(null, session, controlMode: false),
+                      taskLookup: (id, ct) =>
+                      {
+                          lookups.Add(id);
+                          return OutboxSkill.Invoke(null, session, OutboxSkill.GetTaskName, new() { ["id"] = id },
+                              controlMode: false, ct);
+                      });
+                  Assert.AreEqual("fixture", forwarded!.GetValue<string>());
+                  CollectionAssert.AreEqual(new[] { jobId }, lookups);
+                  Assert.HasCount(1, AgentOutbox.ListTasks(context));
+
+                  var consumerSource = root.CreateSubdirectory("task-consumer").FullName;
+                  WriteManifest(consumerSource, """
+                      {"name":"Task Consumer","packageName":"test.taskconsumer","id":"task-consumer","apiVersion":2,"entry":"index.ts",
+                       "permissions":["workspace.execute"],
+                       "actions":{"services":{"consumer":{"source":"index.ts","interface":"Consumer"}}},
+                       "assets":[{"type":"file","id":"docs","accessibility":"public","mimeType":"application/vnd.sqlite3","path":"docs.library"}],
+                       "skills":[{"name":"TaskConsumer","access":{"agents":["chat"]},"description":"Read a forwarded task.",
+                           "service":"minirp://actions/test.taskconsumer/consumer","documentation":"minirp://assets/test.taskconsumer/docs"}]}
+                      """);
+                  WriteGuideLibrary(Path.Combine(consumerSource, "docs.library"), new() { ["text"] = "Task Consumer" },
+                      new() { ["read"] = new JsonObject { ["description"] = "Read a forwarded task." } }, new());
+                  File.WriteAllText(Path.Combine(consumerSource, "index.ts"), """
+                      interface Consumer { read(): Promise<string> }
+                      globalThis.services = { consumer: {
+                          async read(_, api) {
+                              const service = api.Actions.stub(parseURL("minirp://actions/test.workspace/workspace", "action"));
+                              const {tasks:[task]} = await service.forward();
+                              const {items} = await task.readHistory({limit:1});
+                              return task.id + ":" + items[0].output;
+                          }
+                      }};
+                      """);
+                  var consumerArchive = Path.Combine(root.FullName, "task-consumer.plugin");
+                  PluginArchive.Pack(consumerSource, consumerArchive, signer);
+                  runtime.Install(consumerArchive, false);
+                  const string consumerUrl = "minirp://skills/test.taskconsumer/TaskConsumer";
+                  var consumer = ActivatedTurn(runtime.Skills("chat", new() { ["preset"] = preset, ["agent"] = "chat" },
+                      workspace: workspace), [consumerUrl]);
+                  Assert.AreEqual(jobId + ":fixture", JsonValues.GetText(await consumer.Invoke("read", new(), default, consumerUrl)));
+                  Assert.HasCount(1, AgentOutbox.ListTasks(context));
             }
-            Assert.AreEqual(4, calls);
+             Assert.AreEqual(5, calls);
         }
         finally { root.Delete(true); }
     }

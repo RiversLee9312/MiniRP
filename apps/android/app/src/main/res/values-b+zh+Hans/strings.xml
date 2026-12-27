@@ -171,8 +171,6 @@
     <string name="attachment_quote_too_long">引用内容过长。</string>
     <string name="attachment_type_unsupported">此模型协议无法发送此类型的附件。</string>
     <string name="attachment_read_failed">无法读取附件。</string>
-    <string name="agentic_search">智能体搜索</string>
-    <string name="agentic_search_hint">关闭后，由聊天模型直接处理搜索。</string>
     <plurals name="trace_actions">
         <item quantity="other">%1$d 项操作</item>
     </plurals>
@@ -201,6 +199,21 @@
     <string name="interactive_reply">交互式回复</string>
     <string name="plugin_enabled">已启用</string>
     <string name="plugin_disabled">已停用</string>
+    <string name="plugin_compatibility_disabled">因兼容性停用</string>
+    <string name="plugin_compatibility_detail">此版本无法运行。可以请预设 Agent 更新，或在下方移除。</string>
+    <string name="plugin_base_detail">提供 MiniRP 的内置功能。搜索使用研究设置中的配置。</string>
+    <string name="plugin_package">软件包</string>
+    <string name="plugin_version">版本</string>
+    <string name="plugin_fingerprint">签名指纹</string>
+    <string name="plugin_permissions">权限</string>
+    <string name="permission_db">存储插件数据</string>
+    <string name="permission_harness_read">读取工作区数据</string>
+    <string name="permission_harness_write">修改工作区数据</string>
+    <string name="permission_http">发起网络请求</string>
+    <string name="permission_model">调用模型</string>
+    <string name="permission_picker">打开文件和媒体选择器</string>
+    <string name="permission_secrets">使用已配置的凭据</string>
+    <string name="permission_settings">管理插件设置</string>
     <string name="uninstall_plugin_title">卸载 %1$s？</string>
     <string name="interactive_reply_unavailable">无法加载交互式回复</string>
     <string name="welcome_to_preset">欢迎来到</string>
@@ -379,4 +392,11 @@
     <string name="details_load_failed">无法加载详情</string>
     <string name="storage_migration_title">正在升级存档</string>
     <string name="storage_migration_failed">未能升级存档</string>
+    <string name="plugin_projects">插件项目</string>
+    <string name="plugin_project_choose">选择插件项目</string>
+    <string name="plugin_project_new">新建插件项目</string>
+    <string name="plugin_project_name">项目名称</string>
+    <string name="plugin_project_create">创建项目</string>
+    <string name="plugin_project_empty">还没有插件项目</string>
+    <string name="plugin_project_legacy">迁移的草稿</string>
 </resources>

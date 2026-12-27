@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">Citát je príliš dlhý.</string>
     <string name="attachment_type_unsupported">Protokol tohto modelu nepodporuje odosielanie tohto typu prílohy.</string>
     <string name="attachment_read_failed">Prílohu sa nepodarilo prečítať.</string>
-    <string name="agentic_search">Vyhľadávací agent</string>
-    <string name="agentic_search_hint">Pri vypnutí vyhľadáva priamo model četu.</string>
     <string name="latest_message">Najnovšia správa</string>
     <string name="steer">Usmerniť odpoveď</string>
     <string name="send_as_system">Odoslať ako systémovú správu</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">Odinštalovať</string>
     <string name="plugin_enabled">Povolené</string>
     <string name="plugin_disabled">Zakázané</string>
+    <string name="plugin_compatibility_disabled">Vypnuté z dôvodu kompatibility</string>
+    <string name="plugin_compatibility_detail">Túto verziu nemožno spustiť. Požiadajte agenta predvoľby o aktualizáciu alebo ju odinštalujte nižšie.</string>
+    <string name="plugin_base_detail">Poskytuje vstavané funkcie MiniRP. Vyhľadávanie používa nastavenia prieskumu.</string>
+    <string name="plugin_package">Balík</string>
+    <string name="plugin_version">Verzia</string>
+    <string name="plugin_fingerprint">Odtlačok podpisu</string>
+    <string name="plugin_permissions">Povolenia</string>
+    <string name="permission_db">Ukladať údaje doplnku</string>
+    <string name="permission_harness_read">Čítať údaje pracovného priestoru</string>
+    <string name="permission_harness_write">Meniť údaje pracovného priestoru</string>
+    <string name="permission_http">Odosielať sieťové požiadavky</string>
+    <string name="permission_model">Volať modely</string>
+    <string name="permission_picker">Otvárať výber súborov a médií</string>
+    <string name="permission_secrets">Používať nastavené prihlasovacie údaje</string>
+    <string name="permission_settings">Spravovať nastavenia doplnku</string>
     <string name="uninstall_plugin_title">Odinštalovať %1$s?</string>
     <string name="built_in">Vstavané</string>
     <string name="plugin_resource_request">%1$s vás žiada o výber súborov</string>
@@ -385,4 +398,11 @@
     <string name="details_load_failed">Podrobnosti sa nepodarilo načítať</string>
     <string name="storage_migration_title">Aktualizácia uložených údajov</string>
     <string name="storage_migration_failed">Uložené údaje sa nepodarilo aktualizovať</string>
+    <string name="plugin_projects">Projekty doplnkov</string>
+    <string name="plugin_project_choose">Vybrať projekt doplnku</string>
+    <string name="plugin_project_new">Nový projekt doplnku</string>
+    <string name="plugin_project_name">Názov projektu</string>
+    <string name="plugin_project_create">Vytvoriť projekt</string>
+    <string name="plugin_project_empty">Zatiaľ žiadne projekty doplnkov</string>
+    <string name="plugin_project_legacy">Prenesený koncept</string>
 </resources>

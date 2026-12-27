@@ -33,17 +33,17 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 
 ## 메서드 시그니처 읽기
 
-`methods` 저장소에서 메서드 이름으로 용도와 전체 시그니처를 찾습니다. 시그니처에서 참조하는 SDK 타입은 같은 Library 내 `documentation` 저장소의 `root` 레코드에 있는 `types` 필드에서 읽습니다. 예를 들어 `types.NativeCommand`에는 FFmpeg 명령에 사용할 수 있는 필드가 있습니다.
+`actions/<actionName>`에서 Action의 용도와 전체 시그니처를 찾습니다. 로컬 읽기 전용 속성은 `properties/<propertyName>`에 있습니다. 시그니처에서 참조하는 SDK 타입은 같은 Library 내 `documentation` 저장소의 `root` 레코드에 있는 `types` 필드에서 읽습니다. 예를 들어 `types.NativeCommand`에는 FFmpeg 명령에 사용할 수 있는 필드가 있습니다.
 
 ```ts
 const info = (await api.Skills.list()).find(s => s.url.href === "minirp://skills/minirp.api/FFprobe")
 if (info) {
     await using doc = await api.Library.read(info.documentation)
-    return await doc.get("methods", "run")
+    return await doc.get("actions", "run")
 }
 ```
 
-기본 제공 `Hooks` Skill은 `onChatLoaded` 같은 읽기 전용 필드로 호스트 수명 주기 이벤트를 공개합니다. `api.Skills.inspect("Hooks")`에서 사용 가능한 필드를 확인하거나 문서 Library의 `methods` 저장소에서 `event:onChatLoaded` 같은 레코드를 읽습니다. 레코드의 `url`과 리플렉션 결과의 `hooks.onChatLoaded.url`은 같은 HookURL 객체 `{type:"hook",href:...}`입니다. 이를 `actions.subscriptions` 항목의 `source`에 넣고 이 패키지의 Skill에서 `Promise<void>`를 반환하는 Action에 연결합니다.
+기본 제공 `Hooks` Skill은 `onChatLoaded` 같은 읽기 전용 필드로 호스트 수명 주기 이벤트를 공개합니다. `api.Skills.inspect("Hooks")`에서 사용 가능한 필드를 확인하거나 문서 Library의 `hooks/onChatLoaded`를 읽습니다. 레코드의 `url`은 리플렉션 결과의 `hooks.onChatLoaded.url`과 같은 HookURL 객체 `{type:"hook",href:...}`이며, `event`에는 `chat.loaded` 같은 호스트 이벤트 이름이 있습니다. 이를 `actions.subscriptions` 항목의 `source`에 넣고 이 패키지의 Skill에서 `Promise<void>`를 반환하는 Action에 연결합니다.
 
 이전 패키지를 업그레이드할 때 패키저는 지원되는 이전 최상위 `hooks` 선언을 변환할 수 있습니다. 유지된 연결은 등록된 호스트 수명 주기 이벤트를 같은 패키지의 콜백에 연결합니다. 같은 이벤트에 표준 구독과 로컬 콜백이 있으면 호스트는 표준 구독에 전달합니다.
 
@@ -51,7 +51,7 @@ Agent는 `api.Storage.getLibrary("manual")`의 `api` 주제에서 목록을 보�
 
 ```js
 await using db = await api.Library.read({type:"asset", href:"minirp://assets/minirp.api/ffprobe"})
-return await db.get("methods", "run")
+return await db.get("actions", "run")
 ```
 
 FFmpeg와 cURL은 Linux 작업 영역 없이 호스트에서 실행됩니다. 기기와 형식에서 지원할 때 FFmpeg는 하드웨어 가속을 사용할 수 있습니다. 네트워크에 접근하려면 매니페스트에 허용할 오리진을 선언합니다.

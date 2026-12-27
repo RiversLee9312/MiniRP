@@ -3,7 +3,8 @@ using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
 public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? web = null,
-    Func<string, bool, CancellationToken, Task<JsonNode?>>? updateTitle = null)
+    Func<string, bool, CancellationToken, Task<JsonNode?>>? updateTitle = null,
+    Func<bool>? allowManualReplacement = null)
 {
     public async Task<string> Run(string input, bool advanceRequested, CancellationToken ct, JsonArray? attachments = null,
         string inputRole = "user", bool allowSilence = false, bool privateInput = false, string? inputId = null)
@@ -16,23 +17,24 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
                 LegacyTurnEdits.PreserveOriginal(session);
             }
         }
-        var skill = new WorldStateSkill(world, updateTitle).Create();
+        var skill = new WorldStateSkill(world, updateTitle, allowManualReplacement).Create();
         var system = Instructions(advanceRequested);
         var reference = world.Mode == "ensemble" ? null : "Conversation reference:\n" + session.ToolText(JsonValue.Create(world.Conversation));
-        var research = web is not null && session.Assets is not null ? new SearchTurn("direct", "", world, session) : null;
+        var search = world.SearchEnabled && web is not null && session.Assets is not null
+            ? new SearchTurn("direct", "", world, session) : null;
         Task<JsonObject> Ask() => session.Run(system, input,
             skill, ct,
             attachments: attachments, inputRole: inputRole, reference: reference, privateInput: privateInput, inputId: inputId);
-        var answer = research is null ? await Ask() : await SearchAgent.InResearch(session, research, web!, Ask);
+        var answer = search is null ? await Ask() : await SearchTurn.InContext(session, search, web!, Ask);
         ct.ThrowIfCancellationRequested();
         if (!allowSilence && string.IsNullOrWhiteSpace(answer.GetString("content")))
             throw new IOException("The model finished without a visible reply.");
-        if (research?.Changed == true) research.Commit(world);
+        if (search?.Changed == true) search.Commit(world);
         return answer.GetString("content");
     }
     private string Instructions(bool advanceRequested)
     {
-        var system = "You are EnvAgent, managing story and established facts. Use Storage.getLibrary('facts') and Library.read for established World facts in store facts. For room state use kind world, store world, key root. Use Library.transform for edits and call finish() to commit. Prefer await using for Library scopes. Preserve stable record IDs for corrections. Put lasting reference material that belongs to the preset in Preset knowledge. World rules constrain you. Speculation in chat is not established fact. Each successful world edit persists immediately, even if the reply is interrupted. Explain actual changes concisely in the user's language. " +
+        var system = "You are EnvAgent, managing story and established knowledge. Use Storage.getLibrary('knowledge') and Library.read for the room's knowledge Library in store entries. For room state use kind world, store world, key root. Use Library.transform for edits and call finish() to commit. Prefer await using for Library scopes. Preserve stable record IDs for corrections. The room knowledge Library started from the preset seed and is independent for this room; keep lasting room facts and reference material there. World rules constrain you. Speculation in chat is not established fact. Each successful world edit persists immediately, even if the reply is interrupted. Explain actual changes concisely in the user's language. " +
             "When updating the room title: " + ConversationTitle.Brevity + " " +
             "Decide whether to advance the story using the current request, conversation, established facts, and stage policy. Advance only when they support a concrete next step, and only as far as they support. Leave the phase unchanged for questions and corrections unless they establish that an advancement condition has been met. " +
             (advanceRequested ? "The caller has asked you to consider advancing the story this turn. " : "") +
@@ -49,10 +51,6 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
         if (world.EnvironmentChatIdentity is { Length: > 0 } identity)
             system += "\nUse chatSend when a visible announcement is useful. The preset supplies this display identity: " +
                 JsonValues.Serialize(JsonValue.Create(identity)) + ". Keep private coordination in sendMessage.";
-        if (!world.AgenticSearch)
-        {
-            system += "\nChatAgent handles search directly. When changes affect search, update the world Library chat_search_guidance to explain how ChatAgent should apply current canon, interpret real sources, use simulated pages, and keep caches consistent. Preserve unrelated guidance and the preset's base prompt.";
-        }
         return system + "\n" + world.AgentPrompt("env");
     }
 }

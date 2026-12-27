@@ -10,7 +10,7 @@
 
 所有公開的 Action、Hook 和事件都必須由 Skill 匯出，即使使用者只有其他外掛。註冊的本機處理函式預設為私有。探索、呼叫或傳送事件時，宿主都會檢查 Skill 的存取權限。
 
-在預設對話裡，可以請 PresetAgent 委派外掛開發。PluginAgent 從[第一次接手草稿](getting-started.md#topic-2)開始，跟著一個值班狀態例子查文件、編輯檔案和測試 Action。在自己的編輯器中開發，請從[本地環境和範例](getting-started.md#topic-5)開始。
+在預設對話中告訴 PresetAgent 你想建立或修改哪個外掛。PresetAgent 會用 `PluginDev` 管理草稿。從[在預設的外掛專案中開發](getting-started.md#topic-2)開始，跟著一個值班狀態例子查文件、編輯檔案和測試 Action。在自己的編輯器中開發，請從[本地環境和範例](getting-started.md#topic-5)開始。
 
 涉及多個智能體、狀態和卡片時，參考[完整聯動範例](automation.md)。已有原始碼時，看[打包、安裝與除錯](packaging.md)。釋出後，從[真實入口驗證已部署的外掛](packaging.md#topic-6)。
 

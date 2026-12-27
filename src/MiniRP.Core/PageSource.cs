@@ -4,39 +4,31 @@ using MiniRP.Protocol;
 
 namespace MiniRP.Core;
 
-/// <summary>Platform I/O for the base research skill. Provider credentials stay in the host.</summary>
-public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonObject> settings)
+/// <summary>Platform I/O for the public Search Skill. Provider credentials stay in the host.</summary>
+public sealed class PageSource(HostPort port, LocalPageFetcher? browser, Func<JsonObject> settings)
 {
-    internal Task<JsonObject> RunBrowserTask(AgentSession session, string input, CancellationToken ct) =>
-        (browser ?? throw new InvalidOperationException("This host has no local browser.")).RunTask(session, input, ct);
-
-    internal bool HasLocalBrowser => browser is not null;
+    // Local page reading is available only when the host explicitly attests an
+    // isolated browser profile. Hosts that do not report it use API mode only.
+    internal bool HasLocalBrowser => browser is not null &&
+        settings().GetBoolean("browser_isolated_profile", false);
+    // Without an isolated local browser profile the switch degrades to API mode.
     internal string Backend => HasLocalBrowser ? settings().GetString("fetch_backend", "api_then_local") : "api";
 
-    private AgentAssets.ResearchScope? BrowserResearch(SearchTurn? turn) =>
-        turn is null ? null : new(turn, new PageSource(port, null, settings));
-
-    internal Task<JsonObject> FetchLocal(string url, CancellationToken ct, SearchTurn? turn = null)
+    internal static string ValidateUrl(string value)
     {
-        SearchAgent.ValidateUrl(url);
-        ct.ThrowIfCancellationRequested();
-        if (browser is null)
-            throw new InvalidOperationException("Use the browser skill to navigate pages in this browser task.");
-        return browser.Fetch(url, ct, BrowserResearch(turn));
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
+            WebUrl.Parse(value) is null)
+            throw new ArgumentException("An HTTP(S) URL is required.");
+        return WebUrl.Parse(value)!.Href;
     }
 
-    internal async Task<JsonObject> Request(string method, JsonObject body, CancellationToken cancellationToken, SearchTurn? turn = null)
+    internal async Task<JsonObject> FetchLocal(string url, CancellationToken ct)
     {
-        var config = settings();
-        if (method == "search") return await Search(body, config, cancellationToken, turn);
-        if (method != "fetch") throw new ArgumentException("Unknown web request.");
-        var url = SkillUrlValue.Read(body["url"], "web");
-        SearchAgent.ValidateUrl(url);
-        var service = config.GetString("fetch_provider", "deepseek");
-        var key = await ProviderKey(config, service, cancellationToken);
-        if (string.IsNullOrWhiteSpace(key))
-            throw new InvalidOperationException("Configure a page fetch API key or use the local browser.");
-        return await FetchApi(service, url, config, key, cancellationToken);
+        var canonical = ValidateUrl(url);
+        ct.ThrowIfCancellationRequested();
+        if (!HasLocalBrowser)
+            throw new InvalidOperationException("Local page fetching requires an isolated browser profile. Use the fetch API.");
+        return await browser!.Fetch(canonical, ct);
     }
 
     private async Task<string> ProviderKey(JsonObject config, string service, CancellationToken ct)
@@ -125,12 +117,26 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
         return new() { ["url"] = (WebUrl.Parse(document.GetString("url", url)) ?? WebUrl.Parse(url)!).ToJson(), ["title"] = document.GetString("title"), ["content"] = content };
     }
 
-    private async Task<JsonObject> Search(JsonObject body, JsonObject config, CancellationToken ct, SearchTurn? turn)
+    internal async Task<JsonObject> Fetch(string url, CancellationToken ct)
     {
-        var query = body.GetString("query").Trim();
-        if (query.Length == 0) throw new ArgumentException("Provide a search query.");
-        var count = Math.Clamp(body.GetInt32("count", 8), 1, 50);
-        var escaped = Uri.EscapeDataString(query);
+        var canonical = ValidateUrl(url);
+        var config = settings();
+        var service = config.GetString("fetch_provider", "deepseek");
+        var key = await ProviderKey(config, service, ct);
+        if (string.IsNullOrWhiteSpace(key))
+            throw new InvalidOperationException("Configure a page fetch API key or use the local browser.");
+        if (service is not ("deepseek" or "tavily" or "exa"))
+            throw new InvalidOperationException("Unknown page fetch provider.");
+        return await FetchApi(service, canonical, config, key, ct);
+    }
+
+    internal async Task<JsonArray> Search(string query, int count, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(query)) throw new ArgumentException("Provide a search query.");
+        var trimmed = query.Trim();
+        count = Math.Clamp(count, 1, 50);
+        var config = settings();
+        var escaped = Uri.EscapeDataString(trimmed);
         var service = config.GetString("search_provider", "deepseek");
         var key = await ProviderKey(config, service, ct);
         var received = false;
@@ -147,7 +153,7 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
                 var results = new JsonArray();
                 foreach (var item in documents.OfType<JsonObject>())
                 {
-                    // Provider wire data has textual URL fields; local browser results are already typed.
+                    // Provider wire data has textual URL fields; local fixtures may use typed URLs.
                     var url = WebUrl.Read(item["url"]) ??
                         (item["url"] is JsonValue value && value.TryGetValue<string>(out var href) ? WebUrl.Parse(href) : null);
                     if (url is null || !seen.Add(url.Href)) continue;
@@ -173,8 +179,8 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
         }
 
         if (!string.IsNullOrWhiteSpace(key) &&
-            await TrySearch(() => SearchApi(service, query, count, config, key, ct)) is { } paid)
-            return paid;
+            await TrySearch(() => SearchApi(service, trimmed, count, config, key, ct)) is { } paid)
+            return paid.GetArray("results");
         if (await TrySearch(() => port.Request(new()
         {
             ["url"] = SkillUrlValue.Write("https://api.mwmbl.org/api/v2/search/?q=" + escaped, "web"),
@@ -183,22 +189,10 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
             ["stream"] = false,
             ["timeout_ms"] = 30000
         }, ct), "content") is { } free)
-            return free;
-
-        // An empty API response is actionable: the agent can refine its query without
-        // starting a browser. Transport failures still fall through automatically.
-        if (received && !body.GetBoolean("browserFallback")) return new() { ["results"] = new JsonArray() };
-        if (browser is not null)
-        {
-            string[] engines = config.GetString("search_region").Equals("CN", StringComparison.OrdinalIgnoreCase)
-                ? ["https://www.baidu.com/s?wd=", "https://cn.bing.com/search?q="]
-                : ["https://www.google.com/search?q=", "https://duckduckgo.com/?q=", "https://www.bing.com/search?q="];
-            var research = BrowserResearch(turn);
-            foreach (var engine in engines)
-                if (await TrySearch(() => browser.Search(engine + escaped, count, ct, research)) is { } local)
-                    return local;
-        }
-        if (received) return new() { ["results"] = new JsonArray() };
-        throw new IOException(HasLocalBrowser ? "Search APIs and browser search engines were unavailable." : "Search APIs were unavailable.", lastFailure);
+            return free.GetArray("results");
+        // Search engines are never driven through the local browser and no model
+        // rewrites queries. An explicit empty provider outcome stays empty.
+        if (received) return new JsonArray();
+        throw new IOException("Search APIs were unavailable.", lastFailure);
     }
 }

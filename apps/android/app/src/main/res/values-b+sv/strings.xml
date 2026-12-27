@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Citatet är för långt.</string>
     <string name="attachment_type_unsupported">Det här modellprotokollet kan inte skicka den här typen av bilaga.</string>
     <string name="attachment_read_failed">Det gick inte att läsa bilagan.</string>
-    <string name="agentic_search">Agentsökning</string>
-    <string name="agentic_search_hint">När den är av hanterar chattmodellen sökningen direkt.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d åtgärd</item>
         <item quantity="other">%1$d åtgärder</item>
@@ -185,6 +183,21 @@
     <string name="remove_plugin">Avinstallera</string>
     <string name="plugin_enabled">Aktiverat</string>
     <string name="plugin_disabled">Inaktiverat</string>
+    <string name="plugin_compatibility_disabled">Inaktiverat av kompatibilitetsskäl</string>
+    <string name="plugin_compatibility_detail">Den här versionen kan inte köras. Be agenten för förinställningen att uppdatera den eller avinstallera den nedan.</string>
+    <string name="plugin_base_detail">Tillhandahåller MiniRP:s inbyggda funktioner. Sökning använder dina undersökningsinställningar.</string>
+    <string name="plugin_package">Paket</string>
+    <string name="plugin_version">Version</string>
+    <string name="plugin_fingerprint">Signaturens fingeravtryck</string>
+    <string name="plugin_permissions">Behörigheter</string>
+    <string name="permission_db">Lagra tilläggsdata</string>
+    <string name="permission_harness_read">Läs data på arbetsytan</string>
+    <string name="permission_harness_write">Ändra data på arbetsytan</string>
+    <string name="permission_http">Skicka nätverksbegäranden</string>
+    <string name="permission_model">Anropa modeller</string>
+    <string name="permission_picker">Öppna fil- och medieväljare</string>
+    <string name="permission_secrets">Använd konfigurerade autentiseringsuppgifter</string>
+    <string name="permission_settings">Hantera tilläggsinställningar</string>
     <string name="uninstall_plugin_title">Avinstallera %1$s?</string>
     <string name="built_in">Inbyggd</string>
     <string name="plugin_resource_request">%1$s vill att du väljer filer</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">Det gick inte att läsa in informationen</string>
     <string name="storage_migration_title">Uppdaterar sparade data</string>
     <string name="storage_migration_failed">Det gick inte att uppdatera sparade data</string>
+    <string name="plugin_projects">Pluginprojekt</string>
+    <string name="plugin_project_choose">Välj pluginprojekt</string>
+    <string name="plugin_project_new">Nytt pluginprojekt</string>
+    <string name="plugin_project_name">Projektnamn</string>
+    <string name="plugin_project_create">Skapa projekt</string>
+    <string name="plugin_project_empty">Inga pluginprojekt ännu</string>
+    <string name="plugin_project_legacy">Migrerat utkast</string>
 </resources>

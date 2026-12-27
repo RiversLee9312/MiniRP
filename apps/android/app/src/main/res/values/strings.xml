@@ -190,8 +190,6 @@
     <string name="attachment_quote_too_long">The quote is too long.</string>
     <string name="attachment_type_unsupported">This model protocol cannot send this type of attachment.</string>
     <string name="attachment_read_failed">Could not read the attachment.</string>
-    <string name="agentic_search">Search agent</string>
-    <string name="agentic_search_hint">When off, the chat model handles search directly.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d action</item>
         <item quantity="other">%1$d actions</item>
@@ -212,6 +210,21 @@
     <string name="remove_plugin">Uninstall</string>
     <string name="plugin_enabled">Enabled</string>
     <string name="plugin_disabled">Disabled</string>
+    <string name="plugin_compatibility_disabled">Disabled for compatibility</string>
+    <string name="plugin_compatibility_detail">This version can’t run. Ask the preset agent to update it, or remove it below.</string>
+    <string name="plugin_base_detail">Provides MiniRP’s built-in features. Search uses your research settings.</string>
+    <string name="plugin_package">Package</string>
+    <string name="plugin_version">Version</string>
+    <string name="plugin_fingerprint">Signing fingerprint</string>
+    <string name="plugin_permissions">Permissions</string>
+    <string name="permission_db">Store plugin data</string>
+    <string name="permission_harness_read">Read workspace data</string>
+    <string name="permission_harness_write">Change workspace data</string>
+    <string name="permission_http">Send network requests</string>
+    <string name="permission_model">Call models</string>
+    <string name="permission_picker">Open file and media pickers</string>
+    <string name="permission_secrets">Use configured credentials</string>
+    <string name="permission_settings">Manage plugin settings</string>
     <string name="uninstall_plugin_title">Uninstall %1$s?</string>
     <string name="built_in">Built in</string>
     <string name="plugin_resource_request">%1$s wants you to choose files</string>
@@ -384,4 +397,11 @@
     <string name="details_load_failed">Couldn’t load details</string>
     <string name="storage_migration_title">Updating saved data</string>
     <string name="storage_migration_failed">Couldn’t update saved data</string>
+    <string name="plugin_projects">Plugin projects</string>
+    <string name="plugin_project_choose">Choose plugin project</string>
+    <string name="plugin_project_new">New plugin project</string>
+    <string name="plugin_project_name">Project name</string>
+    <string name="plugin_project_create">Create project</string>
+    <string name="plugin_project_empty">No plugin projects yet</string>
+    <string name="plugin_project_legacy">Migrated draft</string>
 </resources>

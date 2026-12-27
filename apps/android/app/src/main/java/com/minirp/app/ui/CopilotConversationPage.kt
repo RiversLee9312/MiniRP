@@ -103,8 +103,8 @@ internal fun CopilotConversationPage(
                                 Modifier.padding(horizontal = 16.dp), activePage = selected,
                                 debug = debugCharacter)
                     },
-                    onCopilotAnswer = { question, option, draft ->
-                        navigation.currentBackStackEntry == entry && model.roomActions.sendCopilot(room, question.id, draft, option)
+                    onCopilotAnswer = { question, optionId, draft ->
+                        navigation.currentBackStackEntry == entry && model.roomActions.sendCopilot(room, question.id, draft, optionId)
                     },
                 )
             }

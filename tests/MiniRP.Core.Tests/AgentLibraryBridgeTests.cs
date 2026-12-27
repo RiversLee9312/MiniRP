@@ -48,10 +48,9 @@ public sealed class AgentLibraryBridgeTests
         var rejectBegin = true;
         var resource = AgentSessionLibrary.Open(owner, false) with
         {
-            Authorize = _ => { if (!allowed) throw new UnauthorizedAccessException(); },
-            Validate = (method, _) =>
+            Authorize = writing =>
             {
-                if (method == "begin" && rejectBegin) throw new UnauthorizedAccessException();
+                if (!allowed || rejectBegin && writing) throw new UnauthorizedAccessException();
             }
         };
         using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(resource));
@@ -122,26 +121,31 @@ public sealed class AgentLibraryBridgeTests
     }
 
     [TestMethod]
-    public void DamagedSessionReleasesSnapshotAndPrivateKeysAbortTheEntireWrite()
+    public async Task SessionNotesRejectPrivateKeysAndInvalidRecordsWithoutPartialWrites()
     {
         var root = Directory.CreateTempSubdirectory();
         try
         {
             using var owner = new MemoryDb(Path.Combine(root.FullName, "session.sqlite"));
-            var changes = new Dictionary<string, AgentSessionLibrary.NoteChange>
+            using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(AgentSessionLibrary.Open(owner, false)));
+            async Task Put(JsonObject args, string method = "put")
             {
-                ["valid"] = new(null, 0, "first"),
-                ["_inbox/private"] = new(null, 0, "forbidden")
-            };
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => owner.ApplyAgentNotes(changes));
-            Assert.IsNull(owner.Get("valid"));
-            owner.Execute("ALTER TABLE entries RENAME TO damaged");
-            using var view = new AgentSessionLibrary(owner, false, false);
-            Assert.ThrowsExactly<InvalidOperationException>(() => view.Begin(false, false));
-            owner.Execute("ALTER TABLE damaged RENAME TO entries");
-            owner.Write("visible", "restored");
-            view.Begin(false, false);
-            Assert.AreEqual("restored", view.Read("notes", "visible").GetString("content"));
+                var scope = new LibraryProjectionFixture.Invocation(bridge, AgentSessionLibrary.MemoryUrl);
+                await scope.Start("readwrite", "notes");
+                await Assert.ThrowsAsync<Exception>(() => scope.Call(method, args));
+                await scope.Call("close");
+            }
+            {
+                var scope = new LibraryProjectionFixture.Invocation(bridge, AgentSessionLibrary.MemoryUrl);
+                await scope.Start("readwrite", "notes");
+                await scope.Call("put", new() { ["store"] = "notes", ["key"] = "valid", ["value"] = new JsonObject { ["content"] = "first" } });
+                await scope.Finish();
+            }
+            await Put(new() { ["store"] = "notes", ["key"] = "_inbox/private", ["value"] = new JsonObject { ["content"] = "forbidden" } });
+            await Put(new() { ["store"] = "notes", ["key"] = "bad", ["value"] = new JsonObject { ["content"] = 1 } });
+            await Put(new() { ["store"] = "notes", ["key"] = "valid", ["value"] = new JsonObject { ["content"] = "duplicate" } }, "add");
+            Assert.AreEqual("first", owner.Get("valid"));
+            Assert.IsNull(owner.Get("_inbox/private"));
         }
         finally { root.Delete(true); }
     }
@@ -153,31 +157,29 @@ public sealed class AgentLibraryBridgeTests
         owner.Write("existing", "original");
         owner.Write(AgentContainer.JobPrefix + "bad", "{", internalWrite: true);
         owner.Write(AgentContainer.JobPrefix + "good", "{}", internalWrite: true);
-        using var memory = new AgentSessionLibrary(owner, false, false);
         using var history = new AgentSessionLibrary(owner, true, false);
-        using var checkpoint = new AgentSessionLibrary(owner, false, true);
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => history.Begin(true, false));
-        Assert.ThrowsExactly<UnauthorizedAccessException>(() => checkpoint.Begin(true, false));
-        Assert.ThrowsExactly<UnauthorizedAccessException>(() => memory.Begin(false, true));
-        var resource = AgentSessionLibrary.Open(owner, false);
-        foreach (var method in new[] { "begin", "createStore", "deleteStore", "createIndex", "deleteIndex", "clear" })
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => resource.Validate!(method, new() { ["mode"] = "versionchange" }));
-        memory.Begin(true, false);
-        foreach (var key in new JsonNode[] { new JsonArray(), 1, "existing\0hidden" })
-            Assert.IsNull(memory.Read("notes", key));
-        var jobs = new List<string>();
-        memory.PrepareScan("jobs", true, jobs.Add, (_, value) => Assert.IsNotNull(value), default);
-        CollectionAssert.AreEqual(new[] { AgentContainer.JobPrefix + "good" }, jobs);
-        foreach (var store in new[] { "jobs", "notes", "_context" })
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => history.PrepareScan(store, false, jobs.Add, (_, _) => { }, default));
-        Assert.ThrowsExactly<UnauthorizedAccessException>(() => memory.PrepareScan("messages", false, jobs.Add, (_, _) => { }, default));
-        var value = new JsonObject { ["content"] = "original" };
-        Assert.ThrowsExactly<InvalidOperationException>(() => memory.Track("notes", "existing", value, true, false));
-        memory.Track("notes", "new", value, true, false);
-        memory.Track("notes", "existing", value, false, false);
-        memory.Commit();
-        Assert.AreEqual("original", owner.Get("new"));
-        Assert.AreEqual("1", owner.Query("SELECT revision FROM entries WHERE key=?", "existing").Single()["revision"]);
+        using var db = AgentSessionLibrary.Open(owner, false).Connect!();
+        using var checkpoint = AgentSessionLibrary.Open(owner, false, true).Connect!();
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => checkpoint.Begin(["notes"], "readwrite"));
+        db.Begin(["notes"], "readwrite");
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => db.CreateStore("extra", new()));
+        foreach (var invalid in new JsonNode?[] { null, JsonValue.Create(1), new JsonObject(), new JsonObject { ["content"] = 2 },
+                     new JsonObject { ["content"] = "x", ["extra"] = true } })
+            Assert.Throws<Exception>(() => { _ = db.Put("notes", "bad", invalid, add: true); });
+        db.Put("notes", "new", new JsonObject { ["content"] = "saved" });
+        db.Commit();
+        Assert.AreEqual("saved", owner.Get("new"));
+        using var jobs = AgentSessionLibrary.Open(owner, false).Connect!();
+        jobs.Begin(["jobs"], "readonly");
+        Assert.AreEqual("{}", jobs.Get("jobs", AgentContainer.JobPrefix + "good")!.ToJsonString());
+        Assert.IsNull(jobs.Get("jobs", AgentContainer.JobPrefix + "bad"));
+        jobs.Commit();
+        using var writeJobs = AgentSessionLibrary.Open(owner, false, true).Connect!();
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => writeJobs.Begin(["jobs"], "readwrite"));
+        using var historyAgain = new AgentSessionLibrary(owner, true, false);
+        historyAgain.Begin(false, false);
+        Assert.IsNull(historyAgain.Read("messages", "none"));
     }
 
     [TestMethod]
@@ -194,24 +196,25 @@ public sealed class AgentLibraryBridgeTests
             var view = AgentSessionLibrary.Open(owner, false);
             Assert.IsEmpty(view.Image);
             using var db = view.Connect!();
-            db.Begin(["notes"], "readwrite");
-            var before = GC.GetAllocatedBytesForCurrentThread();
+            db.Begin(["notes"], "readonly");
             Assert.AreEqual("first", db.Get("notes", "replace").GetString("content"));
             Assert.IsNull(db.Get("notes", "_context/execution/hidden"));
             owner.Write("keep", "from peer", 1);
             Assert.AreEqual("untouched", db.Get("notes", "keep").GetString("content"));
-            db.Put("notes", "replace", new JsonObject { ["content"] = "updated" });
             db.Commit();
-            Assert.IsLessThan(1024L * 1024, GC.GetAllocatedBytesForCurrentThread() - before);
-            Assert.AreEqual("updated", owner.Get("replace"));
             Assert.AreEqual("from peer", owner.Get("keep"));
             db.Begin(["notes"], "readwrite");
-            db.Delete("notes", "keep");
-            db.Put("notes", "replace", new JsonObject { ["content"] = "stale" });
-            owner.Write("replace", "peer wins", 2);
-            Assert.ThrowsExactly<IOException>(db.Commit);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            db.Put("notes", "replace", new JsonObject { ["content"] = "updated" });
+            Assert.IsLessThan(1024L * 1024, GC.GetAllocatedBytesForCurrentThread() - before);
+            var peer = Task.Run(() => owner.Write("replace", "peer wins", 2));
+            Assert.IsFalse(peer.Wait(100));
+            db.Commit();
+            Assert.IsTrue(peer.Wait(TimeSpan.FromSeconds(10)));
             Assert.AreEqual("peer wins", owner.Get("replace"));
             Assert.AreEqual("from peer", owner.Get("keep"));
+            Assert.AreEqual("3", owner.Query("SELECT json_extract(value,'$.revision') AS revision FROM records WHERE store='notes' AND original=?",
+                JsonValues.Serialize(JsonValue.Create("replace"))).Single()["revision"]);
             db.Begin(["notes"], "readonly");
             Assert.AreEqual("peer wins", db.Get("notes", "replace").GetString("content"));
             db.Commit();
@@ -275,16 +278,16 @@ public sealed class AgentLibraryBridgeTests
             """);
         var view = AgentSessionLibrary.Open(owner, false);
         using var db = view.Connect!();
-        var hits = StorageSession.RipgrepLibrary(db, new() { ["pattern"] = "hello" }, false, null, view.Validate, default);
+        var hits = StorageSession.RipgrepLibrary(db, new() { ["pattern"] = "hello" }, false, null, null, default);
         Assert.AreEqual(1, hits.GetInt32("total"));
         args["dryRun"] = true;
-        StorageSession.RipgrepLibrary(db, args, true, null, view.Validate, default);
+        StorageSession.RipgrepLibrary(db, args, true, null, null, default);
         Assert.AreEqual("hello", owner.Get("a"));
         args["dryRun"] = false;
         using var branch = AgentSessionLibrary.Open(owner, false, true).Connect!();
         Assert.ThrowsExactly<UnauthorizedAccessException>(() =>
-            StorageSession.RipgrepLibrary(branch, args, true, null, view.Validate, default));
-        StorageSession.RipgrepLibrary(db, args, true, null, view.Validate, default);
+            StorageSession.RipgrepLibrary(branch, args, true, null, null, default));
+        StorageSession.RipgrepLibrary(db, args, true, null, null, default);
         Assert.AreEqual("next", owner.Get("a"));
         Assert.AreEqual("hello", owner.Get("_context/hidden"));
     }
@@ -375,10 +378,13 @@ public sealed class AgentLibraryBridgeTests
         Assert.AreEqual("after", db.Get("note"));
         await opened.Start("readwrite", "notes");
         await Call("put", new() { ["store"] = "notes", ["key"] = "note", ["value"] = new JsonObject { ["content"] = "stale" } });
-        db.Write("note", "external", 2);
-        await Assert.ThrowsExactlyAsync<IOException>(opened.Finish);
-        Assert.AreEqual("external", db.Get("note"));
+        await Call("abort", new() { ["close"] = true });
+        Assert.ThrowsExactly<InvalidOperationException>(() => db.Write("note", "stale", 1));
+        Assert.AreEqual("after", db.Get("note"));
         Assert.AreEqual("secret", db.Get("_context/private"));
+        Assert.IsEmpty(AgentSessionLibrary.Open(db, false).Image);
+        using (var notes = SessionMemoryLibrary.OpenConfigured(db, false))
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => notes.Image());
     }
 
     [TestMethod]
@@ -489,7 +495,7 @@ public sealed class AgentLibraryBridgeTests
             runtime.Load();
             var preset = WorkspaceIds.New();
             using var db = new MemoryDb(Path.Combine(root, "drafts.sqlite"));
-            var assets = new AgentAssets(runtime, db, Path.Combine(root, "attachments"), () => new() { ["preset"] = preset, ["agent"] = "plugin" });
+            var assets = new AgentAssets(runtime, db, Path.Combine(root, "attachments"), () => new() { ["preset"] = preset, ["agent"] = "preset" });
             using var draft = assets.BindProject(Path.Combine(root, WorkspaceIds.New()), WorkspaceIds.New(), preset, "Fixture");
             var container = await draft.Execute("getContainer", new(), default);
             var file = await draft.Execute("getFile", new() { ["container"] = container!.DeepClone(), ["path"] = "notes.library", ["create"] = true }, default);

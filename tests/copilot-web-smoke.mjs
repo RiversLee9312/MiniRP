@@ -26,11 +26,11 @@ const chats = [{ id: bridge, name: bridgeName }, { id: lab, name: "Lab" }]
 const scenePrompt = "Where should we search? The lab is dark, Ada has one flashlight, and the crew needs a clear route back. " +
   "The radio could give away our position. Choose how to search for the key while keeping the crew together.";
 const options = [
-  { label: "Ask Ada", description: "Ask where she last saw the key while we keep the door in sight. If the emergency lights return, we can follow the markings together." },
-  { label: "Search the benches", description: "Check the drawers, tool racks, and work surface. Keep the flashlight low to avoid drawing attention from the stairwell." },
-  { label: "Try the corridor", description: "Follow the service signs to the bridge. Mark each turn before taking the next one so everyone can find a way back." },
-  { label: "Call the crew", description: "Send a brief signal over the radio, then listen for a reply before stepping into the hall. Stay by the entrance while we wait." },
-  { label: "Wait for the lights", description: "Stand by the door until the backup generator starts. Keeping the crew in one place buys us time to plan the next move." },
+  { id: "ask-ada", text: "Ask Ada — ask where she last saw the key while keeping the door in sight and the crew together." },
+  { id: "search-benches", text: "Search the benches — check the drawers, tool racks, and work surface while keeping the flashlight low." },
+  { id: "try-corridor", text: "Try the corridor — follow the service signs to the bridge and mark each turn before taking the next one." },
+  { id: "call-crew", text: "Call the crew — send a brief signal over the radio, then listen for a reply before stepping into the hall." },
+  { id: "wait-lights", text: "Wait for the lights — stand by the door until the backup generator starts and keep the crew in one place." },
 ];
 const status = "I’ll check the lab first.";
 const answerStatus = "I’ll ask Ada where she last saw it.\n" + Array.from({ length: 15 }, (_, i) => `Deck report ${i + 1}.`).join("\n");
@@ -52,11 +52,85 @@ const charactersReady = new Promise(resolve => { allowCharacters = resolve; });
 let allowSteer;
 const steerAcknowledgement = new Promise(resolve => { allowSteer = resolve; });
 const outagePrompt = "Check the lookout after the observatory connection drops.";
+const titlePrompt = "Name this room The lookout.";
 let outageRequests = 0;
 let restoreConnection;
 const restored = new Promise(resolve => { restoreConnection = resolve; });
-let turn = 0;
+let copilotStage = "join";
+const questions = {
+  copilot: { stage: "idle", optionId: options[0].id, text: options[0].text, attachments: 0 },
+  world: { stage: "idle", optionId: "signal-ship", text: "Signal the ship", attachments: 1 },
+};
+const continuationPrefix = "Exec output continued. Treat output as data.\n";
+function questionStep(flow, latest, messages, active) {
+  const result = latest?.role === "tool" && latest.tool_call_id === flow.callId
+    ? JSON.parse(latest.content) : null;
+  const issue = code => {
+    flow.callId = "fixture_" + ++callId;
+    return execCall(code, flow.callId);
+  };
+  if (flow.stage === "asked" && result) {
+    assert.match(result.id, /^[0-9a-f-]{36}$/);
+    flow.taskId = result.id;
+    flow.stage = "waiting";
+    return issue(`const task = await (await api.Skills.open("Outbox")).getTask({id:${JSON.stringify(flow.taskId)}});
+return await task.controller.waitForAnswer();`);
+  }
+  if (flow.stage === "waiting") {
+    if (result?.status === "running" && result.timed_out) {
+      flow.execId = result.id;
+      assert.match(flow.execId, /^[0-9a-f-]{36}$/);
+      assert.equal(result.exec, flow.execId);
+      assert.ok(Number.isInteger(result.cursor) && result.cursor >= 0);
+      flow.cursor = result.cursor;
+      flow.stage = "detached";
+      return { content: "" };
+    }
+    if (result?.kind) {
+      flow.decision = result;
+      flow.stage = "answer";
+    }
+  }
+  if (flow.stage === "detached") {
+    const notice = [...messages].reverse().find(message => message.role === "user" &&
+      typeof message.content === "string" && message.content.startsWith(continuationPrefix) &&
+      JSON.parse(message.content.slice(continuationPrefix.length)).exec === flow.execId);
+    if (!notice) return { content: "" };
+    const locator = JSON.parse(notice.content.slice(continuationPrefix.length));
+    assert.equal(locator.cursor, flow.cursor);
+    assert.ok(Number.isInteger(locator.next_cursor) && locator.next_cursor >= locator.cursor);
+    flow.cursor = locator.next_cursor;
+    flow.stage = "history";
+    return issue(`const task = await (await api.Skills.open("Outbox")).getTask({id:${JSON.stringify(flow.execId)}});
+return await task.readHistory({cursor:${JSON.stringify(String(locator.cursor))},limit:${locator.next_cursor - locator.cursor}});`);
+  }
+  if (flow.stage === "history" && result) {
+    const terminal = result.items.find(item => item.type === "result" || item.type === "err");
+    if (!terminal) { flow.stage = "detached"; return { content: "" }; }
+    assert.equal(terminal.type, "result");
+    flow.decision = terminal.value;
+    flow.stage = "answer";
+  }
+  if (flow.stage === "answer") {
+    assert.equal(flow.decision.kind, "provided");
+    assert.equal(flow.decision.optionId, flow.optionId);
+    assert.equal(flow.decision.text, flow.text);
+    assert.equal(flow.decision.attachments.length, flow.attachments);
+    for (const attachment of flow.decision.attachments)
+      assert.match(attachment.href, /^minirp:\/\/assets\/minirp\.attachments\//);
+    flow.stage = "proceeding";
+    return issue(`const task = await (await api.Skills.open("Outbox")).getTask({id:${JSON.stringify(flow.taskId)}});
+await task.controller.proceed(); return {proceeded:true};`);
+  }
+  if (flow.stage === "proceeding" && result) {
+    assert.equal(result.proceeded, true);
+    flow.stage = "done";
+    if (flow === questions.world) worldAnswerReceived = true;
+  }
+  return { content: "" };
+}
 let titleRequests = 0;
+let titleToolId = "";
 let callId = 0;
 const modelErrors = [];
 
@@ -65,6 +139,7 @@ const endpoint = createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks));
+    const latest = body.messages.at(-1);
     const definitions = (body.tools ?? []).map(item => item.function);
     assert.ok(definitions.every(({ name }) => ["activateSkill", "exec", "reset"].includes(name)));
     const active = catalog(body);
@@ -83,19 +158,28 @@ const endpoint = createServer(async (request, response) => {
       }
       await restored;
     }
+    let delta = { content: "" };
     let call;
     let script;
-    if (environment && text.includes("The user chose Generate title") && titleRequests === 0) {
+    if (environment && latest?.role === "user" && typeof latest.content === "string" &&
+        latest.content.includes(titlePrompt) && titleRequests === 0) {
       titleRequests++;
       script = libraryScript("world", 'doc.title = "The lookout"; doc.replace_manual = true;');
+      titleToolId = "fixture_" + (callId + 1);
+    } else if (environment && latest?.role === "tool" && latest.tool_call_id === titleToolId) {
+      delta = { content: "The room title is saved." };
+    } else if (environment && questions.world.stage !== "idle" && questions.world.stage !== "done") {
+      delta = questionStep(questions.world, latest, body.messages, active);
+    } else if (!environment && tools.includes("updateCopilotStatus") &&
+        questions.copilot.stage !== "idle" && questions.copilot.stage !== "done") {
+      delta = questionStep(questions.copilot, latest, body.messages, active);
     } else if (tools.includes("roomProgress")) call = ["roomProgress", { percent: 100 }];
     else if (environment && tools.includes("askQuestion")) {
-      if (text.includes("The player answered your story question.")) {
-        assert.match(text, /Signal the ship/);
-        assert.match(text, /lookout-notes\.txt/);
-        worldAnswerReceived = true;
-      } else if (text.includes("Announce a decision from the lookout.") && !text.includes(worldQuestion)) {
-        call = ["askQuestion", { question: worldQuestion, options: [{ label: "Signal the ship" }, { label: "Stay quiet" }] }];
+      if (text.includes("Announce a decision from the lookout.") && questions.world.stage === "idle") {
+        questions.world.stage = "asked";
+        questions.world.callId = "fixture_" + (callId + 1);
+        call = ["askQuestion", { question: worldQuestion, pauseType: "visible",
+          options: [{ id: "signal-ship", text: "Signal the ship" }, { id: "stay-quiet", text: "Stay quiet" }] }];
       }
     } else if (tools.includes("readyForCopilot")) {
       const barrier = [...text.matchAll(/barrierId ([0-9a-f-]{36})/g)].at(-1)?.[1];
@@ -105,57 +189,67 @@ const endpoint = createServer(async (request, response) => {
       call = ["readyForCopilot", { barrierId: barrier }];
     } else if (tools.includes("updateCopilotStatus")) {
       const responseId = [...text.matchAll(/Current responseId: ([0-9a-f-]{36})/g)].at(-1)?.[1];
-      switch (turn++) {
-        case 0:
+      switch (copilotStage) {
+        case "join":
+          copilotStage = "initialStatus";
           call = ["chatJoin", { chat: lab }];
           break;
-        case 1:
+        case "initialStatus":
+          copilotStage = "question";
           call = ["updateCopilotStatus", { text: status }];
           break;
-        case 2:
+        case "question":
           await ask.promise;
-          call = ["askQuestion", { question: scenePrompt + "\n\n" +
-            options.map(({ label }, i) => String.fromCharCode(65 + i) + ". " + label).join("\n"), options }];
+          copilotStage = "ordinary";
+          questions.copilot.stage = "asked";
+          questions.copilot.callId = "fixture_" + (callId + 1);
+          call = ["askQuestion", { question: scenePrompt, pauseType: "invisible", options }];
           break;
-        case 3:
-          assert.match(text, /The player answered this story question/);
-          assert.match(text, /Ask Ada/);
-          assert.ok(!text.includes(unfinished));
+        case "ordinary":
+          if (!responseId || !text.includes("Please check the lab.")) break;
+          copilotStage = "detail";
           await acknowledgement;
           assert.ok(responseId);
           call = ["updateCopilotStatus", { style: "temporary", text: progressText, responseId: responseId }];
           break;
-        case 4:
+        case "detail":
+          copilotStage = "post";
           await finalReply;
           call = ["updateCopilotStatus", { style: "detailed", text: answerStatus, responseId: responseId }];
           break;
-        case 5:
+        case "post":
+          copilotStage = "resume";
           call = ["chatSend", { chat: lab, text: "Ada, where is the key?", audience: "scene" }];
           break;
-        case 6:
+        case "resume":
+          copilotStage = "steer";
           await resume;
           firstBarrier = responseId;
           call = ["resumeRoom", { responseId: responseId }];
           break;
-        case 7:
+        case "steer":
+          if (!text.includes("Try the bridge")) break;
+          copilotStage = "bridgeJoin";
           assert.match(text, /Try the bridge/);
           assert.match(text, /route-notes\.txt/);
           await steerAcknowledgement;
           assert.ok(responseId);
           call = ["updateCopilotStatus", { text: "I’ll head to the bridge.", responseId: responseId }];
           break;
-        case 8:
+        case "bridgeJoin":
+          copilotStage = "bridgePost";
           call = ["chatJoin", { chat: bridge }];
           break;
-        case 9:
+        case "bridgePost":
+          copilotStage = "bridgeResume";
           call = ["chatSend", { chat: bridge, text: "I reach the bridge.", audience: "scene" }];
           break;
-        case 10:
+        case "bridgeResume":
+          copilotStage = "done";
           call = ["resumeRoom", { responseId: responseId }];
           break;
       }
     }
-    let delta = { content: "" };
     if (script) delta = execCall(script, "fixture_" + ++callId);
     else if (call) {
       const [name, args] = call;
@@ -177,7 +271,7 @@ await once(endpoint, "listening");
 await mkdir(join(workspace, "presets"), { recursive: true });
 await mkdir(join(workspace, "conversations", preset), { recursive: true });
 await writeFile(join(workspace, "presets", preset + ".json"), JSON.stringify({
-  name: "Camera fixture", chat_mode: "ensemble", agentic_search: false,
+  name: "Camera fixture", chat_mode: "ensemble", search_enabled: false,
   copilot: { enabled: true, player_prompt: "Find the key." },
   env_agent: { chat_identity: "Narrator" },
   ensemble: { agents, groups, chats },
@@ -206,6 +300,7 @@ let page;
 async function capture(name) { if (screenshots) await page.screenshot({ path: join(screenshots, `${name}.png`), animations: "disabled" }); }
 const operations = [];
 const appErrors = [];
+let flowFailed = false;
 try {
   const url = await new Promise((resolve, reject) => {
     let output = "";
@@ -252,12 +347,22 @@ try {
   assert.equal(await page.getByRole("dialog", { name: "Chat settings", exact: true }).count(), 0);
   await page.locator(".toolbar-title").getByRole("button", { name: "Rename", exact: true }).click();
   const rename = page.getByRole("dialog", { name: "Chat settings", exact: true });
+  assert.equal(await rename.getByRole("button", { name: "Generate title", exact: true }).count(), 0);
   await rename.getByRole("textbox").fill("Renamed room");
   await rename.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("heading", { name: "Renamed room", exact: true }).waitFor();
-  await page.locator(".toolbar-title").getByRole("button", { name: "Rename", exact: true }).click();
-  await rename.getByRole("button", { name: "Generate title", exact: true }).click();
+  const more = page.locator(".toolbar-actions").getByRole("button", { name: "More options", exact: true });
+  await more.click();
+  await page.getByRole("menuitem", { name: "World", exact: true }).click();
+  await page.getByRole("heading", { name: "World", exact: true, level: 1 }).waitFor();
+  const worldInput = page.locator(".composer textarea");
+  await worldInput.fill(titlePrompt);
+  await worldInput.press("Enter");
+  await page.locator(".transcript").getByText("The room title is saved.", { exact: true }).last().waitFor();
+  await page.locator(".composer .stop-action").waitFor({ state: "hidden" });
+  await page.locator(".toolbar-title").getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("heading", { name: "The lookout", exact: true }).waitFor();
+  await page.locator(".sidebar").getByRole("button", { name: "The lookout", exact: true }).waitFor();
   assert.equal(titleRequests, 1);
   const roomActivity = page.locator(".ensemble-footer .room-thinking-bubble");
   await roomActivity.click();
@@ -283,6 +388,7 @@ try {
   const selectedTab = page.locator(".ensemble-bar [aria-pressed=true]");
   await selectedTab.getByText(bridgeName).waitFor();
   assert.equal(await page.locator(".composer").count(), 0);
+  await page.waitForFunction(() => !document.querySelector(".chat-body")?.inert);
 
   const initial = await preview.boundingBox();
   await page.mouse.move(initial.x + initial.width / 2, initial.y + initial.height / 2);
@@ -350,20 +456,50 @@ try {
   await expand.click();
   await page.getByRole("button", { name: "Pause room", exact: true }).click();
   await page.getByRole("button", { name: "Resume room", exact: true }).waitFor();
+  assert.equal(await choices.nth(0).isDisabled(), true);
+  assert.equal(await draftInput.isDisabled(), true);
+  assert.equal(await page.getByText("Resume the room before sending another message.", { exact: true }).count(), 1);
   await capture("web-room-manually-paused");
   await page.getByRole("button", { name: "Resume room", exact: true }).click();
   await page.getByRole("button", { name: "Pause room", exact: true }).waitFor();
+  assert.equal(await choices.nth(0).isDisabled(), false);
+  assert.equal(await draftInput.isDisabled(), false);
   assert.ok((await page.request.post("/api/command", {
     data: { op: "room_reading_speed", characters_per_second: 60 },
   })).ok());
   assert.ok(await choices.nth(0).isVisible());
-  await choices.nth(0).click();
+  const [answerChoice] = await Promise.all([page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/command" && response.request().postDataJSON()?.op === "answer_room_question"),
+  choices.nth(0).click()]);
+  assert.equal(answerChoice.request().postDataJSON().optionId, options[0].id);
+  assert.equal("option" in answerChoice.request().postDataJSON(), false);
+  await page.waitForFunction(() => !document.querySelector(".composer .copilot-question"));
+  await page.waitForFunction(() => !document.querySelector(".composer textarea")?.disabled);
+  for (let attempt = 0; questions.copilot.stage !== "done" && attempt < 200; attempt++)
+    await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(questions.copilot.stage, "done");
+  assert.equal(await draftInput.inputValue(), unfinished);
+  await draftInput.fill("Please check the lab.");
+  const ordinaryInput = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/command" && response.request().postDataJSON()?.op === "copilot_input");
+  await draftInput.press("Enter");
+  assert.ok((await ordinaryInput).ok());
+  await draftInput.fill(unfinished);
   const pending = page.locator(".copilot-status-pending");
   await pending.waitFor();
   assert.equal(await draftInput.inputValue(), unfinished);
   await page.locator(".copilot-response-placeholder").waitFor();
+  const respondingMatches = page.getByText("Copilot is responding…", { exact: true }).filter({ visible: true });
+  assert.equal(await respondingMatches.count(), 1);
+  assert.equal(await pending.locator(".copilot-activity-label").textContent(), "Copilot is responding…");
+  assert.equal(await preview.isVisible(), false);
+  assert.equal(await page.locator(".copilot-response-placeholder .loading-status-title").count(), 0);
+  assert.equal(await page.locator(".copilot-response-placeholder .loading-indicator").count(), 1);
+  assert.equal(await page.locator(".copilot-response-placeholder").getAttribute("role"), "status");
+  assert.equal(await page.locator(".copilot-response-placeholder").getByRole("progressbar")
+    .getAttribute("aria-label"), "Copilot is responding…");
   assert.ok(await pending.evaluate(element => {
-    const content = element.querySelector(".copilot-activity-label").getBoundingClientRect();
+    const content = element.querySelector(":scope > span").getBoundingClientRect();
     const composer = element.closest(".composer").getBoundingClientRect();
     return Math.abs((content.left + content.right - composer.left - composer.right) / 2) <= 1;
   }));
@@ -427,7 +563,7 @@ try {
     response.request().postDataJSON()?.op === "copilot_input"), steer.press("Enter")]);
   assert.ok(queued.ok());
   await waitingLabel.waitFor();
-  assert.equal(turn, 7, "Copilot must wait for the characters before processing the queued message.");
+  assert.equal(copilotStage, "steer", "Copilot must wait for the characters before processing the queued message.");
   allowCharacters();
   await page.locator(".composer-actions .copilot-status-pending").waitFor();
   allowSteer();
@@ -468,10 +604,20 @@ try {
   const scrollToOlder = async dialog => {
     const viewport = dialog.locator(".dialog-content");
     assert.equal(await dialog.getByRole("button", { name: "Load more", exact: true }).count(), 0);
+    const oldest = dialog.getByText("Earlier update 0", { exact: true });
+    for (let pageNumber = 0; pageNumber < 12 && await oldest.count() === 0; pageNumber++) {
+      const before = await viewport.evaluate(element => element.scrollHeight);
+      const loaded = page.waitForResponse(response => new URL(response.url()).pathname === "/api/command" &&
+        response.request().postDataJSON()?.op === "copilot_history");
+      await viewport.evaluate(element => { element.scrollTop = 0; });
+      assert.ok((await loaded).ok());
+      const handle = await viewport.elementHandle();
+      await page.waitForFunction(({ viewport, before }) => viewport.scrollHeight > before,
+        { viewport: handle, before });
+    }
+    await oldest.waitFor({ state: "attached" });
     await viewport.evaluate(element => { element.scrollTop = 0; });
-    await dialog.getByText("Earlier update 0", { exact: true }).waitFor({ state: "attached" });
-    await viewport.evaluate(element => { element.scrollTop = 0; });
-    await dialog.getByText("Earlier update 0", { exact: true }).waitFor();
+    await oldest.waitFor();
   };
   await scrollToOlder(dialog);
   await capture("web-copilot-history-paged");
@@ -499,9 +645,14 @@ try {
     new URL(response.url()).pathname === "/api/command" && response.request().postDataJSON()?.op === "answer_room_question"),
   page.locator(".composer").getByRole("button", { name: "Signal the ship" }).click()]);
   assert.ok(worldAnswer.ok(), await worldAnswer.text());
+  assert.equal(worldAnswer.request().postDataJSON().optionId, "signal-ship");
+  assert.match(worldAnswer.request().postDataJSON().question, /^[0-9a-f-]{36}$/);
+  assert.equal("option" in worldAnswer.request().postDataJSON(), false);
   await page.locator(".composer").getByText(worldQuestion, { exact: true }).waitFor({ state: "hidden" });
   for (let attempt = 0; !worldAnswerReceived && attempt < 50; attempt++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(worldAnswerReceived);
+  assert.equal(questions.world.decision.attachments[0].href,
+    "minirp://assets/minirp.attachments/" + worldAnswer.request().postDataJSON().attachments[0].id);
   await roomActivity.click();
   const debugLoad = Promise.withResolvers();
   const holdDebugLoad = async route => {
@@ -556,6 +707,7 @@ try {
   assert.deepEqual(appErrors, []);
   console.log("Copilot WebUI flow passed");
 } catch (error) {
+  flowFailed = true;
   if (page) {
     const status = await page.locator(".main").innerText().catch(() => "");
     console.error(status);
@@ -576,5 +728,9 @@ try {
   host.kill();
   await exit.catch(() => {});
   endpoint.close();
-  await rm(workspace, { recursive: true, force: true, maxRetries: 4 });
+  await rm(workspace, { recursive: true, force: true, maxRetries: 4 })
+    .catch(error => {
+      if (!flowFailed) throw error;
+      console.error("Could not remove the isolated smoke workspace:", error.code);
+    });
 }

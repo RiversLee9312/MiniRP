@@ -177,7 +177,9 @@ public sealed class LibraryCursorTests
                         await read.finish();
                         let inactive = false;
                         try { await store.get("key"); } catch { inactive = true; }
-                        if (!inactive || Library.openDB !== undefined) throw new Error("The obsolete Library connection API is available.");
+                        let keysInactive = false;
+                        try { await store.getAllKeys(); } catch { keysInactive = true; }
+                        if (!inactive || !keysInactive || Library.openDB !== undefined) throw new Error("The obsolete Library connection API is available.");
                         return value;
                     } finally { await fs.close(url); }
                 }};
@@ -291,6 +293,17 @@ public sealed class LibraryCursorTests
                     {
                         await using db = await Library.read(url);
                         check(await db.store("records").count() === 301, "failed edit did not change committed records");
+                        const keys = await db.getAllKeys("records", {lower:[1, 98], upper:[1, 99]});
+                        check(JSON.stringify(keys) === "[[1,98],[1,99]]", "key range");
+                        const indexKeys = await db.store("records").index("group").getAllKeys({only:[0]}, 2);
+                        check(JSON.stringify(indexKeys) === "[[0,0],[0,1]]", "index primary keys and count");
+                        const limited = await db.getAllKeys("records", undefined, 3);
+                        check(JSON.stringify(limited) === "[[0,0],[0,1],[0,2]]", "key count");
+                        const allKeys = await db.getAllKeys("records");
+                        check(allKeys.length === 301 && JSON.stringify(allKeys[0]) === "[0,0]" &&
+                            JSON.stringify(allKeys[300]) === "[3,0]", "complete keys");
+                        const allIndexKeys = await db.store("records").index("group").getAllKeys();
+                        check(allIndexKeys.length === 300, "complete index keys");
                     }
                     await fs.close(url);
                     return true;

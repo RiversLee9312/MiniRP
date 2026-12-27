@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
@@ -47,7 +47,7 @@ public sealed class RoomPreparationFlowTests
         var bryn = openings.Single(request => request != ada);
         var savedRoom = events.Last(item => item.GetString("kind") == "room_loading").GetString("room");
         var path = Path.Combine(root, "conversations", preset, savedRoom + ".json");
-        var children = RoomLibrary.Read(path).GetObject("ensemble").GetArray("chats");
+        var children = StoredEnsemble(path).GetArray("chats");
         var bridge = children.Single(entry => entry.GetString("name") == "Bridge").GetString("id");
         var lab = children.Single(entry => entry.GetString("name") == "Lab").GetString("id");
         foreach (var request in openings)
@@ -84,7 +84,7 @@ public sealed class RoomPreparationFlowTests
         Assert.AreEqual(1d, finalLoading["progress"]!.GetValue<double>());
         JsonObject savedEnsemble;
         lock (engine.Workspace.RoomGate)
-            savedEnsemble = RoomLibrary.Read(path).GetObject("ensemble");
+            savedEnsemble = StoredEnsemble(path);
         CollectionAssert.AreEquivalent(new[] { "ada", "bryn" }, savedEnsemble.GetArray("opened_characters")
             .Select(item => JsonValues.GetText(item)).ToArray());
         var seenOpening = events.FirstOrDefault(item => item.GetString("kind") == "http_request" &&
@@ -147,7 +147,7 @@ public sealed class RoomPreparationFlowTests
     {
         var config = new JsonObject { ["setup_status"] = "draft" };
         var arguments = JsonValues.ParseObject("""
-            {"mode":"ensemble","agentic_search":false,"ensemble":{
+            {"mode":"ensemble","search_enabled":false,"ensemble":{
               "agents":[{"id":"ada","name":"Ada"},{"id":"bryn","name":"Bryn"}],
               "groups":[{"id":"scenes","name":"Scenes","singleThreaded":false}],
               "chats":[{"name":"Bridge","group":"scenes","members":["ada","bryn"]}]}}

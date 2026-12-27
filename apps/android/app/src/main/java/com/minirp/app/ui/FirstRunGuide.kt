@@ -1,7 +1,6 @@
 package com.minirp.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
@@ -167,7 +166,7 @@ internal fun FirstRunGuide(state: ChatState, model: ChatViewModel, authorizeBack
             },
             snackbarHost = { SnackbarHost(snackbars) },
         ) { padding ->
-            LazyColumn(
+            FadingLazyColumn(
                 Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().selectableGroup(),
                 contentPadding = PaddingValues(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),

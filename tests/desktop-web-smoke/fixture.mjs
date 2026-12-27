@@ -86,7 +86,9 @@ async function expectSignal(signal, message) {
 }
 function assertSessionControls(request) {
   assert.deepEqual(request.tools.map(tool => tool.function.name).sort(), ["activateSkill", "exec", "reset"]);
-  assert.deepEqual(catalog(request).Communications.sort(), ["cancelCall", "inboxStatus", "outboxStatus"]);
+  const active = catalog(request);
+  assert.deepEqual(active.Communications?.sort() ?? [], ["inboxStatus"]);
+  assert.ok(active.Outbox?.includes("getTask"), "The Outbox Skill must expose getTask.");
 }
 
 export { catalog };
@@ -240,7 +242,7 @@ const service = createServer(async (request, response) => {
             }
             await save(doc => {
               doc.chat_mode = "character";
-              doc.agentic_search = true;
+              doc.search_enabled = true;
               doc.date_mode = "plugin";
               doc.sim_date = "2025-09-01";
               doc.name = "Fixture preset";

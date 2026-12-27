@@ -42,15 +42,20 @@ For a `.mjs` entry point, put imported files in the matching locations under the
 
 ## Owning preset
 
-Before signing a preset-owned plugin, write `presetId` into `manifest.library` with the preset’s lowercase UUID. For a plugin created through preset delegation, the host fills this field. Preset and save archives include the owning preset’s original signed packages. Import re-verifies signatures and initially scopes newly installed plugins to that preset. Ownership governs which preset exports the plugin. The host separately manages runtime scope. For older published drafts, local deployment records can verify ownership and signature.
+Before signing a preset-owned plugin, write `presetId` into `manifest.library` with the preset’s lowercase UUID. For a plugin project created and published by PresetAgent, the host fills this field. Preset and save archives include the owning preset’s original signed packages. Import re-verifies signatures and initially scopes newly installed plugins to that preset. Ownership governs which preset exports the plugin. The host separately manages runtime scope. For older published drafts, local deployment records can verify ownership and signature.
 
 <a id="topic-5"></a>
 
 ## Debug and publish
 
-The packager writes `skillContractVersion: 2` in the signed manifest. Older signed packages stay disabled. Open the draft through the built-in upgrade entry and review Skill contracts, typed URLs, callback bindings and permissions before you rebuild, verify and sign with the original certificate. The original archive and data are preserved. Re-register older subscriptions through a standard Flow if they lack the current contract or verifiable authorization. Messages already delivered to the Inbox remain.
+PresetAgent manages drafts in the current preset with `PluginDev.projectList`, `projectOpen`, and `projectCreate`. To activate the Skill, call `activateSkill` with `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/PluginDev"}]}`. Open the intended draft in the next model request. Close all draft handles before switching projects or running the checks below.
 
-After activating `PluginDev`, PluginAgent uses `await (await api.Skills.open("PluginDev")).pluginDebug({})` to sign, validate and load a draft. To test an internal handler, pass the Hook URL declared in the draft as `handler` and supply the fields the handler reads in `event`. The default event name is `actions.invoke`. The returned `result` is the result of the direct handler invocation. To test a service API, call its Stub from an authorized plugin or activate the Skill from a matching agent role and call it in Code Mode. See [working on a draft for the first time](getting-started.md#topic-2).
+```js
+const dev = await api.Skills.open("PluginDev")
+return await dev.pluginDebug({})
+```
+
+That call signs, validates and loads the draft. A successful load only shows that the entry point loads; invoke the service to verify behavior. To test an internal handler, pass the Hook URL declared in the draft as `handler` and supply the fields the handler reads in `event`. The default event name is `actions.invoke`. The returned `result` is the direct handler invocation result. To test a service API, call its Stub from an authorized plugin or activate the Skill from a matching agent role and call it in Code Mode. See [developing in a preset plugin project](getting-started.md#topic-2).
 
 The optional `handler` in a debug invocation is a HookURL for a handler declared in the same package. Use `parseURL("minirp://hooks/<owner>/<handler>", "hook")` with the actual package name and handler ID, or reuse the corresponding HookURL object already obtained. The host supplies a HookURL object in the debug event’s `event.url`.
 
@@ -64,7 +69,7 @@ If a database scope is unavailable, the receipt lists the requested scope and th
 
 ### Verify a deployed plugin
 
-1. When the delegation requests deployment, invoke `pluginPublish`. For an independently runnable test, pass the `handler`, `event` and `expectedResultJson` already verified on the draft. The host tests the signed draft with isolated data and installs it only after success. If `handler` is omitted, it checks that the script loads. Updates preserve existing settings. In particular, check availability in the current preset.
+1. When the user explicitly requests publication, invoke `pluginPublish`. For an independently runnable test, pass the `handler`, `event` and `expectedResultJson` already verified on the draft. The host tests the signed draft with isolated data and installs it only after success. If `handler` is omitted, it checks that the script loads. Updates preserve existing settings. In particular, check availability in the current preset.
 
 The first time you use `pluginDebug`, omit the expected result and check the actual return value against the requirement. If the receipt is `{"ok":true,"result":{"count":2}}`, pass `"expectedResultJson":"{\"count\":2}"` when publishing. The host parses the JSON and compares fields, types and array order exactly. Existing calls can pass a JSON value directly through `expectedResult`. Provide only one of the two fields.
 2. Pick a real user entry point and a test dataset. If a Skill is declared for ChatAgent, ask the character in a test chat under the target preset to report “handover complete” and show the state card. Inspect the trace and card text. PresetAgent can activate and invoke its own Skills. For plugins with `plugin.command`, choose Run in the plugin details on Android or in the desktop WebUI. For settings, attachments or host events, open settings, select a test attachment or trigger the event respectively.
@@ -72,9 +77,9 @@ The first time you use `pluginDebug`, omit the expected result and check the act
 
 Publishing returns the plugin’s `id`, `packageName`, `enabled`, `scope` and `verification`. After installation, the host repeats the check with fresh isolated data. `verification` reports the `generation` actually tested and its result. `verification.ok:false` means installation succeeded but the post-install check failed. Call `pluginVerify` with the same arguments to retest the installed version. It reads the installed code under the same isolation constraints as draft debugging.
 
-On mismatch the receipt identifies the failing stage and summarizes the expected and actual JSON types and contents. Check fields, types and array order. If a string was expected but an object or array returned, check whether serialized text was passed to `expectedResult`. To inspect a very long result in full, call `pluginDebug` or `pluginVerify` with the same arguments but omit the expected result field.
+On mismatch the receipt identifies the failing stage and includes the complete expected and actual JSON types and contents without truncating diagnostics. Check fields, types and array order. If a string was expected but an object or array returned, check whether serialized text was passed to `expectedResult`. When an error is returned as an `exec` result, only the `exec` projection to the model compresses it to the budget and provides an Asset URL for the complete result.
 
-PluginAgent sessions provide built-in plugin skills. Give PresetAgent the deployment result and steps for testing the real entry point. PresetAgent can verify its own entry points directly. If another role owns the entry or a client click is required, specify the conversation or screen, the action and the expected result. Mark pending observations as unverified. If results differ, return the actual value or UI behavior to the original PluginAgent so it can fix and retest the same project.
+Deployment and project repair are both handled by PresetAgent in the same preset. PresetAgent can verify its own entry points directly. If another role owns the entry or a client click is required, specify the conversation or screen, the action and the expected result. Mark pending observations as unverified. If results differ, fix and retest in the same plugin project using the actual value or UI behavior.
 
 <a id="topic-7"></a>
 
@@ -83,3 +88,19 @@ PluginAgent sessions provide built-in plugin skills. Give PresetAgent the deploy
 Use the packager first to catch manifest and signature errors. Then test installation, Hooks, resource reads and cancellation separately. Prefer `api.Assets.openRead` for large resources, consume chunks incrementally and cancel the reader on exit. Persist state across calls or processes through `api.Library` and keep rebuildable caches in module variables. For resource sharing between two plugins, test matching certificates, different certificates and private Assets.
 
 On plugin failure the host reports `plugin_error` with the plugin short ID and error message. Handle rejected host API Promises explicitly in callbacks. A Hook and resource generation in the same plugin can interleave. Consider ordering across `await` when updating shared state. For upgrades and reproduction, record the SDK API version, package name, certificate fingerprint and relevant Hook URLs.
+
+## Upgrading old plugins
+
+The packager always writes `skillContractVersion: 3` into the signed manifest; ordinary runtimes and package readers reject older versions before reading the legacy guide or executing JavaScript. The original signed archive and signer identity never change. To obtain an editable v3 draft from an authentic legacy signed archive, keep the old plugin disabled and use the explicit offline migration command:
+
+```sh
+dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]
+```
+
+Only this explicit entry reads the legacy guide; it rejects bad signatures, malformed guides and occupied destinations, and never runs old JavaScript. Pack and verify the draft with the original signer; another signer is rejected. Preserve the original archive and data. If an older subscription lacks the current contract or verifiable authorization, register it again with a standard Flow; messages already delivered to the Inbox remain. The preset repair and settings entry remains available while the old plugin is disabled; other presets continue unaffected.
+
+Legacy `PluginAgent` workers and their records remain read-only history, and the old `agent-plugin` template cannot spawn workers. The host registers recognizable drafts as copies, preserving the original package name, source, signing material, and deployment record. PresetAgent finds entries marked `legacy: true` with `PluginDev.projectList()` and opens the draft to repair it.
+
+Inspect the original project’s source, package name, signature and preset scope first. Keep old packages disabled and never run the old entry point to migrate itself. A parseable legacy `manifest.json` is converted to `manifest.library`; when a manifest is damaged or conflicts with an existing `manifest.library`, inspect, back up and repair it with ContainerFS—builds fail until the conflict is resolved. When source is missing, the host creates a minimal repair starter in the registered copy; when signing material is missing, report the gap and keep the original package instead of re-signing or widening grants to bypass validation. Continue using the project’s saved original signer and publish back to the same plugin ID and package identity, preserving other plugins, user data, worlds and history.
+
+For breaking changes, migrate by plugin and preset. Verify that the new version reads successfully, old data remains recoverable and the installed entry point works before restoring dependent features. Test damaged packages alongside valid packages, interruption during an update and repeating the same upgrade.

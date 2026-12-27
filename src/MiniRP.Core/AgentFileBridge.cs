@@ -30,8 +30,11 @@ internal sealed partial class StorageSession
 
 // A Code Mode invocation owns its workspace leases and staging files. Session
 // downloads keep their stable URLs and are authorized again at each access.
-internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposable
+internal sealed class AgentFileBridge : IAsyncDisposable
 {
+    private readonly Func<AgentSkill.Turn> authority;
+    private readonly MemoryDb? outputDb;
+    private AgentSkill.Turn Enabled => authority();
     private readonly string id = WorkspaceIds.New();
     private string RootUrl => "minirp://containers/" + id;
     private string RootPath => "minirp://files/" + id + "/";
@@ -40,7 +43,14 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly AssetReaders readers = new();
     private readonly Dictionary<string, string> streams = new(StringComparer.Ordinal);
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ResourceAccess> access = enabled.FileAccess;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ResourceAccess> access;
+
+    internal AgentFileBridge(AgentSkill.Turn enabled, Func<AgentSkill.Turn>? authority = null, MemoryDb? outputDb = null)
+    {
+        this.authority = authority ?? (() => enabled);
+        access = Enabled.FileAccess;
+        this.outputDb = outputDb;
+    }
 
     internal void Require(string url, ResourceAccess required)
     {
@@ -54,15 +64,15 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
             throw new IOException("The session file is in use.");
     }
     private StorageSession? session;
-    private AgentAssets Assets => enabled.Files(AgentAssetStorage.SkillId).FileAssets ?? throw new UnauthorizedAccessException();
+    private AgentAssets Assets => Enabled.Files(AgentAssetStorage.SkillId).FileAssets ?? throw new UnauthorizedAccessException();
     private StorageSession Session => session ??= Assets.FileSession();
-    private AgentAssetStorage Owned => enabled.Files(AgentAssetStorage.SkillId).OwnFiles ? Assets.Files : throw new UnauthorizedAccessException();
+    private AgentAssetStorage Owned => Enabled.Files(AgentAssetStorage.SkillId).OwnFiles ? Assets.Files : throw new UnauthorizedAccessException();
 
     internal string Root(string kind)
     {
         if (kind == "session") { _ = Owned; return RootUrl; }
         if (kind != "workspace") throw new ArgumentException("Unknown storage.");
-        return Session.AttachWorkspace(enabled.Files("Workspace").LinuxFiles ?? throw new UnauthorizedAccessException());
+        return Session.AttachWorkspace(Enabled.Files("Workspace").LinuxFiles ?? throw new UnauthorizedAccessException());
     }
 
     internal bool IsWorkspace(string url) => session?.WorkspaceHandle(url) == true;
@@ -76,13 +86,15 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
 
     private PluginRuntime.AssetContent OpenForRead(string url)
     {
+        if (outputDb is not null && ExecOutputStore.IsUrl(url))
+            return ExecOutputStore.Open(outputDb, url);
         Require(url, ResourceAccess.Read);
         if (IsWorkspace(url))
         {
-            _ = enabled.Files("Workspace");
+            _ = Enabled.Files("Workspace");
             return Session.Read(url);
         }
-        return enabled.LibraryReference(url) ?? Assets.Open(url, new());
+        return Enabled.LibraryReference(url) ?? Assets.Open(url, new());
     }
 
     internal async Task<JsonNode?> SearchWorkspace(JsonObject args, bool replace, CancellationToken ct)
@@ -90,7 +102,7 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
         await gate.WaitAsync(ct);
         try
         {
-            _ = enabled.Files("Workspace");
+            _ = Enabled.Files("Workspace");
             if (!IsWorkspace(args.GetString("path", args.GetString("asset")))) throw new UnauthorizedAccessException();
             return await Session.Ripgrep(args, replace, Session.Read, ct);
         }
@@ -118,11 +130,14 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
     private async Task<JsonNode?> Execute(string method, JsonObject args, CancellationToken ct)
     {
         var url = args.GetString("url");
+        if (method.StartsWith("containerFS.", StringComparison.Ordinal) &&
+            (SearchCache.IsManagedLibraryUrl(url) || AgentLibraryBridge.IsLocator(url)))
+            throw new UnauthorizedAccessException("This managed Library is only available through Library scopes.");
         var remote = IsWorkspace(url);
-        if (remote) _ = enabled.Files("Workspace");
+        if (remote) _ = Enabled.Files("Workspace");
         if (remote && method.StartsWith("library.", StringComparison.Ordinal))
         {
-            if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException();
+            if (!Enabled.AllowsLibrary) throw new UnauthorizedAccessException();
             return await Session.Call(method, args, ct);
         }
         switch (method)
@@ -156,9 +171,14 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
                 }
                 void CheckSource()
                 {
+                    if (outputDb is not null && ExecOutputStore.IsUrl(source))
+                    {
+                        _ = ExecOutputStore.Open(outputDb, source);
+                        return;
+                    }
                     Require(source, ResourceAccess.Read);
                     if (IsWorkspace(source)) _ = Session.Read(source);
-                    else _ = enabled.LibraryReference(source) ?? Assets.Open(source, new());
+                    else _ = Enabled.LibraryReference(source) ?? Assets.Open(source, new());
                 }
             case "assets.close":
                 var closed = args.GetString("handle");
@@ -169,6 +189,8 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
         if (remote && (method.StartsWith("containerFS.", StringComparison.Ordinal) ||
             method is "assets.writeStart" or "assets.writeChunk" or "assets.writeCommit" or "assets.writeAbort"))
             return await Session.Call(method, args, ct);
+        if (method.StartsWith("assets.write", StringComparison.Ordinal) && AgentLibraryBridge.IsLocator(url))
+            throw new UnauthorizedAccessException("This Library projection exposes records. Use the Library Skill to edit them.");
         if (method.StartsWith("assets.write", StringComparison.Ordinal))
         {
             if (method != "assets.writeAbort") Require(url, ResourceAccess.Write);
@@ -264,7 +286,7 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
             _ => new JsonObject { ["file"] = url }
         };
         if (action == "getFile" && args.GetBoolean("create")) input["create"] = true;
-        var result = await enabled.ManagedFile(action, input, ct);
+        var result = await Enabled.ManagedFile(action, input, ct);
         if (action == "open") access[JsonValues.GetText(result)] = ContainerFS.Permissions(args.GetArray("access"));
         if (action == "close") access[url] = ResourceAccess.None;
         return result;
@@ -281,7 +303,7 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
         var offset = 0;
         while (true)
         {
-            var page = await enabled.ManagedFile("entries", request, ct);
+            var page = await Enabled.ManagedFile("entries", request, ct);
             foreach (var file in page.GetArray("files"))
             {
                 var full = file.GetString("path");
@@ -289,7 +311,7 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
                 var name = full[prefix.Length..].Split('/', 2)[0];
                 if (!seen.Add(name)) continue;
                 var child = prefix + name;
-                var url = child == full ? file.GetString("file") : JsonValues.GetText(await enabled.ManagedFile("getDirectory",
+                var url = child == full ? file.GetString("file") : JsonValues.GetText(await Enabled.ManagedFile("getDirectory",
                     new() { ["container"] = container, ["path"] = child }, ct));
                 result.AddNode(new JsonObject { ["name"] = name, ["path"] = child, ["url"] = url,
                     ["kind"] = child == full ? "file" : "directory" });

@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Alıntı çok uzun.</string>
     <string name="attachment_type_unsupported">Bu model protokolü bu tür bir eki gönderemez.</string>
     <string name="attachment_read_failed">Ek okunamadı.</string>
-    <string name="agentic_search">Ajan araması</string>
-    <string name="agentic_search_hint">Kapalıyken sohbet modeli aramayı doğrudan yapar.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d işlem</item>
         <item quantity="other">%1$d işlem</item>
@@ -185,6 +183,21 @@
     <string name="remove_plugin">Kaldır</string>
     <string name="plugin_enabled">Etkin</string>
     <string name="plugin_disabled">Devre dışı</string>
+    <string name="plugin_compatibility_disabled">Uyumluluk nedeniyle devre dışı</string>
+    <string name="plugin_compatibility_detail">Bu sürüm çalıştırılamıyor. Ön ayar aracısından güncellemesini isteyin veya aşağıdan kaldırın.</string>
+    <string name="plugin_base_detail">MiniRP’nin yerleşik özelliklerini sağlar. Arama, araştırma ayarlarınızı kullanır.</string>
+    <string name="plugin_package">Paket</string>
+    <string name="plugin_version">Sürüm</string>
+    <string name="plugin_fingerprint">İmza parmak izi</string>
+    <string name="plugin_permissions">İzinler</string>
+    <string name="permission_db">Eklenti verilerini sakla</string>
+    <string name="permission_harness_read">Çalışma alanı verilerini oku</string>
+    <string name="permission_harness_write">Çalışma alanı verilerini değiştir</string>
+    <string name="permission_http">Ağ istekleri gönder</string>
+    <string name="permission_model">Modelleri çağır</string>
+    <string name="permission_picker">Dosya ve medya seçicilerini aç</string>
+    <string name="permission_secrets">Yapılandırılmış kimlik bilgilerini kullan</string>
+    <string name="permission_settings">Eklenti ayarlarını yönet</string>
     <string name="uninstall_plugin_title">%1$s kaldırılsın mı?</string>
     <string name="built_in">Yerleşik</string>
     <string name="plugin_resource_request">%1$s dosya seçmenizi istiyor</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">Ayrıntılar yüklenemedi</string>
     <string name="storage_migration_title">Kayıtlı veriler güncelleniyor</string>
     <string name="storage_migration_failed">Kayıtlı veriler güncellenemedi</string>
+    <string name="plugin_projects">Eklenti projeleri</string>
+    <string name="plugin_project_choose">Eklenti projesi seç</string>
+    <string name="plugin_project_new">Yeni eklenti projesi</string>
+    <string name="plugin_project_name">Proje adı</string>
+    <string name="plugin_project_create">Proje oluştur</string>
+    <string name="plugin_project_empty">Henüz eklenti projesi yok</string>
+    <string name="plugin_project_legacy">Taşınan taslak</string>
 </resources>

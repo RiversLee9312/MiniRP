@@ -25,6 +25,6 @@
   "permission_http": "发起网络请求",
   "permission_model": "调用模型",
   "permission_picker": "打开文件和媒体选择器",
-  "permission_secrets": "存储和读取插件密钥",
+  "permission_secrets": "使用已配置的凭据",
   "permission_settings": "管理插件设置"
 }

@@ -8,12 +8,14 @@
 
 <a id="topic-2"></a>
 
-## PluginAgent 第一次接手草稿
+## 在預設的外掛專案中開發
 
-假設委派要求是讓角色能回報值班狀態。先挑一次可驗證的呼叫，例如輸入含空白的「 已交班 」時，應收到「已交班」。圍繞這次操作查文件、編輯原始碼並測試。
+在預設對話中，直接告訴 PresetAgent 你想建立、修復、更新或解除安裝哪個外掛。PresetAgent 會用 `PluginDev.projectList()` 列出目前預設的所有草稿，用 `projectOpen({id})` 開啟既有草稿（包括從舊版遷移的草稿），或用 `projectCreate({name})` 建立獨立的草稿。只有 PresetAgent 可以使用 `PluginDev`；請勿為了開發外掛而建立子代理。
 
-1. **查看契約。** 啟用 `Library`，在下一次 `exec` 以 `api.Storage.getLibrary("manual")` 開啟文件庫。從 `topics` 倉庫讀取所需主題，例如 `schema`、`state` 或 `development`。
-2. **開啟分配給你的原始碼。** `PluginDev` + `Assets` + `Library`
+假設要在預設中讓角色能回報值班狀態。先挑一次可驗證的呼叫，例如輸入含空白的「 已交班 」時，應收到「已交班」。圍繞這次操作查文件、編輯原始碼並測試。遇到欄位或行為不確定時，先查一段原文，再用一個輸入試出來。
+
+1. **查看契約。** 在 PresetAgent 的 `exec` 中執行 `return (await api.Skills.list()).map(({url,name,active}) => ({url,name,active}))`。檢查 `PluginDev`、`Assets`、`Library`，用獨立模型工具 `activateSkill` 一次補齊未啟用項，例如 `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/PluginDev"}]}`。切換專案前，請先關閉目前草稿中所有已開啟的檔案，再用 `projectOpen({id})` 開啟下一份草稿。
+2. **開啟目前外掛專案的原始碼。** `PluginDev` + `Assets` + `Library`
 
    ```js
    const container = await api.Storage.getContainer("pluginDraft")
@@ -73,7 +75,7 @@
    }
    ```
 
-6. **從已安裝的入口驗證。** 用 `api.ContainerFS.close(url)` 關閉專案控制代碼。呼叫 `await (await api.Skills.open("PluginDev")).pluginDebug({})` 驗證編譯、資訊清單、文件和進入點。發布後，從已授權的外掛呼叫 `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })`，再以有效及空白輸入呼叫傳回 Stub 的 `report`。另外用不同簽署憑證的外掛確認無法探索或呼叫該 Skill。參閱[打包與部署](packaging.md)。
+6. **從已安裝的入口驗證。** 用 `api.ContainerFS.close(url)` 關閉專案控制代碼。呼叫 `await (await api.Skills.open("PluginDev")).pluginDebug({})` 驗證編譯、資訊清單、文件和進入點。使用者明確授權發佈後呼叫 `pluginPublish`；發佈返回安裝描述和 `verification`，`verification.ok:false` 表示安裝後的檢查失敗，可用 `pluginVerify` 對目前安裝版本複測。之後從已授權的外掛呼叫 `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })`，再以有效及空白輸入呼叫傳回 Stub 的 `report`。另外用不同簽署憑證的外掛確認無法探索或呼叫該 Skill。參閱[打包與部署](packaging.md)。
 
 <a id="topic-3"></a>
 
@@ -104,31 +106,43 @@
 
 <a id="topic-7"></a>
 
-## 在預設中委派外掛開發
+## 用子代理處理獨立任務
 
-PresetAgent 以 `Subagents` 的 `subagentSpawn` 建立子代理。必填的 `template` 是 SQLite Library 範本的 Asset URL。內建 Agent 使用同樣的範本記錄。角色決定可用權限，名稱和指令不能擴大權限。Copilot 使用 `copilot` 角色。外掛在 `agentTemplates` 列出本套件公開的 `application/vnd.sqlite3` Assets，在 `template/root` 提供 `role`、`name` 和 `instructions`。內建開發範本為 `minirp://assets/minirp.base/agent-plugin`。
+外掛開發直接在 PresetAgent 的目前外掛專案中進行，不使用子代理。需要並行處理獨立任務時，PresetAgent 可以用 `Subagents` 的 `subagentSpawn` 建立子代理。必填的 `template` 是已授權 SQLite Library 範本的 Asset URL；內建臨時代裡的範本是 `minirp://assets/minirp.base/agent-temporary`。範本只提供說明，子代理始終按 `temporary` 權限執行，不能取得預設角色、外掛專案或 `PluginDev`。Copilot 使用獨立的 `copilot` 角色。外掛在 `agentTemplates` 列出本套件公開的 `application/vnd.sqlite3` Assets，範本包含 `role`、`name` 和 `instructions`。舊 `agent-plugin` 範本和舊外掛工作進程只保留為唯讀歷史，不能用於建立子代理。
 
-每個需要時間的操作都必須提供等待最終結果的 Promise。預設在完成時兌現，失敗或取消時拒絕。背景操作若先傳回收據，必須提供以任務 ID 等待結果的方法，說明如何取消、重複等待及處理已結束的任務。進度 Hook 僅用來顯示進度。不要讓 Agent 反覆查詢狀態。
+每個需要時間的操作都必須提供等待最終結果的 Promise。預設在完成時兌現，失敗或取消時拒絕。背景與長時工作使用統一的 Skill Action Task 契約：傳回 `Task<Controller>` 或 `ValueTask<Controller, State>`，透過 `task.controller.cancel()` 取消，`task.watch()` 傳回 `SharedFlow`，`task.readHistory({cursor?,limit?})` 讀取歷史。`api.Outbox.listTasks()` 傳回完整 `Task[]`，`api.Outbox.getTask({id})` 傳回同一引用；State 為 `ShellOutput`、`ExecOutput` 或 `SubagentOutput`。Inbox 只投遞通知，不負責工作追蹤。`kind` 是開放的已註冊工作類型。公開的 Outbox 操作只有 `api.Outbox.listTasks()` 和 `api.Outbox.getTask({id})`；`getTask({id})` 傳回完整可呼叫的 Task（同一引用），但不內嵌狀態或歷史陣列。只有帶狀態的工作提供 `task.watch()` 和 `task.readHistory({cursor?,limit?})`，歷史 `items` 與 `SharedFlow` 公開同一 State 型別。說明如何取消、重複等待及處理已結束的工作。進度 Hook 僅用來顯示進度。不要讓 Agent 反覆查詢狀態。
 
-在同一次 `exec` 內等待 Promise。獨立工作可用 `Promise.all` 一起等待。啟用 `Subagents` 後，把 `subagentSpawn` 傳回的 `run` 傳給 `watchRun({run})`。同一工作階段重開後仍會重播已儲存的終態報告，發出報告後 Flow 結束。退出收集會釋放讀取器，取消工作須用 `cancelRun({run})`。一般訊息可能另外送達。
+在同一次 `exec` 內等待 Promise。獨立工作可用 `Promise.all` 一起等待。Skill Action 使用統一的 Task 契約：`Task<Controller>` 或 `ValueTask<Controller, State>`。啟用 `Subagents` 後，`subagentSpawn` 傳回 `ValueTask<SubagentController,SubagentOutput>`；用 `task.watch()` 讀取 `SharedFlow`，用 `task.readHistory({cursor?,limit?})` 讀取歷史，用 `task.controller.cancel()` 請求取消。`api.Outbox.listTasks()` 傳回包含擴充註冊工作的完整 `Task[]`，`api.Outbox.getTask({id})` 傳回同一引用。Inbox 只投遞通知，不用於並行工作追蹤。只有帶狀態的工作提供 `task.watch()` 和 `task.readHistory({cursor?,limit?})`；歷史 `items` 與 `SharedFlow` 公開同一 State 型別。一般訊息仍可另外送達。
 
 ```js
 const workers = await api.Skills.open("Subagents")
-const { run } = await workers.subagentSpawn({
-  template: {type:"asset", href:"minirp://assets/minirp.base/agent-plugin"},
-  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+const task = await workers.subagentSpawn({
+  template: {type:"asset", href:"minirp://assets/minirp.base/agent-temporary"},
+  name: "Calendar", message: "Read the notes and report three open questions. Do not modify any files."
 })
-for await (const update of workers.watchRun({run})) {
+const page = await task.readHistory()
+const initial = page.items[0]
+if (!initial) throw new Error("Subagent initial state is unavailable")
+await api.Communications.sendMessage({to: initial.id, text: "Please include your sources."})
+for await (const update of await task.watch()) {
   if (update.status !== "running") return update
 }
 ```
 
-PresetAgent 使用 `api.Storage.getContainer("preset")` 取得預設容器。在 `catalog.library` 的 `catalog/root` 讀取範本清單，將選取的 URL 存入 `preset.library` 的 `preset/root` 記錄中對應的 `agentTemplates[role]`。編輯 `templates/<role>.library` 的 `template/root` 時，宿主將副本儲存在目前預設。兩個 Agent 都使用 `Library` 的 `api.Storage.getLibrary("manual")`。上層 Agent 可用 `api.Communications.subscribeFlow({flow: workers.watchRun({run})})` 將終態報告送入自己的 Inbox。
+`task.id` 是執行 ID。最初收到的 `SubagentOutput.id` 是用於傳送訊息的工作進程 ID，`SubagentOutput.run` 是執行 ID。也可用 `subagentList` 查找工作進程 ID。
+
+PresetAgent 使用 `api.Storage.getContainer("preset")` 取得預設容器。在唯讀 `catalog.library` 的 `catalog/root` 讀取可用模板，將選取的 URL 存入 `preset.library` 的 `preset/root` 記錄中對應的 `agentTemplates[role]`。`preset.library` 的 `preset` 倉庫和 `templates/<role>.library` 的 `template` 倉庫都是主機管理的真實工作版，使用標準 `api.Library.transform` 提交；編輯模板時主機在目前預設儲存模板副本，驗證通過的提交從下一回合生效，未發布的診斷留在 `db.diagnostic` 供繼續修復。PresetAgent 透過 `Library` 的 `api.Storage.getLibrary("manual")` 閱讀內建文件。`api.Outbox.getTask({id})` 傳回同一工作引用，`api.Outbox.listTasks()` 傳回完整清單；用 `task.watch()` 或 `task.readHistory({cursor?,limit?})` 讀取進度和報告，Inbox 只投遞通知，不是並行工作追蹤。
 
 以子代理 ID 作為 `to`，透過 `api.Communications.sendMessage` 傳送後續指示。使用目前獲准的 `chatSend` 發布聊天訊息。 `chatSend` 與 `sendMessage` 的選用 `attachments` 參數為已授權的 `AssetURL[]`，例如 `[assetUrl]`，其中每個項目都是 `{type:"asset",href:...}` 物件，並授予收件者讀取權。本文 `text` 仍是文字，需要 Markdown 連結時使用 `assetUrl.href`。
 
-若要新增檔案，先使用 `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])` 建立來源 Asset，再以 `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → (await api.Assets.openRead(source)).body.pipeTo(await api.Assets.openWrite(url))` 取得 PathURL。用 `api.ContainerFS.open(file,["read","write"])` 取得 AssetURL，使用後呼叫 `api.ContainerFS.close(url)`。`api.ContainerFS.remove(file)` 移除草稿檔案，保留來源 Asset。
+可以直接在已開啟的草稿中新增檔案。用 `const container = await api.Storage.getContainer("pluginDraft")` 取得專案容器，再用 `const file = await api.ContainerFS.getFile(container, path, {create:true})` 取得 PathURL。用 `const url = await api.ContainerFS.open(file, ["read","write"])` 取得 AssetURL，寫入後在 `finally` 中呼叫 `await api.ContainerFS.close(url)` 關閉。若要刪除檔案，請將 PathURL 傳給 `await api.ContainerFS.remove(file)`。
 
-同一預設的 PresetAgent 和 PluginAgent 可以傳遞 Asset URL 並共用 `/workspace`。PresetAgent 可以唯讀存取收到的草稿 Asset 並提出修改。原 PluginAgent 在同一專案更新程式並複測。PluginAgent 可使用 `Curl` 儲存下載內容，或使用 `SearchFull` Skill 的 `realSearch` 和 `openUrl` 呼叫已設定的搜尋與擷取服務及本機瀏覽器備援。
+PresetAgent 使用預設共用的工作目錄（`/workspace`）和已授權的 Asset，可在目前外掛專案中讀取或建立草稿檔案。它可用宿主 `Curl` 技能將下載內容儲存為 Asset，也可透過 `Search` Skill 的 `search` 和 `openUrl`，使用應用程式設定的搜尋、擷取服務和本機瀏覽器備援。
 
-首次安裝只包含目前的預設。更新沿用已設定的作用域。`pluginUninstall` 移除安裝的副本，草稿仍可編輯。
+首次安裝的作用域只包含目前預設，更新沿用已設定的作用域。使用者要求解除安裝時，`pluginUninstall` 移除安裝的外掛，外掛專案草稿仍可編輯。
+
+## 接手舊版專案
+
+舊 `PluginAgent` 工作進程及其記錄只保留為唯讀歷史：不能繼續傳送訊息、恢復、歸檔或重新建立，原 `agent-plugin` 範本也已退役。開啟預設或外掛專案清單時，宿主會把舊外掛專案中仍可識別的草稿登記為副本，保留原始碼、包名、簽名材料和既有部署記錄，原工作進程目錄保持不變。PresetAgent 會用 `PluginDev.projectList()` 找出標示為 `legacy: true` 的項目，再用 `projectOpen({id})` 開啟要修復的草稿。
+
+升級路徑必須在目標外掛完全停用時可用。先檢查原專案的原始碼、包名、簽名和預設作用域；舊包保持停用，不要執行舊入口來遷移自身。保留原包身份和簽名者，缺少簽名材料時報告缺項，不要換簽或擴大授權。先在隔離資料上除錯，再驗證實際引用的資源和入口；發生中斷時先核查已經生效的操作，再繼續。詳見[升級舊外掛](packaging.md#升級舊外掛)。

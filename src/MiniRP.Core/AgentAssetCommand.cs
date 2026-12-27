@@ -123,7 +123,7 @@ internal sealed class AgentAssetCommand(HostPort port, string root,
             }
             else if (writeStdout is not null && exit == 0) await writeStdout(contents, ct);
             else if (exit != 0) stdout = "";
-            if (tool == "ffprobe" && contents.Length is > 0 and <= 12 * 1024)
+            if (tool == "ffprobe" && contents.Length > 0)
             {
                 contents.Position = 0;
                 using var reader = new StreamReader(contents, leaveOpen: true);

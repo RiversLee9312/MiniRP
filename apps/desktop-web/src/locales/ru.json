@@ -25,6 +25,6 @@
   "permission_http": "Отправлять сетевые запросы",
   "permission_model": "Вызывать модели",
   "permission_picker": "Открывать окна выбора файлов и медиа",
-  "permission_secrets": "Записывать и читать секреты плагина",
+  "permission_secrets": "Использовать настроенные учётные данные",
   "permission_settings": "Управлять настройками плагина"
 }

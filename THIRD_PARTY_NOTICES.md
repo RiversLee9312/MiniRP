@@ -128,6 +128,10 @@ Desktop WebUI typography uses the Google Fonts subsets of [Google Sans Flex](htt
 
 Turndown 7.2.2: [MIT](https://github.com/mixmark-io/turndown/blob/v7.2.2/LICENSE). The original JavaScript and license are included under Android assets and the desktop browser assets.
 
+## Defuddle
+
+Desktop local page capture uses the unmodified browser bundle from [Defuddle 0.19.13](https://github.com/kepano/defuddle) under [MIT](https://github.com/kepano/defuddle/blob/main/LICENSE). The pinned `defuddle.full.js` (SHA-256 `efcd7f6cd3e8f8a7ffd3760e2f60def4f08435bde83c11d44bc2e59c024c26d9`) is taken from the official npm package (`sha512-BMrCxWUmHge6o8ZBKRDTFxXNSfGDiWiV2rzJLh9vVMJnDExzCvLzaSrSH1mwa/sZZtCBa3Z+jccCXNblj3qnCg==`). It bundles Turndown 7.2.5, Temml 0.13.3, mathml-to-latex 1.8.0 and @xmldom/xmldom 0.9.12 under MIT. The original Defuddle and bundled component license texts are included in the desktop browser assets and in the About license catalog.
+
 ## UTF.Unknown
 
 UTF.Unknown 2.8.0 detects character encodings in text assets. [MPL 1.1 license](https://github.com/CharsetDetector/UTF-unknown/blob/4654fbf0cdb47705e74a2c74bae20d486eb23fa8/license/MPL-1.1.txt) · [Unmodified source](https://github.com/CharsetDetector/UTF-unknown/tree/4654fbf0cdb47705e74a2c74bae20d486eb23fa8).

@@ -1,8 +1,8 @@
 import { LoadingStatus } from "./LoadingStatus.jsx";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { assetUrl, attachmentUrl } from "./api.js";
 import AttachmentMediaPreview from "./AttachmentMediaPreview.jsx";
-import { Icon, IconButton, Modal, Surface } from "./ui.jsx";
+import { Icon, IconButton, Modal, Surface, useScrollEdgeFade } from "./ui.jsx";
 
 const ImagePreview = lazy(() => import("./AttachmentImagePreview.jsx"));
 const PdfPreview = lazy(() => import("./AttachmentPdfPreview.jsx"));
@@ -33,6 +33,8 @@ function Thumbnail({ file, scope, kind }) {
 
 function TextPreview({ src, t }) {
   const [result, setResult] = useState(null);
+  const viewport = useRef(null);
+  useScrollEdgeFade(viewport, "vertical", Boolean(result && !result.error));
   useEffect(() => {
     const request = new AbortController();
     const limit = 256 * 1024;
@@ -56,7 +58,8 @@ function TextPreview({ src, t }) {
   }, [src]);
   if (!result) return <LoadingStatus title={t("attachment_loading")} />;
   if (result.error) return <p role="status">{t("attachment_read_failed")}</p>;
-  return <div className="attachment-preview-scroll attachment-preview-text" tabIndex={0} aria-label={t("preview_attachment_label")}>
+  return <div ref={viewport} className="attachment-preview-scroll attachment-preview-text scroll-fade-y"
+    tabIndex={0} aria-label={t("preview_attachment_label")}>
     <pre dir="auto">{result.text}</pre>
     {result.truncated && <p className="muted">{t("attachment_preview_truncated")}</p>}
   </div>;
@@ -93,7 +96,7 @@ export function AttachmentList({ files, scope, t, quote, remove }) {
       </button>
       {remove && <IconButton icon="close" label={t("remove_attachment", file.name)} onClick={() => remove(file.id)} />}
     </div>)}
-    <Surface>{current && <Modal title={current.name} close={close} t={t} wide
+    <Surface>{current && <Modal title={current.name} close={close} t={t} wide fadeContent={false}
       className={"attachment-preview" + (attachmentKind(current) === "audio" ? " attachment-preview-audio" : "")}
       dismissOnBackdrop actions={ <a className="icon-button" href={attachmentUrl(current)} download
         aria-label={t("download_attachment")} title={t("download_attachment")}><Icon name="download" /></a> }>

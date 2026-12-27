@@ -11,7 +11,7 @@ public sealed partial class AgentSession
         AgentSession session, AgentRun run, ContextBudget budget, bool checkpointBranch,
         Func<bool>? submitted, Func<bool>? finishAfterTool, InteractiveRun? interaction)
     {
-        private static readonly string[] LibraryKinds = ["memory", "history", "research", "catalog", "manual", "knowledge", "world", "facts", "chats"];
+        private static readonly string[] LibraryKinds = ["memory", "history", "searchCache", "research", "catalog", "manual", "knowledge", "world", "chats", "flows"];
 
         internal async Task<string> GetLibrary(AgentSkill.Turn enabled, string kind, JsonObject? scope, CancellationToken ct)
         {
@@ -49,7 +49,7 @@ public sealed partial class AgentSession
                     var writable = resource?.DirectWrite == true || kind == "memory" ||
                         session.bindings.Assets?.CanTransformLibrary(kind) == true;
                     var observable = resource?.WatchPath is not null || kind == "knowledge" ||
-                        kind == "research" && session.Assets?.CanWatchResearch == true ||
+                        kind is "research" or "searchCache" && session.Assets?.CanWatchResearch == true ||
                         session.Db.Path != ":memory:" && kind is ("memory" or "history");
                     libraries.AddNode(LibraryDiscovery.Describe(kind, read: true,
                         write: !checkpointBranch && writable, watch: !checkpointBranch && observable));
@@ -82,7 +82,7 @@ public sealed partial class AgentSession
             {
                 "knowledge" => KnowledgeLibrary(),
                 "manual" => ManualLibrary(),
-                "memory" or "history" or "research" or "catalog" => SessionLibrary(kind),
+                "memory" or "history" or "research" or "searchCache" or "catalog" or "flows" or "flow" or "notifications" or "inbox" => SessionLibrary(kind),
                 _ => throw new ArgumentException("Unknown Library kind. Check Storage.listLibraries().")
             }, null);
         }
@@ -99,13 +99,17 @@ public sealed partial class AgentSession
         public string SessionLibrary(string kind) => kind switch
         {
             "catalog" when session.bindings.Assets is not null => "minirp://assets/minirp.session/catalog",
+            "searchCache" when !checkpointBranch && session.bindings.Assets is { } assets => assets.SearchCacheLibrary(),
             "research" when !checkpointBranch && session.bindings.Assets is { } assets => assets.ResearchLibrary(),
             "memory" => AgentSessionLibrary.MemoryUrl,
             "history" => AgentSessionLibrary.HistoryUrl,
+            "flows" or "flow" or "notifications" or "inbox" => AgentFlowLibrary.Url,
             _ => throw new UnauthorizedAccessException("This session library is unavailable.")
         };
-        public AgentLibraryBridge Library(AgentSkill.Turn enabled, AgentFileBridge files) => new(async (url, ct) =>
+        public AgentLibraryBridge Library(AgentSkill.Turn enabled, AgentFileBridge files) => Library(() => enabled, files);
+        public AgentLibraryBridge Library(Func<AgentSkill.Turn> authority, AgentFileBridge files) => new(async (url, ct) =>
         {
+            var enabled = authority();
             files.Require(url, ResourceAccess.Read);
             AgentLibraryBridge.Resource Restricted(AgentLibraryBridge.Resource resource)
             {
@@ -124,16 +128,23 @@ public sealed partial class AgentSession
             if (await enabled.LibraryFile(url, ct) is { } file) return Restricted(file);
             var assets = session.bindings.Assets ?? throw new UnauthorizedAccessException("Asset access is unavailable.");
             var resource = await assets.LibraryResource(url, ct);
-            if (resource.PresetObservation is { } presetView && !checkpointBranch && session.Db.Path != ":memory:")
-                resource = resource with { DurableChanges = FlowOrigin.PresetChanges(run.Execution.Subject, presetView, url) };
+            if (!checkpointBranch && session.Db.Path != ":memory:")
+            {
+                if (resource.RoomObservation is { } roomView)
+                    resource = resource with { DurableChanges = FlowOrigin.RoomChanges(run.Execution.Subject, roomView, url) };
+                else if (resource.PresetObservation is { } presetView)
+                    resource = resource with { DurableChanges = FlowOrigin.PresetChanges(run.Execution.Subject, presetView, url) };
+            }
             return Restricted(resource);
         });
         private async Task<AgentLibraryBridge.Resource?> Projection(AgentSkill.Turn enabled, string url, CancellationToken ct)
         {
+            if (url == AgentFlowLibrary.Url)
+                return session.HookBus?.FlowValuesResource(session) ?? AgentFlowLibrary.Empty();
             if (url == "minirp://assets/minirp.session/catalog") return (session.bindings.Assets ?? throw new UnauthorizedAccessException()).PluginLibraryCatalog();
             if (url == PluginDevelopmentDocs.Library && ManualLibrary() == url) return new(PluginDevelopmentDocs.LibraryImage());
             if (await enabled.StateResource(url, ct) is { } state) return state;
-            if (url == ResearchAssets.Library)
+            if (ResearchAssets.IsLibraryUrl(url))
             {
                 if (checkpointBranch || session.bindings.Assets is not { } assets)
                     throw new UnauthorizedAccessException("This research context is unavailable.");
@@ -180,7 +191,7 @@ public sealed partial class AgentSession
         public Task<JsonNode?> RipgrepWithPacing(AgentSkill.Turn enabled, AgentFileBridge bridge, AgentLibraryBridge libraries, bool replace, JsonObject args, CancellationToken ct) =>
             session.Pacing is { } gate
                 ? gate.Execute(RoomPacing.Effect.None, () => Ripgrep(enabled, bridge, libraries, args, replace, ct), ct,
-                    session.CanRunDuringCopilotResponse, session.RunsWhileRoomPaused)
+                    session.CanRunDuringCopilotResponse, session.RunsWhileRoomPaused, session.PacingRole, session.PacingSessionId)
                 : Ripgrep(enabled, bridge, libraries, args, replace, ct);
 
         private async Task<JsonNode?> Ripgrep(AgentSkill.Turn enabled, AgentFileBridge bridge, AgentLibraryBridge libraries, JsonObject args, bool replace, CancellationToken ct)
@@ -192,6 +203,14 @@ public sealed partial class AgentSession
             if (!args.ContainsKey("path"))
             {
                 var url = args.GetString("asset");
+                if (ExecOutputStore.IsUrl(url))
+                {
+                    if (replace) throw new UnauthorizedAccessException("Exec output Assets are read-only.");
+                    if (args.ContainsKey("string") || args.ContainsKey("blob"))
+                        throw new ArgumentException("Specify one search target.");
+                    var output = ExecOutputStore.Open(session.Db, url);
+                    return StorageSession.RipgrepImage(System.Text.Encoding.UTF8.GetBytes(output.Text), args, false, ct).Result;
+                }
                 bridge.Require(url, replace ? ResourceAccess.Read | ResourceAccess.Write : ResourceAccess.Read);
                 const string resultPrefix = "minirp://assets/minirp.session/result-";
                 if (url.StartsWith(resultPrefix, StringComparison.Ordinal))
@@ -202,6 +221,8 @@ public sealed partial class AgentSession
                     var text = session.RetainedResult(id) ?? throw new UnauthorizedAccessException("The retained result is unavailable.");
                     return StorageSession.RipgrepImage(System.Text.Encoding.UTF8.GetBytes(text), args, false, ct).Result;
                 }
+                if (SearchCache.IsManagedLibraryUrl(url) && !enabled.AllowsLibrary)
+                    throw new UnauthorizedAccessException("Activate the Library Skill first.");
                 if (enabled.AllowsLibrary && await Projection(enabled, url, ct) is not null)
                 {
                     if (args.ContainsKey("string") || args.ContainsKey("blob")) throw new ArgumentException("Specify one search target.");
@@ -367,27 +388,27 @@ public sealed partial class AgentSession
         public (PendingTool Tool, JsonObject Journal, CancellationTokenSource Cancellation) Start(
             AgentSkill.Turn enabled, JsonNode? call, string name, string id, bool last,
             Func<string, string, ReplyCheckpoint>? roomPost, CancellationToken lifetime, string? skill = null, string? parent = null,
-            Func<CancellationToken, Task<JsonNode?>>? native = null)
+            Func<CancellationToken, Task<JsonNode?>>? native = null, Func<JsonNode?, string>? traceResult = null,
+            bool executionOwned = false)
         {
             var offered = native is not null || enabled.Offers(name, skill);
             var owner = native is null ? enabled.OwnerOf(name, skill) : skill;
             var policy = native is null ? enabled.Behavior(name, skill) : new SkillBehavior(SessionState: true, Result: SkillResult.Contract);
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
             var journal = run.Start(id, name, cancellation, interaction?.Id, parent);
-            void EmitTool(string kind, string phase, string text, bool plain = false)
+            // Model ToolCall IDs may repeat across turns or collide with transcript block IDs.
+            var block = journal.GetString("id");
+            void Trace(string phase, string text, bool plain = false)
             {
                 if (!offered) return;
-                var item = new JsonObject { ["kind"] = kind, ["agent"] = session.Name, ["block"] = session.traceDatabase is null ? id : journal.GetString("id"), ["name"] = name,
-                    [phase == ToolPresentation.Arguments ? "arguments" : "text"] = text };
-                if (kind == "tool_start" && run.LastMeasurement is { } request)
-                    item["_measurement"] = request.DeepClone();
-                if (kind == "tool_start" && session.traceDatabase is not null)
+                var source = native is null ? enabled.TraceSource(name, skill) : new JsonObject { ["kind"] = "native", ["skill"] = skill };
+                var item = ToolEvent(block, name, phase, text, source, plain);
+                if (phase == ToolPresentation.Arguments && session.traceDatabase is not null)
                 {
                     item[RunTraceJournal.Database] = session.traceDatabase;
-                    item[RunTraceJournal.Call] = journal.GetString("id");
+                    item[RunTraceJournal.Call] = block;
                 }
-                item[ToolTrace.Source] = native is null ? enabled.TraceSource(name, skill) : new JsonObject { ["kind"] = "native", ["skill"] = skill };
-                if (phase == ToolPresentation.Result) item[ToolTrace.ResultPlain] = plain;
+                if (phase == ToolPresentation.Arguments && executionOwned) item[ToolTrace.ExecutionOwned] = true;
                 if (native is null && enabled.Presentation(name, phase, text, plain, skill) is { } presentation)
                 {
                     item[ToolPresentation.DisplayKey(phase)] = presentation.Display;
@@ -396,18 +417,64 @@ public sealed partial class AgentSession
                 session.emit(item);
             }
             Task<ToolCompletion> InvokeTool() =>
-                Invoke(enabled, call, name, owner, policy, last, roomPost, cancellation, journal, native);
+                Invoke(enabled, call, name, owner, policy, last, roomPost, cancellation, journal, native, traceResult);
 
-            void Report(ToolCompletion result) => EmitTool("tool_end", ToolPresentation.Result, result.Text, result.Plain);
-            EmitTool("tool_start", ToolPresentation.Arguments, call.GetObject("function").GetString("arguments"));
+            void Report(ToolCompletion result) => Trace(ToolPresentation.Result,
+                traceResult is not null && result.Rejected && !result.Plain
+                    ? TraceStatus(AgentRun.TerminalStatus.Failed) : result.Text, result.Plain);
+            Trace(ToolPresentation.Arguments, call.GetObject("function").GetString("arguments"));
             // A synchronous platform adapter must never occupy the session scheduler.
             var work = policy.SessionState ? AgentRunService.Execute(InvokeTool) : Task.Run(InvokeTool);
             return (new(id, name, work, Report), journal, cancellation);
         }
 
+        private JsonObject ToolEvent(string block, string name, string phase, string text, JsonObject? source, bool plain = false)
+        {
+            var start = phase == ToolPresentation.Arguments;
+            var item = new JsonObject { ["kind"] = start ? "tool_start" : "tool_end",
+                ["agent"] = session.Name, ["block"] = block, ["name"] = name,
+                [start ? "arguments" : "text"] = text, [ToolTrace.Source] = source?.DeepClone() };
+            if (start && run.LastMeasurement is { } request) item["_measurement"] = request.DeepClone();
+            if (!start) item[ToolTrace.ResultPlain] = plain;
+            return item;
+        }
+
+        // Persist these events in the transcript journal without writing another
+        // call receipt to the session SQLite file, which may itself be the target
+        // of an open Library transaction.
+        internal Action<AgentRun.TerminalStatus> ObserveNative(string skill, string name, string? id = null)
+        {
+            var finish = StartNativeTrace(skill, name, null, id);
+            return status => finish(status, null);
+        }
+
+        internal Action<AgentRun.TerminalStatus, JsonObject?> StartNativeTrace(string skill, string name,
+            JsonObject? arguments, string? id = null)
+        {
+            var block = id ?? WorkspaceIds.New();
+            var source = new JsonObject { ["kind"] = "native", ["skill"] = skill };
+            var start = ToolEvent(block, name, ToolPresentation.Arguments, arguments is null ? "{}" : JsonValues.Serialize(arguments), source);
+            start[ToolTrace.ExecutionOwned] = true;
+            session.emit(start);
+            var finished = 0;
+            return (status, details) =>
+            {
+                if (Interlocked.Exchange(ref finished, 1) != 0) return;
+                session.emit(ToolEvent(block, name, ToolPresentation.Result, TraceStatus(status, details), source));
+            };
+        }
+
+        private static string TraceStatus(AgentRun.TerminalStatus status, JsonObject? details = null)
+        {
+            details ??= new();
+            details["status"] = AgentRun.StatusName(status);
+            return JsonValues.Serialize(details);
+        }
+
         private async Task<ToolCompletion> Invoke(AgentSkill.Turn enabled, JsonNode? call, string name, string? owner, SkillBehavior policy, bool last,
             Func<string, string, ReplyCheckpoint>? roomPost,
-            CancellationTokenSource cancellation, JsonObject journal, Func<CancellationToken, Task<JsonNode?>>? native)
+            CancellationTokenSource cancellation, JsonObject journal, Func<CancellationToken, Task<JsonNode?>>? native,
+            Func<JsonNode?, string>? traceResult = null)
         {
             var token = cancellation.Token;
             try
@@ -434,7 +501,8 @@ public sealed partial class AgentSession
                     {
                         Task<JsonNode?> Execute() => native is null ? enabled.Invoke(name, args, token, owner) : native(token);
                         result = ToolDiagnostics.AnnotateResult(name, owner, !policy.SkipPacing && session.Pacing is { } gate
-                            ? await gate.Execute(policy.Effect, Execute, token, session.CanRunDuringCopilotResponse, session.RunsWhileRoomPaused)
+                            ? await gate.Execute(policy.Effect, Execute, token, session.CanRunDuringCopilotResponse,
+                                session.RunsWhileRoomPaused, session.PacingRole, session.PacingSessionId)
                             : await Execute(), policy.Result);
                     }
                     finally
@@ -451,10 +519,11 @@ public sealed partial class AgentSession
                 if (policy.Effect == RoomPacing.Effect.Post && session.Name == "ChatAgent" && session.Pacing?.IsEnsemble != true &&
                     finishAfterTool is null && submitted is null && result.GetBoolean("sent"))
                     SentReply = true;
-                var text = !checkpointBranch && policy.Result != SkillResult.Structured && result is JsonValue value
-                    ? value.ToString() : JsonValues.Serialize(result);
-                var plain = result is JsonValue scalar && scalar.TryGetValue<string>(out var rawText) && rawText == text;
                 failed |= policy.Result != SkillResult.Contract && result is JsonObject diagnostic && diagnostic["diagnostic"] is not null;
+                var text = traceResult is not null ? (failed ? TraceStatus(AgentRun.TerminalStatus.Failed) : traceResult(result))
+                    : !checkpointBranch && policy.Result != SkillResult.Structured && result is JsonValue value
+                        ? value.ToString() : JsonValues.Serialize(result);
+                var plain = traceResult is null && result is JsonValue scalar && scalar.TryGetValue<string>(out var rawText) && rawText == text;
                 run.Finish(journal, failed ? AgentRun.TerminalStatus.Failed : AgentRun.TerminalStatus.Completed,
                     text, plain);
                 return new(text, plain, result, failed && result is JsonObject issue && issue["error"] is JsonValue);
@@ -466,7 +535,8 @@ public sealed partial class AgentSession
             }
             catch (Exception error)
             {
-                run.Finish(journal, AgentRun.TerminalStatus.Failed, error.Message);
+                run.Finish(journal, AgentRun.TerminalStatus.Failed,
+                    traceResult is null ? error.Message : TraceStatus(AgentRun.TerminalStatus.Failed));
                 throw;
             }
             finally { cancellation.Dispose(); }

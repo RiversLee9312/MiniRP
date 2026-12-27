@@ -1,14 +1,16 @@
 import { useRef } from "react";
 import { useWallpaperContrast } from "./HomeWallpaper.jsx";
-import { Icon } from "./ui.jsx";
+import { Icon, useScrollEdgeFade } from "./ui.jsx";
 
 export function PresetHome({ required, name, startLabel, createPreset, openPreset, upgradePreset, startConversation, busy, wallpaper, dark, t }) {
   const heading = useRef(null);
+  const viewport = useRef(null);
+  useScrollEdgeFade(viewport, "vertical");
   const hasHeading = Boolean(name);
   const caption = t("welcome_to_preset");
   const detail = required ? t("preset_upgrade_detail") : "";
   useWallpaperContrast(heading, wallpaper, dark, caption, name, detail);
-  return <section className="preset-home" aria-labelledby="preset-home-title">
+  return <section ref={viewport} className="preset-home scroll-fade-y" aria-labelledby="preset-home-title">
     <div className="preset-home-content">
       {hasHeading ? <>
         <div ref={heading} className="preset-home-heading" data-wallpaper={Boolean(wallpaper)}>

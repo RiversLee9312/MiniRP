@@ -18,7 +18,7 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 이름이 고유한 직접 속성(예: `api.Ripgrep`)은 `await api.Skills.open("Ripgrep")` 또는 SkillURL로 연 것과 동일한 Stub을 가리킵니다. 서비스가 있는 Skill은 `api.Actions.stub(service)`에서도 같은 Stub을 반환합니다. 짧은 이름이 겹치면 전체 SkillURL을 사용합니다.
 
-리플렉션의 `kind`는 멤버의 호출 형식을 나타냅니다. 일반 RPC Action은 Promise를, 스트리밍 Action은 AsyncIterable을 반환하며, StateFlow 또는 SharedFlow로 선언된 멤버는 각각의 Flow 계약을 따릅니다. `Actions.stub`과 같은 로컬 SDK 헬퍼는 동기 멤버입니다. 역할, 활성화 상태, 공급자 또는 권한에 의존하는 기능은 SDK에서 선택 항목입니다. 호출 전에 `Skills.open`, `Skills.inspect` 또는 멤버 존재 여부로 확인하세요. `Workspace.watchShell()`은 AsyncIterable을 반환하며 권한이 있는 백그라운드 작업은 `Communications.subscribeFlow`로 구독할 수 있습니다.
+리플렉션의 `kind`는 멤버의 호출 형식을 나타냅니다. 일반 RPC Action은 Promise를, 스트리밍 Action은 AsyncIterable을 반환하며, StateFlow 또는 SharedFlow로 선언된 멤버는 각각의 Flow 계약을 따릅니다. 표준 Action도 Flow를 반환할 수 있습니다. 결과 형식에 `format: "action-flow"`와 `resultFlow`가 기록되고 스크립트는 현재 실행에 바인딩된 StateFlow 또는 SharedFlow를 받습니다. 일반 AsyncIterable은 Flow가 아닙니다. 표준 Action은 통일된 Task 계약 `Task<Controller>` 또는 `ValueTask<Controller, State>`도 사용할 수 있으며 모든 작업이 `task.controller.cancel()`을 제공하고 상태가 있는 작업만 `task.watch()`와 `task.readHistory({cursor?,limit?})`를 제공합니다. `kind`는 등록된 개방형 작업 유형입니다. 공개 Outbox 작업은 `api.Outbox.listTasks()`와 `api.Outbox.getTask({id})`뿐입니다. `listTasks()`는 확장 등록 작업을 포함한 전체 `Task[]`를 반환하고 `getTask({id})`는 상태나 기록 배열을 내장하지 않는 같은 호출 가능 Task 참조를 반환합니다. 기록의 `items`와 `SharedFlow`는 같은 State 타입을 노출합니다. 제네릭 State는 `ShellOutput`, `ExecOutput`, `SubagentOutput`입니다. `Workspace.startShell()`은 `ValueTask<ShellController,ShellOutput>`를 반환하며 더 이상 `StateFlow`를 공개하지 않습니다. 기존 `Communications.outboxStatus`/`cancelCall`과 `Subagents`의 `watchRun`/`cancelRun`도 공개되지 않습니다. `Actions.stub`과 같은 로컬 SDK 헬퍼는 동기 멤버입니다. 역할, 활성화 상태, 공급자 또는 권한에 의존하는 기능은 SDK에서 선택 항목입니다. 호출 전에 `Skills.open`, `Skills.inspect` 또는 멤버 존재 여부로 확인하세요.
 
 Harness와 내장 플러그인도 소유 Skill에 공개 Action과 Hook을 등록하고 바인딩합니다. 탐색, 문서, 바인딩, 실행, 구독은 같은 등록된 계약을 따릅니다. 호스트 바로가기는 같은 권한 확인을 거친 바인딩을 사용합니다. [플러그인과 Skill](foundations.md)을 참고하세요.
 
@@ -32,7 +32,7 @@ Harness와 내장 플러그인도 소유 Skill에 공개 Action과 Hook을 등�
 - 요청 수락과 실제 완료의 차이처럼 오해하기 쉬운 동작.
 - 범위, 부수 효과, 권한처럼 사용에 영향을 주는 제약. 반드시 기억할 내용은 `important`에 강조합니다.
 
-`documentation`에 공개 문서 Library의 AssetURL을 지정합니다. 호스트는 활성화된 Skill과 함께 문서 링크를 제공합니다. 각 Action과 Hook의 시그니처, 입력, 반환값 또는 이벤트 데이터, 예제는 Library에 작성합니다. 구성원 설명은 TypeScript JSDoc에 씁니다. 배포 시 생성되는 `methods` 기록에서 Action은 이름으로, Hook은 `event:<필드명>`으로 찾습니다.
+`documentation`에 공개 문서 Library의 AssetURL을 지정합니다. 호스트는 활성화된 Skill과 함께 문서 링크를 제공합니다. Action, Hook, 로컬 속성은 `actions/<actionName>`, `hooks/<fieldName>`, `properties/<propertyName>`에 `description`, 선택적 `usage`, `examples`와 함께 작성하고 안내는 `documentation/root`에 둡니다. 구성원 설명은 TypeScript JSDoc에 씁니다. 배포 시 패키저가 TypeScript 서비스에서 계약 필드를 채우고 누락, 추가 또는 불일치 레코드를 거부합니다.
 
 ```json
 {
@@ -51,7 +51,7 @@ Agent의 Code Mode에서 `{"names":[{"type":"skill","href":"minirp://skills/exam
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("methods", "report")
+return await db.get("actions", "report")
 ```
 
 

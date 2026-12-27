@@ -94,6 +94,7 @@ internal class WorkspaceEvents(
                 presetUpgradeRequired = event.optBoolean("upgrade_required"),
                 presetSetupPending = config.presetSetupPending(),
                 presetName = event.optString("preset_name", initial),
+                pluginProjects = PluginProjectsState(),
                 appearance = config.presetAppearance(),
                 chatMode = config?.optString("chat_mode", "character") ?: "character",
                 chatGreeting = config.hasChatGreeting(),
@@ -103,6 +104,7 @@ internal class WorkspaceEvents(
         }
         command("plugins_list") {}
         command("plugin_settings") {}
+        if (initial.isNotBlank()) command("plugin_projects") { put("preset", initial) }
     }
 
     suspend fun receive(event: JSONObject, loadedBlocks: List<TraceBlock>? = null) {
@@ -116,6 +118,11 @@ internal class WorkspaceEvents(
                 mutableState.update { it.copy(openingChat = it.openingChat?.takeUnless { pending -> pending.preset == preset }) }
                 presetEditor.showHome(event)
                 presetEditor.restorePresetEditor(preset)
+                if (preset.isNotBlank()) command("plugin_projects") { put("preset", preset) }
+            }
+            "plugin_projects" -> {
+                val projects = decodePluginProjects(event) ?: return
+                mutableState.update { if (it.preset != projects.preset) it else it.copy(pluginProjects = projects) }
             }
             "plugin_action" -> PluginSettingUrl.read(event.optJSONObject("url"), "hook")?.let { actions.trySend(it) }
             "plugin_settings" ->
@@ -261,6 +268,7 @@ internal class WorkspaceEvents(
                 copilotPreset = config?.optJSONObject("copilot")?.optBoolean("enabled") == true,
                 branchDraft = event.optJSONObject("draft")?.branchDraft(),
                 presetEditor = if (changedPreset) PresetEditorPhase.Closed else it.presetEditor,
+                pluginProjects = if (changedPreset) PluginProjectsState() else it.pluginProjects,
                 presetBranchDraft = it.presetBranchDraft.takeUnless { changedPreset },
                 replyError = null,
                 recoverableRuns = if (changedPreset) emptySet() else it.recoverableRuns.intersect(setOf(AgentRole.Preset)),

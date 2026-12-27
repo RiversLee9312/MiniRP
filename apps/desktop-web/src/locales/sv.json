@@ -25,6 +25,6 @@
   "permission_http": "Skicka nätverksbegäranden",
   "permission_model": "Anropa modeller",
   "permission_picker": "Öppna fil- och medieväljare",
-  "permission_secrets": "Lagra och läs tilläggets hemligheter",
+  "permission_secrets": "Använd konfigurerade autentiseringsuppgifter",
   "permission_settings": "Hantera tilläggsinställningar"
 }

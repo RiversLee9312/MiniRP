@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">La cita es demasiado larga.</string>
     <string name="attachment_type_unsupported">Este protocolo de modelo no puede enviar este tipo de archivo adjunto.</string>
     <string name="attachment_read_failed">No se pudo leer el archivo adjunto.</string>
-    <string name="agentic_search">Búsqueda del agente</string>
-    <string name="agentic_search_hint">Si está desactivada, el modelo del chat realiza la búsqueda directamente.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d acción</item>
         <item quantity="many">%1$d acciones</item>
@@ -187,6 +185,21 @@
     <string name="remove_plugin">Desinstalar</string>
     <string name="plugin_enabled">Activado</string>
     <string name="plugin_disabled">Desactivado</string>
+    <string name="plugin_compatibility_disabled">Desactivado por compatibilidad</string>
+    <string name="plugin_compatibility_detail">Esta versión no se puede ejecutar. Pide al agente del escenario que la actualice o desinstálala abajo.</string>
+    <string name="plugin_base_detail">Proporciona las funciones integradas de MiniRP. La búsqueda usa tu configuración de investigación.</string>
+    <string name="plugin_package">Paquete</string>
+    <string name="plugin_version">Versión</string>
+    <string name="plugin_fingerprint">Huella de la firma</string>
+    <string name="plugin_permissions">Permisos</string>
+    <string name="permission_db">Guardar datos del complemento</string>
+    <string name="permission_harness_read">Leer datos del espacio de trabajo</string>
+    <string name="permission_harness_write">Modificar datos del espacio de trabajo</string>
+    <string name="permission_http">Enviar solicitudes de red</string>
+    <string name="permission_model">Llamar a modelos</string>
+    <string name="permission_picker">Abrir selectores de archivos y multimedia</string>
+    <string name="permission_secrets">Usar las credenciales configuradas</string>
+    <string name="permission_settings">Administrar los ajustes del complemento</string>
     <string name="uninstall_plugin_title">¿Desinstalar %1$s?</string>
     <string name="built_in">Integrado</string>
     <string name="plugin_resource_request">%1$s quiere que elijas archivos</string>
@@ -383,4 +396,11 @@
     <string name="details_load_failed">No se pudieron cargar los detalles</string>
     <string name="storage_migration_title">Actualizando los datos guardados</string>
     <string name="storage_migration_failed">No se pudieron actualizar los datos guardados</string>
+    <string name="plugin_projects">Proyectos de complementos</string>
+    <string name="plugin_project_choose">Elegir proyecto de complemento</string>
+    <string name="plugin_project_new">Nuevo proyecto de complemento</string>
+    <string name="plugin_project_name">Nombre del proyecto</string>
+    <string name="plugin_project_create">Crear proyecto</string>
+    <string name="plugin_project_empty">Aún no hay proyectos de complemento</string>
+    <string name="plugin_project_legacy">Borrador migrado</string>
 </resources>

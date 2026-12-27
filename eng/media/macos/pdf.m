@@ -12,6 +12,9 @@ static void fail(const char *message) {
     exit(1);
 }
 
+static const size_t maxMetadataBytes = 16 * 1024 * 1024;
+static const NSUInteger maxMetadataCharacters = 4 * 1024 * 1024;
+
 static NSURL *fileURL(const char *path) {
     NSString *name = [[NSFileManager defaultManager] stringWithFileSystemRepresentation:path length:strlen(path)];
     return [NSURL fileURLWithPath:name];
@@ -19,7 +22,9 @@ static NSURL *fileURL(const char *path) {
 
 static void printJSON(NSDictionary *value) {
     NSData *json = [NSJSONSerialization dataWithJSONObject:value options:0 error:NULL];
-    if (!json || fwrite(json.bytes, 1, json.length, stdout) != json.length) fail("Could not write PDF metadata.");
+    if (!json) fail("Could not write PDF metadata.");
+    if (json.length > maxMetadataBytes) fail("PDF metadata exceeds the supported size limit.");
+    if (fwrite(json.bytes, 1, json.length, stdout) != json.length) fail("Could not write PDF metadata.");
 }
 
 static int argument(const char *value, int minimum, int maximum) {
@@ -53,16 +58,18 @@ static void metadata(CGPDFDocumentRef document) {
     if (info) {
         NSDictionary *keys = @{@"Title": @"title", @"Author": @"author", @"Subject": @"subject",
                                @"Creator": @"creator", @"Producer": @"producer"};
+        NSUInteger characters = 0;
         for (NSString *key in keys) {
             CGPDFStringRef text;
             if (CGPDFDictionaryGetString(info, key.UTF8String, &text)) {
+                if (CGPDFStringGetLength(text) > maxMetadataBytes) fail("PDF metadata exceeds the supported size limit.");
                 NSString *value = CFBridgingRelease(CGPDFStringCopyTextString(text));
-                if (value.length > 512) {
-                    NSRange range = [value rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 511)];
-                    if (NSMaxRange(range) > 512) range.length = [value rangeOfComposedCharacterSequenceAtIndex:511].location;
-                    value = [value substringWithRange:range];
+                if (value.length > maxMetadataCharacters - characters)
+                    fail("PDF metadata exceeds the supported size limit.");
+                if (value) {
+                    characters += value.length;
+                    result[keys[key]] = value;
                 }
-                if (value) result[keys[key]] = value;
             }
         }
     }

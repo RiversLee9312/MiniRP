@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">La citació és massa llarga.</string>
     <string name="attachment_type_unsupported">El protocol d’aquest model no pot enviar aquest tipus d’adjunt.</string>
     <string name="attachment_read_failed">No s’ha pogut llegir l’adjunt.</string>
-    <string name="agentic_search">Agent de cerca</string>
-    <string name="agentic_search_hint">Si està desactivat, el model del xat fa les cerques directament.</string>
     <string name="latest_message">Missatge més recent</string>
     <string name="steer">Orienta</string>
     <string name="send_as_system">Envia com a missatge del sistema</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">Desinstal·la</string>
     <string name="plugin_enabled">Activat</string>
     <string name="plugin_disabled">Desactivat</string>
+    <string name="plugin_compatibility_disabled">Desactivat per compatibilitat</string>
+    <string name="plugin_compatibility_detail">Aquesta versió no es pot executar. Demana a l’agent del preajust que l’actualitzi o elimina-la a continuació.</string>
+    <string name="plugin_base_detail">Ofereix les funcions integrades del MiniRP. La cerca utilitza la teva configuració de recerca.</string>
+    <string name="plugin_package">Paquet</string>
+    <string name="plugin_version">Versió</string>
+    <string name="plugin_fingerprint">Empremta de la signatura</string>
+    <string name="plugin_permissions">Permisos</string>
+    <string name="permission_db">Emmagatzema dades del connector</string>
+    <string name="permission_harness_read">Llegeix dades de l’espai de treball</string>
+    <string name="permission_harness_write">Modifica dades de l’espai de treball</string>
+    <string name="permission_http">Envia sol·licituds de xarxa</string>
+    <string name="permission_model">Crida models</string>
+    <string name="permission_picker">Obre selectors de fitxers i contingut multimèdia</string>
+    <string name="permission_secrets">Utilitza les credencials configurades</string>
+    <string name="permission_settings">Gestiona la configuració del connector</string>
     <string name="uninstall_plugin_title">Vols desinstal·lar %1$s?</string>
     <string name="built_in">Integrat</string>
     <string name="plugin_resource_request">%1$s et demana que triïs fitxers</string>
@@ -383,4 +396,11 @@
     <string name="details_load_failed">No s’han pogut carregar els detalls</string>
     <string name="storage_migration_title">S’estan actualitzant les dades desades</string>
     <string name="storage_migration_failed">No s’han pogut actualitzar les dades desades</string>
+    <string name="plugin_projects">Projectes de connectors</string>
+    <string name="plugin_project_choose">Tria un projecte de connector</string>
+    <string name="plugin_project_new">Projecte de connector nou</string>
+    <string name="plugin_project_name">Nom del projecte</string>
+    <string name="plugin_project_create">Crea un projecte</string>
+    <string name="plugin_project_empty">Encara no hi ha projectes de connectors</string>
+    <string name="plugin_project_legacy">Esborrany migrat</string>
 </resources>

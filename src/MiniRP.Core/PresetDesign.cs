@@ -6,7 +6,8 @@ internal static class PresetDesign
 {
     internal const string Interview = """
         Draft setup. Ask one question at a time, only about missing choices.
-        Agree on play style (character, tabletop or ensemble), player control (manual or Copilot) and delegated search (agentic_search). Respect supplied answers. Consult preset-creation for special cases and roleplay-dialogue for voice guidance as needed. If the user explicitly requests immediate creation and completion, use their supplied choices and any authority to decide the rest as confirmation. Do not ask twice. Otherwise review missing decisions. Complete confirmed setup in a separate write and verify the result.
+        Confirm play style (character, tabletop or ensemble), player control (manual or Copilot) and whether the preset can search the Web and fetch pages (search_enabled). Use choices the user has already made. If they ask you to create and finish with those choices and delegate any remaining details, proceed without another confirmation.
+        In ensemble mode, put individual personalities in ensemble.agents[].prompt. If the user requests shared ChatAgent instructions, edit templates/chat.library using the role-template example in "Edit and complete". Before writing setup_status, verify the saved instructions, assignment and diagnostic for each requested role. Leave other roles' template assignments unchanged.
         """;
 
     public static JsonObject SetExperience(JsonObject config, JsonObject arguments, Func<bool> hasConversations)
@@ -17,8 +18,8 @@ internal static class PresetDesign
         var mayChoose = config.GetString("setup_status") == "draft" && !config.ContainsKey("chat_mode") && !hasConversations();
         if (!mayChoose && (mode == "ensemble") != (config.GetString("chat_mode") == "ensemble"))
             throw new InvalidOperationException("An ensemble preset and a regular preset are separate. Create a new preset to use the other format.");
-        if (arguments["agentic_search"] is not JsonValue search || !search.TryGetValue<bool>(out var delegated))
-            throw new ArgumentException("Set agentic_search to the user's choice.");
+        if (arguments["search_enabled"] is not JsonValue search || !search.TryGetValue<bool>(out var searchEnabled))
+            throw new ArgumentException("Set search_enabled to the user's choice.");
         if (mode == "ensemble")
         {
             if (arguments.ContainsKey("private_chat_group"))
@@ -33,8 +34,8 @@ internal static class PresetDesign
             config["ensemble"] = EnsembleDefinition(proposed, assignDraftIds: mayChoose && existing.Count == 0);
         }
         config["chat_mode"] = mode;
-        config["agentic_search"] = delegated;
-        var result = new JsonObject { ["staged"] = true, ["mode"] = mode, ["agentic_search"] = delegated };
+        config["search_enabled"] = searchEnabled;
+        var result = new JsonObject { ["staged"] = true, ["mode"] = mode, ["search_enabled"] = searchEnabled };
         if (mode == "ensemble") result["chats"] = new JsonArray(config.GetObject("ensemble").GetArray("chats")
             .Select(chat => (JsonNode?)new JsonObject { ["id"] = chat.GetString("id"), ["name"] = chat.GetString("name") }).ToArray());
         return result;
@@ -42,8 +43,9 @@ internal static class PresetDesign
 
     internal static void RequireSetupChoices(JsonObject config)
     {
-        if (config.GetString("setup_status") != "draft" || !config.ContainsKey("chat_mode") || !config.ContainsKey("agentic_search"))
-            throw new InvalidOperationException("Confirm the experience and delegated search choice in preset.library first.");
+        if (config.GetString("setup_status") != "draft" || !config.ContainsKey("chat_mode") ||
+            !config.ContainsKey("search_enabled"))
+            throw new InvalidOperationException("Confirm the experience and search choice in preset.library first.");
         if (config.GetString("chat_mode") == "ensemble" && config.GetObject("ensemble")["loading_messages"] is not JsonArray)
             throw new InvalidOperationException("Set ensemble.loading_messages in preset.library before finishing the ensemble preset.");
     }

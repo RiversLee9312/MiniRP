@@ -9,11 +9,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -135,7 +133,7 @@ internal fun ConversationDrawer(
             onArchiveImport = onArchiveImport,
             drawerOpen = open,
         ) { showPresets, padding ->
-            LazyColumn(
+            FadingLazyColumn(
                 Modifier.fillMaxSize(),
                 state = if (showPresets) presetScroll else chatScroll,
                 contentPadding = padding,
@@ -370,7 +368,7 @@ private fun ArchiveImportMenu(
             title = { Text(stringResource(R.string.import_help)) },
             text = {
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fadingVerticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(stringResource(R.string.import_preset_detail))

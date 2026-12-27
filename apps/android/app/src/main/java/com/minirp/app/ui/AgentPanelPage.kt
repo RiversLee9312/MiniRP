@@ -1,7 +1,6 @@
 package com.minirp.app.ui
 
 import android.widget.Toast
-import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -17,7 +16,6 @@ internal fun AgentPanelPage(
     role: AgentRole,
     entry: NavBackStackEntry,
     selected: Boolean,
-    showTranscript: Boolean,
     state: ChatState,
     model: ChatViewModel,
     navigation: NavController,
@@ -78,8 +76,7 @@ internal fun AgentPanelPage(
         )
     } else null
     val renderConversation: @Composable (Modifier) -> Unit = { modifier ->
-        if (homeMotion?.composerMounted == false) Spacer(modifier)
-        else screens.SaveableStateProvider("${role.id}:$session") {
+        screens.SaveableStateProvider("${role.id}:$session") {
             val draft = if (role == AgentRole.Preset) state.presetBranchDraft else state.branchDraft?.takeIf { it.agent == role }
             val editor = rememberAgentEditorDraft(draft)
             if (role == AgentRole.Preset && activePage && state.presetEditorOpen && upgradePrompt.value) {
@@ -126,14 +123,13 @@ internal fun AgentPanelPage(
                 },
                 editorDraft = editor,
                 modelPicker = modelPicker,
-                showTranscript = showTranscript,
             )
         }
     }
     key(role, session) {
         AgentPanel(
             role,
-            if (showTranscript) state.blocks else emptyList(),
+            state.blocks,
             assets,
             { if (navigation.currentBackStackEntry == entry) closeEditor() },
             active = activePage,

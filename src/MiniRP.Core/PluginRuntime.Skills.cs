@@ -13,7 +13,14 @@ internal sealed partial class PluginRuntime
         MemoryDb? agentDatabase = null)
     {
         locale ??= environment.GetString("locale");
-        JsonObject SessionContext() => WithSessionInfo(environment, sessionInfo?.Invoke());
+        JsonObject SessionContext()
+        {
+            var context = WithSessionInfo(environment, sessionInfo?.Invoke());
+            if (agentDatabase is null) return context;
+            var own = (JsonObject)context.DeepClone();
+            own["_agent_database"] = agentDatabase.Path;
+            return own;
+        }
         foreach (var package in catalog.Current)
         {
             if (builtInOnly && !package.BuiltIn || !Available(package, environment.GetString("preset"))) continue;
@@ -24,17 +31,15 @@ internal sealed partial class PluginRuntime
                 var skillName = binding.Name;
                 var guide = package.BuiltIn ? BaseGuides.Value[binding.Service] : null;
                 var assetSkill = guide?.Context == "assets";
-                var researchSkill = guide?.Context == "research";
+                var researchSkill = guide?.Context == "search";
                 if (assetSkill && assets is null) continue;
                 var research = researchSkill ? assets?.Research : null;
                 if (researchSkill && research is null) continue;
-                var basicSearch = researchSkill && agent is "env" or "preset" or "plugin";
                 var key = package.BuiltIn ? skillName : PluginSkillExports.Url(package, skillName);
                 var functions = new JsonArray();
                 var pluginStreams = new List<SkillStreamAction>();
                 foreach (var (method, spec) in binding.Methods)
                 {
-                    if (basicSearch && !guide!.Methods[method].GetBoolean("basic")) continue;
                     if (assetSkill && (provider is null || attach is null)) continue;
                     var returnsAsset = binding.ReturnsAsset(method);
                     if (returnsAsset && assets is null) continue;
@@ -114,7 +119,10 @@ internal sealed partial class PluginRuntime
                     };
                     continue;
                 }
-                var draft = guide.Context == "development" ? assets?.Project : null;
+                var development = guide.Context == "development" ? assets : null;
+                var draft = development?.Project;
+                var canDevelop = development is not null && (draft is not null ||
+                    agent == "preset" && development.EnsureDevelopment is not null);
                 async Task<JsonObject> PresentAsset(AssetContent asset, string url, CancellationToken token)
                 {
                     if (descriptions is not null && await descriptions.DescribeAsset(asset, url, token) is { } description)
@@ -123,29 +131,12 @@ internal sealed partial class PluginRuntime
                     if (reading.Attachment is not null) attach!(reading.Attachment);
                     return PublicResult(reading.Result);
                 }
-                var runs = skillName == "Subagents" && agent == "preset" && agentDatabase is not null ? SubagentRuns : null;
-                var runActions = new Dictionary<string, SkillAction>(StringComparer.Ordinal);
-                SkillStreamAction[] runStreams = [];
-                if (runs is not null)
-                {
-                    var cancel = SubagentRunSkill.MethodCancelRun.Bind((input, ct) => runs.CancelRun(agentDatabase!, environment.GetString("preset"), input, ct));
-                    cancel.Definition.GetObject("function")["usage"] = JsonValues.Clone(guide.References[cancel.Name]["usage"]);
-                    cancel.Definition.GetObject("function")["signature"] = JsonValues.Clone(guide.References[cancel.Name]["signature"]);
-                    runActions.Add(cancel.Name, cancel);
-                    functions.AddNode(cancel.Definition);
-                    runStreams = [SubagentRunSkill.MethodWatchRun.Bind((input, ct) => runs.ReadRun(agentDatabase!, environment.GetString("preset"), input, ct))];
-                    var watch = runStreams[0].Definition.GetObject("function");
-                    watch["usage"] = JsonValues.Clone(guide.References["watchRun"]["usage"]);
-                    watch["signature"] = JsonValues.Clone(guide.References["watchRun"]["signature"]);
-                }
                 var projection = new AgentProjection(key, functions, assetSkill ? PresentAsset : null, research);
-                var instructions = basicSearch
-                    ? "Use const web = await api.Skills.open('SearchFull') then await web.search({query}) or await web.openUrl({url}). Locate relevant Markdown excerpts first using api.Ripgrep.search({asset:page.assetUrl,pattern:relevantKeyword,limit:5,before:2,after:2}). Use Assets.openRead for complete or sequential content. Cached material may be stale."
-                    : guide.Instructions;
+                var instructions = guide.Instructions;
                 if (assetSkill && manageAssets) instructions += "\n" + AgentAssetStorage.OwnedAssetInstructions;
-                if (draft is not null) instructions += "\n" + PluginProjectAssets.Instructions;
-                yield return new AgentSkill(key, basicSearch ? "Find and read online sources." : Text("description"), functions,
-                    (name, args, ct) => runActions.TryGetValue(name, out var control) ? control.Execute(args, ct) :
+                if (canDevelop) instructions += "\n" + PluginProjectAssets.Instructions;
+                yield return new AgentSkill(key, Text("description"), functions,
+                    (name, args, ct) =>
                         CallService(package, binding.Service, name, args, SessionContext(), null,
                         agent, ct, workspace, assets, projection),
                     Required: researchSkill || assetSkill, Instructions: instructions,
@@ -155,20 +146,24 @@ internal sealed partial class PluginRuntime
                     PublicUrl = PluginSkillExports.Url(package, key),
                     ActionUrl = binding.ServiceUrl,
                     HookReferences = guide.HookReferences,
-                    Streams = runStreams,
-                    SubagentFlow = runs is null ? null : run =>
+                    PreviewDefinition = canDevelop ? guide.Methods["preview"] : null,
+                    OpenCatalog = canDevelop ? () => CatalogReference(package, environment) : null,
+                    Preview = canDevelop ? (args, ct) =>
                     {
-                        RequireAccess();
-                        return runs.WatchRun(agentDatabase!, environment.GetString("preset"), run);
-                    },
-                    PreviewDefinition = draft is null ? null : guide.Methods["preview"],
-                    OpenCatalog = draft is null ? null : () => CatalogReference(package, environment),
-                    Preview = draft is null ? null : (args, ct) => PreviewDraft(package, SessionContext(), args, provider, attach, assets, ct),
-                    Behavior = method => runActions.TryGetValue(method, out var control) ? control.Behavior :
+                        var previewEnvironment = SessionContext();
+                        if (previewEnvironment["_agent_execution"] is null &&
+                            HarnessExecution.Current is { Kind: "agent" } previewExecution)
+                            previewEnvironment["_agent_execution"] = previewExecution.Describe();
+                        return PreviewDraft(package, previewEnvironment, args, provider, attach, assets, ct);
+                    } : null,
+                    Behavior = method =>
                         binding.Methods[method].GetString("hostAction") == HostRoute.DevelopmentPluginPublish
                         ? new SkillBehavior(Result: SkillResult.Verification) : default,
                     FileAssets = assetSkill ? assets : null, OwnFiles = assetSkill && manageAssets,
-                    ManagedFiles = draft is null ? null : (method, args, ct) => draft.Execute(method, args, ct),
+                    ManagedFiles = canDevelop
+                        ? (method, args, ct) => development!.EnsureDevelopmentProject().Execute(method, args, ct)
+                        : null,
+                    OwnsManagedArguments = canDevelop ? args => development?.Project?.OwnsManaged(args) == true : null,
                     PluginToolSource = _ => origin,
                     PresentTool = labels.Count > 0 ? Presentation : null
                 };

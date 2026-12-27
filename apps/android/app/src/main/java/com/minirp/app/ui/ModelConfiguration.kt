@@ -64,7 +64,7 @@ internal fun runtimeConfiguration(current: ChatState, mainlandChina: Boolean, op
             .putCompaction(model.compaction)
     }
     val assignments = JSONObject()
-    AgentRole.entries.forEach { role ->
+    AgentRole.entries.filter { it.assignable }.forEach { role ->
         configuration(current.configuredAssignment(role))?.let { assignments.put(role.id, it) }
     }
     return JSONObject().apply {
@@ -78,6 +78,8 @@ internal fun runtimeConfiguration(current: ChatState, mainlandChina: Boolean, op
             "settings",
             JSONObject()
                 .put("fetch_backend", current.fetchMode)
+                // Android shares the app WebView profile; false means API-only, not an isolated branch.
+                .put("browser_isolated_profile", false)
                 .put("search_provider", current.research.search.id)
                 .put("fetch_provider", current.research.fetch.id)
                 .put("_research_secret_storage", true)

@@ -150,6 +150,10 @@ enum class AgentRole(val id: String, val agentName: String, val label: Int) {
 
     val independentModel: Boolean get() = this == Embedding || descriptionKind != null
 
+    // Retired search/fetch roles stay for reading historical traces but are no
+    // longer model-assignment targets.
+    val assignable: Boolean get() = this != Search && this != Browser
+
     val descriptionKind: String?
         get() = when (this) {
             ImageDescription -> "image"
@@ -226,12 +230,11 @@ data class EnsembleChat(
     val avatar: String = "",
 )
 
-data class CopilotChoice(val label: String, val description: String,
-    val labelRevealMs: Int = 0, val descriptionRevealMs: Int = 0)
+data class CopilotChoice(val id: String, val text: String, val revealMs: Int = 0)
 data class CopilotQuestion(val id: String, val text: String, val options: List<CopilotChoice>,
-    val revealMs: Int = 0, val startedAt: Long = 0)
+    val revealMs: Int = 0, val startedAt: Long = 0, val conversation: String = "")
 internal data class RoomQuestionPrompt(val question: CopilotQuestion, val speaker: String,
-    val answer: suspend (ComposerSubmission, Int?) -> Boolean)
+    val answer: suspend (ComposerSubmission, String?) -> Boolean)
 data class CopilotUpdate(val id: String, val text: String, val revealMs: Int = 0, val startedAt: Long = 0)
 data class CopilotState(
     val enabled: Boolean = false,
@@ -349,11 +352,12 @@ data class ChatState(
     val presetBranchDraft: BranchDraft? = null,
     val expandThoughts: Boolean = false,
     val professionalMode: Boolean = false,
-    val fetchMode: String = "api_then_local",
+    val fetchMode: String = "api",
     val research: ResearchSettings = ResearchSettings(),
     val error: String? = null,
     val replyError: ReplyError? = null,
     val pluginSettings: List<PluginSetting> = emptyList(),
+    val pluginProjects: PluginProjectsState = PluginProjectsState(),
     val installedPlugins: List<PluginInfo> = emptyList(),
     val archiveBusy: Boolean = false,
     val archiveSaved: Boolean = false,

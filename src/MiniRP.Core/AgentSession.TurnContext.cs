@@ -122,9 +122,11 @@ public sealed partial class AgentSession
         }
 
         public async Task<(JsonArray Messages, int EstimatedInput)> PreparePrompt(string system, AgentSkill.Turn enabled,
-            JsonArray definitions, bool firstRequest)
+            JsonArray definitions, bool firstRequest, string? instructionRevision)
         {
-            if (!checkpointBranch && instructions.Update(system, enabled, definitions) is { } update)
+            if (firstRequest && instructionRevision is not null && instructionRevision != instructions.Revision)
+                FoldInstructionFrames();
+            if (!checkpointBranch && instructions.Update(system, enabled, definitions, instructionRevision) is { } update)
             {
                 if (firstRequest) Working.Insert(Working.IndexOf(messageInput), update);
                 else Working.AddNode(update);
@@ -137,11 +139,8 @@ public sealed partial class AgentSession
                 used >= (Budget.Background ? Budget.Soft : Budget.Hard))
             {
                 promptBeforeFrameFold = messages;
-                for (var i = Working.Count - 1; i >= 0; i--)
-                    if (SessionInstructions.IsFrame(Working[i])) Working.RemoveAt(i);
-                instructions.Reset();
-                instructions.Update(system, enabled, definitions);
-                session.usage.Invalidate();
+                FoldInstructionFrames();
+                instructions.Update(system, enabled, definitions, instructionRevision);
                 messages = Prompt(Working, summary);
                 used = estimatedInput = Model.EstimateInput(messages, definitions);
             }
@@ -157,6 +156,15 @@ public sealed partial class AgentSession
                 estimatedInput = Model.EstimateInput(messages, definitions);
             }
             return (messages, estimatedInput);
+        }
+
+        private void FoldInstructionFrames()
+        {
+            // These are generated configuration frames, not conversation messages.
+            for (var i = Working.Count - 1; i >= 0; i--)
+                if (SessionInstructions.IsFrame(Working[i])) Working.RemoveAt(i);
+            instructions.Reset();
+            session.usage.Invalidate();
         }
 
         public bool FitCheckpointBatch(JsonArray definitions, int firstResult)

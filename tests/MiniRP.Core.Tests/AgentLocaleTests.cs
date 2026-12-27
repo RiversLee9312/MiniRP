@@ -24,14 +24,14 @@ public sealed class AgentLocaleTests
             CollectionAssert.AreEquivalent(locales, translations.Select(item => item.Key).ToArray(), id);
             foreach (var locale in locales)
             {
-                var expected = translations.GetString(locale);
+                var expected = (id == "search-full" ? labels.GetObject("search") : translations).GetString(locale);
                 Assert.IsFalse(string.IsNullOrWhiteSpace(expected), $"{id} / {locale}");
                 Assert.AreEqual(expected, AgentLanguage.SkillName(id, locale));
             }
         }
         Assert.AreEqual("編輯預設", AgentLanguage.SkillName("preset-editing", "zh-TW"));
         Assert.AreEqual("编辑预设", AgentLanguage.SkillName("preset-editing", "zh-CN"));
-        Assert.AreEqual("Recherche", AgentLanguage.SkillName("research", "fr-CA"));
+        Assert.AreEqual("Recherche Web", AgentLanguage.SkillName("research", "fr-CA"));
         Assert.AreEqual("Gerenciamento de habilidades", AgentLanguage.SkillName("Skills", "pt-PT"));
         Assert.AreEqual(labels.GetObject("assets").GetString("sw"), AgentLanguage.SkillName("assets", "sw-KE"));
         Assert.AreEqual("unknown", AgentLanguage.SkillName("unknown", "ar"));
@@ -66,7 +66,7 @@ public sealed class AgentLocaleTests
 
     [TestMethod]
     [DataRow("preset", "zh-TW", null, "zh-TW", "Reply language:", "編輯預設")]
-    [DataRow("plugin", "ja-JP", "zh-Hant", "zh-Hant", "Report language:", "編輯預設")]
+    [DataRow("temporary", "ja-JP", "zh-Hant", "zh-Hant", "Report language:", "編輯預設")]
     public async Task DevelopmentRolesRetainTurnLocaleAndReceiveLocalizedCatalog(string role, string requested,
         string? delegated, string expected, string policy, string name)
     {

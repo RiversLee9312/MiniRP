@@ -2,7 +2,6 @@ package com.minirp.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -45,23 +44,23 @@ internal fun decodeResearchSettings(options: JSONObject): ResearchSettings {
 }
 
 @Composable
-internal fun ResearchSettingsScreen(settings: ResearchSettings, fetchMode: String, cancel: () -> Unit, save: (ResearchSettings) -> Unit) {
+internal fun ResearchSettingsScreen(settings: ResearchSettings, cancel: () -> Unit, save: (ResearchSettings) -> Unit) {
     var search by rememberSaveable { mutableStateOf(settings.search) }
     var fetch by rememberSaveable { mutableStateOf(settings.fetch) }
     val keys = remember { mutableStateMapOf<ResearchService, String>().apply { putAll(settings.keys) } }
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(
+        FadingLazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
                 ResearchServicePicker(R.string.research_search_provider, "search", search, ResearchService.entries) { search = it }
-                if (fetchMode != "local") ResearchServicePicker(R.string.research_fetch_provider, "browse", fetch, ResearchService.entries.filter { it.canFetch }) {
+                ResearchServicePicker(R.string.research_fetch_provider, "browse", fetch, ResearchService.entries.filter { it.canFetch }) {
                     fetch = it
                 }
             }
-            items((if (fetchMode == "local") listOf(search) else listOf(search, fetch).distinct()), key = { it.id }) { service ->
+            items(listOf(search, fetch).distinct(), key = { it.id }) { service ->
                 OutlinedTextField(
                     value = keys[service].orEmpty(),
                     onValueChange = { keys[service] = it },

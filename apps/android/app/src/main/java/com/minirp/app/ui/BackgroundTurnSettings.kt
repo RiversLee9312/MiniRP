@@ -12,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,7 +36,7 @@ internal fun BackgroundTurnsSettingsScreen(
         notificationsEnabled = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         onPauseOrDispose { }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
+    FadingLazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
         item("background-turns") {
             SettingsRow(
                 content = { Text(stringResource(R.string.background_turns)) },

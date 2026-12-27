@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Citatet er for langt.</string>
     <string name="attachment_type_unsupported">Denne modelprotokol kan ikke sende denne type vedhæftning.</string>
     <string name="attachment_read_failed">Vedhæftningen kunne ikke læses.</string>
-    <string name="agentic_search">Agentsøgning</string>
-    <string name="agentic_search_hint">Når det er slået fra, håndterer chatmodellen søgningen direkte.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d handling</item>
         <item quantity="other">%1$d handlinger</item>
@@ -185,6 +183,21 @@
     <string name="remove_plugin">Afinstaller</string>
     <string name="plugin_enabled">Aktiveret</string>
     <string name="plugin_disabled">Deaktiveret</string>
+    <string name="plugin_compatibility_disabled">Deaktiveret af hensyn til kompatibilitet</string>
+    <string name="plugin_compatibility_detail">Denne version kan ikke køres. Bed agenten for forudindstillingen om at opdatere den, eller fjern den nedenfor.</string>
+    <string name="plugin_base_detail">Giver adgang til MiniRPs indbyggede funktioner. Søgning bruger dine researchindstillinger.</string>
+    <string name="plugin_package">Pakke</string>
+    <string name="plugin_version">Version</string>
+    <string name="plugin_fingerprint">Signaturens fingeraftryk</string>
+    <string name="plugin_permissions">Tilladelser</string>
+    <string name="permission_db">Gem plugindata</string>
+    <string name="permission_harness_read">Læs data i arbejdsområdet</string>
+    <string name="permission_harness_write">Redigér data i arbejdsområdet</string>
+    <string name="permission_http">Send netværksanmodninger</string>
+    <string name="permission_model">Kald modeller</string>
+    <string name="permission_picker">Åbn fil- og medievalg</string>
+    <string name="permission_secrets">Brug konfigurerede legitimationsoplysninger</string>
+    <string name="permission_settings">Administrér pluginets indstillinger</string>
     <string name="uninstall_plugin_title">Afinstaller %1$s?</string>
     <string name="built_in">Indbygget</string>
     <string name="plugin_resource_request">%1$s vil have dig til at vælge filer</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">Kunne ikke indlæse detaljer</string>
     <string name="storage_migration_title">Opdaterer gemte data</string>
     <string name="storage_migration_failed">Kunne ikke opdatere gemte data</string>
+    <string name="plugin_projects">Pluginprojekter</string>
+    <string name="plugin_project_choose">Vælg pluginprojekt</string>
+    <string name="plugin_project_new">Nyt pluginprojekt</string>
+    <string name="plugin_project_name">Projektnavn</string>
+    <string name="plugin_project_create">Opret projekt</string>
+    <string name="plugin_project_empty">Ingen pluginprojekter endnu</string>
+    <string name="plugin_project_legacy">Overført kladde</string>
 </resources>

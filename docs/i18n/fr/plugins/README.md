@@ -10,7 +10,7 @@
 
 Chaque Action, Hook ou événement public passe par un Skill, même entre plugins. Les gestionnaires locaux restent privés. L’hôte vérifie les droits du Skill à la découverte, à l’appel et à la livraison des événements.
 
-Dans la conversation du scénario, demandez à PresetAgent de déléguer la création d’une extension. Au [premier brouillon](getting-started.md#topic-2), PluginAgent suit un exemple d’état de service pour consulter la documentation, éditer les fichiers et tester une Action. Dans votre propre éditeur, commencez par [l’environnement local et les exemples](getting-started.md#topic-5).
+Dans la conversation du scénario, indiquez à PresetAgent quelle extension vous souhaitez créer ou modifier. PresetAgent gère le brouillon avec `PluginDev`. Commencez par [développer dans un projet d’extension du scénario](getting-started.md#topic-2), avec un exemple d’état de service pour consulter la documentation, éditer les fichiers et tester une Action. Dans votre propre éditeur, commencez par [l’environnement local et les exemples](getting-started.md#topic-5).
 
 Pour relier agents, états et cartes, consultez l’[exemple d’intégration complet](automation.md). Si vous avez déjà le code, consultez [empaquetage, installation et débogage](packaging.md). Après publication, [vérifiez l’extension depuis un point d’entrée réel](packaging.md#topic-6).
 

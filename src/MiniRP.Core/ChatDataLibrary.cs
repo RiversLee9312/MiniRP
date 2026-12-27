@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
@@ -10,12 +11,14 @@ internal static class ChatDataLibrary
     internal static Task<AgentLibraryBridge.Resource?> Open(string kind, JsonObject scope, bool manage,
         object gate, Func<ChatProjection, JsonObject, CancellationToken, JsonNode?> invoke, CancellationToken ct,
         bool includeParticipation = true, Action<ChatProjection, JsonObject>? validateMutation = null, Func<string, int>? historyStart = null,
-        Func<string>? defaultChat = null, string? roomPath = null, ChatAudience? audience = null, string member = "")
+        Func<string>? defaultChat = null, string? roomPath = null, ChatAudience? audience = null, string member = "",
+        Workspace? workspace = null, Action<string?>? chatsChanged = null)
     {
         if (kind != "chats") return Task.FromResult<AgentLibraryBridge.Resource?>(null);
-        var view = scope.GetString("view");
+        var view = "";
         if (scope.ContainsKey("view"))
         {
+            view = scope.GetString("view");
             scope = (JsonObject)scope.DeepClone();
             scope.Remove("view");
             if (view is "directory" or "manage")
@@ -47,6 +50,232 @@ internal static class ChatDataLibrary
             scope = (JsonObject)scope.DeepClone();
             lock (gate) scope["chat"] = CurrentChat(ct);
         }
+        if (IsManagedRoom(roomPath, workspace))
+            return OpenManaged(scope, view, manage, gate, includeParticipation, historyStart, defaultChat, roomPath!, audience, member, workspace, invoke, ct, chatsChanged);
+        return Task.FromResult(OpenProjection(scope, manage, gate, invoke, ct, includeParticipation, validateMutation,
+            historyStart, defaultChat, roomPath, audience, member, view));
+
+        string CurrentChat(CancellationToken token)
+        {
+            if (defaultChat is not null) return defaultChat();
+            return (invoke(ChatProjection.Chats, new(), token) as JsonArray)?.OfType<JsonObject>()
+                .SingleOrDefault(item => item.GetBoolean("current"))?.GetString("id")
+                ?? throw new UnauthorizedAccessException("Choose a Chat UUID from the directory.");
+        }
+    }
+
+    private static bool IsManagedRoom(string? roomPath, Workspace? workspace)
+    {
+        if (roomPath is null || !WorkspaceIds.IsValid(Path.GetFileName(roomPath))) return false;
+        if (ChatsLibrary.Exists(roomPath)) return true;
+        if (workspace is not null && workspace.Chat.TryGetPropertyValue("ensemble", out var ensemble) && ensemble is JsonObject)
+            return true;
+        var roomJson = roomPath + ".json";
+        if (!RoomLibrary.Exists(roomJson)) return false;
+        return RoomLibrary.Read(roomJson, headerOnly: true).TryGetPropertyValue("ensemble", out var legacy) && legacy is not null;
+    }
+
+    private static JsonObject View(string name) => new()
+    {
+        ["type"] = "object", ["additionalProperties"] = false, ["required"] = new JsonArray("view"),
+        ["properties"] = new JsonObject { ["view"] = new JsonObject { ["type"] = "string", ["const"] = name } }
+    };
+
+    private static JsonObject Schema(bool manage, JsonObject original, Func<string>? defaultChat)
+    {
+        var querySchema = new JsonObject { ["type"] = "object" };
+        var options = new JsonArray(View(manage ? "manage" : "directory"));
+        if (!manage)
+        {
+            void AddHistory(string argument, JsonObject type)
+            {
+                var schema = View("history");
+                schema.GetArray("required").AddNode(JsonValue.Create(argument));
+                var properties = schema.GetObject("properties");
+                properties[argument] = type;
+                properties["query"] = new JsonObject { ["type"] = "string" };
+                properties["before"] = new JsonObject { ["type"] = "integer" };
+                properties["limit"] = new JsonObject { ["type"] = "integer" };
+                options.AddNode(schema);
+            }
+            AddHistory("chat", new() { ["type"] = "string", ["description"] = "Choose an authorized Chat UUID from the directory." });
+            if (defaultChat is not null || original.GetArray("chats").Any(item => item.GetBoolean("current")))
+                AddHistory("current", new() { ["type"] = "boolean", ["const"] = true });
+        }
+        querySchema["oneOf"] = options;
+        return querySchema;
+    }
+
+    private static JsonObject Locator(JsonObject scope, string view)
+    {
+        var locator = (JsonObject)scope.DeepClone();
+        if (view.Length > 0)
+        {
+            locator["view"] = view;
+            locator.Remove("history");
+        }
+        return locator;
+    }
+
+    private static AgentLibraryBridge.Resource AddObservation(AgentLibraryBridge.Resource resource, string roomPath,
+        ChatAudience audience, string member, string chat, object gate)
+    {
+        var room = Path.GetFileName(roomPath);
+        var observed = new RoomChatScope(audience, member, chat);
+        var id = observed.Id;
+        return resource with
+        {
+            RoomObservation = new(room, RoomLibraryView.Chats, id),
+            ObservationPath = RoomLibrary.ChatObservationPath(roomPath, id),
+            PublishesChanges = true,
+            PrepareWatch = () =>
+            {
+                lock (gate)
+                {
+                    resource.Authorize?.Invoke(false);
+                    var epoch = RoomLibrary.RegisterChatObservation(roomPath, observed);
+                    return (epoch, () =>
+                    {
+                        if (RoomLibrary.ReadChatObservation(roomPath, id)?.Feed.Epoch != epoch)
+                            throw new UnauthorizedAccessException("This chat observation has expired.");
+                    });
+                }
+            }
+        };
+    }
+
+    private static Task<AgentLibraryBridge.Resource?> OpenManaged(JsonObject scope, string view, bool manage, object gate,
+        bool includeParticipation, Func<string, int>? historyStart, Func<string>? defaultChat, string roomPath,
+        ChatAudience? audience, string member, Workspace? workspace,
+        Func<ChatProjection, JsonObject, CancellationToken, JsonNode?> invoke, CancellationToken ct, Action<string?>? chatsChanged)
+    {
+        var roomId = Path.GetFileName(roomPath);
+        var library = workspace is not null ? new ChatsLibrary(workspace) : new ChatsLibrary(roomPath, roomId);
+        lock (gate) library.EnsureMigrated(ct);
+        if (!File.Exists(library.FilePath))
+        {
+            // No ensemble existed when this was opened (a brand new room has not
+            // saved yet). Fall back to the in-memory projection until first save.
+            return Task.FromResult<AgentLibraryBridge.Resource?>(null);
+        }
+        if (manage)
+        {
+            var managedQuerySchema = Schema(true, new JsonObject(), null);
+            var managedLocator = Locator(scope, view);
+            void Authorize(bool write)
+            {
+                _ = write;
+                if (!File.Exists(library.FilePath)) throw new UnauthorizedAccessException("The Room is unavailable.");
+            }
+            var root = ChatsLibrary.ReadRecordFile(library.FilePath, out _);
+            var state = root.GetObject("state");
+            var managedResource = new AgentLibraryBridge.Resource([], Authorize,
+                ReadOnlyPath: library.FilePath,
+                DirectWrite: true,
+                ConfigureWritable: db =>
+                {
+                    if (workspace is not null) ChatsLibrary.ConfigureManagementCommit(db, workspace, chatsChanged);
+                    else ChatsLibrary.ConfigureManagementCommit(db, roomPath, roomId, chatsChanged);
+                },
+                LockPath: library.FilePath,
+                LocatorScope: managedLocator,
+                QuerySchema: managedQuerySchema,
+                Policy: ChatsLibrary.PolicyFor(state),
+                Role: ChatsLibrary.EnvRole);
+            return Task.FromResult<AgentLibraryBridge.Resource?>(AddObservation(
+                managedResource, roomPath, audience ?? ChatAudience.Management, member, "", gate));
+        }
+        var modeAudience = audience ?? ChatAudience.Single;
+        var chat = scope.GetString("chat");
+        var historyRequested = scope.GetBoolean("history") || chat.Length > 0;
+        JsonObject original;
+        string current = "";
+        lock (gate)
+        {
+            var room = library.ReadRoomForView(roomId, out _, out _, historyRequested ? chat : null);
+            current = defaultChat?.Invoke() ?? CurrentFromMemory(invoke, ct);
+            var projection = new RoomChatProjection(room, roomId, modeAudience, member, current);
+            original = new JsonObject();
+            original["chats"] = projection.Read(ChatProjection.Chats, new(), ct)!.DeepClone();
+            if (includeParticipation) original["participation"] = projection.Read(ChatProjection.Participation, new(), ct)!.DeepClone();
+            if (historyRequested)
+            {
+                var history = (JsonObject)scope.DeepClone();
+                history.Remove("history");
+                original["history"] = projection.Read(ChatProjection.History, history, ct)!.DeepClone();
+            }
+        }
+        var originalChats = original.GetArray("chats").OfType<JsonObject>()
+            .Select(item => item.GetString("id")).ToHashSet(StringComparer.Ordinal);
+        var boundary = historyRequested && chat.Length > 0 ? Boundary(library, chat, modeAudience, member) : null;
+        void AuthorizeRead(bool write)
+        {
+            if (write) throw new UnauthorizedAccessException("This chats Library is read-only.");
+            lock (gate)
+            {
+                var currentRoom = library.ReadRoomForView(roomId, out _, out _, null);
+                var projection = new RoomChatProjection(currentRoom, roomId, modeAudience, member, current);
+                var visible = (projection.Read(ChatProjection.Chats, new(), CancellationToken.None) as JsonArray)?
+                    .OfType<JsonObject>().Select(item => item.GetString("id")).ToHashSet(StringComparer.Ordinal);
+                if (visible is null || originalChats.Any(id => !visible.Contains(id)))
+                    throw new UnauthorizedAccessException("Chat access changed. Open a fresh Library.");
+                if (boundary is not null && boundary != Boundary(library, chat, modeAudience, member))
+                    throw new UnauthorizedAccessException("Chat access changed. Open a fresh Library.");
+                if (historyRequested && !original.ContainsKey("history"))
+                    throw new UnauthorizedAccessException("Chat access changed. Open a fresh Library.");
+            }
+        }
+        var viewQuerySchema = Schema(false, original, defaultChat);
+        var viewLocator = Locator(scope, view);
+        var snapshot = (JsonObject)original.DeepClone();
+        var viewResource = new AgentLibraryBridge.Resource([], AuthorizeRead,
+            DirectWrite: false,
+            Connect: () => LibraryDb.Projection(ChatsLibrary.Store, false, db => db.Put(ChatsLibrary.Store, ChatsLibrary.RootKey, snapshot)),
+            LockPath: Path.Combine(roomPath, "chats-library"),
+            LocatorScope: viewLocator,
+            QuerySchema: viewQuerySchema,
+            Policy: ChatsLibrary.ReadViewPolicy,
+            Role: ChatsLibrary.ViewRole);
+        return Task.FromResult<AgentLibraryBridge.Resource?>(AddObservation(viewResource, roomPath, modeAudience, member,
+            historyRequested ? chat : "", gate));
+    }
+
+    private static string CurrentFromMemory(Func<ChatProjection, JsonObject, CancellationToken, JsonNode?> invoke, CancellationToken ct)
+    {
+        try
+        {
+            if (invoke(ChatProjection.Chats, new(), ct) is JsonArray chats)
+                return chats.OfType<JsonObject>().FirstOrDefault(item => item.GetBoolean("current"))?.GetString("id") ?? "";
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException) { }
+        return "";
+    }
+
+    private static string? Boundary(ChatsLibrary library, string chat, ChatAudience audience, string member)
+    {
+        if (audience is not (ChatAudience.Character or ChatAudience.Player)) return null;
+        var room = library.ReadRoomForView(library.RoomId, out _, out _, null);
+        var selected = room.GetObject("ensemble").GetArray("chats").OfType<JsonObject>()
+            .FirstOrDefault(item => item.GetString("id") == chat);
+        if (selected is null) return null;
+        if (audience == ChatAudience.Character)
+            return selected.GetObject("members").GetInt32(member).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // Player/Copilot can read only a present, non-private membership.
+        var group = room.GetObject("ensemble").GetArray("groups").OfType<JsonObject>()
+            .FirstOrDefault(item => item.GetString("id") == selected.GetString("group"));
+        var present = group is null || !group.GetBoolean("singleThreaded") ||
+            room.GetObject("ensemble").GetObject("presence").GetObject(selected.GetString("group")).GetString(member) == chat;
+        return selected.GetString("group") != EnsembleConversation.PrivateGroup &&
+            selected.GetObject("members").ContainsKey(member) && present ? "visible" : "";
+    }
+
+    // Legacy projection path retained for ordinary single-chat Rooms and
+    // compatibility with callers that do not have a persisted ensemble.
+    private static AgentLibraryBridge.Resource? OpenProjection(JsonObject scope, bool manage, object gate,
+        Func<ChatProjection, JsonObject, CancellationToken, JsonNode?> invoke, CancellationToken ct,
+        bool includeParticipation, Action<ChatProjection, JsonObject>? validateMutation, Func<string, int>? historyStart,
+        Func<string>? defaultChat, string? roomPath, ChatAudience? audience, string member, string view)
+    {
         JsonObject Snapshot(CancellationToken token)
         {
             var root = new JsonObject();
@@ -80,7 +309,7 @@ internal static class ChatDataLibrary
                 if (manage) return;
                 var chats = invoke(ChatProjection.Chats, new(), CancellationToken.None) as JsonArray
                     ?? throw new UnauthorizedAccessException("Chat access changed.");
-                var visible = chats.Select(item => item.GetString("id")).ToHashSet(StringComparer.Ordinal);
+                var visible = chats.OfType<JsonObject>().Select(item => item.GetString("id")).ToHashSet(StringComparer.Ordinal);
                 if (original.GetArray("chats").Any(item => !visible.Contains(item.GetString("id"))) ||
                     boundary.HasValue && boundary != historyStart!(chat))
                     throw new UnauthorizedAccessException("Chat access changed. Open a fresh Library.");
@@ -132,72 +361,16 @@ internal static class ChatDataLibrary
             }
         }
 
-        string CurrentChat(CancellationToken token)
-        {
-            if (defaultChat is not null) return defaultChat();
-            return (invoke(ChatProjection.Chats, new(), token) as JsonArray)?.OfType<JsonObject>()
-                .SingleOrDefault(item => item.GetBoolean("current"))?.GetString("id")
-                ?? throw new UnauthorizedAccessException("Choose a Chat UUID from the directory.");
-        }
-
-        var querySchema = new JsonObject { ["type"] = "object" };
-        JsonObject View(string name) => new()
-        {
-            ["type"] = "object", ["additionalProperties"] = false, ["required"] = new JsonArray("view"),
-            ["properties"] = new JsonObject { ["view"] = new JsonObject { ["type"] = "string", ["const"] = name } }
-        };
-        var options = new JsonArray(View(manage ? "manage" : "directory"));
-        if (!manage)
-        {
-            void AddHistory(string argument, JsonObject type)
-            {
-                var schema = View("history");
-                schema.GetArray("required").AddNode(JsonValue.Create(argument));
-                var properties = schema.GetObject("properties");
-                properties[argument] = type;
-                properties["query"] = new JsonObject { ["type"] = "string" };
-                properties["before"] = new JsonObject { ["type"] = "integer" };
-                properties["limit"] = new JsonObject { ["type"] = "integer" };
-                options.AddNode(schema);
-            }
-            AddHistory("chat", new() { ["type"] = "string", ["description"] = "Choose an authorized Chat UUID from the directory." });
-            if (defaultChat is not null || original.GetArray("chats").Any(item => item.GetBoolean("current")))
-                AddHistory("current", new() { ["type"] = "boolean", ["const"] = true });
-        }
-        querySchema["oneOf"] = options;
-        var locator = (JsonObject)scope.DeepClone();
-        if (view.Length > 0)
-        {
-            locator["view"] = view;
-            locator.Remove("history");
-        }
+        var querySchema = Schema(manage, original, defaultChat);
+        var locator = Locator(scope, view);
         var resource = AgentLibraryBridge.Document("chats", original, manage ? Apply : null, Authorize) with
-        { LocatorScope = locator, QuerySchema = querySchema, LockPath = roomPath is null ? null : Path.Combine(roomPath, "chats-library") };
-        if (roomPath is not null && audience is { } role && WorkspaceIds.IsValid(Path.GetFileName(roomPath)))
         {
-            var room = Path.GetFileName(roomPath);
-            var observed = new RoomChatScope(role, member, original.ContainsKey("history") ? chat : "");
-            var id = observed.Id;
-            resource = resource with
-            {
-                RoomObservation = new(room, RoomLibraryView.Chats, id),
-                ObservationPath = RoomLibrary.ChatObservationPath(roomPath, id),
-                PublishesChanges = true,
-                PrepareWatch = () =>
-                {
-                    lock (gate)
-                    {
-                        Authorize(false);
-                        var epoch = RoomLibrary.RegisterChatObservation(roomPath, observed);
-                        return (epoch, () =>
-                        {
-                            if (RoomLibrary.ReadChatObservation(roomPath, id)?.Feed.Epoch != epoch)
-                                throw new UnauthorizedAccessException("This chat observation has expired.");
-                        });
-                    }
-                }
-            };
-        }
-        return Task.FromResult<AgentLibraryBridge.Resource?>(resource);
+            LocatorScope = locator,
+            QuerySchema = querySchema,
+            LockPath = roomPath is null ? null : Path.Combine(roomPath, "chats-library")
+        };
+        if (roomPath is not null && audience is { } role && WorkspaceIds.IsValid(Path.GetFileName(roomPath)))
+            resource = AddObservation(resource, roomPath, role, member, original.ContainsKey("history") ? chat : "", gate);
+        return resource;
     }
 }

@@ -225,7 +225,7 @@ public sealed class PluginRuntimeFlowTests
         StringAssert.Contains(Messages(presetRequest)[0].GetString("content"), "Subagents: サブエージェント");
         ReplyTool(engine, presetRequest, "activateSkill", new() { ["name"] = "Subagents" });
         ReplyTool(engine, await NextModel(engine, scripts), "subagentSpawn",
-            new() { ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("plugin")), ["name"] = "Late worker", ["message"] = "Run the delegated task." });
+            new() { ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("temporary")), ["name"] = "Late worker", ["message"] = "Run the delegated task." });
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         JsonObject? parent = null;
@@ -235,7 +235,7 @@ public sealed class PluginRuntimeFlowTests
             foreach (var item in engine.Poll().OfType<JsonObject>())
             {
                 if (item.GetString("kind") != "http_request") Process(engine, item, scripts, timeout.Token);
-                else if (Messages(item)[0].GetString("content").StartsWith("You are PluginAgent", StringComparison.Ordinal)) worker = item;
+                else if (Messages(item)[0].GetString("content").StartsWith("Complete the delegated task", StringComparison.Ordinal)) worker = item;
                 else parent = item;
             }
             if (parent is null || worker is null) await Task.Delay(8, timeout.Token);
@@ -243,18 +243,12 @@ public sealed class PluginRuntimeFlowTests
         var workerInstructions = Messages(worker)[0].GetString("content");
         StringAssert.Contains(workerInstructions, "application language (ja-JP)");
         StringAssert.Contains(workerInstructions, "Library: ライブラリ");
-        StringAssert.Contains(workerInstructions, "i18n.locales");
-        var id = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content"))
-            .GetString("id");
-        var run = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content")).GetString("run");
-        ReplyTool(engine, parent, "exec", new() { ["code"] = $$"""
-            const workers = await api.Skills.open("Subagents");
-            const flow = workers.watchRun({run:"{{run}}"});
-            return await api.Communications.subscribeFlow({flow});
-            """ });
-        parent = await NextModel(engine, scripts);
-        var watch = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content"));
-        AssertCanonicalUuid(watch.GetString("id"));
+        StringAssert.Contains(workerInstructions, "Report language:");
+        var spawn = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content"));
+        Assert.AreEqual("subagent", spawn.GetString("kind"));
+        Assert.AreEqual("running", spawn.GetString("status"));
+        var run = spawn.GetString("id");
+        AssertCanonicalUuid(run);
         if (timing != "steer")
         {
             Reply(engine, parent, "The worker is still running.");
@@ -313,6 +307,7 @@ public sealed class PluginRuntimeFlowTests
         {
             AssertNotice(AgentSession.ReadHistory(db));
             Assert.IsFalse(AgentSession.HasPendingSystemMessages(db));
+            Assert.AreEqual(expectedResult, SubagentCoordinator.ReadRunReceipt(db, run)?.Result);
         }
 
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Any update?" });
@@ -324,14 +319,18 @@ public sealed class PluginRuntimeFlowTests
         static JsonArray Messages(JsonObject request) => JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         void AssertNotice(JsonArray messages)
         {
-            var notice = messages.Single(message => message.GetString("content").StartsWith("Flow notification.",
-                StringComparison.Ordinal) && message.GetString("content").Contains("subagentRun", StringComparison.Ordinal) &&
-                message.GetString("content").Contains($"\"status\":\"{expectedStatus}\"", StringComparison.Ordinal));
+            var notices = messages.Where(message => message.GetString("content").StartsWith("Background task status changed.",
+                StringComparison.Ordinal) && message.GetString("content").Contains(run, StringComparison.Ordinal)).ToArray();
+            Assert.HasCount(1, notices, "Exactly one automatic terminal notice should reach the model.");
+            var notice = notices[0];
             Assert.AreEqual("user", notice.GetString("role"));
-            var report = JsonValues.ParseObject(notice.GetString("content").Split('\n', 2)[1]).GetObject("value");
-            Assert.AreEqual(id, report.GetString("id"));
+            Assert.IsFalse(notice.GetString("content").Contains(expectedResult, StringComparison.Ordinal));
+            var report = JsonValues.ParseObject(notice.GetString("content").Split('\n', 2)[1]);
+            Assert.AreEqual(run, report.GetString("id"));
+            Assert.AreEqual("subagentRun", report.GetString("source"));
             Assert.AreEqual(expectedStatus, report.GetString("status"));
-            Assert.AreEqual(expectedResult, report.GetString("result"));
+            Assert.IsFalse(report.ContainsKey("result"));
+            Assert.IsFalse(report.ContainsKey("name"));
         }
     }
 

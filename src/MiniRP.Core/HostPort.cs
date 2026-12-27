@@ -20,16 +20,61 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
     internal Func<TimeSpan, CancellationToken, Task> ModelRetryDelay { get; init; } = Task.Delay;
     internal Action<AgentRun, string>? RunStateChanged { get; init; }
     readonly ConcurrentDictionary<string, Channel<JsonObject>> pending = new();
-    private readonly ConcurrentDictionary<string, byte[]> transfers = new();
+    private readonly ConcurrentDictionary<string, ScriptOutputBinding> scriptOutputs = new(StringComparer.Ordinal);
+    private sealed record ScriptOutputBinding(string Isolate, ExecOutput Output);
+    private sealed class ScriptOutputRegistration(HostPort owner, string run, ScriptOutputBinding binding) : IDisposable
+    {
+        public void Dispose() =>
+            ((ICollection<KeyValuePair<string, ScriptOutputBinding>>)owner.scriptOutputs)
+                .Remove(new(run, binding));
+    }
+    private sealed class TransferEntry
+    {
+        internal readonly object Gate = new();
+        internal byte[]? Bytes;
+        internal FileStream? Stream;
+        internal bool Removed;
+        internal bool Abandoned;
+    }
+    private readonly ConcurrentDictionary<string, TransferEntry> transfers = new();
+    private const int MaxAbandonedTransfers = 1024;
+    private static readonly long AbandonedTransferLeaseMs = (long)TimeSpan.FromMinutes(5).TotalMilliseconds;
+    private readonly Lock abandonedGate = new();
+    private readonly Dictionary<string, long> abandonedTransfers = new(StringComparer.Ordinal);
+    private readonly Queue<(string Id, long Expires)> abandonedOrder = new();
     private static readonly byte[] Reserved = [];
     internal const int ChunkBytes = 64 * 1024;
 
     internal void CloseScriptIsolate(string isolate) => emit(new() { ["kind"] = "plugin_isolate_close", ["isolate"] = isolate });
 
+    /// <summary>Routes console blocks emitted by one platform script run to its ordered exec output.</summary>
+    internal IDisposable RegisterScriptOutput(string run, string isolate, ExecOutput output)
+    {
+        var binding = new ScriptOutputBinding(isolate, output);
+        if (!scriptOutputs.TryAdd(run, binding))
+            throw new InvalidOperationException("A script output is already registered for this run.");
+        return new ScriptOutputRegistration(this, run, binding);
+    }
+
+    /// <summary>
+    /// Receives a console block pushed by the platform isolate during synchronous
+    /// guest execution. Transport dispatch calls this before the step reply, so
+    /// host order matches print order.
+    /// </summary>
+    internal void ScriptOutput(JsonObject message)
+    {
+        var run = message.GetString("run");
+        var isolate = message.GetString("isolate");
+        if (!scriptOutputs.TryGetValue(run, out var binding) ||
+            !string.Equals(binding.Isolate, isolate, StringComparison.Ordinal)) return;
+        var text = message["text"] is JsonValue value && value.TryGetValue<string>(out var content) ? content : "";
+        binding.Output.AppendLog(message.GetBoolean("stderr"), text);
+    }
+
     internal string ReserveBinary()
     {
         var id = JsonValues.NewId();
-        if (!transfers.TryAdd(id, Reserved)) throw new InvalidOperationException("Duplicate binary transfer.");
+        if (!transfers.TryAdd(id, new TransferEntry { Bytes = Reserved })) throw new InvalidOperationException("Duplicate binary transfer.");
         return id;
     }
 
@@ -40,14 +85,120 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
         return id;
     }
 
-    public void WriteBinary(string id, byte[] bytes)
+    internal string StageStream(string path)
     {
-        if (bytes.Length is 0 or > ChunkBytes || !transfers.TryUpdate(id, bytes, Reserved))
-            throw new InvalidOperationException("Invalid binary transfer.");
+        var id = JsonValues.NewId();
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, ChunkBytes,
+            FileOptions.SequentialScan | FileOptions.Asynchronous);
+        var entry = new TransferEntry { Stream = stream };
+        if (!transfers.TryAdd(id, entry))
+        {
+            stream.Dispose();
+            throw new InvalidOperationException("Duplicate binary transfer.");
+        }
+        return id;
     }
 
-    public byte[]? TakeBinary(string id) =>
-        transfers.TryRemove(id, out var value) && value.Length > 0 ? value : null;
+    public void WriteBinary(string id, byte[] bytes)
+    {
+        if (bytes.Length is 0 or > ChunkBytes) throw new InvalidOperationException("Invalid binary transfer.");
+        if (!transfers.TryGetValue(id, out var entry))
+        {
+            // Only an upload explicitly abandoned by its owning call is
+            // idempotent for a late frame. Unknown, completed or duplicate
+            // writes still fail as protocol errors.
+            if (IsAbandonedTransfer(id)) return;
+            throw new InvalidOperationException("Invalid binary transfer.");
+        }
+        lock (entry.Gate)
+        {
+            if (entry.Abandoned) return;
+            if (entry.Removed || entry.Stream is not null || !ReferenceEquals(entry.Bytes, Reserved))
+                throw new InvalidOperationException("Invalid binary transfer.");
+            entry.Bytes = bytes;
+        }
+    }
+
+    internal void AbandonBinary(string id)
+    {
+        if (!transfers.ContainsKey(id)) return;
+        var expires = Environment.TickCount64 + AbandonedTransferLeaseMs;
+        lock (abandonedGate)
+        {
+            abandonedTransfers[id] = expires;
+            abandonedOrder.Enqueue((id, expires));
+            PruneAbandonedLocked(Environment.TickCount64);
+        }
+        if (!transfers.TryRemove(id, out var entry)) return;
+        lock (entry.Gate)
+        {
+            entry.Abandoned = true;
+            entry.Removed = true;
+            var stream = entry.Stream;
+            entry.Stream = null;
+            entry.Bytes = null;
+            stream?.Dispose();
+        }
+    }
+
+    private bool IsAbandonedTransfer(string id)
+    {
+        var now = Environment.TickCount64;
+        lock (abandonedGate)
+        {
+            PruneAbandonedLocked(now);
+            return abandonedTransfers.ContainsKey(id);
+        }
+    }
+
+    private void PruneAbandonedLocked(long now)
+    {
+        while (abandonedOrder.TryPeek(out var oldest) &&
+               (oldest.Expires <= now || abandonedTransfers.Count > MaxAbandonedTransfers))
+        {
+            abandonedOrder.Dequeue();
+            if (abandonedTransfers.TryGetValue(oldest.Id, out var expires) && expires == oldest.Expires)
+                abandonedTransfers.Remove(oldest.Id);
+        }
+    }
+
+    public byte[]? TakeBinary(string id)
+    {
+        if (!transfers.TryGetValue(id, out var entry)) return null;
+        lock (entry.Gate)
+        {
+            if (entry.Removed || entry.Abandoned) return null;
+            if (entry.Stream is { } stream)
+            {
+                var buffer = new byte[ChunkBytes];
+                int read;
+                try { read = stream.Read(buffer, 0, buffer.Length); }
+                catch { ReleaseBinary(id); throw; }
+                if (read <= 0)
+                {
+                    ReleaseBinary(id);
+                    return null;
+                }
+                return read == buffer.Length ? buffer : buffer[..read];
+            }
+            entry.Removed = true;
+            transfers.TryRemove(new KeyValuePair<string, TransferEntry>(id, entry));
+            var value = entry.Bytes;
+            return value is { Length: > 0 } ? value : null;
+        }
+    }
+
+    internal void ReleaseBinary(string id)
+    {
+        if (!transfers.TryRemove(id, out var entry)) return;
+        lock (entry.Gate)
+        {
+            entry.Removed = true;
+            var stream = entry.Stream;
+            entry.Stream = null;
+            stream?.Dispose();
+        }
+    }
     public void Reply(JsonObject message)
     {
         if (pending.TryGetValue(message.GetString("id"), out var channel))

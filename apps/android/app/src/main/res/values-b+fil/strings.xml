@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">Masyadong mahaba ang sipi.</string>
     <string name="attachment_type_unsupported">Hindi makapagpadala ng ganitong attachment ang protocol ng modelong ito.</string>
     <string name="attachment_read_failed">Hindi mabasa ang attachment.</string>
-    <string name="agentic_search">Ahente sa paghahanap</string>
-    <string name="agentic_search_hint">Kapag naka-off, ang modelo ng chat mismo ang maghahanap.</string>
     <string name="latest_message">Pinakabagong mensahe</string>
     <string name="steer">Gabayan</string>
     <string name="send_as_system">Ipadala bilang mensahe ng system</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">I-uninstall</string>
     <string name="plugin_enabled">Naka-enable</string>
     <string name="plugin_disabled">Naka-disable</string>
+    <string name="plugin_compatibility_disabled">Hindi pinagana dahil sa compatibility</string>
+    <string name="plugin_compatibility_detail">Hindi maaaring patakbuhin ang bersyong ito. Hilingin sa ahente ng preset na i-update ito, o alisin ito sa ibaba.</string>
+    <string name="plugin_base_detail">Nagbibigay ng mga built-in na feature ng MiniRP. Ginagamit ng paghahanap ang mga setting mo sa pagsasaliksik.</string>
+    <string name="plugin_package">Package</string>
+    <string name="plugin_version">Bersyon</string>
+    <string name="plugin_fingerprint">Fingerprint ng lagda</string>
+    <string name="plugin_permissions">Mga pahintulot</string>
+    <string name="permission_db">Mag-imbak ng data ng plugin</string>
+    <string name="permission_harness_read">Basahin ang data ng workspace</string>
+    <string name="permission_harness_write">Baguhin ang data ng workspace</string>
+    <string name="permission_http">Magpadala ng mga kahilingan sa network</string>
+    <string name="permission_model">Tumawag sa mga modelo</string>
+    <string name="permission_picker">Buksan ang mga tagapili ng file at media</string>
+    <string name="permission_secrets">Gamitin ang mga na-configure na kredensyal</string>
+    <string name="permission_settings">Pamahalaan ang mga setting ng plugin</string>
     <string name="uninstall_plugin_title">I-uninstall ang %1$s?</string>
     <string name="built_in">Built-in</string>
     <string name="plugin_resource_request">Hinihiling ng %1$s na pumili ka ng mga file</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">Hindi ma-load ang mga detalye</string>
     <string name="storage_migration_title">Ina-update ang naka-save na data</string>
     <string name="storage_migration_failed">Hindi ma-update ang naka-save na data</string>
+    <string name="plugin_projects">Mga proyekto ng plugin</string>
+    <string name="plugin_project_choose">Pumili ng proyekto ng plugin</string>
+    <string name="plugin_project_new">Bagong proyekto ng plugin</string>
+    <string name="plugin_project_name">Pangalan ng proyekto</string>
+    <string name="plugin_project_create">Gumawa ng proyekto</string>
+    <string name="plugin_project_empty">Wala pang proyekto ng plugin</string>
+    <string name="plugin_project_legacy">Inilipat na draft</string>
 </resources>

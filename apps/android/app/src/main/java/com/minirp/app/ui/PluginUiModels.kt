@@ -89,12 +89,18 @@ data class PluginInfo(
     val presetId: String = "",
     val generation: String = "",
     val enabled: Boolean = true,
+    val description: String = "",
+    val version: String = "",
+    val deniedPermissions: Set<String> = emptySet(),
+    val compatibilityDisabled: Boolean = false,
 ) {
-    fun availableIn(preset: String): Boolean = enabled && scope.allows(preset)
+    fun availableIn(preset: String): Boolean = enabled && !compatibilityDisabled && scope.allows(preset)
+    fun allows(permission: String) = permission in permissions && permission !in deniedPermissions
 
     val status: Int
         get() = when {
             builtIn -> R.string.built_in
+            compatibilityDisabled -> R.string.plugin_compatibility_disabled
             enabled -> R.string.plugin_enabled
             else -> R.string.plugin_disabled
         }
@@ -181,6 +187,10 @@ internal fun decodePlugin(value: JSONObject): PluginInfo {
         presetId = value.optString("presetId"),
         generation = value.optString("generation"),
         enabled = value.optBoolean("enabled", true),
+        description = value.optString("description"),
+        version = value.optString("version"),
+        deniedPermissions = value.strings("deniedPermissions").toSet(),
+        compatibilityDisabled = value.optBoolean("compatibilityDisabled"),
         scope =
             PluginScope(
                 PluginScopeMode.entries.firstOrNull { it.id == scope?.optString("mode") }

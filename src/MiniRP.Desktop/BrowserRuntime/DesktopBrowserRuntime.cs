@@ -16,7 +16,7 @@ internal sealed class DesktopBrowserRuntime(string workspace, string userData, s
     private BrowserSelection? selected;
 
     // The Evergreen window host checks its installed version and navigation itself.
-    // BrowserAgent performs its separate Playwright capability probe on first use.
+    // Local page fetching performs its separate Playwright capability probe on first use.
     internal BrowserSelection? DirectWindow => OperatingSystem.IsWindows() &&
         (string.IsNullOrEmpty(preference) || preference == "webview2") &&
         File.Exists(BrowserSelection.Helper("minirp-webview2"))
@@ -43,7 +43,7 @@ internal sealed class DesktopBrowserRuntime(string workspace, string userData, s
             }
 
             if (OperatingSystem.IsMacOS())
-                throw new IOException("BrowserAgent needs a compatible Chromium browser. Install Google Chrome, Microsoft Edge, or Playwright's Chromium runtime.");
+                throw new IOException("Local page fetching needs a compatible Chromium browser. Install Google Chrome, Microsoft Edge, or Playwright's Chromium runtime.");
 
             if (await cef.FindAsync(token) is { } available)
             {
@@ -71,7 +71,7 @@ internal sealed class DesktopBrowserRuntime(string workspace, string userData, s
         {
             if (!await browser.IsRecentChromium(ct))
                 throw new IOException("The Chromium runtime version is too old.");
-            // macOS uses its system WebKit for the desktop window. Chromium only needs to support headless BrowserAgent.
+            // macOS uses its system WebKit for the desktop window. Chromium only needs to support headless local page fetching.
             if (!OperatingSystem.IsMacOS() && BrowserSelection.HasDisplay)
                 await VerifyChromiumWindow(browser, ct);
         }

@@ -10,7 +10,7 @@ Start with [Plugins and Skills](foundations.md) to declare a plugin-facing servi
 
 Every public Action, Hook and event belongs to a Skill, including APIs used only by other plugins. Registering a local handler keeps it private. The host checks Skill access when discovering, invoking and delivering events.
 
-In a preset conversation, ask PresetAgent to delegate plugin development. PluginAgent starts with [working on a draft for the first time](getting-started.md#topic-2), following a shift-status example to look up documentation, edit files and test an Action. To develop in your own editor, start with [local setup and examples](getting-started.md#topic-5).
+In a preset conversation, describe the plugin you want to create or edit. PresetAgent manages its draft with `PluginDev`. The [development guide](getting-started.md#topic-2) uses a shift-status example to look up documentation, edit files, and test an Action. For your own editor, see [local setup and examples](getting-started.md#topic-5).
 
 For multiple agents, state and cards, see the [full integration example](automation.md). If you already have source code, see [packaging, installation and debugging](packaging.md). After publishing, [verify the installed plugin from a real entry point](packaging.md#topic-6).
 

@@ -123,11 +123,35 @@ internal sealed partial class PluginRuntime
         }
     }
 
-    private bool ReadEnabled(PluginPackage package)
+    private const string PermissionPolicy = "host/denied-permissions";
+
+    private PluginPackage ReadPolicy(PluginPackage package)
     {
-        if (!File.Exists(SettingsPath(package))) return true;
+        if (!File.Exists(SettingsPath(package))) return package;
         using var db = SettingsDb(package);
-        return db.Get("host/enabled") != "false";
+        var denied = JsonNode.Parse(db.Get(PermissionPolicy) ?? "[]")?.AsArray()
+            .Select(value => JsonValues.GetText(value)).ToArray() ?? [];
+        return package with { Enabled = db.Get("host/enabled") != "false", DeniedPermissions = denied };
+    }
+
+    public void SetPermission(string id, string permission, bool allowed)
+    {
+        lock (PackageGate)
+        {
+            var package = Installed(id);
+            if (package.BuiltIn || !package.DeclaresPermission(permission))
+                throw new InvalidOperationException("Choose a declared permission on an installed third-party plugin.");
+            if (package.Has(permission) == allowed) return;
+            var denied = package.DeniedPermissions.ToHashSet(StringComparer.Ordinal);
+            if (allowed) denied.Remove(permission);
+            else denied.Add(permission);
+            var blocked = denied.Order(StringComparer.Ordinal).ToArray();
+            using (var db = SettingsDb(package))
+                db.WriteInternal((PermissionPolicy, JsonValues.Serialize(new JsonArray(blocked.Select(value =>
+                    (JsonNode?)JsonValue.Create(value)).ToArray()))));
+            var updated = package with { DeniedPermissions = blocked, Generation = JsonValues.NewId() };
+            SetPackages(catalog.Current.Select(item => item.Id == id ? updated : item).ToArray());
+        }
     }
 
     private bool Available(PluginPackage package, string preset) => package.Enabled && Scope(package).Allows(preset);

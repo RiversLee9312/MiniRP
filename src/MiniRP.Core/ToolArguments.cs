@@ -52,6 +52,19 @@ internal static class ToolArguments
         }
         if (schema.GetString("format") is "asset-url" or "path-url" or "container-url")
             throw Invalid(path, "a declared structured URL type");
+        if (schema.GetString("format") == "action-flow")
+        {
+            if (value is not JsonObject handle || handle.Count != 2 || handle.GetString("type") != "actionFlow" ||
+                !WorkspaceIds.IsValid(handle.GetString("id")))
+                throw Invalid(path, "a Flow result for the current execution");
+            return;
+        }
+        if (schema.GetString("format") == "action-task")
+        {
+            if (!SkillTaskContract.Validate(value, schema, expectedValueTask: null, out _, out var error))
+                throw Invalid(path, error);
+            return;
+        }
 
         if (value is JsonObject fields)
         {
@@ -64,8 +77,8 @@ internal static class ToolArguments
                         fields.GetString("type").Any(c => c is < ' ' or > '~')))
                     throw Invalid(path, tag);
                 var encoded = fields.GetString("base64");
-                if (encoded.Any(char.IsWhiteSpace) || !System.Buffers.Text.Base64.IsValid(encoded, out var length) ||
-                    length > 8 * 1024 * 1024) throw Invalid(path, "base64 data up to 8 MiB");
+                if (encoded.Any(char.IsWhiteSpace) || !System.Buffers.Text.Base64.IsValid(encoded, out _))
+                    throw Invalid(path, "valid base64 data");
                 return;
             }
             schema = SelectObject(fields, schema, path.Length == 0 ? "arguments" : path);
@@ -89,6 +102,9 @@ internal static class ToolArguments
 
     internal static bool Matches(JsonNode? value, string type) => type switch
     {
+        "json" => value is null || value.GetValueKind() is
+            JsonValueKind.Null or JsonValueKind.String or JsonValueKind.Number or
+            JsonValueKind.True or JsonValueKind.False or JsonValueKind.Object or JsonValueKind.Array,
         "null" => value is null,
         "object" => value is JsonObject,
         "array" => value is JsonArray,

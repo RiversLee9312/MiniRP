@@ -11,10 +11,14 @@ public sealed partial class Engine
         private readonly EnsembleConversation room;
         private readonly Workspace workspace;
         private readonly string name;
-        private readonly string prompt;
+        private readonly string roomPrompt;
         private readonly Func<string, string, JsonObject, bool> sendWhileOpening;
-        private readonly Dictionary<string, JsonObject> currentTrace = new(StringComparer.Ordinal);
-        private AgentSession? search;
+        private sealed record TraceScope(string Scene, bool Opening)
+        {
+            internal Dictionary<string, JsonObject> Blocks { get; } = new(StringComparer.Ordinal);
+        }
+
+        private readonly AsyncLocal<TraceScope?> traceScope = new();
         private string conversation = "";
         private bool opening;
         private Action<string, JsonObject>? posted;
@@ -35,11 +39,17 @@ public sealed partial class Engine
             Id = participant;
             var definition = room.Agent(participant);
             name = definition.GetString("name");
-            prompt = definition.GetString("prompt");
+            roomPrompt = definition.GetString("prompt");
         }
 
-        private JsonObject SendMessage(string sender, string recipient, string text) =>
-            SendEnsembleAgentMessage(room, sender, recipient, text, PublishCharacterMail);
+        private JsonObject SendMessage(string sender, string recipient, string text)
+        {
+            if (engine.subagents.TrySendToSubagent(Session.Db.Path, workspace.PresetId, sender, recipient, text,
+                    item => engine.Record(item, workerOwner: engine.presetConversation), out var receipt))
+                return new JsonObject { ["accepted"] = receipt.Accepted, ["id"] = receipt.Id, ["to"] = receipt.To,
+                    ["run"] = receipt.Run };
+            return SendEnsembleAgentMessage(room, sender, recipient, text, PublishCharacterMail);
+        }
 
         private void PublishCharacterMail(JsonObject mail)
         {
@@ -61,28 +71,28 @@ public sealed partial class Engine
 
         public async Task Initialize(CancellationToken token)
         {
-            var chatStart = Task.Run(() => Session = ChatSession(), token);
-            var searchStart = workspace.AgenticSearch ? Task.Run(() => SearchSession(), token) : Task.CompletedTask;
-            await Task.WhenAll(chatStart, searchStart);
+            Session = await Task.Run(() => ChatSession(), token);
             var migration = "_room/shared-context";
             if (Session.Db.Get(migration) is null)
             {
                 lock (room.SyncRoot) room.RestoreSharedContext(Id, Session);
                 Session.Db.Write(migration, "1", internalWrite: true);
             }
-            Agent = CreateAgent();
+            Agent = new(workspace, Session, CreatePageSource());
         }
 
         private AgentSession ChatSession() => engine.agentSessions.Open(AgentTemplate.BuiltIn("chat"), room.Database(Id, "chat"),
             () => Volatile.Read(ref engine.routing).For("chat"), () => Context("chat"), (item, info) => Record("chat", item, info),
             CharacterSkills, CanReadChat,
-            conversationWorkspace: workspace);
+            conversationWorkspace: workspace, characterInstructions: CharacterInstructions);
 
-        private ChatAgent CreateAgent()
+        private string CharacterInstructions(JsonObject config)
         {
-            var research = new SearchAgent(workspace, SearchSession, CreatePageSource(),
-                "Research for " + name + ". " + prompt, () => RecentEnsembleChatReference(room, conversation));
-            return new(workspace, Session, research, "Your character is " + name + ". Your agent ID is " + Id + ". " + prompt);
+            var published = config.GetObject("ensemble").GetArray("agents").OfType<JsonObject>()
+                .FirstOrDefault(agent => agent.GetString("id") == Id);
+            var prompt = published?["prompt"] is JsonValue value && value.TryGetValue<string>(out var text)
+                ? text : roomPrompt;
+            return "Your character is " + name + ". Your agent ID is " + Id + ". " + prompt;
         }
 
         public async Task Prepare(string greeting, long maximum, bool declaredProgress, Action<long> progress, CancellationToken token)
@@ -102,7 +112,7 @@ public sealed partial class Engine
                 room.ConfirmOpening(Id);
             }
             else
-                await Agent.Prepare(context + "\n" + workspace.AgentPrompt("chat"), "", maximum, declaredProgress, progress, token);
+                await Agent.Prepare(context, "", maximum, declaredProgress, progress, token);
             Session.Db.Write("_room/ready", "true", internalWrite: true);
         }
 
@@ -207,6 +217,9 @@ public sealed partial class Engine
                 }
             }
             var finishMessage = "Cancelled.";
+            var previousTrace = traceScope.Value;
+            var currentTrace = new TraceScope(scene, isOpening);
+            traceScope.Value = currentTrace;
             try
             {
                 activity?.Report(workspace, scene, Id, name, running: true);
@@ -244,7 +257,8 @@ public sealed partial class Engine
                 {
                     lock (room.SyncRoot)
                     {
-                        foreach (var block in currentTrace.Values.Where(block => block.GetBoolean("running")).ToArray())
+                        foreach (var block in currentTrace.Blocks.Values.Where(block => block.GetBoolean("running") &&
+                            !block.GetBoolean(ToolTrace.ExecutionOwned)).ToArray())
                         {
                             var end = new JsonObject { ["kind"] = block.GetBoolean("compaction") ? "context_trace" : "tool_end",
                                 ["agent"] = block.GetString("agent"), ["block"] = block.GetString("id"), ["chat"] = workspace.ChatId,
@@ -252,7 +266,7 @@ public sealed partial class Engine
                                 ["session"] = JsonValues.Clone(block["session"]),
                                 ["name"] = block.GetString("tool"), ["text"] = finishMessage };
                             if (room.IsPrivateChat(scene)) end["private_participant"] = Id;
-                            TranscriptTrace.Record(end, currentTrace, room.TraceBlocks(scene, Id), workspace.TraceJournal, room.OrderTrace);
+                            TranscriptTrace.Record(end, currentTrace.Blocks, room.TraceBlocks(scene, Id), workspace.TraceJournal, room.OrderTrace);
                             if (!isOpening && (scene.Length == 0 || room.IsActive(scene))) engine.Emit(end);
                         }
                         workspace.Save();
@@ -266,7 +280,7 @@ public sealed partial class Engine
                         activeLifecycle = null;
                     }
                     session.CompleteInbox();
-                    currentTrace.Clear();
+                    traceScope.Value = previousTrace;
                     posted = null;
                     conversation = "";
                     opening = false;
@@ -277,17 +291,11 @@ public sealed partial class Engine
 
         public void Synchronize()
         {
-            if (workspace.AgenticSearch) _ = SearchSession();
         }
 
         private bool CanReadChat(string target) => room.IsMember(target, Id);
 
-        public AgentSession? LoadedSession(string role) => role switch
-        {
-            "chat" => Session,
-            "search" => search,
-            _ => null
-        };
+        public AgentSession? LoadedSession(string role) => role == "chat" ? Session : null;
 
         private JsonObject Context(string role) => new()
         {
@@ -296,36 +304,24 @@ public sealed partial class Engine
             ["participant"] = Id, ["session"] = role + "-" + workspace.ChatId + "-" + Id
         };
 
-        private AgentSession SearchSession() => search ??= engine.agentSessions.Open(AgentTemplate.BuiltIn("search"), room.Database(Id, "search"),
-            () => Volatile.Read(ref engine.routing).For("search"), () => Context("search"), (item, info) => Record("search", item, info),
-            canReadChat: CanReadChat, conversationWorkspace: workspace);
-
         private PageSource CreatePageSource()
         {
             Routing Selected() => Volatile.Read(ref engine.routing);
-            var browser = new BrowserAgent(engine.Port, (job, parent) =>
-            {
-                var context = Context("fetch");
-                context["session"] = "fetch-" + job;
-                return engine.agentSessions.Open(AgentTemplate.BuiltIn("fetch"), SessionFiles.Fetch(workspace.ChatRoot, job), () => Selected().For("fetch"),
-                    () => context, (item, info) =>
-                    {
-                        if (parent is not null) item["parent_agent"] = parent;
-                        Record("fetch", item, info, context);
-                    }, canReadChat: CanReadChat, conversationWorkspace: workspace);
-            }, () => workspace.AgentPrompt("fetch"));
-            return new(engine.Port, browser, () => Selected().Settings);
+            return new(engine.Port, new LocalPageFetcher(engine.Port), () => Selected().Settings);
         }
 
-        private void Record(string role, JsonObject item, SessionModelInfo? info, JsonObject? fetchContext = null)
+        private void Record(string role, JsonObject item, SessionModelInfo? info)
         {
             // Dialogue goes through chatSend. Plain model prose remains in the character's history.
-            var scene = fetchContext?.GetString("chat") ?? conversation;
-            if (scene.Length == 0 && activeInbox is null || item.GetString("kind") == "delta" && item.GetString("type") == "content") return;
+            // A detached exec still writes to the scene that accepted it, even
+            // if the character has started another turn or the foreground closed.
+            if (traceScope.Value is not { } scope ||
+                item.GetString("kind") == "delta" && item.GetString("type") == "content") return;
+            var scene = scope.Scene;
             if (item.GetString("kind") == "turn_end") item.Remove("asset_links");
-            var session = (fetchContext ?? Context(role)).GetString("session");
+            var session = Context(role).GetString("session");
             if (item.GetString("block") is { Length: > 0 } block)
-                item["block"] = fetchContext is null ? Id + "-" + block : Id + "-" + session + "-" + block;
+                item["block"] = Id + "-" + block;
             item["preset"] = workspace.PresetId;
             item["conversation"] = scene;
             item["chat"] = workspace.ChatId;
@@ -335,10 +331,10 @@ public sealed partial class Engine
             if (room.IsPrivateChat(scene)) item["private_participant"] = Id;
             lock (room.SyncRoot)
             {
-                TranscriptTrace.Record(item, currentTrace, room.TraceBlocks(scene, Id), workspace.TraceJournal, room.OrderTrace);
-                if (!opening && (scene.Length == 0 || room.IsActive(scene)))
+                TranscriptTrace.Record(item, scope.Blocks, room.TraceBlocks(scene, Id), workspace.TraceJournal, room.OrderTrace);
+                if (!scope.Opening && (scene.Length == 0 || room.IsActive(scene)))
                 {
-                    engine.RecordWebDisplay(item, currentTrace, scene, workspace);
+                    engine.RecordWebDisplay(item, scope.Blocks, scene, workspace);
                     engine.displayAssets.Index(workspace, item, item.GetString("block"), scene);
                     engine.Emit(item, info);
                 }
@@ -350,7 +346,6 @@ public sealed partial class Engine
 
         public void Dispose()
         {
-            search?.Dispose();
             Session?.Dispose();
         }
     }

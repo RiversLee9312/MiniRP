@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">La citation est trop longue.</string>
     <string name="attachment_type_unsupported">Ce protocole de modèle ne peut pas envoyer ce type de pièce jointe.</string>
     <string name="attachment_read_failed">Impossible de lire la pièce jointe.</string>
-    <string name="agentic_search">Recherche par l’agent</string>
-    <string name="agentic_search_hint">Désactivée, la recherche est gérée directement par le modèle de discussion.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d action</item>
         <item quantity="many">%1$d actions</item>
@@ -187,6 +185,21 @@
     <string name="remove_plugin">Désinstaller</string>
     <string name="plugin_enabled">Activé</string>
     <string name="plugin_disabled">Désactivé</string>
+    <string name="plugin_compatibility_disabled">Désactivée pour des raisons de compatibilité</string>
+    <string name="plugin_compatibility_detail">Cette version ne peut pas être exécutée. Demandez à l’agent du scénario de la mettre à jour ou désinstallez-la ci-dessous.</string>
+    <string name="plugin_base_detail">Fournit les fonctions intégrées de MiniRP. La recherche utilise vos réglages de recherche.</string>
+    <string name="plugin_package">Paquet</string>
+    <string name="plugin_version">Version</string>
+    <string name="plugin_fingerprint">Empreinte de signature</string>
+    <string name="plugin_permissions">Autorisations</string>
+    <string name="permission_db">Stocker les données de l’extension</string>
+    <string name="permission_harness_read">Lire les données de l’espace de travail</string>
+    <string name="permission_harness_write">Modifier les données de l’espace de travail</string>
+    <string name="permission_http">Envoyer des requêtes réseau</string>
+    <string name="permission_model">Appeler des modèles</string>
+    <string name="permission_picker">Ouvrir les sélecteurs de fichiers et de médias</string>
+    <string name="permission_secrets">Utiliser les identifiants configurés</string>
+    <string name="permission_settings">Gérer les réglages de l’extension</string>
     <string name="uninstall_plugin_title">Désinstaller %1$s ?</string>
     <string name="built_in">Intégré</string>
     <string name="plugin_resource_request">%1$s vous demande de choisir des fichiers</string>
@@ -383,4 +396,11 @@
     <string name="details_load_failed">Impossible de charger les détails</string>
     <string name="storage_migration_title">Mise à jour des données enregistrées</string>
     <string name="storage_migration_failed">Impossible de mettre à jour les données enregistrées</string>
+    <string name="plugin_projects">Projets d’extension</string>
+    <string name="plugin_project_choose">Choisir un projet d’extension</string>
+    <string name="plugin_project_new">Nouveau projet d’extension</string>
+    <string name="plugin_project_name">Nom du projet</string>
+    <string name="plugin_project_create">Créer le projet</string>
+    <string name="plugin_project_empty">Aucun projet d’extension</string>
+    <string name="plugin_project_legacy">Brouillon migré</string>
 </resources>

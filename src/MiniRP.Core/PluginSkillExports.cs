@@ -23,7 +23,7 @@ internal static class PluginSkillExports
         {
             var method = Methods.GetObject(name).DeepClone().AsObject();
             method["name"] = name;
-            method["description"] = package.MemberDescription(Documentation, name, method);
+            method["description"] = package.MemberDescription(Documentation, "a:" + name, method);
             method["signature"] = CodeMode.ActionSignature(method);
             return method;
         }
@@ -39,7 +39,7 @@ internal static class PluginSkillExports
                 hook["kind"] = "event";
                 hook["url"] = urls[field]!.DeepClone();
                 hook["data"] = PluginRpc.HookData(hook).DeepClone();
-                hook["description"] = package.MemberDescription(Documentation, member, hook);
+                hook["description"] = package.MemberDescription(Documentation, "h:" + field, hook);
                 yield return hook;
             }
         }

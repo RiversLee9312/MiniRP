@@ -23,7 +23,7 @@ test("paused conversations use message, while only a running turn takes steer", 
   }
 });
 
-test("manual pause protects scene, private, card and Copilot drafts but permits answers", async () => {
+test("manual pause protects scene, private, card and Copilot drafts and blocks question answers", async () => {
   for (const options of [{}, { privateChat: true }, { copilotInput: true }]) {
     const flow = fixture({ ensembleRoom: true, roomPaused: true, ...options });
     await flow.submit();
@@ -32,10 +32,45 @@ test("manual pause protects scene, private, card and Copilot drafts but permits 
   }
   const answer = fixture({ ensembleRoom: true, roomPaused: true, copilotInput: true, question: { id: "question" } });
   await answer.sendCopilot("yes");
-  assert.deepEqual(answer.calls, ["copilot_input", "cleared"]);
+  await answer.sendCopilot("", "north");
+  const room = fixture({ ensembleRoom: true, roomPaused: true, roomQuestion: { id: "room" } });
+  await room.submit();
+  await room.sendRoomAnswer("", "north");
+  assert.deepEqual(answer.calls, []);
+  assert.deepEqual(room.calls, []);
   const active = fixture({ ensembleRoom: true, generating: true });
   await active.submit();
   assert.deepEqual(active.calls, ["message", "cleared"]);
+});
+
+test("question answers share answer_room_question with stable option ids and free text", async () => {
+  const recorded = [];
+  const send = async (op, data) => recorded.push([op, data]);
+  const options = { preset: "p", chat: "c", locale: "en", send };
+  const files = [{ id: "file" }];
+  const copilot = fixture({ ...options, copilotInput: true, question: { id: "q1" },
+    draft: { text: "answer", files } });
+  await copilot.sendCopilot("answer", undefined, files);
+  assert.deepEqual(recorded.pop(), ["answer_room_question",
+    { preset: "p", chat: "c", question: "q1", attachments: files, locale: "en", text: "answer" }]);
+  await copilot.sendCopilot("", "north", files);
+  assert.deepEqual(recorded.pop(), ["answer_room_question",
+    { preset: "p", chat: "c", question: "q1", attachments: files, locale: "en", optionId: "north" }]);
+  const ordinary = fixture({ ...options, copilotInput: true, draft: { text: "steer", files: [] } });
+  await ordinary.sendCopilot("steer", undefined, []);
+  assert.deepEqual(recorded.pop(), ["copilot_input",
+    { preset: "p", chat: "c", text: "steer", attachments: [], question: "", locale: "en" }]);
+  const room = fixture({ ...options, roomQuestion: { id: "r1" }, draft: { text: "room answer", files } });
+  await room.submit();
+  assert.deepEqual(recorded.pop(), ["answer_room_question",
+    { preset: "p", chat: "c", question: "r1", attachments: files, locale: "en", text: "room answer" }]);
+  await room.sendRoomAnswer("", "east", []);
+  assert.deepEqual(recorded.pop(), ["answer_room_question",
+    { preset: "p", chat: "c", question: "r1", attachments: [], locale: "en", optionId: "east" }]);
+  const failed = fixture({ ...options, copilotInput: true, question: { id: "q1" },
+    send: async () => { throw new Error("offline"); } });
+  await assert.rejects(failed.sendCopilot("answer"), /offline/);
+  assert.deepEqual(failed.calls, []);
 });
 
 test("edited upgrades use one normal preset message with the user's attachments", async () => {

@@ -7,8 +7,14 @@ internal static class CodeMode
     internal const string Skill = "CodeMode";
     internal const string Name = "exec";
     internal const string Reset = "reset";
+    internal const string ControlMode = "control";
+    internal const double DefaultTimeoutSeconds = 10;
+    internal const double MinTimeoutSeconds = 0.001;
+    internal const double MaxTimeoutSeconds = 4_294_967.294;
+    private static readonly string TimeoutExpected =
+        FormattableString.Invariant($"number from {MinTimeoutSeconds} to {MaxTimeoutSeconds}");
     // Bump only when saved guest bindings cannot safely use the current host.
-    private const int EnvironmentVersion = 10;
+    private const int EnvironmentVersion = 13;
     internal const string SessionKey = "_context/code-mode/session";
     internal static JsonObject ResetDefinition()
     {
@@ -20,28 +26,30 @@ internal static class CodeMode
     internal const string CatalogLabel = "\nActive functions by skill: ";
     internal const string GuideUrl = "minirp://assets/minirp.base/codemode-guide";
     internal const string LibraryUrl = "minirp://assets/minirp.base/codemode-library";
+    private static readonly string GuideReference = JsonValues.Serialize(AssetUrlValue.Write(GuideUrl));
     private static readonly Lazy<string> Interpreter = new(() => PluginCompiler.ReadBundle("MiniRP.PsychoScript.br"));
     private static readonly Lazy<string> Bootstrap = new(() => "const __minirpPatchSource = " +
         JsonValues.Serialize(JsonValue.Create(PluginRuntime.Resource("MiniRP.GuestStreams.js") + "\n" + PluginRuntime.Resource("MiniRP.StreamHelpers.js") + "\n" + PluginRuntime.Resource("MiniRP.Binary.js") + "\n" + PluginRuntime.Resource("MiniRP.Patch.js") + "\n" +
             PluginRuntime.Resource("MiniRP.SkillClient.js"))) + ";\n" +
         "const __minirpLibrarySource = " + JsonValues.Serialize(JsonValue.Create(PluginRuntime.Resource("MiniRP.Library.js"))) + ";\n" +
+        "const __minirpTaskSource = " + JsonValues.Serialize(JsonValue.Create(PluginRuntime.Resource("MiniRP.TaskClient.js"))) + ";\n" +
         PluginRuntime.Resource("MiniRP.CodeModeBootstrap.js"));
     private static readonly Lazy<(CodeModeBundle Payload, string Fingerprint)> FixedBundle = new(() =>
     {
         var bundle = CodeModeBundle.Read(LoadRequest(""));
         return (bundle, ContentHash.Hex(bundle.FingerprintInput()));
     });
-    private const string Guidance = "Run JavaScript or erasable TypeScript in PsychoScript. Use top-level await. Only return sends a value back. console.log gives no result.";
+    private const string Guidance = "Run JavaScript or erasable TypeScript in PsychoScript. Use top-level await. The last expression or return supplies the result; explicit null is a value and no value emits undefined. Console calls emit ordered log blocks.";
     internal const string PromptMarker = "Code Mode is active by default. Skill API references are in documentation Libraries.";
-    internal const string Description = """
+    internal static readonly string Description = """
         Run JavaScript or erasable TypeScript in PsychoScript.
-        - Use the session memory Library proactively. When earlier work matters, get its AssetURL with api.Storage.getLibrary("memory") and search the notes store with api.Ripgrep.search({asset,stores:["notes"],pattern,limit:5}). When writable, use api.Library.transform and finish() to save concise notes on durable preferences, decisions, corrections, and unfinished work before replying. Update existing notes when facts change.
-        - For a text, Markdown, log or raw JSON Asset URL, start with api.Ripgrep.search({asset:url,pattern:relevantKeyword,limit:5,before:2,after:2}). Choose exactly one source key: string, blob, asset or path. Use each match's start/end, line/column and surrounding context; offset/nextOffset page through matches. Text offsets count UTF-16 code units and binary offsets count bytes. Return only relevant matches.
+        - Use the session memory Library proactively. When earlier work matters, get its AssetURL with api.Storage.getLibrary("memory") and search the notes store with api.Ripgrep.search({asset,stores:["notes"],pattern,limit:5}). For a read-only deliverable or a request to leave records unchanged, skip memory writes and leave source records unchanged. Otherwise, when useful and authorized, save durable preferences, decisions, corrections, and unfinished work with api.Library.transform and finish(). Update existing notes when saving corrections.
+        - Pass attachments and documentation as AssetURL objects ({"type":"asset","href":"minirp://assets/…"}), including when copying a reference from this prompt. For a text asset, use a relevant keyword or get its full line with api.Ripgrep.search({asset:url,regex:true,pattern:"(?:^|(?<=\\n))[^\\r\\n]*TERM[^\\r\\n]*",limit:5,before:2,after:2}). Replace TERM with an escaped search term; regex "." matches individual characters. match contains only the matched substring; before/after give neighboring lines, excluding the hit line. Choose one source (string, blob, asset or path); offset/nextOffset page through matches. Text offsets are UTF-16 code units; binary offsets are bytes.
         - Edit locally with api.Ripgrep.replace({asset,edits:[{find,replace}]}). A literal must match once unless all:true. For .library reuse the match store, key, pointer and version. Never edit SQLite bytes.
-        - Read structured records with api.Library.read(url) or Ripgrep limited to stores/pointers. Use await using resource = await api.Assets.openRead(url) only when you need complete content, byte copying, transformation or sequential processing. Use media view methods for images, audio and video. The readable byte stream is resource.body. For byte output use await api.Assets.openWrite(url), a WritableStream, and pipeTo or its writer; close commits and abort discards.
-        - Use top-level return await for results. Await completion instead of polling. Reuse saved variables across exec calls and close handles within each call.
+        - Read structured records with api.Library.read(url) or Ripgrep limited to stores/pointers. Flow notifications carry only locator IDs, sources and revisions or statuses; read original values from api.Storage.getLibrary("flows"). Use await using resource = await api.Assets.openRead(url) only when you need complete content, byte copying, transformation or sequential processing. Use media view methods for images, audio and video. The readable byte stream is resource.body. For byte output use await api.Assets.openWrite(url), a WritableStream, and pipeTo or its writer; close commits and abort discards.
+        - Use top-level await for promises; the last expression or return supplies the result. Explicit null is a value, while no value emits undefined. Console calls emit log.verbose or log.err blocks. exec output is ordered JSONL (log.verbose, log.err, err, result); real failures emit err, while cancellation only ends the stream after committed logs. Await completion instead of polling. Reuse saved variables across exec calls and close handles within each call.
         - No globalThis, Node or DOM. reset clears the code environment, not committed edits.
-        """ + "\nSee Execution environment, Find a Skill and read its API, and Handle failures in " + GuideUrl + ".";
+        """ + "\nSee Execution environment, Find a Skill and read its API, Handle failures, and exec output rules in " + GuideReference + ".";
 
     private static readonly Lazy<string> Guide = new(() => PluginRuntime.Resource("MiniRP.BasePlugin.codemode.guide"));
 
@@ -50,9 +58,78 @@ internal static class CodeMode
             (_, _, _) => throw new InvalidOperationException("Use the session's exec dispatcher."),
             Required: true, Instructions: Guide.Value);
 
-    internal static JsonObject Definition(JsonObject? catalog = null, bool allowActivation = true) => Tools.Define(Name,
+    internal static JsonObject Definition(JsonObject? catalog = null, bool allowActivation = true, bool allowBackgroundExec = true) => Tools.Define(Name,
         Guidance + (allowActivation ? " Call activateSkill separately to enable more Skills." : "") +
-        (catalog is null ? "" : CatalogLabel + JsonValues.Serialize(catalog)), new() { ["code"] = Tools.String() }, "code");
+        (allowBackgroundExec
+            ? " Optional timeoutSeconds accepts 0.001 to 4294967.294 seconds (defaults to 10), includes queue time and tool I/O, and controls only a soft wait: on expiry the committed exec output prefix and exec ID return while the accepted task continues in the background. It is not a hard runtime limit." +
+              " Use mode:\"control\" in an independent temporary isolate exposing only Outbox listTasks/getTask and standard observation/cancel transport for Outbox work. Flow subscriptions are Inbox notifications, not parallel task tracking."
+            : " Checkpoint execution waits for the result before continuing.") +
+        " See " + GuideReference + " for exec output blocks, continuation, recovery and retry rules." +
+        (catalog is null ? "" : CatalogLabel + JsonValues.Serialize(catalog)),
+        allowBackgroundExec ? new()
+        {
+            ["code"] = Tools.String(),
+            ["timeoutSeconds"] = new JsonObject
+            {
+                ["type"] = "number", ["minimum"] = MinTimeoutSeconds, ["maximum"] = MaxTimeoutSeconds,
+                ["description"] = "Soft wall-clock wait after accepting this call, including queue time and tool I/O. Positive seconds from 0.001 to 4294967.294; defaults to 10. Out-of-range values are rejected. Only this wait is bounded; the accepted task continues in the background after expiry."
+            },
+            ["mode"] = new JsonObject
+            {
+                ["type"] = "string", ["enum"] = new JsonArray(ControlMode),
+                ["description"] = "Set control to inspect, observe or cancel Outbox work with Outbox listTasks/getTask and standard task transport only, in an independent temporary isolate."
+            }
+        } : new() { ["code"] = Tools.String() }, "code");
+
+    internal static TimeSpan ReadTimeout(JsonObject args)
+    {
+        if (!args.ContainsKey("timeoutSeconds") || args["timeoutSeconds"] is null)
+            return TimeSpan.FromSeconds(DefaultTimeoutSeconds);
+        if (args["timeoutSeconds"] is not JsonValue value)
+            throw ToolArguments.Invalid("timeoutSeconds", TimeoutExpected);
+        string text;
+        try { text = JsonValues.Serialize(value); }
+        catch (ArgumentException) { throw ToolArguments.Invalid("timeoutSeconds", TimeoutExpected); }
+        if (!double.TryParse(text, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var seconds) ||
+            !double.IsFinite(seconds) || seconds < MinTimeoutSeconds || seconds > MaxTimeoutSeconds)
+            throw ToolArguments.Invalid("timeoutSeconds", TimeoutExpected);
+        return TimeSpan.FromSeconds(seconds);
+    }
+
+    internal static bool IsControlCall(JsonNode? call)
+    {
+        try
+        {
+            var arguments = ToolDiagnostics.ReadArguments(call.GetObject("function").GetString("arguments"));
+            return arguments.GetString("mode") == ControlMode;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException) { return false; }
+    }
+
+    /// <summary>
+    /// Control mode exposes only the two public Outbox methods needed to locate
+    /// tasks. Private task transport (cancel/watch/history) is injected by the
+    /// host transport callback; custom taskCall members are rejected there.
+    /// </summary>
+    internal static JsonObject ControlSkills(JsonObject catalog)
+    {
+        var filtered = new JsonObject();
+        if (catalog[OutboxSkill.Name] is not JsonObject outbox) return filtered;
+        var copy = (JsonObject)outbox.DeepClone();
+        var methods = new JsonArray();
+        foreach (var method in copy.GetArray("methods"))
+        {
+            if (method is not JsonObject item) continue;
+            if (item.GetString("name") is not (OutboxSkill.ListTasksName or OutboxSkill.GetTaskName)) continue;
+            methods.AddNode(item.DeepClone());
+        }
+        copy["methods"] = methods;
+        copy.Remove("hooks");
+        copy.Remove("clientMethods");
+        filtered[OutboxSkill.Name] = copy;
+        return filtered;
+    }
 
     internal static JsonObject DescribeTool(JsonNode? declaration)
     {
@@ -66,7 +143,7 @@ internal static class CodeMode
             ["signature"] = function["returns"] is JsonObject ? ActionSignature(function) : function.GetString("signature", ActionSignature(function)),
             ["parameters"] = schema.DeepClone(), ["returns"] = function["returns"]?.DeepClone()
         };
-        foreach (var key in new[] { "kind", "source", "flow" })
+        foreach (var key in new[] { "kind", "source", "flow", "resultFlow" })
             if (function[key] is { } value) result[key] = value.DeepClone();
         return result;
     }
@@ -95,6 +172,9 @@ internal static class CodeMode
             "typed-url" => $"TypedURL<{JsonValues.Serialize(JsonValue.Create(schema.GetString("kind")))}>",
             "blob" => "Blob", "bytes" => "Uint8Array", "buffer" => "ArrayBuffer",
             "flow-argument" => "AsyncIterable<unknown>",
+            "action-flow" => (schema.GetString("flow") == "shared" ? "SharedFlow" : "StateFlow") +
+                "<" + TypeOf(schema?["item"], depth + 1) + ">",
+            "action-task" => TaskType(schema is JsonObject taskSchema ? taskSchema : throw new ArgumentException("Expected a task schema."), depth + 1),
             _ => null
         };
         if (format is not null) return format;
@@ -110,8 +190,28 @@ internal static class CodeMode
             "string" => "string",
             "boolean" => "boolean",
             "null" => "null",
+            "json" => "Json",
             _ => schema is JsonObject { Count: 0 } ? "Json" : "unknown"
         };
+    }
+
+    private static string TaskType(JsonObject schema, int depth)
+    {
+        if (!schema.ContainsKey("controller") && !schema.ContainsKey("valueTask"))
+            return "Task | ValueTask";
+        var controller = schema["controller"] is JsonObject members
+            ? "{" + string.Join(" ", members.Select(pair =>
+            {
+                var descriptor = pair.Value!.AsObject();
+                var parameters = descriptor.GetObject("parameters");
+                var input = parameters.GetObject("properties").Count == 0 ? ""
+                    : "input: " + TypeOf(parameters, depth + 1);
+                return $"{pair.Key}({input}): Promise<{TypeOf(descriptor["returns"], depth + 1)}>;";
+            })) + "}"
+            : "TaskController";
+        return schema.GetBoolean("valueTask")
+            ? $"ValueTask<{controller}, {TypeOf(schema["state"], depth + 1)}>"
+            : $"Task<{controller}>";
     }
 
     private static string ObjectType(JsonNode? schema, int depth)
@@ -245,7 +345,7 @@ internal static class CodeMode
                 request["run_vm_epoch"] = address.Epoch;
                 var sent = LabTrace.Begin();
                 if (sent != 0) request["lab_enqueued_us"] = sent;
-                try { return await port.CallHost("plugin_script", request, token, TimeSpan.FromSeconds(10)); }
+                try { return await port.CallHost("plugin_script", request, token, TimeSpan.FromSeconds(30)); }
                 finally { LabTrace.Record("core.run_vm_prewarm_" + request.GetString("action"), sent); }
             }
         }
@@ -376,7 +476,7 @@ internal static class CodeMode
         {
             var request = new JsonObject { ["action"] = action, ["isolate"] = isolate, ["run"] = run };
             Address(request);
-            return port.CallHost("plugin_script", request, CancellationToken.None, TimeSpan.FromSeconds(2));
+            return port.CallHost("plugin_script", request, CancellationToken.None, TimeSpan.FromSeconds(30));
         }
     }
 
@@ -442,41 +542,155 @@ internal static class CodeMode
         port.MarkCodeModeBundleCached();
     }
 
+    internal sealed record RunOutcome(JsonNode? Value, bool Undefined, JsonObject? Failure);
+
     internal static async Task<JsonNode?> Run(HostPort port, string code, JsonObject skills,
         Func<string, string, JsonObject, bool, CancellationToken, Task<JsonNode?>> invoke, CancellationToken ct, AgentSkill.Turn? active = null, MemoryDb? database = null,
         Action? onFailure = null, HarnessExecution? execution = null,
         Func<string, CancellationToken, ValueTask<FlowSession.Binding>>? watchProjectedLibrary = null,
-        RunVm? runVm = null, bool deferVmCommit = false)
+        RunVm? runVm = null, bool deferVmCommit = false, ExecOutput? output = null,
+        Func<AgentSkill.Turn>? authorizeTurn = null, SkillTaskTransport? taskTransport = null,
+        Func<string, CancellationToken, Task<JsonNode?>>? taskLookup = null,
+        Func<string, string, Action<AgentRun.TerminalStatus>>? traceStream = null)
     {
         var runStarted = LabTrace.Begin();
         if (string.IsNullOrWhiteSpace(code) || code.Length > 32_768)
             throw new ArgumentException("Supply a JavaScript body of up to 32,768 characters.");
+        var execOutput = output ?? new ExecOutput(WorkspaceIds.New());
+        RunOutcome? outcome = null;
+        Exception? failure = null;
+        try
+        {
+            outcome = await RunCore(port, code, skills, invoke, ct, active, database, onFailure, execution,
+                watchProjectedLibrary, runVm, deferVmCommit, execOutput, authorizeTurn, taskTransport, taskLookup, traceStream);
+        }
+        catch (Exception error) { failure = error; }
+        if (failure is not null)
+        {
+            // Cancellation is an outer terminal status, not a script error block.
+            if (failure is not OperationCanceledException)
+            {
+                var (message, errorCode) = DescribeRunFailure(failure);
+                try { execOutput.AppendError(message, errorCode); }
+                catch (Exception appendError) when (appendError is not OutOfMemoryException) { }
+            }
+            LabTrace.Record("core.run", runStarted);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            throw new InvalidOperationException("Unreachable.");
+        }
+        if (outcome!.Failure is { } failed)
+        {
+            var message = failed.GetString("error", JsonValues.Serialize(failed));
+            try
+            {
+                execOutput.AppendError(message, "script_error",
+                    failed["diagnostic"] is JsonNode diagnostic ? diagnostic.DeepClone() : null);
+            }
+            catch (Exception appendError) when (appendError is not OutOfMemoryException) { }
+            LabTrace.Record("core.run", runStarted);
+            return failed.DeepClone();
+        }
+        try
+        {
+            execOutput.AppendResult(outcome.Value, outcome.Undefined);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            var message = "Code Mode output could not be serialized: " + error.Message;
+            try { execOutput.AppendError(message, "serialization_error"); }
+            catch (Exception appendError) when (appendError is not OutOfMemoryException) { }
+            LabTrace.Record("core.run", runStarted);
+            throw new ToolFailure(message, "serialization_error", "execution", "Return a smaller or simpler value.");
+        }
+        catch (OutOfMemoryException)
+        {
+            const string message = "Code Mode output exceeded available memory.";
+            try { execOutput.AppendError(message, "resource_exhausted"); }
+            catch (OutOfMemoryException) { }
+            LabTrace.Record("core.run", runStarted);
+            throw new ToolFailure(message, "resource_exhausted", "execution", "Return a smaller value or read data through Assets or Library.");
+        }
+        LabTrace.Record("core.run", runStarted);
+        return outcome.Value;
+    }
+
+    private static (string Message, string Code) DescribeRunFailure(Exception error) => error switch
+    {
+        OperationCanceledException => ("Execution cancelled.", "cancelled"),
+        ToolFailure failure => (failure.Message, failure.Code),
+        HostPort.PlatformError { TimedOut: true } platform => (platform.Message, "timeout"),
+        HostPort.PlatformError platform when IsResourceFailure(platform.Message) =>
+            (platform.Message, "resource_exhausted"),
+        OutOfMemoryException => ("Code Mode output exceeded available memory.", "resource_exhausted"),
+        _ => (string.IsNullOrWhiteSpace(error.Message) ? error.GetType().Name : error.Message, "execution_failed"),
+    };
+
+    private static bool IsResourceFailure(string message) =>
+        message.Contains("out of memory", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("allocation failed", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("invalid string length", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("exceeded", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("too large", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<RunOutcome> RunCore(HostPort port, string code, JsonObject skills,
+        Func<string, string, JsonObject, bool, CancellationToken, Task<JsonNode?>> invoke, CancellationToken ct, AgentSkill.Turn? active = null, MemoryDb? database = null,
+        Action? onFailure = null, HarnessExecution? execution = null,
+        Func<string, CancellationToken, ValueTask<FlowSession.Binding>>? watchProjectedLibrary = null,
+        RunVm? runVm = null, bool deferVmCommit = false, ExecOutput? execOutput = null,
+        Func<AgentSkill.Turn>? authorizeTurn = null, SkillTaskTransport? taskTransport = null,
+        Func<string, CancellationToken, Task<JsonNode?>>? taskLookup = null,
+        Func<string, string, Action<AgentRun.TerminalStatus>>? traceStream = null)
+    {
         var isolate = runVm?.Isolate ?? WorkspaceIds.New();
         var run = WorkspaceIds.New();
-        using var flows = new FlowSession(url => active?.ResolveFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow."),
-            id => active?.ResolveShellFlow(id) ?? throw new UnauthorizedAccessException("Inactive flow."),
-            url => active?.ResolveLibraryFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow."),
-            id => active?.ResolveSubagentFlow(id) ?? throw new UnauthorizedAccessException("Inactive flow."),
-            resolveLifecycle: id => active?.ResolveLifecycleFlow(id) ?? throw new UnauthorizedAccessException("Inactive flow."),
+        AgentSkill.Turn? Authority() => authorizeTurn is null ? active : authorizeTurn();
+        await using var flows = new FlowSession(url => Authority()?.ResolveFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow."),
+            url => Authority()?.ResolveLibraryFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow."),
+            id => Authority()?.ResolveSubagentFlow(id) ?? throw new UnauthorizedAccessException("Inactive flow."),
+            resolveLifecycle: id => Authority()?.ResolveLifecycleFlow(id) ?? throw new UnauthorizedAccessException("Inactive flow."),
             resolveProjectedLibrary: watchProjectedLibrary is null ? null : WatchLibrary);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = lifetime.Token;
         await using var actionStreams = new ActionStreams(token);
+        using var channel = new ScriptValueChannel(port,
+            Path.Combine(Path.GetTempPath(), "minirp-codemode-" + WorkspaceIds.New()));
         execution ??= (HarnessExecution.Current ?? HarnessExecution.Host()).CreateChild();
         using var executionScope = execution.Enter(token);
         var pending = new List<Task<JsonNode?>>();
+        // These are previously issued locators, not grants. Every RPC still goes
+        // through the current Outbox context, including after a snapshot restore.
+        var taskIds = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+        var taskResults = new Dictionary<(string Skill, string Method), JsonObject>();
+        foreach (var (skill, definition) in skills)
+            foreach (var method in (definition?["methods"] as JsonArray ?? definition.GetArray("tools")).OfType<JsonObject>())
+                if (method["returns"] is JsonObject returns && SkillTaskContract.HasReferences(returns))
+                    taskResults.Add((skill, method.GetString("name")), returns);
         var guestActive = false;
         string? committedSnapshot = null;
         string? catalog = null;
         async Task<JsonObject> Send(JsonObject request)
         {
-            request["isolate"] = isolate;
-            request["run"] = run;
-            runVm?.Address(request);
-            var started = LabTrace.Begin();
-            if (started != 0) request["lab_enqueued_us"] = started;
-            try { return await port.CallHost("plugin_script", request, token, TimeSpan.FromSeconds(10)); }
-            finally { LabTrace.Record("core." + request.GetString("action") + "_roundtrip", started); }
+            var (reply, chunk) = await channel.Send(request, async (message, ct) =>
+            {
+                message["isolate"] = isolate;
+                message["run"] = run;
+                runVm?.Address(message);
+                var action = message.GetString("action");
+                var started = action == "chunk" ? 0 : LabTrace.Begin();
+                if (started != 0) message["lab_enqueued_us"] = started;
+                // A trusted Run context must outlive the soft wait: the 10 second
+                // deadline belongs to the foreground receipt, not to the platform
+                // worker. Outbox cancellation still trips CallHost/cancel_io.
+                var stepTimeout = runVm is null ? TimeSpan.FromSeconds(10) : (TimeSpan?)null;
+                try { return await port.CallHost("plugin_script", message, ct, stepTimeout); }
+                finally { if (started != 0) LabTrace.Record("core." + action + "_roundtrip", started); }
+            }, () => port.CloseScriptIsolate(isolate), token);
+            if (chunk is not null)
+            {
+                port.CloseScriptIsolate(isolate);
+                throw new IOException("Unexpected binary chunk in Code Mode response.");
+            }
+            return reply;
         }
 
         try
@@ -492,6 +706,9 @@ internal static class CodeMode
             var snapshotRead = LabTrace.Begin();
             var previous = database?.Get(SessionKey);
             var previousState = ReadSnapshot(previous);
+            foreach (var locator in previousState.GetArray("taskLocators"))
+                if (JsonValues.GetText(locator) is { } id && WorkspaceIds.IsValid(id))
+                    taskIds.TryAdd(id, 0);
             if (previousState is not null) payload["previous"] = previousState;
             LabTrace.Record("core.snapshot_read", snapshotRead);
             if (runVm is not null)
@@ -518,7 +735,8 @@ internal static class CodeMode
                     await Load();
                 }
             }
-            var request = new JsonObject { ["action"] = "start", ["payload"] = JsonValues.Serialize(payload) };
+            using var outputRegistration = port.RegisterScriptOutput(run, isolate, execOutput!);
+            var request = new JsonObject { ["action"] = "start", ["payloadValue"] = payload };
             LabTrace.Record("core.payload_prepare", preparePayload);
             guestActive = true;
             while (true)
@@ -530,10 +748,13 @@ internal static class CodeMode
                     if (response["failure"] is JsonObject failure)
                     {
                         onFailure?.Invoke();
-                        return failure.DeepClone();
+                        return new RunOutcome(null, false, failure);
                     }
+                    if (response.GetBoolean("truncated"))
+                        throw new ToolFailure("Code Mode output exceeded a runtime limit and was truncated.", "resource_exhausted", "execution",
+                            "Return a smaller value or read the data through Assets or Library.");
                     if (response.GetString("error") is { Length: > 0 } error)
-                        throw new ToolFailure(error, "script_error", "execution", "Correct the JavaScript or inspect the skill before trying again.");
+                        throw new ToolFailure(error, response.GetString("errorCode", "script_error"), "execution", "Correct the JavaScript or inspect the skill before trying again.");
                     string? snapshotText = null;
                     if (database is not null)
                     {
@@ -541,17 +762,18 @@ internal static class CodeMode
                         if (response["snapshot"] is not JsonObject state || state.GetString("data").Length == 0)
                             throw new InvalidDataException("Missing Code Mode snapshot.");
                         state["environmentVersion"] = EnvironmentVersion;
+                        if (!taskIds.IsEmpty)
+                            state["taskLocators"] = new JsonArray(taskIds.Keys.Order(StringComparer.Ordinal)
+                                .Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
                         snapshotText = state.ToJsonString();
                         database.WriteInternal((SessionKey, snapshotText));
                         LabTrace.Record("core.snapshot_write", snapshotWrite);
                     }
-                    // Leave room for JSON escaping and metadata around a complete 1 MiB shell result.
-                    if (System.Text.Encoding.UTF8.GetByteCount(JsonValues.Serialize(response["result"])) > 8 * 1024 * 1024)
-                        throw new IOException("Code Mode result exceeded 8 MiB. Return a smaller selection.");
                     var result = JsonValues.Clone(response["result"]);
+                    var resultUndefined = response.GetBoolean("resultUndefined") || !response.ContainsKey("result");
                     if (response.GetBoolean("hot_eligible")) committedSnapshot = snapshotText;
                     else if (runVm is not null) LabTrace.Record("core.run_vm_guard_cold", LabTrace.Begin());
-                    return result;
+                    return new RunOutcome(result, resultUndefined, null);
                 }
 
                 var calls = response.GetArray("requests");
@@ -582,10 +804,17 @@ internal static class CodeMode
                             {
                                 "close" when arguments.Count == 1 => await actionStreams.Close(id),
                                 "next" when arguments.Count == 1 => await actionStreams.Next(id, null),
-                                "next" when arguments.Count == 4 && arguments["input"] is JsonObject input && active is not null =>
-                                    await actionStreams.Next(id, ct => active.InvokeStream(arguments.GetString("skill"), arguments.GetString("method"), input, ct)),
+                                "next" when arguments.Count == 4 && arguments["input"] is JsonObject input && Authority() is { } streamAuthority =>
+                                     await OpenActionStream(id, streamAuthority, arguments, input),
                                 _ => throw new ArgumentException("Invalid streaming Action request.")
                             };
+                            return new JsonObject { ["id"] = call.GetInt32("id"), ["failed"] = false, ["result"] = result };
+                        }
+                        if (skill == OutboxSkill.Name && OutboxSkill.IsTransport(name))
+                        {
+                            if (taskTransport is null || !taskIds.ContainsKey(arguments.GetString("id")))
+                                throw new UnauthorizedAccessException("This task transport is unavailable in the current execution.");
+                            result = await taskTransport(name, arguments, token);
                             return new JsonObject { ["id"] = call.GetInt32("id"), ["failed"] = false, ["result"] = result };
                         }
                         if (skill == "Communications" && name == "subscribeFlow")
@@ -593,13 +822,14 @@ internal static class CodeMode
                             if (arguments.GetString("proof") != payload.GetString("flowProof") || arguments.GetString("mode") is not ("state" or "shared"))
                                 throw new UnauthorizedAccessException("Expected a Flow from this execution.");
                             var source = FlowSession.Source.Read(arguments["source"]);
+                            var current = Authority();
                             var binding = source.Type switch
                             {
-                                "shellJob" => active?.ResolveShellFlow(source.Value),
+                                "actionFlow" => throw new UnauthorizedAccessException("This Flow cannot be restored in another execution."),
                                 "library" => await WatchLibrary(source.Value, token),
-                                "subagentRun" => active?.ResolveSubagentFlow(source.Value),
-                                "roomLifecycle" => active?.ResolveLifecycleFlow(source.Value),
-                                _ => active?.ResolveFlow(source.Value)
+                                "subagentRun" => current?.ResolveSubagentFlow(source.Value),
+                                "roomLifecycle" => current?.ResolveLifecycleFlow(source.Value),
+                                _ => current?.ResolveFlow(source.Value)
                             };
                             var origin = binding?.Durable ??
                                 throw new UnauthorizedAccessException("This Flow cannot be restored in another execution.");
@@ -607,12 +837,25 @@ internal static class CodeMode
                             result = await invoke(skill, name, new() { ["flow"] = flow.Handle }, last, token);
                             return new JsonObject { ["id"] = call.GetInt32("id"), ["failed"] = false, ["result"] = result };
                         }
-                        result = skill == "Skills" && active is not null ? name switch
+                        result = skill == "Skills" && Authority() is { } skillsAuthority ? name switch
                         {
-                            "list" => active.ListSkills(arguments.GetBoolean("active")),
-                            "inspect" => active.InspectSkill(SkillUrl.ReadTarget(arguments["url"])),
+                            "list" => skillsAuthority.ListSkills(arguments.GetBoolean("active")),
+                            "inspect" => skillsAuthority.InspectSkill(SkillUrl.ReadTarget(arguments["url"])),
                             _ => throw new ArgumentException("Unknown Skill query.")
                         } : await invoke(skill, name, arguments, last, token);
+                        if (taskResults.TryGetValue((skill, name), out var taskResult))
+                        {
+                            var references = SkillTaskContract.References(result, taskResult).ToArray();
+                            // The Outbox already projected these records through its registry.
+                            if (taskLookup is not null && skill != OutboxSkill.Name)
+                                foreach (var reference in references)
+                                {
+                                    var registered = await taskLookup(reference.GetString("id"), token) as JsonObject ??
+                                        throw new UnauthorizedAccessException("This task has no registered source.");
+                                    SkillTaskContract.RequireRegistered(reference, registered);
+                                }
+                            foreach (var reference in references) taskIds.TryAdd(reference.GetString("id"), 0);
+                        }
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
                     {
@@ -620,6 +863,14 @@ internal static class CodeMode
                         result = error is CallFailure rejected ? rejected.Detail : ToolDiagnostics.FromException(name, skill, error);
                     }
                     return new JsonObject { ["id"] = call.GetInt32("id"), ["failed"] = failed, ["result"] = result };
+                }
+
+                Task<JsonNode?> OpenActionStream(int id, AgentSkill.Turn authority, JsonObject arguments, JsonObject input)
+                {
+                    var skill = arguments.GetString("skill");
+                    var method = arguments.GetString("method");
+                    return actionStreams.Next(id, ct => authority.InvokeStream(skill, method, input, ct),
+                        traceStream is null ? null : () => traceStream(skill, method));
                 }
             }
         }
@@ -662,7 +913,6 @@ internal static class CodeMode
             finally
             {
                 if (runVm is not null && !retained) await runVm.Reset();
-                LabTrace.Record("core.run", runStarted);
             }
         }
 
@@ -673,10 +923,11 @@ internal static class CodeMode
 
         async ValueTask<FlowSession.Binding> WatchLibrary(string url, CancellationToken cancellation)
         {
-            active?.RequireClientMember(AgentLibrary.Name, "watch");
+            var current = Authority();
+            current?.RequireClientMember(AgentLibrary.Name, "watch");
             try
             {
-                return active?.ResolveLibraryFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow.");
+                return current?.ResolveLibraryFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow.");
             }
             catch (Exception error) when (watchProjectedLibrary is not null &&
                 error is UnauthorizedAccessException or InvalidOperationException)

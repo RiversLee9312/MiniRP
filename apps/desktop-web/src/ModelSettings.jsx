@@ -9,7 +9,7 @@ const empty = Object.freeze({});
 const primaryRoles = { default: "system_default", chat: "chat",
   image_description: "image_description_model", audio_description: "audio_description_model" };
 const descriptionKinds = { image_description: "image", audio_description: "audio" };
-const agentRoles = { env: "world", preset: "preset", search: "search_subagent", fetch: "fetch_agent", plugin: "plugin_agent" };
+const agentRoles = { env: "world", preset: "preset", plugin: "plugin_agent" };
 const tierRoles = { "tier:primary": "primary_agents", "tier:auxiliary": "auxiliary_agents", "tier:utility": "utility_agents",
   "tier:image_description": "image_description_model", "tier:audio_description": "audio_description_model" };
 const roleIcons = { embedding: "schema", default: "tune", chat: "chat_bubble", env: "public", preset: "auto_stories",
@@ -66,7 +66,7 @@ export function ComposerModelPickers({ role, settings, select, manage, t, disabl
   const strip = useRef(null);
   useScrollEdgeFade(strip, "horizontal");
   const preset = role === "preset";
-  const roles = preset ? [role, "plugin"] : role === "chat" ? [role, "search"] : [role];
+  const roles = preset ? [role, "plugin"] : [role];
   const choices = modelChoices(settings);
   const label = (agent) => t(primaryRoles[agent] || agentRoles[agent]);
   const current = active && routedModel(settings, active);
@@ -100,6 +100,7 @@ function ModelAssignment({ role, label, choices, current, t, choose, close, mana
   const [query, setQuery] = useState("");
   const search = useRef(null);
   const list = useRef(null);
+  useScrollEdgeFade(list, "vertical");
   const heading = useRef(null);
   const drag = useRef(0);
   const selected = choiceKey(current);
@@ -158,7 +159,7 @@ function ModelAssignment({ role, label, choices, current, t, choose, close, mana
     {(!sheet || choices.length > 0) && <label className={sheet ? "model-sheet-search" : undefined}>
       <span>{t("search_models")}</span><input ref={search} type="search" placeholder={sheet ? " " : undefined} value={query}
         onChange={(event) => setQuery(event.target.value)} onKeyDown={navigate} /></label>}
-    <div className={sheet ? "model-results model-sheet-results" : "model-results setting-group"}
+    <div className={sheet ? "model-results model-sheet-results scroll-fade-y" : "model-results setting-group scroll-fade-y"}
       role={sheet ? "radiogroup" : "group"} aria-label={t("available_models")} ref={list} onKeyDown={navigate}>
       {tierRoles[role] && mediaKind(role) && row(null, true)}
       {row(null)}
@@ -192,6 +193,8 @@ function ProviderCatalog({ provider, t, saving, setEnabled, edit, searchInput, r
   const models = new Map(catalog.items.map((item) => [item.id, item]));
   for (const entry of saved) if (!models.has(entry)) models.set(entry, { id: entry, name: entry });
   const filtered = [...models.values()].filter((entry) => includesQuery(query, entry.id, entry.name));
+  const results = useRef(null);
+  useScrollEdgeFade(results, "vertical", !catalog.loading && filtered.length > 0);
   function addModel() {
     const model = id.trim();
     if (!model || saved.has(model) || saving) return;
@@ -219,7 +222,8 @@ function ProviderCatalog({ provider, t, saving, setEnabled, edit, searchInput, r
         <Icon name="add" />{t("add_saved_model")}
       </button>
     </div>
-    {catalog.loading ? <LoadingStatus title={t("running")} compact className="model-catalog-loading" /> : filtered.length ? <div className="model-results setting-group" role="group" aria-label={t("available_models")}>
+    {catalog.loading ? <LoadingStatus title={t("running")} compact className="model-catalog-loading" /> : filtered.length ? <div
+      ref={results} className="model-results setting-group scroll-fade-y" role="group" aria-label={t("available_models")}>
       {filtered.map((item) => <div className="model-catalog-row" key={item.id}>
         <SettingToggle label={item.name || item.id} detail={item.name !== item.id ? item.id : undefined} disabled={saving}
           checked={saved.has(item.id)} onChange={(enabled) => setEnabled(item.id, enabled, item.input_modalities)} />

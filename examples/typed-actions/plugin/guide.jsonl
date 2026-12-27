@@ -1,5 +1,8 @@
 {"format":"minirp.library/1","version":1}
+{"store":"actions","options":{},"indexes":{}}
+{"key":"preview","value":{"description":"Preview one line or a binary attachment without storing it.","usage":"Pass either a line string or an attachment Blob. The receipt reports a text preview or the attachment byte length; no report is stored.","examples":["const preview = await reports.preview({line: \"  draft  \"});","const size = await reports.preview({attachment: blob});"]}}
+{"key":"report","value":{"description":"Store a formatted line in the private reports Library and return the saved line.","usage":"Pass a line string. The trimmed and formatted value is appended to the plugin's private reports Library.","examples":["const saved = await reports.report({line: \"  Hello  \"});"]}}
 {"store":"documentation","options":{},"indexes":{}}
-{"key":"root","value":{}}
-{"path":["title"],"value":"Reports"}
-{"path":["body"],"value":"Call report({line}) to save a line of text. The return value contains the trimmed line."}
+{"key":"root","value":{"title":"Reports","body":"Call report({line}) to save a line of text. The return value contains the trimmed line.","description":"Preview or store a formatted report line."}}
+{"store":"hooks","options":{},"indexes":{}}
+{"store":"properties","options":{},"indexes":{}}

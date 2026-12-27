@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.ClearScript;
 using Microsoft.ClearScript.JavaScript;
@@ -12,8 +13,11 @@ internal sealed class PluginScripts : IDisposable
 {
     private readonly ConcurrentDictionary<string, Runner> isolates = new();
     private readonly CodeModeCompilationCache codeModeCache = new();
+    private readonly Action<JsonObject>? output;
     private sealed record BundleEntry(string Fingerprint, CodeModeBundle Payload);
     private BundleEntry? codeModeBundle;
+
+    internal PluginScripts(Action<JsonObject>? output = null) => this.output = output;
 
     public Func<CancellationToken, Task<JsonObject>> Prepare(JsonObject request, Func<string, byte[]?>? read = null,
         Action<string, byte[]>? write = null)
@@ -58,7 +62,7 @@ internal sealed class PluginScripts : IDisposable
             }
         }
         var isolate = action == "load"
-            ? isolates.GetOrAdd(id, _ => new Runner(codeModeCache, runVm))
+            ? isolates.GetOrAdd(id, _ => new Runner(codeModeCache, runVm, output))
             : isolates.GetValueOrDefault(id);
         return async token =>
         {
@@ -99,8 +103,9 @@ internal sealed class PluginScripts : IDisposable
         foreach (var id in isolates.Keys) Close(id);
     }
 
-    private sealed class Runner(CodeModeCompilationCache codeModeCache, bool runVm) : IDisposable
+    private sealed class Runner(CodeModeCompilationCache codeModeCache, bool runVm, Action<JsonObject>? output) : IDisposable
     {
+        private static readonly TimeSpan TrustedExecutionLimit = TimeSpan.FromSeconds(15);
         private readonly SemaphoreSlim gate = new(1);
         private readonly CancellationTokenSource retiring = new();
         private readonly HashSet<string>? startedRuns = runVm ? new(StringComparer.Ordinal) : null;
@@ -116,6 +121,11 @@ internal sealed class PluginScripts : IDisposable
         private string provider = "";
         private PluginWebCryptoProcess? cryptoProcess;
         private volatile bool retired;
+        private bool consoleSinkInstalled;
+        private bool codeModeScript;
+        private string? outputRun;
+        private string? outputIsolate;
+        private IOException? outputFailure;
         public bool IsClosed { get; private set; }
         public bool RunVm => runVm;
 
@@ -124,16 +134,24 @@ internal sealed class PluginScripts : IDisposable
         public async Task<JsonObject> Step(JsonObject args, CancellationToken token, Func<string, byte[]?>? read, Action<string, byte[]>? write)
         {
             var action = args.GetString("action");
+            var guestOutput = action is "start" or "resume";
             var trace = args.ContainsKey("lab_enqueued_us") && action is ("load" or "prepare" or "start" or "resume");
             var gateStarted = trace ? LabTrace.Begin() : 0;
             await gate.WaitAsync(token);
             if (gateStarted != 0) LabTrace.Record("desktop." + action + "_isolate_gate", gateStarted);
+            if (guestOutput && output is not null)
+            {
+                outputRun = args.GetString("run");
+                outputIsolate = args.GetString("isolate");
+                outputFailure = null;
+            }
             try
             {
                 if (IsClosed || retired) throw new InvalidOperationException("Plugin isolate is closed.");
                 token.ThrowIfCancellationRequested();
                 // Reject obsolete requests before the error handler that retires a Context.
                 if (runVm && !AdmitRunRequest(args, action)) return new();
+                if (action == "load") codeModeScript = IsCodeModeLoad(args);
                 try
                 {
                     if (runVm && action == "reset_context")
@@ -153,7 +171,12 @@ internal sealed class PluginScripts : IDisposable
                     var active = cancellation.Token;
                     T WithRuntime<T>(Func<T> work)
                     {
-                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                        // Ordinary plugin isolates keep the short 2 second guard.
+                        // Trusted Code Mode Run contexts use a separate long guard
+                        // plus real cancellation/memory protection, so a finite
+                        // synchronous script can outlive the 10 second soft wait.
+                        var limit = runVm ? TrustedExecutionLimit : TimeSpan.FromSeconds(2);
+                        using var timeout = new CancellationTokenSource(limit);
                         using var interrupt = active.Register(runtime.Interrupt);
                         using var watchdog = timeout.Token.Register(runtime.Interrupt);
                         active.ThrowIfCancellationRequested();
@@ -161,26 +184,43 @@ internal sealed class PluginScripts : IDisposable
                         try { result = work(); }
                         catch (Exception error) when (timeout.IsCancellationRequested && !active.IsCancellationRequested)
                         {
-                            throw new TimeoutException("The plugin script exceeded its execution time limit.", error);
+                            throw new TimeoutException(runVm
+                                ? "The Code Mode execution exceeded the trusted execution time limit."
+                                : "The plugin script exceeded its execution time limit.", error);
                         }
                         active.ThrowIfCancellationRequested();
                         if (timeout.IsCancellationRequested)
-                            throw new TimeoutException("The plugin script exceeded its execution time limit.");
+                            throw new TimeoutException(runVm
+                                ? "The Code Mode execution exceeded the trusted execution time limit."
+                                : "The plugin script exceeded its execution time limit.");
                         return result;
                     }
                     var executeStarted = trace ? LabTrace.Begin() : 0;
-                    WithRuntime(() =>
+                    JsonObject? direct = null;
+                    try
                     {
-                        if (!loaded && args.GetString("web_crypto") is { Length: > 0 } bootstrap)
+                        WithRuntime(() =>
                         {
-                            using var install = (IScriptObject)runtime.Evaluate(bootstrap);
-                            crypto = (IScriptObject)install.InvokeAsFunction(new Func<int, string>(Entropy));
-                            provider = args.GetString("web_crypto_provider");
-                        }
-                        Execute(runtime, loaded, args, read, active);
-                        return true;
-                    });
-                    if (executeStarted != 0) LabTrace.Record("desktop." + action + "_execute", executeStarted);
+                            if (!consoleSinkInstalled && codeModeScript && output is not null)
+                            {
+                                InstallConsoleSink(runtime);
+                                consoleSinkInstalled = true;
+                            }
+                            if (!loaded && args.GetString("web_crypto") is { Length: > 0 } bootstrap)
+                            {
+                                using var install = (IScriptObject)runtime.Evaluate(bootstrap);
+                                crypto = (IScriptObject)install.InvokeAsFunction(new Func<int, string>(Entropy));
+                                provider = args.GetString("web_crypto_provider");
+                            }
+                            return direct = Execute(runtime, loaded, args, read, write, active);
+                        });
+                    }
+                    finally
+                    {
+                        if (executeStarted != 0) LabTrace.Record("desktop." + action + "_execute", executeStarted);
+                    }
+                    ThrowIfOutputFailed();
+                    if (direct is not null) return direct;
                     if (runVm && action == "prepare")
                     {
                         // Speculative restoration must not dispatch any host operations.
@@ -203,8 +243,13 @@ internal sealed class PluginScripts : IDisposable
                     if (runVm && action is ("commit" or "finish")) activeRun = null;
                     if (action is "load" or "finish" || runVm && action == "commit") return new();
                     var pollStarted = trace ? LabTrace.Begin() : 0;
-                    var result = WithRuntime(() => Poll(runtime, args, write));
-                    if (pollStarted != 0) LabTrace.Record("desktop." + action + "_guest_poll", pollStarted);
+                    JsonObject result;
+                    try { result = WithRuntime(() => Poll(runtime, args, write)); }
+                    finally
+                    {
+                        if (pollStarted != 0) LabTrace.Record("desktop." + action + "_guest_poll", pollStarted);
+                    }
+                    ThrowIfOutputFailed();
                     return result;
                 }
                 catch
@@ -218,7 +263,52 @@ internal sealed class PluginScripts : IDisposable
                     throw;
                 }
             }
-            finally { gate.Release(); }
+            finally
+            {
+                if (guestOutput && output is not null)
+                {
+                    outputRun = null;
+                    outputIsolate = null;
+                    outputFailure = null;
+                }
+                gate.Release();
+            }
+        }
+
+        private void InstallConsoleSink(V8ScriptEngine runtime)
+        {
+            using var install = (IScriptObject)runtime.Evaluate(
+                "(sink) => { globalThis.__minirpConsoleSink = (stderr, text) => { sink(stderr, text); }; return true; }");
+            install.InvokeAsFunction(new Action<bool, string>(RecordConsole));
+        }
+
+        private void RecordConsole(bool stderr, string text)
+        {
+            var run = outputRun;
+            var isolate = outputIsolate;
+            if (output is null || run is null || isolate is null) return;
+            try
+            {
+                output(new JsonObject
+                {
+                    ["op"] = "plugin_script_output",
+                    ["isolate"] = isolate,
+                    ["run"] = run,
+                    ["stderr"] = stderr,
+                    ["text"] = text
+                });
+            }
+            catch (Exception error)
+            {
+                outputFailure ??= new IOException("Code Mode console output failed: " + error.Message, error);
+            }
+        }
+
+        private void ThrowIfOutputFailed()
+        {
+            if (outputFailure is not { } failure) return;
+            outputFailure = null;
+            throw failure;
         }
 
         private bool AdmitRunRequest(JsonObject args, string action)
@@ -273,7 +363,7 @@ internal sealed class PluginScripts : IDisposable
                 activeRun = run;
                 return true;
             }
-            if (action is not ("resume" or "finish" or "commit") || activeRun != run)
+            if (action is not ("resume" or "finish" or "commit" or "chunk") || activeRun != run)
                 throw new InvalidOperationException("Obsolete Code Mode execution.");
             return true;
         }
@@ -312,8 +402,8 @@ internal sealed class PluginScripts : IDisposable
         private static string Entropy(int length) => length is >= 0 and <= 65536
             ? Convert.ToHexString(RandomNumberGenerator.GetBytes(length)) : throw new ArgumentOutOfRangeException(nameof(length));
 
-        private void Execute(V8ScriptEngine engine, bool loaded, JsonObject args, Func<string, byte[]?>? read,
-            CancellationToken token)
+        private JsonObject? Execute(V8ScriptEngine engine, bool loaded, JsonObject args, Func<string, byte[]?>? read,
+            Action<string, byte[]>? write, CancellationToken token)
         {
             var action = args.GetString("action");
             if (action == "load")
@@ -338,31 +428,66 @@ internal sealed class PluginScripts : IDisposable
                         else engine.Execute("plugin.js", source);
                     }
                 }
-                return;
+                return null;
             }
             if (!loaded) throw new InvalidOperationException("Plugin isolate has not loaded.");
             var rawRun = args.GetString("run");
             var run = codeModeBridge is null ? Quoted(rawRun) : "";
             if (runVm && action == "prepare")
             {
-                if (codeModeBridge!.InvokeMethod("prepare", rawRun, args.GetString("payload")) is not true)
+                if (args.ContainsKey("payloadTransfer"))
+                {
+                    if (codeModeBridge is not { } bridge) throw new InvalidOperationException("Code Mode context has not loaded.");
+                    FeedCodeModeTransfer(bridge, rawRun, "prepare", args.GetString("payloadTransfer"),
+                        GetLength(args, "payloadBytes"), null, read, token);
+                }
+                else if (codeModeBridge!.InvokeMethod("prepare", rawRun, args.GetString("payload")) is not true)
                     throw new InvalidOperationException("Code Mode preparation failed.");
-                return;
+                return null;
             }
             if (action == "finish")
             {
                 if (codeModeBridge is { } bridge) bridge.InvokeMethod("finish", rawRun, args.GetBoolean("abort"));
                 else engine.Execute("__minirp.finish(" + run + "," + (args.GetBoolean("abort") ? "true" : "false") + ")");
-                return;
+                return null;
             }
             if (runVm && action == "commit")
             {
                 codeModeBridge!.InvokeMethod("commit", rawRun);
-                return;
+                return null;
+            }
+            if (action == "chunk")
+            {
+                var bridge = codeModeBridge ?? (IScriptObject)engine.Evaluate("__minirp");
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    var packed = (string?)bridge.InvokeMethod("takeOutputChunk", rawRun, 16384) ?? throw new IOException("Missing plugin output chunk.");
+                    if (packed.Length == 0 || packed[0] is not ('0' or '1')) throw new IOException("Invalid plugin output chunk.");
+                    var bytes = Encoding.UTF8.GetBytes(packed, 1, packed.Length - 1);
+                    if (bytes.Length is 0 or > 65536) throw new IOException("Invalid plugin output chunk.");
+                    if (write is null) throw new IOException("Missing plugin output channel.");
+                    token.ThrowIfCancellationRequested();
+                    write(args.GetString("upload"), bytes);
+                    return new JsonObject { ["chunk"] = true, ["chunkDone"] = packed[0] == '1' };
+                }
+                finally
+                {
+                    if (codeModeBridge is null) bridge.Dispose();
+                }
             }
             if (action == "start")
             {
-                if (codeModeBridge is { } bridge) bridge.InvokeMethod("start", rawRun, args.GetString("payload"));
+                if (args.ContainsKey("payloadTransfer"))
+                {
+                    var transfer = args.GetString("payloadTransfer");
+                    var expected = GetLength(args, "payloadBytes");
+                    if (codeModeBridge is { } bridge)
+                        FeedCodeModeTransfer(bridge, rawRun, "start", transfer, expected, null, read, token);
+                    else
+                        FeedTransfer(engine, rawRun, "start", transfer, expected, null, read, token);
+                }
+                else if (codeModeBridge is { } bridge) bridge.InvokeMethod("start", rawRun, args.GetString("payload"));
                 else engine.Execute("__minirp.start(" + run + "," + Quoted(args.GetString("payload")) + ")");
             }
             else if (action == "pull")
@@ -375,8 +500,27 @@ internal sealed class PluginScripts : IDisposable
                 foreach (var reply in args.GetArray("replies"))
                 {
                     token.ThrowIfCancellationRequested();
-                    var json = JsonValues.Serialize(reply);
-                    var binary = reply.GetString("transfer");
+                    if (reply is not JsonObject item) throw new InvalidDataException("Invalid plugin reply.");
+                    if (item.ContainsKey("__minirpReplyTransfer"))
+                    {
+                        var binaryId = item.GetString("transfer");
+                        byte[]? bytes = null;
+                        if (binaryId.Length != 0)
+                        {
+                            if (codeModeBridge is not null) throw new InvalidOperationException("Code Mode replies cannot carry binary frames.");
+                            bytes = read?.Invoke(binaryId) ?? throw new IOException("Missing incoming binary chunk.");
+                            if (bytes.Length is 0 or > 65536) throw new IOException("Invalid incoming binary chunk.");
+                        }
+                        var bytesTransfer = item.GetString("__minirpReplyTransfer");
+                        var expected = GetLength(item, "__minirpReplyBytes");
+                        if (codeModeBridge is { } modeBridge)
+                            FeedCodeModeTransfer(modeBridge, rawRun, "reply", bytesTransfer, expected, bytes, read, token);
+                        else
+                            FeedTransfer(engine, rawRun, "reply", bytesTransfer, expected, bytes, read, token);
+                        continue;
+                    }
+                    var json = JsonValues.Serialize(item);
+                    var binary = item.GetString("transfer");
                     if (binary.Length == 0)
                     {
                         if (codeModeBridge is { } codeMode) codeMode.InvokeMethod("reply", rawRun, json);
@@ -397,6 +541,56 @@ internal sealed class PluginScripts : IDisposable
                     }
                 }
             }
+            return null;
+        }
+
+        private static long GetLength(JsonObject value, string key) =>
+            value[key] is JsonValue scalar && scalar.TryGetValue<long>(out var length) ? length : 0;
+
+        private static void FeedTransfer(V8ScriptEngine engine, string rawRun, string kind, string transferId, long expected,
+            byte[]? bytes, Func<string, byte[]?>? read, CancellationToken token)
+        {
+            using var bridge = (IScriptObject)engine.Evaluate("__minirp");
+            FeedBridgeChunks(bridge, rawRun, kind, transferId, expected, read, token);
+            if (bytes is null)
+            {
+                bridge.InvokeMethod("endInput", rawRun, kind);
+                return;
+            }
+            if (bytes.Length is 0 or > 65536) throw new IOException("Invalid incoming binary chunk.");
+            using var array = (ITypedArray<byte>)engine.Evaluate($"new Uint8Array({bytes.Length})");
+            array.WriteBytes(bytes, 0, (ulong)bytes.Length, 0);
+            bridge.InvokeMethod("endInput", rawRun, kind, array);
+        }
+
+        private static void FeedCodeModeTransfer(IScriptObject bridge, string rawRun, string kind, string transferId,
+            long expected, byte[]? bytes, Func<string, byte[]?>? read, CancellationToken token)
+        {
+            if (bytes is not null) throw new InvalidOperationException("Code Mode replies cannot carry binary frames.");
+            FeedBridgeChunks(bridge, rawRun, kind, transferId, expected, read, token);
+            bridge.InvokeMethod("endInput", rawRun, kind);
+        }
+
+        private static void FeedBridgeChunks(IScriptObject bridge, string rawRun, string kind, string transferId,
+            long expected, Func<string, byte[]?>? read, CancellationToken token)
+        {
+            if (read is null || transferId.Length == 0 || expected <= 0)
+                throw new IOException("Missing incoming plugin transfer.");
+            bridge.InvokeMethod("beginInput", rawRun, kind);
+            var decoder = new UTF8Encoding(false, true).GetDecoder();
+            var chars = new char[Encoding.UTF8.GetMaxCharCount(65536) + 1];
+            long total = 0;
+            while (total < expected)
+            {
+                token.ThrowIfCancellationRequested();
+                var chunk = read(transferId) ?? throw new IOException("Plugin transfer ended before its declared length.");
+                if (chunk.Length is 0 or > 65536) throw new IOException("Invalid plugin transfer chunk.");
+                total += chunk.Length;
+                if (total > expected) throw new IOException("Plugin transfer exceeded its declared length.");
+                var count = decoder.GetChars(chunk, 0, chunk.Length, chars, 0, flush: total == expected);
+                if (count > 0) bridge.InvokeMethod("chunkInput", rawRun, new string(chars, 0, count));
+            }
+            token.ThrowIfCancellationRequested();
         }
 
         private JsonObject Poll(V8ScriptEngine engine, JsonObject args, Action<string, byte[]>? write)
@@ -430,6 +624,8 @@ internal sealed class PluginScripts : IDisposable
             activeRun = null;
             preparedRun = null;
             startedRuns?.Clear();
+            consoleSinkInstalled = false;
+            codeModeScript = false;
             cryptoProcess = null;
             crypto = null;
             codeModeBridge = null;

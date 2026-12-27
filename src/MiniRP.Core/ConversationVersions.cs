@@ -21,24 +21,25 @@ internal static class ConversationVersions
         }
         lock (workspace.RoomGate)
         {
-            new RoomFacts(workspace).Capture(Path.Combine(root, RoomFacts.FileName));
+            if (KnowledgeLibrary.Exists(workspace.ChatRoot))
+                new KnowledgeLibrary(workspace).Capture(Path.Combine(root, KnowledgeLibrary.FileName));
+            else RoomFacts.CaptureLegacy(workspace.ChatRoot, Path.Combine(root, RoomFacts.FileName));
+            SearchCache.ForRoom(workspace).Capture(Path.Combine(root, SearchCache.FileName));
+            new WorldLibrary(workspace).Capture(Path.Combine(root, WorldLibrary.FileName));
             ConversationStorage.WriteWorld(Path.Combine(root, "world.json"), JsonValues.Serialize(workspace.State));
+            var pause = new JsonObject
+            {
+                ["paused_by_player"] = workspace.RoomInfo.GetBoolean("_paused_by_player"),
+                ["question"] = workspace.Pacing.CaptureActiveQuestionRaw()
+            };
+            ConversationStorage.WriteWorld(Path.Combine(root, "pause.json"), JsonValues.Serialize(pause));
             if (ChatAvatars.Entry(workspace.Chat) is { } avatar)
                 ConversationStorage.WriteWorld(Path.Combine(root, "avatar.json"), JsonValues.Serialize(avatar));
             if (workspace.Chat["ensemble"] is JsonObject ensemble)
             {
-                ConversationStorage.WriteWorld(Path.Combine(root, "ensemble.json"), JsonValues.Serialize(ensemble));
-                if (workspace.Chat["_copilot"] is JsonObject player)
-                {
-                    ConversationStorage.WriteWorld(Path.Combine(root, "copilot.json"), JsonValues.Serialize(player));
-                    foreach (var role in CopilotRoles)
-                    {
-                        var file = SessionFiles.Conversation(workspace.ChatRoot, role);
-                        if (!File.Exists(file)) continue;
-                        using var database = MemoryDb.OpenScratch(file);
-                        if (database.HasEntriesTable()) CaptureSession(database, Path.Combine(root, role + ".sqlite"));
-                    }
-                }
+                var chats = new ChatsLibrary(workspace);
+                if (File.Exists(chats.FilePath)) ChatsLibrary.CaptureEnsemble(ensemble, Path.Combine(root, ChatsLibrary.FileName), default);
+                else ConversationStorage.WriteWorld(Path.Combine(root, "ensemble.json"), JsonValues.Serialize(ensemble));
                 foreach (var member in ensemble.GetArray("agents"))
                 foreach (var role in ActorRoles)
                 {
@@ -48,6 +49,17 @@ internal static class ConversationVersions
                     using var database = MemoryDb.OpenScratch(file);
                     if (database.HasEntriesTable())
                         CaptureSession(database, ActorFile(root, participant, role));
+                }
+            }
+            if (workspace.Chat["_copilot"] is JsonObject player)
+            {
+                ConversationStorage.WriteWorld(Path.Combine(root, "copilot.json"), JsonValues.Serialize(player));
+                foreach (var role in CopilotRoles)
+                {
+                    var file = SessionFiles.Conversation(workspace.ChatRoot, role);
+                    if (!File.Exists(file)) continue;
+                    using var database = MemoryDb.OpenScratch(file);
+                    if (database.HasEntriesTable()) CaptureSession(database, Path.Combine(root, role + ".sqlite"));
                 }
             }
         }
@@ -112,19 +124,54 @@ internal static class ConversationVersions
             messages.AddNode(JsonValues.Clone(message));
         }
         var world = Read(Path.Combine(root, "world.json"));
+        var knowledgeSnapshot = Path.Combine(root, KnowledgeLibrary.FileName);
+        if (ConversationStorage.Exists(knowledgeSnapshot))
+        {
+            var branchRoot = Path.Combine(parent, id);
+            Directory.CreateDirectory(branchRoot);
+            var restoredKnowledge = KnowledgeLibrary.Location(branchRoot);
+            Restore(knowledgeSnapshot, restoredKnowledge);
+            KnowledgeLibrary.ResetObservation(restoredKnowledge);
+            stage.Include(restoredKnowledge);
+            world.Remove("canon");
+        }
         var facts = Path.Combine(root, RoomFacts.FileName);
         if (ConversationStorage.Exists(facts))
         {
-            var restored = RoomFacts.Location(Path.Combine(parent, id));
+            var branchRoot = Path.Combine(parent, id);
+            Directory.CreateDirectory(branchRoot);
+            var restored = RoomFacts.LegacyLocation(branchRoot);
             Restore(facts, restored);
             using (var database = new LibraryDb(restored, true)) database.ResetObservation();
             stage.Include(restored);
             world.Remove("canon");
         }
+        var cacheSnapshot = Path.Combine(root, SearchCache.FileName);
+        if (ConversationStorage.Exists(cacheSnapshot))
+        {
+            var branchRoot = Path.Combine(parent, id);
+            Directory.CreateDirectory(branchRoot);
+            var restoredCache = Path.Combine(branchRoot, SearchCache.FileName);
+            Restore(cacheSnapshot, restoredCache);
+            SearchCache.ResetObservation(restoredCache);
+            stage.Include(restoredCache);
+        }
+        var worldSnapshot = Path.Combine(root, WorldLibrary.FileName);
+        string? restoredWorld = null;
+        if (ConversationStorage.Exists(worldSnapshot))
+        {
+            var branchRoot = Path.Combine(parent, id);
+            Directory.CreateDirectory(branchRoot);
+            restoredWorld = Path.Combine(branchRoot, WorldLibrary.FileName);
+            Restore(worldSnapshot, restoredWorld);
+        }
+        var branchName = name ?? "";
+        var branchSource = retry ? workspace.RoomInfo.GetString("title_source") :
+            name is not null ? "branch" : "";
         var branch = new JsonObject
         {
             ["id"] = id,
-            ["name"] = name ?? "",
+            ["name"] = branchName,
             ["parent_chat"] = workspace.ChatId,
             ["parent_message"] = blockId,
             ["mode"] = workspace.Mode,
@@ -137,11 +184,33 @@ internal static class ConversationVersions
             if (workspace.RoomInfo["title_source"] is { } sourceTitle) branch["title_source"] = sourceTitle.DeepClone();
         }
         else if (name is not null) branch["title_source"] = "branch";
+        if (restoredWorld is not null)
+        {
+            // The world Library owns state and title; the branch starts a fresh
+            // observation epoch with the branch title rather than the source title.
+            WorldLibrary.SetTitleInFile(restoredWorld, branchName, branchSource);
+            WorldLibrary.ResetObservation(restoredWorld);
+            stage.Include(restoredWorld);
+            branch.Remove("world");
+        }
         var avatar = Path.Combine(root, "avatar.json");
         if (ConversationStorage.Exists(avatar)) branch[ChatAvatars.Key] = Read(avatar);
-        if (workspace.Mode == "ensemble")
+        var chatsSnapshot = Path.Combine(root, ChatsLibrary.FileName);
+        var legacyEnsembleSnapshot = Path.Combine(root, "ensemble.json");
+        var chatsSnapshotExists = ConversationStorage.Exists(chatsSnapshot);
+        if (workspace.Mode == "ensemble" && (chatsSnapshotExists || ConversationStorage.Exists(legacyEnsembleSnapshot)))
         {
-            var ensemble = Read(Path.Combine(root, "ensemble.json"));
+            var branchRoot = Path.Combine(parent, id);
+            Directory.CreateDirectory(branchRoot);
+            var branchChats = Path.Combine(branchRoot, ChatsLibrary.FileName);
+            JsonObject ensemble;
+            if (chatsSnapshotExists)
+            {
+                Restore(chatsSnapshot, branchChats);
+                ensemble = ChatsLibrary.LoadEnsembleChecked(branchChats);
+                File.Delete(branchChats);
+            }
+            else ensemble = Read(legacyEnsembleSnapshot);
             if (afterReply && sceneBlocks is not null)
             {
                 // The reply was included before the snapshot ID itself was written onto the source message.
@@ -154,17 +223,16 @@ internal static class ConversationVersions
                     item["message_index"] = marker.GetInt32("message_index");
                 }
             }
-            branch["ensemble"] = ensemble;
-            var copilot = Path.Combine(root, "copilot.json");
-            if (ConversationStorage.Exists(copilot))
+            ChatsLibrary.CreateFromEnsemble(branchChats, ensemble, ct);
+            ChatsLibrary.ResetObservation(branchChats);
+            stage.Include(branchChats);
+            if (!chatsSnapshotExists)
             {
-                branch["_copilot"] = Read(copilot);
-                foreach (var role in CopilotRoles)
-                {
-                    var snapshot = Path.Combine(root, role + ".sqlite");
-                    if (ConversationStorage.Exists(snapshot))
-                        RestoreSession(snapshot, Path.Combine(target, role + ".sqlite"));
-                }
+                var legacyBackup = Path.Combine(branchRoot, "migration", ChatsLibrary.LegacyFileName);
+                Directory.CreateDirectory(Path.GetDirectoryName(legacyBackup)!);
+                if (!File.Exists(legacyBackup))
+                    AtomicFile.Write(legacyBackup, JsonValues.Serialize(Read(legacyEnsembleSnapshot)));
+                stage.Include(legacyBackup);
             }
             foreach (var member in ensemble.GetArray("agents"))
             foreach (var role in ActorRoles)
@@ -179,6 +247,51 @@ internal static class ConversationVersions
                     using var copy = MemoryDb.OpenScratch(database);
                     AgentSession.RestoreLegacyRoomReply(copy, scene, marker);
                 }
+            }
+        }
+        var copilotSnapshot = Path.Combine(root, "copilot.json");
+        if (ConversationStorage.Exists(copilotSnapshot))
+        {
+            branch["_copilot"] = Read(copilotSnapshot);
+            foreach (var role in CopilotRoles)
+            {
+                var snapshot = Path.Combine(root, role + ".sqlite");
+                if (ConversationStorage.Exists(snapshot))
+                    RestoreSession(snapshot, Path.Combine(target, role + ".sqlite"));
+            }
+        }
+        var pauseSnapshot = Path.Combine(root, "pause.json");
+        if (ConversationStorage.Exists(pauseSnapshot))
+        {
+            var pause = Read(pauseSnapshot);
+            if (pause.GetBoolean("paused_by_player")) branch["_paused_by_player"] = true;
+            if (pause["question"] is JsonObject inherited)
+            {
+                var question = (JsonObject)inherited.DeepClone();
+                var role = question.GetString("role", question.GetString("source"));
+                var roleName = role == "env" ? "EnvAgent" : "CopilotAgent";
+                var sessionId = WorkspaceIds.New();
+                var taskId = WorkspaceIds.New();
+                var roleDatabase = Path.Combine(target, (role == "env" ? "env" : "copilot") + ".sqlite");
+                var existed = File.Exists(roleDatabase);
+                if (!existed)
+                {
+                    using var created = new MemoryDb(roleDatabase);
+                    created.WriteInternal((AgentRun.Prefix + "session", sessionId));
+                    created.Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+                    stage.Include(roleDatabase);
+                }
+                else
+                {
+                    using var database = MemoryDb.OpenScratch(roleDatabase);
+                    database.WriteInternal((AgentRun.Prefix + "session", sessionId));
+                }
+                question["task"] = taskId;
+                question["session"] = sessionId;
+                question["owner"] = HarnessExecution.Agent(sessionId, roleName).Subject;
+                branch[RoomQuestionRecord.Key] = question;
+                if (branch["_copilot"] is JsonObject copilotState)
+                    copilotState.Remove(RoomQuestionRecord.LegacyCopilotQuestionKey);
             }
         }
         var input = marker.GetString("content");

@@ -136,8 +136,10 @@ public sealed class RoomMembershipFlowTests
             Reply(engine, next, "");
         }
         var roomDocument = RoomLibrary.Read(Path.Combine(root, "conversations", preset, room + ".json"));
-        Assert.HasCount(4, roomDocument.GetObject("ensemble").GetArray("chats"));
-        Assert.IsFalse(roomDocument.GetObject("ensemble").ContainsKey("private_chats"));
+        var stored = StoredEnsemble(engine.Workspace);
+        Assert.HasCount(4, stored.GetArray("chats"));
+        Assert.IsFalse(stored.ContainsKey("private_chats"));
+        Assert.IsFalse(roomDocument.ContainsKey("ensemble"));
         Assert.IsFalse(roomDocument.GetArray("messages").Any(item => item.GetString("content") == privateMessage));
         Assert.IsFalse(File.Exists(Path.Combine(engine.Workspace.ChatRoot, "ensemble", "ada", "direct-chat.sqlite")));
     }
@@ -274,8 +276,7 @@ public sealed class RoomMembershipFlowTests
         Reply(engine, await NextWorld(), "The workshop is ready.");
         await Until(engine, "completed", scripts);
 
-        var document = RoomLibrary.Read(Path.Combine(root, "conversations", preset, room + ".json"))
-            .GetObject("ensemble");
+        var document = StoredEnsemble(engine.Workspace);
         var archived = document.GetArray("archived_chats").Single();
         Assert.AreEqual(scene, archived.GetString("id"));
         Assert.AreEqual("Save this report.", archived.GetArray("messages").Single().GetString("content"));
@@ -287,8 +288,12 @@ public sealed class RoomMembershipFlowTests
         engine.Dispatch(new() { ["op"] = "archive_export", ["type"] = "room", ["preset"] = preset, ["room"] = room, ["path"] = path });
         await Until(engine, "archive_exported", scripts);
         using var archive = ZipFile.OpenRead(path);
-        using var contents = archive.GetEntry($"conversations/{preset}/{room}.json")!.Open();
-        var saved = JsonNode.Parse(contents).GetObject("ensemble").GetArray("archived_chats").Single();
+        using (var roomContents = archive.GetEntry($"conversations/{preset}/{room}.json")!.Open())
+            Assert.IsFalse(JsonNode.Parse(roomContents)!.AsObject().ContainsKey("ensemble"));
+        using var chatsContents = archive.GetEntry($"conversations/{preset}/{room}/chats.library")!.Open();
+        var temp = Path.Combine(root, "archive-chats.library");
+        using (var output = File.Create(temp)) chatsContents.CopyTo(output);
+        var saved = ChatsLibrary.LoadEnsembleFile(temp).GetArray("archived_chats").Single();
         Assert.AreEqual(scene, saved.GetString("id"));
         Assert.AreEqual("Save this report.", saved.GetArray("messages").Single().GetString("content"));
     }

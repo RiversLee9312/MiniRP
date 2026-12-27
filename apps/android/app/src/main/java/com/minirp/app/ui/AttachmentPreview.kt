@@ -20,13 +20,11 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -180,7 +178,7 @@ private fun PreviewHeader(file: AttachmentFile, close: () -> Unit, openExternal:
 @Composable
 private fun UnsupportedPreview(openExternal: () -> Unit) {
     Column(
-        Modifier.widthIn(max = 440.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+        Modifier.widthIn(max = 440.dp).fillMaxWidth().fadingVerticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -207,7 +205,7 @@ private fun PreviewMessage(label: Int, loading: Boolean = false) {
         return
     }
     Column(
-        Modifier.fillMaxWidth().wrapContentHeight().verticalScroll(rememberScrollState()).padding(20.dp),
+        Modifier.fillMaxWidth().wrapContentHeight().fadingVerticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -339,8 +337,7 @@ private fun TextPreview(file: AttachmentFile) {
         contents == null -> PreviewMessage(R.string.attachment_read_failed)
         else -> SelectionContainer {
             val scroll = rememberScrollState()
-            Column(Modifier.fillMaxSize().fadingScrollEdges(scroll, Orientation.Vertical)
-                .verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 20.dp),
+            Column(Modifier.fillMaxSize().fadingVerticalScroll(scroll).padding(horizontal = 24.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(contents.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
                     modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().testTag("attachment-text"))

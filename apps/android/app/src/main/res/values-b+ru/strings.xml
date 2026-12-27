@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Цитата слишком длинная.</string>
     <string name="attachment_type_unsupported">Этот протокол модели не поддерживает отправку вложений такого типа.</string>
     <string name="attachment_read_failed">Не удалось прочитать вложение.</string>
-    <string name="agentic_search">Поиск агента</string>
-    <string name="agentic_search_hint">Если функция выключена, модель чата выполняет поиск напрямую.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d действие</item>
         <item quantity="few">%1$d действия</item>
@@ -189,6 +187,21 @@
     <string name="remove_plugin">Удалить</string>
     <string name="plugin_enabled">Включён</string>
     <string name="plugin_disabled">Отключён</string>
+    <string name="plugin_compatibility_disabled">Отключён из-за несовместимости</string>
+    <string name="plugin_compatibility_detail">Эту версию нельзя запустить. Попросите агента пресета обновить её или удалите её ниже.</string>
+    <string name="plugin_base_detail">Предоставляет встроенные функции MiniRP. При поиске используются ваши настройки исследования.</string>
+    <string name="plugin_package">Пакет</string>
+    <string name="plugin_version">Версия</string>
+    <string name="plugin_fingerprint">Отпечаток подписи</string>
+    <string name="plugin_permissions">Разрешения</string>
+    <string name="permission_db">Хранить данные плагина</string>
+    <string name="permission_harness_read">Читать данные рабочей области</string>
+    <string name="permission_harness_write">Изменять данные рабочей области</string>
+    <string name="permission_http">Отправлять сетевые запросы</string>
+    <string name="permission_model">Вызывать модели</string>
+    <string name="permission_picker">Открывать окна выбора файлов и медиа</string>
+    <string name="permission_secrets">Использовать настроенные учётные данные</string>
+    <string name="permission_settings">Управлять настройками плагина</string>
     <string name="uninstall_plugin_title">Удалить %1$s?</string>
     <string name="built_in">Встроено</string>
     <string name="plugin_resource_request">%1$s просит вас выбрать файлы</string>
@@ -385,4 +398,11 @@
     <string name="details_load_failed">Не удалось загрузить сведения</string>
     <string name="storage_migration_title">Обновление сохранённых данных</string>
     <string name="storage_migration_failed">Не удалось обновить сохранённые данные</string>
+    <string name="plugin_projects">Проекты плагинов</string>
+    <string name="plugin_project_choose">Выбрать проект плагина</string>
+    <string name="plugin_project_new">Новый проект плагина</string>
+    <string name="plugin_project_name">Название проекта</string>
+    <string name="plugin_project_create">Создать проект</string>
+    <string name="plugin_project_empty">Пока нет проектов плагинов</string>
+    <string name="plugin_project_legacy">Перенесённый черновик</string>
 </resources>

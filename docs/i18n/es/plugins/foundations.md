@@ -113,7 +113,7 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 ```
 
 - `stateFlow(field)` ofrece `current()`. En la primera iteración lee el estado existente. Después agrupa los valores iguales y un consumidor lento solo ve el estado más reciente.
-- `sharedFlow(field)` empieza a recibir nuevos valores en la primera solicitud del siguiente elemento. Conserva duplicados y no vuelve a emitir el estado actual. Cada iterador tiene su propio búfer de 64 valores y descarta el más antiguo si se llena.
+- `sharedFlow(field)` empieza a recibir nuevos valores en la primera solicitud del siguiente elemento. Conserva duplicados y no vuelve a emitir el estado actual. Cada iterador tiene su propio búfer de 64 valores y conserva el orden y prefijo originales; si llegan nuevos valores cuando el búfer está lleno, tras consumir el prefijo almacenado lanza `FlowGapError` (`code: "flow_gap"`, `needsResync: true`, `skipped` es la cantidad omitida) y cierra ese iterador, sin yield del hueco como valor de negocio. `stateFlow` sigue agrupando solo el estado más reciente.
 - Termina el consumo con `break` o con `return()` del iterador. El anfitrión libera los lectores restantes al finalizar una llamada del plugin o una ejecución de `exec`. Un flujo activo no termina por sí solo.
 
 `current()` lee el último estado, o `undefined` antes de la primera emisión. `next()` espera un valor nuevo. `api.Hooks.stateFlow(field)` entrega el estado actual y agrupa los cambios. `api.Hooks.sharedFlow(field)` entrega eventos nuevos, incluidos duplicados. Para recibir avisos entre turnos, pasa un Flow compatible del host a `api.Communications.subscribeFlow({flow})` y conserva su `id` para `unsubscribeFlow({id})`. Al reabrir la misma sesión se recupera la suscripción. Un aviso nuevo solicita la activación del agente si lo permiten la pausa y los permisos.
@@ -124,6 +124,8 @@ const flow = api.Hooks.sharedFlow(reports.ready)
 const {id} = await api.Communications.subscribeFlow({flow})
 return id
 ```
+
+Cuando una suscripción Shared de `Library.watch` de una Room o Preset Library encuentra un historial de observación fuera de la ventana de retención, un reinicio de epoch o una discontinuidad del historial, la bandeja de entrada recibe un aviso de hueco solo con información de ubicación: `kind: "gap"`, `needsResync: true` y `reason` igual a `"retention"`, `"epoch"` o `"discontinuity"`. No lleva carga de negocio y la Library `flows` no tiene un valor falso para ese hueco. Tras emitir el aviso, el anfitrión avanza el cursor de la suscripción a la revisión actual; quien llama vuelve a leer la Library actual y después consume los eventos posteriores. Que el `seq` global del Hook journal salte entre distintas fuentes es normal y no se informa un hueco solo por números no contiguos.
 
 ## Distinguir las variantes de los argumentos y resultados
 
@@ -141,7 +143,7 @@ Los complementos y Code Mode usan el mismo contrato. Se rechazan los campos obli
 
 ## Suscripciones estáticas
 
-En `actions.subscriptions` del receptor, asigna la URL del campo a una Action declarada en el paquete receptor. Busca el nombre del servicio y la URL del campo en el almacén `methods` de la Library de documentación. La clave del campo de ejemplo es `event:ready`. El método `receive(input: {line: string}): Promise<void>` pertenece al servicio receptor `archive`, que requiere su propio Skill, reglas de acceso y documentación. Los valores primitivos y los arreglos se pasan a la Action como `{value: T}`.
+En `actions.subscriptions` del receptor, asigna la URL del campo a una Action declarada en el paquete receptor. La URL del campo y su contrato se encuentran en `hooks/<fieldName>` de la Library de documentación. El campo del ejemplo usa la clave `hooks/ready`. El método `receive(input: {line: string}): Promise<void>` pertenece al servicio receptor `archive`, que requiere su propio Skill, reglas de acceso y documentación. Los valores primitivos y los arreglos se pasan a la Action como `{value: T}`.
 
 ```json
 [{
@@ -150,17 +152,17 @@ En `actions.subscriptions` del receptor, asigna la URL del campo a una Action de
 }]
 ```
 
-El entorno de ejecución controla en cada plugin su cola de entrega, los plazos y las excepciones. Si la cola está llena, omite esa entrega estática. Una suscripción no concede permisos de RPC al emisor ni añade permisos sobre Assets.
+El entorno de ejecución controla en cada plugin su cola de entrega, los plazos y las excepciones. Antes de publicar una notificación Hook estática, reserva espacio en la cola para cada suscriptor pendiente; si alguna cola está llena, la publicación falla antes de producir efectos para que quien llama pueda reintentar, y ya no se acepta una notificación omitiendo una suscripción estática. Una suscripción no concede permisos de RPC al emisor ni añade permisos sobre Assets.
 
 Los eventos del ciclo de vida del anfitrión también se asignan mediante `actions.subscriptions` a una Action del paquete que devuelva `Promise<void>`. Por ejemplo, asigna `minirp://hooks/minirp.app/chat-loaded` a `observe(input: {name: string})`. El anfitrión determina los campos accesibles según el ámbito del preajuste y los permisos, y entrega los que indique el parámetro del método. Las asociaciones antiguas de `hooks` del manifiesto se mantienen para llamadas locales. Si hay dos asociaciones para el mismo evento, prevalece la suscripción tipada.
 
 ## Leer la documentación cuando haga falta
 
-La Library de documentación debe incluir una descripción de texto no vacía en el registro `root` del almacén `documentation`, por ejemplo, `{"body":"El evento ready avisa a los suscriptores tras actualizar el informe."}`. Añade allí el uso, las restricciones y los ejemplos. Al publicar, el anfitrión copia la interfaz TypeScript, JSDoc y las referencias a Hooks al almacén `methods` de la copia firmada y conserva los demás almacenes del autor. Reserva `methods` para el compilador. Las entradas de RPC se buscan por nombre de método y los Hooks por claves como `event:ready`.
+La Library de documentación usa cuatro almacenes: `documentation/root` contiene una guía no vacía, `actions/<actionName>` los contratos de Action, `hooks/<fieldName>` los contratos de Hook sin prefijo `event:` y `properties/<propertyName>` las propiedades locales. El autor aporta `description`, `usage` opcional y la lista de cadenas `examples`; al publicar, el empaquetador rellena los campos de contrato desde el servicio TypeScript compilado y rechaza registros ausentes, extra, renombrados o que no coincidan. La versión 3 nunca lee el almacén antiguo `methods`.
 
 ```ts
 await using doc = await api.Library.read(skill.documentation)
-return await doc.get("methods", "report")
+return await doc.get("actions", "report")
 ```
 
 Usa `await using` para cerrar un ámbito de Library. Llama a `api.Library.read(url)` para leer o a `api.Library.transform(url)` para editar. Al salir del ámbito, `await using` llama automáticamente a `finish()` y confirma las modificaciones correctas. Una operación fallida de Library revierte la transacción. Obtén la URL con `api.Storage.getLibrary(kind, scope)` o desde una referencia de documentación. El host vuelve a comprobar el acceso al usarla.

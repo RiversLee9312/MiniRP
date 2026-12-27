@@ -25,6 +25,6 @@
   "permission_http": "Trimiterea cererilor în rețea",
   "permission_model": "Apelarea modelelor",
   "permission_picker": "Deschiderea selectoarelor de fișiere și conținut media",
-  "permission_secrets": "Stocarea și citirea secretelor pluginului",
+  "permission_secrets": "Folosește datele de autentificare configurate",
   "permission_settings": "Gestionarea setărilor pluginului"
 }

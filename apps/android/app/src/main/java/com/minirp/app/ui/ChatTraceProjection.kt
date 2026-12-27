@@ -109,7 +109,7 @@ private fun updateTraceBlock(old: TraceBlock, event: JSONObject, kind: String): 
             old.copy(
                 tool = event.optString("name"),
                 arguments = event.optString("arguments"),
-                running = true,
+                running = old.tool.isBlank() || old.running,
             ).withToolTraceMetadata(event)
         "tool_end" ->
             old.copy(

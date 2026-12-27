@@ -26,15 +26,29 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     }
     private string LibraryRole => role.Length > 0 ? role : environment().GetString("agent");
     private bool CanUseLibrary(string key, bool write = false) => PluginRuntime.CanUseCoreLibrary(key, LibraryRole, write);
-    internal string KnowledgeLibrary() => CanUseLibrary("preset") && Knowledge is { } knowledge
-        ? knowledge.Library : throw MissingGrant();
+    private string KnowledgeRole => string.IsNullOrEmpty(LibraryRole) || LibraryRole == "*" ? "temporary" : LibraryRole;
+    private bool CanAccessKnowledge(bool write)
+    {
+        var preset = environment().GetString("preset");
+        return WorkspaceIds.IsValid(preset) &&
+            MiniRP.Core.KnowledgeLibrary.CanAccess(KnowledgeRole, write, preset: CurrentRoom() is null);
+    }
+    internal string KnowledgeLibrary()
+    {
+        var preset = environment().GetString("preset");
+        if (!WorkspaceIds.IsValid(preset) || !CanAccessKnowledge(false)) throw MissingGrant();
+        return MiniRP.Core.KnowledgeLibrary.LibraryUrl(preset);
+    }
     internal bool CanTransformLibrary(string kind) => kind switch
     {
-        "knowledge" => CanUseLibrary("preset", write: true),
-        "research" => Research is not null && CanUseLibrary("research", write: true),
+        "knowledge" => CanAccessKnowledge(true),
         _ => false
     };
-    internal string ManualLibrary() => LibraryRole is "preset" or "plugin" ? PluginDevelopmentDocs.Library : throw MissingGrant();
+    private bool CanReadResearch(string url) => url == SearchCache.Library
+        ? CanUseLibrary("searchCache") || CanUseLibrary("research")
+        : CanUseLibrary("research");
+    private bool CanObserveResearch => CanUseLibrary("searchCache") || CanUseLibrary("research");
+    internal string ManualLibrary() => LibraryRole == "preset" ? PluginDevelopmentDocs.Library : throw MissingGrant();
     internal AgentLibraryBridge.Resource PluginLibraryCatalog()
     {
         var preset = environment().GetString("preset");
@@ -78,6 +92,8 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     internal PresetResearch? PresetResearch => presetResearch;
     internal PluginProjectAssets? Project { get; private set; }
     internal PluginDevelopmentProject? Development { get; private set; }
+    internal string? DevelopmentId { get; private set; }
+    internal Func<PluginProjectAssets>? EnsureDevelopment { get; set; }
     internal sealed record Reading(JsonObject Result, JsonObject? Attachment = null);
     internal sealed record ResearchScope(SearchTurn Turn, PageSource Source);
     internal ResearchScope? Research { get; set; }
@@ -90,12 +106,12 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             owner.ChatId == context.GetString("room", context.GetString("chat")) ? owner : null;
     }
 
-    internal RoomLibrarySource? ResearchObservation => presetResearch is null && CanUseLibrary("research") && CurrentRoom() is { } room
+    internal RoomLibrarySource? ResearchObservation => presetResearch is null && CanObserveResearch && CurrentRoom() is { } room
         ? new(room.ChatId, RoomLibraryView.Research) : null;
 
     private AgentLibraryBridge.Resource ObserveResearch(AgentLibraryBridge.Resource resource)
     {
-        if (presetResearch is { CanObserve: true } && CanUseLibrary("research"))
+        if (presetResearch is { CanObserve: true } && CanObserveResearch)
             return resource with
             {
                 ObservationPath = presetResearch.ObservationPath, LockPath = presetResearch.ObservationPath, PublishesChanges = true,
@@ -113,14 +129,14 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal LibraryChangeFeed? ReadPresetObservation(PresetLibraryView view, string href) => view switch
     {
-        PresetLibraryView.Knowledge when CanUseLibrary("preset") && Knowledge is { } knowledge && knowledge.Library == href =>
-            knowledge.ReadObservation(),
-        PresetLibraryView.Research when CanUseLibrary("research") && href == ResearchAssets.Library && presetResearch is { CanObserve: true } =>
+        PresetLibraryView.Knowledge when CurrentRoom() is null && CanAccessKnowledge(false) &&
+            Knowledge is { } knowledge && knowledge.Library == href => knowledge.ReadObservation(),
+        PresetLibraryView.Research when CanObserveResearch && ResearchAssets.IsLibraryUrl(href) && presetResearch is { CanObserve: true } =>
             presetResearch.ReadObservation(),
         _ => null
     };
 
-    internal bool CanWatchResearch => ResearchObservation is not null || presetResearch is { CanObserve: true } && CanUseLibrary("research");
+    internal bool CanWatchResearch => ResearchObservation is not null || presetResearch is { CanObserve: true } && CanObserveResearch;
 
     internal RoomFacts? Facts => CurrentRoom() is { } owner && RoomFacts.CanAccess(owner, LibraryRole) ? new(owner) : null;
 
@@ -132,24 +148,44 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     internal PluginProjectAssets BindProject(string root, string id, string preset, string name, PluginDevelopmentProject? development = null)
     {
         Development = development;
+        DevelopmentId = id;
         return Project = new PluginProjectAssets(root, id, preset, name, db, storage, Open);
+    }
+
+    internal void UnbindProject()
+    {
+        Project?.Dispose();
+        Project = null;
+        Development = null;
+        DevelopmentId = null;
+    }
+
+    internal PluginProjectAssets EnsureDevelopmentProject()
+    {
+        if (Project is not null) return Project;
+        return EnsureDevelopment?.Invoke() ??
+            throw new InvalidOperationException("Open or create a project with PluginDev.");
     }
 
     internal ResearchAssets? CurrentResearch(bool migrate = false)
     {
         if (Research is { } active) return active.Turn.Assets;
-        if (presetResearch is not null) return presetResearch.Assets();
+        if (presetResearch is not null)
+        {
+            if (migrate) presetResearch.EnsureSearchCache();
+            return presetResearch.Assets();
+        }
         var room = CurrentRoom();
         if (room is null) return null;
-        if (!migrate || !ResearchAssets.NeedsMigration(room.State)) return new(room, room.State);
-        lock (room.RoomGate)
-        {
-            var state = (JsonObject)room.State.DeepClone();
-            var store = new ResearchAssets(room, state);
-            store.Migrate();
-            if (store.Changed) room.Commit(state);
-            return store;
-        }
+        if (migrate) SearchCache.ForRoom(room).EnsureMigrated();
+        return new(room, room.State);
+    }
+
+    private void GrantCacheAsset(JsonObject record)
+    {
+        if (record["assetUrl"] is not JsonObject reference) return;
+        var url = AssetUrlValue.Read(reference);
+        if (ResearchAssets.IsUrl(url)) GrantResearch(url);
     }
 
     private ResearchAssets ResearchFor(string url) =>
@@ -164,6 +200,8 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal string ResearchLibrary() => CanUseLibrary("research") && CurrentResearch() is not null
         ? ResearchAssets.Library : throw MissingGrant();
+    internal string SearchCacheLibrary() => (CanUseLibrary("searchCache") || CanUseLibrary("research")) && CurrentResearch() is not null
+        ? SearchCache.Library : throw MissingGrant();
 
     internal string StoreFile(JsonObject file)
     {
@@ -177,6 +215,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
                 ["name"] = file.GetString("name"), ["text"] = JsonValues.Clone(file["text"]),
                 ["preset"] = environment().GetString("preset")
             };
+            if (MessageAttachments.IsQuote(file)) grant["kind"] = "quote";
             db.Write(key, JsonValues.Serialize(grant), internalWrite: true);
         }
         return url;
@@ -316,41 +355,62 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         }
     }
 
-    private bool CanReferenceCoreLibrary(string url) =>
-        RoomFacts.IsUrl(url) ? CanUseLibrary(RoomFacts.Key) && Facts?.Contains(url) == true :
-        url == ResearchAssets.Library ? CanUseLibrary("research") && CurrentResearch() is not null :
-        url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal) && CanUseLibrary("preset") && Knowledge?.CanReference(url) == true;
+    private bool CanReferenceCoreLibrary(string url)
+    {
+        if (ResearchAssets.IsLibraryUrl(url))
+            return CanReadResearch(url) && CurrentResearch() is not null;
+        if (!url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal) || !CanAccessKnowledge(false)) return false;
+        return CurrentRoom() is { } room
+            ? new MiniRP.Core.KnowledgeLibrary(room).ContainsReference(url)
+            : Knowledge?.CanReference(url) == true;
+    }
 
     internal PluginRuntime.AssetContent Open(string url, JsonObject options)
     {
+        if (AgentLibraryBridge.IsLocator(url))
+            throw new UnauthorizedAccessException("This Library projection exposes records. Use the Library Skill to read them.");
         if (url == CodeMode.GuideUrl || url == CodeMode.LibraryUrl)
             return PresetKnowledge.TextAsset(PluginRuntime.Resource(url == CodeMode.GuideUrl
                 ? "MiniRP.BasePlugin.codemode.guide" : "MiniRP.BasePlugin.codemode.index"), "codemode.md");
         if (PluginProjectAssets.IsHandle(url)) return (Project ?? throw MissingGrant()).Open(url);
         if (url.StartsWith(AgentTemplate.Preset, StringComparison.Ordinal) && templateWorkspace is { } owner &&
-            owner.PresetId == environment().GetString("preset") && owner.Config.GetObject("agentTemplateAssets")[url] is JsonObject document)
-            return AgentTemplate.AsAsset(document);
-        if (url.StartsWith(PluginRuntime.HostSkillAsset, StringComparison.Ordinal) && role is "plugin" or "preset")
+            owner.PresetId == environment().GetString("preset"))
+        {
+            JsonObject? document;
+            try { document = AgentTemplate.ReadLocalDocument(owner, owner.Config, url); }
+            catch (Exception error) when (PresetLibrary.IsUnreadable(error)) { document = null; }
+            if (document is not null) return AgentTemplate.AsAsset(document);
+        }
+        if (url.StartsWith(PluginRuntime.HostSkillAsset, StringComparison.Ordinal) && role == "preset")
             return PluginRuntime.HostSkillReference(url);
         if (url.StartsWith(PluginDevelopmentDocs.Prefix, StringComparison.Ordinal)) return PluginDevelopmentDocs.Open(url);
         if (url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal))
         {
             if (!CanReferenceCoreLibrary(url)) throw MissingGrant();
-            if (RoomFacts.IsUrl(url)) return Facts!.Open(url);
-            if (url == ResearchAssets.Library)
+            if (ResearchAssets.IsLibraryUrl(url))
             {
                 var entries = CurrentResearch(true)!.Entries(default);
                 var contents = string.Join('\n', entries.Select(entry => $"- {entry.Title}: {entry.Url}"));
-                return PresetKnowledge.TextAsset("# Research cache\n\n" + contents, "research-cache.md");
+                return PresetKnowledge.TextAsset("# Search cache\n\n" + contents, "search-cache.md");
             }
+            if (CurrentRoom() is { } room) return new MiniRP.Core.KnowledgeLibrary(room).Open(url);
             return Knowledge!.Open(url);
         }
         if (AgentAssetStorage.IsUrl(url))
             return storage.Find(url) is not null ? storage.Open(url) :
                 runtime.OpenAttachmentAsset(ReceivedFile(url) ?? throw MissingGrant()) with { Writable = false };
-        if (ResearchAssets.IsUrl(url)) return ResearchFor(url).Open(url) with { Writable = CanUseLibrary("research", write: true) };
+        if (ResearchAssets.IsUrl(url))
+        {
+            var research = ResearchFor(url);
+            return research.Open(url) with { Writable = research.IsDraft(url) };
+        }
         if (MessageAttachments.IsAttachmentUrl(url))
-            return runtime.OpenAttachmentAsset(FileGrant(url) ?? throw MissingGrant());
+        {
+            var file = FileGrant(url) ?? throw MissingGrant();
+            return MessageAttachments.IsQuote(file)
+                ? PresetKnowledge.TextAsset(file.GetString("text"), "quote.txt") with { MimeType = "text/plain" }
+                : runtime.OpenAttachmentAsset(file);
+        }
         var grant = Load()[url] as JsonObject;
         if (grant is null)
             return Development?.OpenPublicAsset(url, options) ?? throw MissingGrant();
@@ -369,6 +429,8 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal Task<JsonObject> Edit(string method, string url, JsonObject args, CancellationToken ct)
     {
+        if (SearchCache.IsManagedLibraryUrl(url) || AgentLibraryBridge.IsLocator(url))
+            throw new UnauthorizedAccessException("This Library is read-only.");
         if (PluginProjectAssets.IsHandle(url)) return (Project ?? throw MissingGrant()).Edit(method, url, args, ct);
         if (protectDraftAssets) PluginProjectAssets.RequireWritable(db, url);
         if (AgentAssetStorage.IsUrl(url)) return storage.Edit(method, url, args, ct);
@@ -391,6 +453,16 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         var url = args.GetString("asset");
         if (url.Length == 0 || args.ContainsKey("path") || args.ContainsKey("string") || args.ContainsKey("blob"))
             throw new ArgumentException("Supply one authorized AssetURL.");
+        if (AgentLibraryBridge.IsLocator(url))
+            throw new UnauthorizedAccessException("This Library projection exposes records. Use the Library Skill to read them.");
+        if (SearchCache.IsManagedLibraryUrl(url))
+        {
+            if (replace) throw new UnauthorizedAccessException("This Library is read-only.");
+            if (libraries is not null) return await libraries.Ripgrep(url, args, replace, ct);
+            var resource = await LibraryResource(url, ct);
+            using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(resource));
+            return await bridge.Ripgrep(url, args, false, ct);
+        }
         var content = Open(url, new());
         var library = content.IsLibrary;
         if (library && (PluginProjectAssets.IsHandle(url) || AgentAssetStorage.IsUrl(url) || !replace))
@@ -414,6 +486,8 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal Func<Stream, CancellationToken, Task<JsonObject>> PrepareWrite(string url)
     {
+        if (SearchCache.IsManagedLibraryUrl(url) || AgentLibraryBridge.IsLocator(url))
+            throw new UnauthorizedAccessException("This Library is read-only.");
         if (PluginProjectAssets.IsHandle(url))
         {
             var project = Project ?? throw MissingGrant();
@@ -438,52 +512,79 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal async Task<AgentLibraryBridge.Resource> LibraryResource(string url, CancellationToken ct)
     {
-        if (url == ResearchAssets.Library && Research is { } scope && CanUseLibrary("research"))
-            return ObserveResearch(scope.Turn.OpenResearch(write =>
-            {
-                if (Research != scope || !CanUseLibrary("research") || write && !CanUseLibrary("research", true))
-                    throw MissingGrant();
-            }, ct));
-        if (url == ResearchAssets.Library)
+        if (ResearchAssets.IsLibraryUrl(url))
         {
-            if (!CanUseLibrary("research") || CurrentResearch(migrate: true) is not { } store) throw MissingGrant();
+            if (!CanReadResearch(url) || CurrentResearch(migrate: true) is not { } store) throw MissingGrant();
+            var cache = store.Cache;
+            cache.EnsureMigrated(ct);
+            foreach (var record in cache.PageRecords().Values) GrantCacheAsset(record);
+            foreach (var records in cache.QueryRecords().Values)
+                foreach (var record in records.OfType<JsonObject>()) GrantCacheAsset(record);
             var researchContext = environment();
             var preset = researchContext.GetString("preset");
             var room = researchContext.GetString("room", researchContext.GetString("chat"));
+            var role = LibraryRole;
+            if (string.IsNullOrEmpty(role) || role == "*") role = "reader";
             void Check(bool write)
             {
                 var current = environment();
-                if (write || !CanUseLibrary("research") || current.GetString("preset") != preset ||
-                    current.GetString("room", current.GetString("chat")) != room || CurrentResearch() is null)
+                if (write || !CanReadResearch(url) || current.GetString("preset") != preset ||
+                    current.GetString("room", current.GetString("chat")) != room || CurrentResearch() is not { } active ||
+                    active.Cache.FilePath != cache.FilePath)
                     throw MissingGrant();
             }
-            return ObserveResearch(new([], Check, Validate: SearchTurn.ValidateResearchKey, Connect: () => store.ReadOnlyLibrary(GrantResearch, ct)));
+            return ObserveResearch(new([], Check, ReadOnlyPath: cache.FilePath, DirectWrite: false,
+                Policy: SearchCache.Policy, Role: role,
+                Diagnostic: () => "This cache Library is read-only."));
         }
-        if (Knowledge is { } knowledge && url == knowledge.Library && CanUseLibrary("preset"))
+        if (url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal) && !ResearchAssets.IsLibraryUrl(url))
         {
-            knowledge.EnsureMigrated(ct);
-            return new([], write =>
+            var knowledgePreset = environment().GetString("preset");
+            if (!WorkspaceIds.IsValid(knowledgePreset)) throw MissingGrant();
+            var canonical = MiniRP.Core.KnowledgeLibrary.LibraryUrl(knowledgePreset);
+            var legacyFacts = MiniRP.Core.KnowledgeLibrary.LegacyFactsUrl;
+            if (url is var target && (target == canonical || target == legacyFacts))
             {
-                if (!CanUseLibrary("preset") || write && !CanUseLibrary("preset", true) || Knowledge?.Library != url) throw MissingGrant();
-            }, knowledge.LibraryPath, CanUseLibrary("preset", true), (method, args) =>
-            {
-                if (method == "begin" && args.GetString("mode") == "versionchange")
-                    throw new UnauthorizedAccessException("The knowledge schema is managed by the host.");
-                if (method is "createStore" or "deleteStore" or "createIndex" or "deleteIndex")
-                    throw new UnauthorizedAccessException("The knowledge schema is managed by the host.");
-                if (method is "put" or "add" or "delete")
+                if (!CanAccessKnowledge(false)) throw MissingGrant();
+                var knowledgeRole = KnowledgeRole;
+                if (CurrentRoom() is { } room)
                 {
-                    if (args.GetString("store") != "entries") throw MissingGrant();
-                    WorkspaceIds.Require(JsonValues.GetText(args["key"]));
-                    if (method is "put" or "add")
+                    if (!MiniRP.Core.KnowledgeLibrary.CanAccess(knowledgeRole, false, preset: false)) throw MissingGrant();
+                    var library = new MiniRP.Core.KnowledgeLibrary(room);
+                    library.EnsureMigrated(ct);
+                    var view = url == legacyFacts ? RoomLibraryView.Facts : RoomLibraryView.Knowledge;
+                    void CheckRoom(bool write)
                     {
-                        var value = args["value"] as JsonObject ?? throw new ArgumentException("Expected a knowledge entry.");
-                        PresetKnowledge.Validate(value);
-                        if (value.GetString("category").Trim().Length == 0) throw new ArgumentException("Choose a category for this knowledge entry.");
+                        if (!MiniRP.Core.KnowledgeLibrary.CanAccess(knowledgeRole, write, preset: false) ||
+                            environment().GetString("preset") != knowledgePreset || CurrentRoom() is not { } current ||
+                            current.PresetId != knowledgePreset || current.ChatId != room.ChatId) throw MissingGrant();
                     }
+                    return new([], CheckRoom, library.FilePath,
+                        DirectWrite: MiniRP.Core.KnowledgeLibrary.CanAccess(knowledgeRole, true, preset: false),
+                        ConfigureWritable: library.ObserveLibrary,
+                        LockPath: library.FilePath,
+                        ObservationPath: RoomLibrary.Observation(room.ChatRoot, view),
+                        PublishesChanges: true,
+                        RoomObservation: new(room.ChatId, view),
+                        Policy: MiniRP.Core.KnowledgeLibrary.RoomPolicy, Role: knowledgeRole);
                 }
-                if (method == "clear") throw new UnauthorizedAccessException("Delete entries individually.");
-            }, PublishesChanges: true, ConfigureWritable: knowledge.ObserveLibrary, PresetObservation: PresetLibraryView.Knowledge);
+                if (!MiniRP.Core.KnowledgeLibrary.CanAccess(knowledgeRole, false, preset: true) ||
+                    Knowledge is not { } presetKnowledge) throw MissingGrant();
+                presetKnowledge.EnsureMigrated(ct);
+                void CheckPreset(bool write)
+                {
+                    if (!MiniRP.Core.KnowledgeLibrary.CanAccess(knowledgeRole, write, preset: true) ||
+                        environment().GetString("preset") != knowledgePreset || CurrentRoom() is not null) throw MissingGrant();
+                }
+                return new([], CheckPreset, presetKnowledge.LibraryPath,
+                    DirectWrite: MiniRP.Core.KnowledgeLibrary.CanAccess(knowledgeRole, true, preset: true),
+                    ConfigureWritable: presetKnowledge.ObserveLibrary,
+                    LockPath: presetKnowledge.LibraryPath,
+                    ObservationPath: presetKnowledge.LibraryPath,
+                    PublishesChanges: true,
+                    Policy: MiniRP.Core.KnowledgeLibrary.PresetPolicy, Role: knowledgeRole,
+                    PresetObservation: PresetLibraryView.Knowledge);
+            }
         }
         if (PluginProjectAssets.IsHandle(url))
             return await (Project ?? throw MissingGrant()).OpenLibrary(url, ct);
@@ -499,12 +600,15 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         }, ConnectAsync: token => LibraryDb.ReadSnapshot(directory, source, token));
     }
 
-    private ResearchAssets RequireResearchWrite(string url) => CanUseLibrary("research", write: true) ? ResearchFor(url) : throw MissingGrant();
+    private ResearchAssets RequireResearchWrite(string url) =>
+        CanUseLibrary("research") && ResearchFor(url) is { } store && store.IsDraft(url)
+            ? store : throw new UnauthorizedAccessException("Only the current uncommitted research draft can be edited.");
+
 
     internal async Task<JsonObject> EditResearch(string url, Func<ResearchAssets, CancellationToken, Task<JsonObject>> edit, CancellationToken ct)
     {
         var store = RequireResearchWrite(url);
-        if (Research is not null || presetResearch is not null) return await edit(store, ct);
+        if (Research is not null || presetResearch is not null || store.CacheReady) return await edit(store, ct);
         var room = CurrentRoom() ?? throw MissingGrant();
         var initial = room.State;
         var staged = new ResearchAssets(room, (JsonObject)initial.DeepClone());
@@ -535,7 +639,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
                 result[url] = new JsonObject { ["attachment"] = file };
             else if (RoomFacts.IsUrl(url) && CanReferenceCoreLibrary(url))
                 result[url] = new JsonObject { ["room_facts"] = true };
-            else if (url != ResearchAssets.Library && url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal) && CanReferenceCoreLibrary(url))
+            else if (!ResearchAssets.IsLibraryUrl(url) && url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal) && CanReferenceCoreLibrary(url))
                 result[url] = new JsonObject { ["preset_knowledge"] = true };
             else if (ResearchAssets.IsUrl(url) && db.Get(ResearchGrants + url) is not null &&
                      CurrentResearch()?.Published(url) is { } research)

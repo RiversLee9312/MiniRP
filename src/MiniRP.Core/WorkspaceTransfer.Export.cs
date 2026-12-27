@@ -36,6 +36,22 @@ internal sealed partial class WorkspaceTransfer
             AtomicFile.Write(snapshot, JsonValues.Serialize(record));
             sources.Add($"preset_sessions/{preset}/{PresetKnowledge.Folder}/{id}.json", snapshot);
         }
+        foreach (var role in AgentTemplate.Roles)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!PresetTemplateStore.Exists(workspace.Root, preset, role)) continue;
+            PresetTemplateStore.Ticket ticket;
+            try { ticket = PresetTemplateStore.ReadForSnapshot(workspace.Root, preset, role); }
+            catch (Exception error) when (PresetLibrary.IsUnreadable(error))
+            {
+                // A damaged unpublished template is retained locally and does
+                // not prevent exporting the preset's runnable document.
+                continue;
+            }
+            var snapshot = Path.Combine(stage.Path, "template-" + role + ".json");
+            AtomicFile.Write(snapshot, JsonValues.Serialize(PresetTemplateStore.EncodeTicket(ticket.Working, ticket.Runnable)));
+            sources.Add($"preset_sessions/{preset}/templates/{role}.json", snapshot);
+        }
 
         if (kind is "save" or "room")
         {
@@ -76,6 +92,7 @@ internal sealed partial class WorkspaceTransfer
             }
             if (kind == "save")
             {
+                contents.ObserveRetries();
                 contents.Retries?.Write(stage.Path, sources, ct);
                 var presetJournal = At("preset_sessions", preset, RunTraceJournal.FileName);
                 foreach (var path in Files(At("preset_sessions", preset), "*"))
@@ -88,11 +105,33 @@ internal sealed partial class WorkspaceTransfer
                     }
                     else if (Path.GetFileName(path) is "agent.sqlite" or "blocks.json" or "draft.json") sources.Add(path);
                 }
+                foreach (var project in PluginProjects.List(workspace.Root, preset))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var directory = PluginProjects.ProjectDirectory(workspace.Root, preset, project.Id);
+                    var metadata = Path.Combine(directory, PluginProjects.MetadataFile);
+                    sources.AddRecovered(metadata, PluginProjects.ArchiveMetadata(metadata, preset, project.Id), collect: false);
+                    var deployment = Path.Combine(directory, "deployment.json");
+                    if (File.Exists(deployment))
+                        sources.AddRecovered(deployment, PluginProjects.ArchiveDeployment(deployment), collect: false);
+                    var source = Path.Combine(directory, "source");
+                    EnsureUnlinked(source, workspace.Root);
+                    foreach (var path in Directory.Exists(source) ? Directory.EnumerateFiles(source, "*", ProjectSourceTree) : [])
+                    {
+                        var entry = Relative(path);
+                        if (!PluginProjectFile(entry.Split('/'), preset))
+                            throw new InvalidDataException("Invalid plugin project source path.");
+                        EnsureUnlinked(path, workspace.Root);
+                        sources.Add(entry, path);
+                    }
+                }
                 var overlays = At("plugins", PluginRuntime.WritableAssetArea);
                 if (Directory.Exists(overlays))
                     foreach (var package in Directory.EnumerateDirectories(overlays, "*", SafeFiles))
                         foreach (var path in Files(Path.Combine(package, preset), "*"))
                             if (WritableAssetFile(Relative(path).Split('/'), preset)) sources.Add(path);
+                var presetCache = SearchCache.PresetLocation(workspace.Root, preset);
+                if (File.Exists(presetCache)) sources.Add(presetCache);
             }
             var versions = contents.Versions.ToArray();
             var lastPercent = -1;
@@ -124,7 +163,12 @@ internal sealed partial class WorkspaceTransfer
             foreach (var hash in contents.ResearchBlobs)
             {
                 var snapshot = Path.Combine(stage.Path, "research-" + hash);
-                research.Copy(hash, snapshot, ct);
+                try { research.Copy(hash, snapshot, ct); }
+                catch (FileNotFoundException error)
+                {
+                    if (!SearchCache.TryCopyHash(workspace.Root, preset, hash, snapshot, ct))
+                        throw new FileNotFoundException(error.Message, error);
+                }
                 sources.Add($"{ResearchAssets.Area}/{preset}/{hash}", snapshot);
             }
         }
@@ -200,13 +244,37 @@ internal sealed partial class WorkspaceTransfer
             ct.ThrowIfCancellationRequested();
             EnsureUnlinked(path, root);
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-            if (path.EndsWith(".sqlite", StringComparison.Ordinal) || Path.GetFileName(path) == RoomFacts.FileName)
+            if (path.EndsWith(".sqlite", StringComparison.Ordinal) ||
+                Path.GetFileName(path) is KnowledgeLibrary.FileName or RoomFacts.FileName or SearchCache.FileName or WorldLibrary.FileName or ChatsLibrary.FileName)
             {
                 var snapshot = Path.Combine(stagePath, JsonValues.NewId() + ".sqlite");
                 using (var db = MemoryDb.ReadOnly(path)) db.Snapshot(snapshot);
                 Add(relative, snapshot);
-                if (Path.GetFileName(path) == RoomFacts.FileName)
-                    foreach (var (_, record) in RoomFacts.Records(snapshot, ct)) contents.Collect(record);
+                if (Path.GetFileName(path) == KnowledgeLibrary.FileName)
+                {
+                    KnowledgeLibrary.ValidateFile(snapshot);
+                    foreach (var (_, record) in KnowledgeLibrary.ReadRecordsFile(snapshot, ct)) contents.Collect(record);
+                }
+                else if (Path.GetFileName(path) == RoomFacts.FileName)
+                    foreach (var (_, record) in RoomFacts.ReadLegacyFactsRecords(snapshot, ct)) contents.Collect(record);
+                else if (Path.GetFileName(path) == SearchCache.FileName)
+                {
+                    SearchCache.ValidateFile(snapshot);
+                    contents.AddResearch(SearchCache.Hashes(snapshot));
+                }
+                else if (Path.GetFileName(path) == WorldLibrary.FileName)
+                {
+                    WorldLibrary.ValidateFile(snapshot);
+                    contents.Research(WorldLibrary.ReadStateFile(snapshot));
+                }
+                else if (Path.GetFileName(path) == ChatsLibrary.FileName)
+                {
+                    ChatsLibrary.ValidateFile(snapshot);
+                    var parts = relative.Split('/');
+                    var roomId = parts.Length == 4 && parts[0] == "conversations" &&
+                        WorkspaceIds.IsValid(parts[2]) ? parts[2] : null;
+                    contents.Chats(roomId, ChatsLibrary.LoadEnsembleFile(snapshot));
+                }
                 else if (!relative.StartsWith("plugins/", StringComparison.Ordinal))
                     ReadSessionReferences(snapshot, contents, ct);
             }

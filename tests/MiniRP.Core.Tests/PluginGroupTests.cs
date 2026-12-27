@@ -189,13 +189,13 @@ public sealed class PluginGroupTests
     {
         var trusted = Package("dev.embedded", null) with { BuiltIn = true, Signer = "" };
         var impostor = Package("minirp.base", null) with { Id = "base" };
-        foreach (var operation in new[] { "development.pluginPublish", "subagents.subagentSpawn", "research.request",
+        foreach (var operation in new[] { "development.pluginPublish", "subagents.subagentSpawn", "search.search",
             "assetView.present", "codecs.image_preview", "codecs.video_frame", "codecs.audio_clip" })
         {
             var source = operation.Split('.')[0] switch
             {
                 "development" => "plugin-dev", "subagents" => "subagents",
-                "research" => "search-full", "assetView" => "assets", _ => null
+                "search" => "search", "assetView" => "assets", _ => null
             };
             PluginRuntime.RequireHostSkill(trusted, operation, source);
             if (source is not null)
@@ -211,12 +211,12 @@ public sealed class PluginGroupTests
             Assert.ThrowsExactly<UnauthorizedAccessException>(() =>
                 PluginRuntime.RequireHostSkill(impostor with { Signer = "" }, operation, source));
         }
-        foreach (var method in new[] { "research.unknown", "development.run", "subagents.run", "development.run.extra", "assetEdit.patch", "codecs.image_encode",
+        foreach (var method in new[] { "search.unknown", "development.run", "subagents.run", "development.run.extra", "assetEdit.patch", "codecs.image_encode",
             "viewer.__proto__", "codecs.pdf_invalid", "manual.read", "image.", "subagents.Run" })
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => PluginRuntime.RequireHostSkill(trusted, method));
         PluginRuntime.RequireHostSkill(impostor, "codecs.pdf_page");
         Assert.ThrowsExactly<UnauthorizedAccessException>(() =>
-            PluginRuntime.HostSkillReference(PluginRuntime.HostSkillAsset + "research"));
+            PluginRuntime.HostSkillReference(PluginRuntime.HostSkillAsset + "search"));
     }
 
     [TestMethod]
@@ -232,8 +232,8 @@ public sealed class PluginGroupTests
             using var bytes = new MemoryStream();
             await foreach (var chunk in reference.Chunks(default)) bytes.Write(chunk);
             using var db = LibraryDb.ReadImage(bytes.ToArray());
-            db.BeginSkillReference();
-            var contract = db.Get("methods", method)!.AsObject();
+            db.BeginSkillReferenceV3();
+            var contract = db.Get("actions", method)!.AsObject();
             db.Commit();
             return contract;
         }
@@ -246,20 +246,16 @@ public sealed class PluginGroupTests
             ToolArguments.Validate(new(), schema);
             Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new() { ["action"] = "spoof" }, schema));
         }
-        var request = (await Contract("search-full", "research", "request")).GetObject("parameters");
-        var fetch = new JsonObject { ["operation"] = "fetch", ["input"] = new JsonObject { ["url"] = WebUrl.Parse("https://example.org/")!.ToJson() } };
-        ToolArguments.Validate(fetch, request);
-        fetch["operation"] = "search";
-        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(fetch, request));
-        fetch["operation"] = "undeclared";
-        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(fetch, request));
-        var cache = await Contract("search-full", "research", "cached");
-        var parameters = cache.GetObject("parameters");
-        ToolArguments.Validate(new() { ["query"] = "test" }, parameters);
-        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new(), parameters));
-        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new() { ["url"] = "x", ["query"] = "y" }, parameters));
-        ToolArguments.ValidateResult(null, cache.GetObject("returns"));
-        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.ValidateResult(new JsonArray(), cache.GetObject("returns")));
+        var search = (await Contract("search", "search", "search")).GetObject("parameters");
+        ToolArguments.Validate(new() { ["query"] = "test", ["limit"] = 2 }, search);
+        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new() { ["query"] = "test", ["limit"] = "many" }, search));
+        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new(), search));
+        var fetch = await Contract("search", "search", "fetch");
+        var request = fetch.GetObject("parameters");
+        ToolArguments.Validate(new() { ["url"] = WebUrl.Parse("https://example.org/")!.ToJson() }, request);
+        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new() { ["url"] = WebUrl.Parse("https://example.org/")!.ToJson(),
+            ["backend"] = "browser-search" }, request));
+        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new() { ["url"] = "x" }, request));
     }
 
     [TestMethod]
@@ -336,11 +332,12 @@ public sealed class PluginGroupTests
                 using var bytes = new MemoryStream();
                 await foreach (var chunk in PluginRuntime.HostSkillReference(caller, url).Chunks(default)) bytes.Write(chunk);
                 using var db = LibraryDb.ReadImage(bytes.ToArray());
-                db.BeginSkillReference();
-                foreach (var row in db.Scan("methods", new())) documented.Add(row.GetString("key"));
+                db.BeginSkillReferenceV3();
+                foreach (var row in db.Scan("actions", new())) documented.Add(row.GetString("key"));
+                foreach (var row in db.Scan("hooks", new())) documented.Add(row.GetString("key"));
                 db.Commit();
             }
-            Assert.IsTrue(documented.SetEquals(projected.Concat(hooks.Select(hook => "event:" + hook.Key))));
+            Assert.IsTrue(documented.SetEquals(projected.Concat(hooks.Select(hook => hook.Key))));
             Assert.IsEmpty(hooks);
             foreach (var (method, required) in new[] { ("getSessionInfo", 1), ("send", 2), ("generate", 4),
                 ("branchChat", 2), ("createTemporarySession", 2), ("insertSystemMessage", 2),
@@ -371,11 +368,11 @@ public sealed class PluginGroupTests
             using var bytes = new MemoryStream();
             await foreach (var chunk in reference.Chunks(default)) bytes.Write(chunk);
             using var db = LibraryDb.ReadImage(bytes.ToArray());
-            db.BeginSkillReference();
-            Assert.AreEqual(permission, db.Get("methods", "embed") is JsonObject);
-            Assert.AreEqual("read", db.Get("methods", "read").GetString("name"));
-            Assert.AreEqual("transform", db.Get("methods", "transform").GetString("name"));
-            Assert.IsNull(db.Get("methods", "openDB"));
+            db.BeginSkillReferenceV3();
+            Assert.AreEqual(permission, db.Get("actions", "embed") is JsonObject);
+            Assert.AreEqual("read", db.Get("actions", "read").GetString("name"));
+            Assert.AreEqual("transform", db.Get("actions", "transform").GetString("name"));
+            Assert.IsNull(db.Get("actions", "openDB"));
             db.Commit();
         }
         var unsigned = caller with { Signer = "" };

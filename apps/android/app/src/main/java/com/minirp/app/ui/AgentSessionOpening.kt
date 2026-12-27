@@ -61,6 +61,15 @@ private fun ConversationLoading() {
     LoadingStatus(stringResource(R.string.agent_session_loading), Modifier.testTag("agent-session-opening"))
 }
 
+@Composable
+internal fun AgentSessionLoadingScreen(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
+        .windowInsetsPadding(appSafeInsets)
+        .padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+        ConversationLoading()
+    }
+}
+
 // Keep one live transcript. Start fading the cover in the same composition that
 // installs the new content (or restores the previous editor after a failure).
 @Composable
@@ -83,11 +92,7 @@ internal fun ChatOpeningTransition(opening: Boolean, content: @Composable () -> 
         })
         androidx.compose.animation.AnimatedVisibility(covered, enter = fadeIn(motion.fastEffectsSpec()),
             exit = fadeOut(motion.defaultEffectsSpec())) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
-                .windowInsetsPadding(appSafeInsets)
-                .padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
-                ConversationLoading()
-            }
+            AgentSessionLoadingScreen()
         }
     }
 }

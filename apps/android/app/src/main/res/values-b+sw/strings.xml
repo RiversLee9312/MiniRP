@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">Nukuu ni ndefu sana.</string>
     <string name="attachment_type_unsupported">Itifaki ya modeli hii haiwezi kutuma kiambatisho cha aina hii.</string>
     <string name="attachment_read_failed">Kiambatisho hakikuweza kusomwa.</string>
-    <string name="agentic_search">Wakala wa utafutaji</string>
-    <string name="agentic_search_hint">Ikizimwa, modeli ya mazungumzo hutafuta moja kwa moja.</string>
     <string name="latest_message">Ujumbe wa karibuni zaidi</string>
     <string name="steer">Elekeza</string>
     <string name="send_as_system">Tuma kama ujumbe wa mfumo</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">Sanidua</string>
     <string name="plugin_enabled">Imewashwa</string>
     <string name="plugin_disabled">Imezimwa</string>
+    <string name="plugin_compatibility_disabled">Imezimwa kwa sababu ya uoanifu</string>
+    <string name="plugin_compatibility_detail">Toleo hili haliwezi kuendeshwa. Mwombe wakala wa uwekaji awali alisasishe au liondoe hapa chini.</string>
+    <string name="plugin_base_detail">Hutoa vipengele vilivyojengewa ndani vya MiniRP. Utafutaji hutumia mipangilio yako ya utafiti.</string>
+    <string name="plugin_package">Kifurushi</string>
+    <string name="plugin_version">Toleo</string>
+    <string name="plugin_fingerprint">Alama tambulishi ya saini</string>
+    <string name="plugin_permissions">Ruhusa</string>
+    <string name="permission_db">Hifadhi data ya programu jalizi</string>
+    <string name="permission_harness_read">Soma data ya eneo la kazi</string>
+    <string name="permission_harness_write">Badilisha data ya eneo la kazi</string>
+    <string name="permission_http">Tuma maombi ya mtandao</string>
+    <string name="permission_model">Tumia modeli</string>
+    <string name="permission_picker">Fungua viteua faili na midia</string>
+    <string name="permission_secrets">Tumia vitambulisho vilivyowekwa</string>
+    <string name="permission_settings">Dhibiti mipangilio ya programu jalizi</string>
     <string name="uninstall_plugin_title">Usanidue %1$s?</string>
     <string name="built_in">Iliyojengewa ndani</string>
     <string name="plugin_resource_request">%1$s inakuomba uchague faili</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">Imeshindikana kupakia maelezo</string>
     <string name="storage_migration_title">Inasasisha data iliyohifadhiwa</string>
     <string name="storage_migration_failed">Imeshindwa kusasisha data iliyohifadhiwa</string>
+    <string name="plugin_projects">Miradi ya programu jalizi</string>
+    <string name="plugin_project_choose">Chagua mradi wa programu jalizi</string>
+    <string name="plugin_project_new">Mradi mpya wa programu jalizi</string>
+    <string name="plugin_project_name">Jina la mradi</string>
+    <string name="plugin_project_create">Unda mradi</string>
+    <string name="plugin_project_empty">Bado hakuna miradi ya programu jalizi</string>
+    <string name="plugin_project_legacy">Rasimu iliyohamishwa</string>
 </resources>

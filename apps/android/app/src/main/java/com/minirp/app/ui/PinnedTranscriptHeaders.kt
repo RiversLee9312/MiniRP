@@ -135,6 +135,8 @@ internal fun BoxScope.PinnedTranscriptHeaders(
             .forEach { retained.remove(it.item.id) }
     }
     if (pinned.isNotEmpty() || departing.isNotEmpty()) {
+        // Only the bottom of the stack gets a fade, so a group header never paints over a pinned tool title.
+        val lowerEdge = pinned.lastOrNull() ?: departing.maxByOrNull { it.offset + it.height }
         // Keep the fading plate below the real row so text and taps follow the list.
         (departing + pinned.asReversed()).forEach { header ->
             val active = pinned.any { it.item.id == header.item.id }
@@ -148,6 +150,7 @@ internal fun BoxScope.PinnedTranscriptHeaders(
                                     .testTag("unpinning:${header.item.id}")),
                         pinned = active,
                         onExit = { retained.remove(header.item.id) },
+                        fadeBottom = header.item.id == lowerEdge?.item?.id,
                     ) {
                         if (active) Box(Modifier.padding(horizontal = 16.dp)) {
                             when (val item = header.item) {

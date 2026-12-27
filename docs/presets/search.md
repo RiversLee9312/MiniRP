@@ -1,19 +1,20 @@
-# 智能体搜索
+# 网页搜索
 
-## 智能体搜索是什么
+## 网页搜索是什么
 
-开启后，聊天角色需要查东西时，会把查询交给一个专门负责查资料的智能体。它可以查真实网页，也会按预设的设定整理已经确认的资料和世界里能找到的信息，再把结果交给角色。例如你在一座虚构港口查停航时间，角色拿到的是它能搜到的通告，用户不必跟着查看每一步。群像里，每个角色有自己的搜索会话。为群像配置预设时，继续读 `rooms` 主题中的人物生命周期、Chat 关系和插件状态约定。
+预设的 `search_enabled` 是整份预设共用的网页搜索开关，默认开启。开启后，聊天角色、EnvAgent 和 PresetAgent 可以使用统一的 `Search` 技能查询真实网页。它们共用同一套搜索与抓取配置和缓存，不再委派给单独的搜索智能体。关闭后，`Search` 技能、`search` 和 `openUrl` 不再可用；已经存在的搜索缓存仍可按 Room 或预设读取，重新开启后继续使用。
 
-关闭后，聊天角色自己决定怎么搜、怎么看网页、怎么核对资料。少一道分工，角色也会直接承担研究和设定的一致性。两个选项都能查网页，开关决定的是谁负责查和整理。具体能否访问网页还取决于网络和已配置的搜索或抓取服务。
+搜索只向配置的搜索 API（DeepSeek、Tavily、Exa 或 Brave Search）请求，未配置或失败时尝试 Mwmbl 免密钥搜索。宿主不会改写查询，也不会用本地浏览器驱动搜索引擎。`search({query, limit?})` 返回完整结果记录，`limit` 是最大返回条数（1–50，默认 8），实际返回可能更少；Tavily 和 Brave Search 每次请求最多返回 20 条。结果和网页正文会写入只读 `searchCache` Library 与受管 Asset，Agent 和插件不能直接写入缓存。
 
-如果你希望角色维持视角、世界资料逐步浮现，或者研究流程比较复杂，可以开。如果你希望一个主持人直接处理规则查询，或者对话不太需要搜东西，可以关。PresetAgent 把选择写入 `preset.library` 的 `agentic_search` 布尔字段。已有明确选择或授权时直接采用，尚未决定时再询问。
+`openUrl({url, backend?})` 读取网页 Markdown。默认的 `auto` 先复用缓存，再按宿主抓取策略先调用配置的抓取 API（DeepSeek、Tavily 或 Exa）；只有 API 失败、返回空正文或明确报告截断时，才回退到无模型的本地浏览器。`backend` 可显式选择 `api`、`local` 或 `api_then_local`。本地浏览器会执行页面 JavaScript 并采集完整正文，不会让模型点击、滚动、驱动搜索引擎或编造页面内容。本地抓取会在有限时间内等待正文 DOM 与同源嵌入框架稳定；无法读取的嵌入框架标记为 `partial`，等待超时标记为 `unknown`，两者都不宣称完整。桌面版为本地抓取使用隔离浏览器配置；Android 当前不提供隔离浏览器配置，自动抓取只调用 API，并拒绝显式 `local`。桌面版本地正文提取使用 Defuddle 0.19.13 清理模板噪声，保留 GFM 表格、绝对链接和完整长正文；同源嵌入框架的正文会追加到结果末尾。
 
-### 配置分工
+PresetAgent 在创建预设时询问用户是否允许网页搜索，并把选择写入 `preset.library` 的 `search_enabled` 布尔字段。已有明确选择或授权时直接采用，尚未决定时再询问。旧预设的 `agentic_search` 无论原先为 true 还是 false 都曾允许搜索，读取时迁移为 `search_enabled = true`，并保留原文件备份。
+
+### 配置范围
 
 - `templates/chat.library → template → root → instructions` 写角色或主持人的行为、表达方式、可以做的决定和与玩家的边界。
-- `templates/search.library → template → root → instructions` 写证据的范围、可信度和呈现方式。单角色强调它能接触的来源，群像强调角色视角和聊天边界，桌游强调规则、变体和场景资料的区别。
-- `world.summary`、`world.rules`、`canon` 和阶段策略用来记录世界设定。开启智能体搜索时，给聊天角色的自定义指令要从角色视角写。把幕后设定放在世界和搜索配置里。
-- 首次选择模式时，将 `chat_mode` 与 `agentic_search` 一起写入。单角色和桌游都可以独立选择是否委派搜索。群像启用后，每位角色分别维护自己的搜索会话。
+- 搜索结果和网页是外部证据，世界设定由 `world.summary`、`world.rules`、`canon` 和阶段策略记录；给聊天角色的指令从角色视角写，把幕后设定留在世界和预设配置中。
+- `search_enabled` 是整份预设共用的唯一网页搜索开关，不再按角色或模式分别委派。关闭后已有搜索缓存仍可读取，重新开启即可继续搜索。
 
 <!-- doc-languages -->
 **简体中文** · [繁體中文](../i18n/zh-TW/presets/search.md) · [English](../i18n/en/presets/search.md) · [日本語](../i18n/ja/presets/search.md) · [한국어](../i18n/ko/presets/search.md) · [Español](../i18n/es/presets/search.md) · [Français](../i18n/fr/presets/search.md) · [Deutsch](../i18n/de/presets/search.md)

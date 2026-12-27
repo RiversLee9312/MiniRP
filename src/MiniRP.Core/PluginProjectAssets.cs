@@ -28,6 +28,25 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     private string Key => KeyPrefix + id;
     private string LegacySource => Path.Combine(root, "source");
 
+    internal static IEnumerable<(string Id, string ManifestFile)> StoredManifests(MemoryDb db)
+    {
+        if (!db.HasEntriesTable()) yield break;
+        foreach (var row in db.Query("SELECT key, content FROM entries WHERE key GLOB ?", KeyPrefix + "*"))
+        {
+            var id = row["key"][KeyPrefix.Length..];
+            if (!PluginProjects.IsProjectId(id)) continue;
+            string? file;
+            try
+            {
+                var files = JsonValues.ParseObject(row["content"]).GetObject("files");
+                var url = files.GetString(PluginPackage.ManifestFile, files.GetString("manifest.json"));
+                file = AgentAssetStorage.DraftFileId(db, url);
+            }
+            catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException) { continue; }
+            if (file is not null) yield return (id, file);
+        }
+    }
+
     internal static bool ContainsAsset(MemoryDb db, string url) =>
         db.Query("SELECT content FROM entries WHERE key GLOB ?", KeyPrefix + "*").Any(row =>
             JsonValues.ParseObject(row["content"]).GetObject("files").Any(file => JsonValues.GetText(file.Value) == url));
@@ -35,7 +54,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     internal static void RequireWritable(MemoryDb db, string url)
     {
         if (ContainsAsset(db, url))
-            throw new UnauthorizedAccessException("Plugin draft Assets are read-only for PresetAgent. Send the change to the project's PluginAgent.");
+            throw new UnauthorizedAccessException("Edit plugin draft files through their active project container and close each handle.");
     }
 
     private const string HandlePrefix = "minirp://assets/minirp.draft/file-";
@@ -62,7 +81,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     }
 
     internal const string Instructions = """
-        Get the project ContainerURL with api.Storage.getContainer("pluginDraft"). Use api.ContainerFS to list, create, open and close files.
+        Open the intended draft with PluginDev. Use its returned ContainerURL or api.Storage.getContainer("pluginDraft") with api.ContainerFS.
         Edit manifest.library with api.Library.transform using store "manifest" and key "root". Call finish() to commit the edit. Edit TypeScript through assets.
         ContainerFS.open returns an AssetURL string. Use try/finally and await api.ContainerFS.close(url) for each open, including reads. Before debugging, previewing, verifying or publishing, close every handle.
         """;
@@ -70,6 +89,20 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     private JsonObject State() => JsonValues.ParseObject(db.Get(Key) ?? "{}");
 
     internal bool HasHandle(string url) => IsHandle(url) && handles.ContainsKey(url);
+    internal bool HasOpenFiles => !handles.IsEmpty;
+
+    internal bool OwnsManaged(JsonObject args)
+    {
+        foreach (var key in new[] { "container", "file", "url" })
+        {
+            var value = args.GetString(key);
+            if (value.Length == 0) continue;
+            if (value == ContainerUrl ||
+                value.StartsWith("minirp://files/" + containerId + "/", StringComparison.Ordinal) ||
+                value.StartsWith(HandlePrefix, StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
 
     private (string Path, string Asset) Handle(string url)
     {

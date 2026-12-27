@@ -41,13 +41,26 @@ internal sealed class InteractiveRun(AgentSession session, JsonObject plan, bool
         ? new(session, JsonValues.ParseObject(value), resuming: true) : null;
 
     internal static InteractiveRun Create(AgentSession session, string input, string modelInput, string role,
-        JsonArray attachments, bool advance, bool editorTurn, JsonObject? openUiAction) => new(session, new()
+        JsonArray attachments, bool advance, bool editorTurn, JsonObject? openUiAction) =>
+        new(session, CreatePlan(input, modelInput, role, attachments, advance, editorTurn, openUiAction), resuming: false);
+
+    internal static void SeedPresetRetry(MemoryDb db, JsonObject input)
+    {
+        var text = input.GetString("text");
+        var plan = CreatePlan(text, text, "user", input.GetArray("attachments"), false, true, input["open_ui_action"] as JsonObject);
+        plan["retry_branch"] = true;
+        plan["prepare_retry_attachments"] = true;
+        db.WriteInternal((Pending, plan.ToJsonString()));
+    }
+
+    private static JsonObject CreatePlan(string input, string modelInput, string role,
+        JsonArray attachments, bool advance, bool editorTurn, JsonObject? openUiAction) => new()
     {
         ["id"] = WorkspaceIds.New(), ["reply"] = WorkspaceIds.New(),
         ["text"] = input, ["model_input"] = modelInput, ["role"] = role,
         ["attachments"] = attachments.DeepClone(), ["advance"] = advance, ["editor_turn"] = editorTurn,
         ["open_ui_action"] = openUiAction?.DeepClone()
-    }, resuming: false);
+    };
 
     internal void Begin()
     {

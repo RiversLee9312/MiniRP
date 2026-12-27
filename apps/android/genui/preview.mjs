@@ -11,7 +11,7 @@ function labelOf(element) {
         .map((id) => document.getElementById(id)?.textContent).filter(Boolean).join(" ");
     const labels = Array.from(element.labels ?? [], (label) => label.textContent).join(" ");
     return (element.getAttribute("aria-label") || labelledBy || labels || element.innerText ||
-        element.getAttribute("placeholder") || element.title || "").replace(/\s+/g, " ").trim().slice(0, 100);
+        element.getAttribute("placeholder") || element.title || "").replace(/\s+/g, " ").trim();
 }
 
 function controls(container) {
@@ -26,15 +26,15 @@ function disabled(element) {
 
 function snapshot(container) {
     return {
-        text: container.innerText.trim().slice(0, 1500),
+        text: container.innerText.trim(),
         width: container.clientWidth,
         height: container.scrollHeight,
         horizontal_overflow: container.scrollWidth > container.clientWidth,
-        controls: controls(container).slice(0, 24).map((element) => ({
+        controls: controls(container).map((element) => ({
             label: labelOf(element),
             kind: element.getAttribute("role") || element.getAttribute("type") || element.localName,
             disabled: disabled(element),
-            value: "value" in element ? String(element.value).slice(0, 150) : element.getAttribute("aria-valuenow"),
+            value: "value" in element ? String(element.value) : element.getAttribute("aria-valuenow"),
             selected: element.getAttribute("aria-pressed") ?? element.getAttribute("aria-checked") ??
                 element.getAttribute("aria-selected"),
         })),
@@ -61,18 +61,12 @@ function interact(container, step) {
     });
 }
 
-function limited(value, size) {
-    return JSON.stringify(value).length <= size ? value : { truncated: true };
-}
-
 export function createPreview(container, steps, complete) {
     let errors = [];
     let state = {};
     let finished = false;
     const actions = [];
-    const recordAction = (event) => {
-        if (actions.length < 12) actions.push(limited(event, 900));
-    };
+    const recordAction = (event) => { actions.push(event); };
 
     function finish(parse, crash) {
         if (finished) return;
@@ -101,11 +95,11 @@ export function createPreview(container, steps, complete) {
                 interactions.length === steps.length && interactions.every((step) => step.ok),
             rendered,
             incomplete,
-            unresolved: unresolved.slice(0, 12),
-            diagnostics: errors.slice(0, 10).map((error) => ({
+            unresolved,
+            diagnostics: errors.map((error) => ({
                 source: error.source,
                 code: error.code,
-                message: String(error.message).slice(0, 350),
+                message: String(error.message),
                 statement: error.statementId,
                 component: error.component,
                 path: error.path,
@@ -115,7 +109,7 @@ export function createPreview(container, steps, complete) {
             view: interactions.length ? snapshot(container) : initial,
             steps: interactions,
             actions,
-            state: limited(state, 3000),
+            state,
         });
     }
 

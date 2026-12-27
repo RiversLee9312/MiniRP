@@ -25,6 +25,6 @@
   "permission_http": "Wysyłaj żądania sieciowe",
   "permission_model": "Wywołuj modele",
   "permission_picker": "Otwieraj okna wyboru plików i multimediów",
-  "permission_secrets": "Zapisuj i odczytuj dane poufne wtyczki",
+  "permission_secrets": "Używaj skonfigurowanych danych uwierzytelniających",
   "permission_settings": "Zarządzaj ustawieniami wtyczki"
 }

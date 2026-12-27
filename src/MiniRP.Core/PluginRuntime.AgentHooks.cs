@@ -18,4 +18,5 @@ internal sealed partial class PluginRuntime
     internal void UnsubscribeFlow(AgentSession session, string id) => agentHooks.UnsubscribeFlow(session, id);
     internal FlowSubscriptionStatus[] FlowSubscriptions(AgentSession session, string preset) => agentHooks.FlowSubscriptions(session, preset);
     internal bool CanDeliverFlow(AgentSession session, JsonObject input) => agentHooks.CanDeliverFlow(session, input);
+    internal AgentLibraryBridge.Resource FlowValuesResource(AgentSession session) => agentHooks.FlowValuesResource(session);
 }

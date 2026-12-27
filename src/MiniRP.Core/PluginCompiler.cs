@@ -29,6 +29,7 @@ internal static class PluginCompiler
         path.EndsWith(".d.ts", StringComparison.OrdinalIgnoreCase) ||
         path.EndsWith(".d.mts", StringComparison.OrdinalIgnoreCase) ||
         path.EndsWith(".map", StringComparison.OrdinalIgnoreCase) ||
+        path.Equals(PluginLegacyMigration.MarkerFile, StringComparison.OrdinalIgnoreCase) ||
         path is "tsconfig.json" or "package-lock.json" or "package.json" ||
         Path.GetExtension(path).ToLowerInvariant() is ".pfx" or ".p12" or ".pem" or ".key";
 

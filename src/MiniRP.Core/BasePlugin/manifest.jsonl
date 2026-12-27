@@ -6,42 +6,36 @@
 {"path":["apiVersion"],"value":2}
 {"path":["packageName"],"value":"minirp.base"}
 {"path":["entry"],"value":"index.js"}
-{"path":["libraryAccess"],"value":{"preset":{"read":["*"],"write":["preset","env"]},"world-facts":{"read":["env","search","chat","copilot"],"write":["env"]},"research":{"read":["*"],"write":["chat","copilot","env","preset","search","fetch","plugin"]}}}
-{"path":["permissions"],"value":["http"]}
-{"path":["network"],"value":[{"type":"web","href":"https://api.deepseek.com/"}]}
+{"path":["libraryAccess"],"value":{"preset":{"read":["*"],"write":["preset","env"]},"world-facts":{"read":["env","search","chat","copilot"],"write":["env"]},"research":{"read":["*"],"write":[]},"searchCache":{"read":["*"],"write":[]}}}
+{"path":["permissions"],"value":[]}
+{"path":["network"],"value":[]}
 {"path":["agentTemplates"],"value":[]}
 {"path":["agentTemplates",0],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-chat"}}
 {"path":["agentTemplates",1],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-env"}}
 {"path":["agentTemplates",2],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-preset"}}
-{"path":["agentTemplates",3],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-search"}}
-{"path":["agentTemplates",4],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-browser"}}
-{"path":["agentTemplates",5],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-copilot"}}
-{"path":["agentTemplates",6],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-plugin"}}
-{"path":["agentTemplates",7],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-temporary"}}
-{"path":["agentTemplates",8],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-model-help"}}
-{"path":["agentTemplates",9],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-media-description"}}
-{"path":["agentTemplates",10],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-plugin-generation"}}
+{"path":["agentTemplates",3],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-copilot"}}
+{"path":["agentTemplates",4],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-temporary"}}
+{"path":["agentTemplates",5],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-model-help"}}
+{"path":["agentTemplates",6],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-media-description"}}
+{"path":["agentTemplates",7],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-plugin-generation"}}
 {"path":["assets"],"value":[]}
 {"path":["assets",0],"value":{"id":"agent-chat","type":"file","path":"agents/chat.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
 {"path":["assets",1],"value":{"id":"agent-env","type":"file","path":"agents/env.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
 {"path":["assets",2],"value":{"id":"agent-preset","type":"file","path":"agents/preset.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",3],"value":{"id":"agent-search","type":"file","path":"agents/search.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",4],"value":{"id":"agent-browser","type":"file","path":"agents/browser.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",5],"value":{"id":"agent-copilot","type":"file","path":"agents/copilot.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",6],"value":{"id":"agent-plugin","type":"file","path":"agents/plugin.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",7],"value":{"id":"agent-temporary","type":"file","path":"agents/temporary.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",8],"value":{"id":"agent-model-help","type":"file","path":"agents/model-help.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",9],"value":{"id":"agent-media-description","type":"file","path":"agents/media-description.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",10],"value":{"id":"agent-plugin-generation","type":"file","path":"agents/plugin-generation.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",11],"value":{"id":"app-info","type":"file","path":"app-info.openui","mimeType":"text/plain","accessibility":"public"}}
-{"path":["assets",12],"value":{"id":"dependencies","type":"file","path":"notices.md","mimeType":"text/markdown","accessibility":"public"}}
-{"path":["assets",13],"value":{"id":"project-license","type":"file","path":"LICENSE","mimeType":"text/markdown","accessibility":"public"}}
-{"path":["assets",14],"value":{"id":"codemode-library","type":"file","path":"codemode/index.md","mimeType":"text/markdown","accessibility":"public"}}
-{"path":["assets",15],"value":{"id":"codemode-guide","type":"file","path":"codemode/guide.md","mimeType":"text/markdown","accessibility":"public"}}
-{"path":["assets",16],"value":{"id":"guide-search-full","type":"file","path":"skills/search-full.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",17],"value":{"id":"guide-assets","type":"file","path":"skills/assets.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",18],"value":{"id":"guide-subagents","type":"file","path":"skills/subagents.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
-{"path":["assets",19],"value":{"id":"guide-plugin-dev","type":"file","path":"skills/plugin-dev.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",3],"value":{"id":"agent-copilot","type":"file","path":"agents/copilot.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",4],"value":{"id":"agent-temporary","type":"file","path":"agents/temporary.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",5],"value":{"id":"agent-model-help","type":"file","path":"agents/model-help.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",6],"value":{"id":"agent-media-description","type":"file","path":"agents/media-description.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",7],"value":{"id":"agent-plugin-generation","type":"file","path":"agents/plugin-generation.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",8],"value":{"id":"app-info","type":"file","path":"app-info.openui","mimeType":"text/plain","accessibility":"public"}}
+{"path":["assets",9],"value":{"id":"dependencies","type":"file","path":"notices.md","mimeType":"text/markdown","accessibility":"public"}}
+{"path":["assets",10],"value":{"id":"project-license","type":"file","path":"LICENSE","mimeType":"text/markdown","accessibility":"public"}}
+{"path":["assets",11],"value":{"id":"codemode-library","type":"file","path":"codemode/index.md","mimeType":"text/markdown","accessibility":"public"}}
+{"path":["assets",12],"value":{"id":"codemode-guide","type":"file","path":"codemode/guide.md","mimeType":"text/markdown","accessibility":"public"}}
+{"path":["assets",13],"value":{"id":"guide-search","type":"file","path":"skills/search.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",14],"value":{"id":"guide-assets","type":"file","path":"skills/assets.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",15],"value":{"id":"guide-subagents","type":"file","path":"skills/subagents.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
+{"path":["assets",16],"value":{"id":"guide-plugin-dev","type":"file","path":"skills/plugin-dev.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
 {"path":["libraries"],"value":[]}
 {"path":["libraries",0],"value":{}}
 {"path":["libraries",0,"asset"],"value":"codemode-library"}
@@ -49,14 +43,12 @@
 {"path":["libraries",0,"access"],"value":{"read":["*"],"write":[]}}
 {"path":["libraries",0,"entries"],"value":[{"asset":"codemode-guide","title":"Code Mode execution guide","description":"Skill activation, exec, JavaScript examples, tool schemas, asynchronous execution and recovery."}]}
 {"path":["actions"],"value":{}}
-{"path":["actions","handlers"],"value":{"preset-created":"presetCreated","view-asset":"viewAsset","research":"research"}}
+{"path":["actions","handlers"],"value":{"preset-created":"presetCreated","view-asset":"viewAsset","search":"search"}}
 {"path":["actions","services"],"value":{}}
-{"path":["actions","services","search-full"],"value":{}}
-{"path":["actions","services","search-full","methods"],"value":{}}
-{"path":["actions","services","search-full","methods","realSearch"],"value":{"handler":"minirp://hooks/minirp.base/research"}}
-{"path":["actions","services","search-full","methods","realFetch"],"value":{"handler":"minirp://hooks/minirp.base/research"}}
-{"path":["actions","services","search-full","methods","search"],"value":{"handler":"minirp://hooks/minirp.base/research"}}
-{"path":["actions","services","search-full","methods","openUrl"],"value":{"handler":"minirp://hooks/minirp.base/research"}}
+{"path":["actions","services","search"],"value":{}}
+{"path":["actions","services","search","methods"],"value":{}}
+{"path":["actions","services","search","methods","search"],"value":{"handler":"minirp://hooks/minirp.base/search"}}
+{"path":["actions","services","search","methods","openUrl"],"value":{"handler":"minirp://hooks/minirp.base/search"}}
 {"path":["actions","services","assets"],"value":{}}
 {"path":["actions","services","assets","methods"],"value":{}}
 {"path":["actions","services","assets","methods","viewImage"],"value":{"handler":"minirp://hooks/minirp.base/view-asset"}}
@@ -81,6 +73,9 @@
 {"path":["actions","services","plugin-dev","methods","pluginPublish"],"value":{"hostAction":"development.pluginPublish"}}
 {"path":["actions","services","plugin-dev","methods","pluginVerify"],"value":{"hostAction":"development.pluginVerify"}}
 {"path":["actions","services","plugin-dev","methods","pluginUninstall"],"value":{"hostAction":"development.pluginUninstall"}}
+{"path":["actions","services","plugin-dev","methods","projectList"],"value":{"hostAction":"development.projectList"}}
+{"path":["actions","services","plugin-dev","methods","projectCreate"],"value":{"hostAction":"development.projectCreate"}}
+{"path":["actions","services","plugin-dev","methods","projectOpen"],"value":{"hostAction":"development.projectOpen"}}
 {"path":["hooks"],"value":[{"source":{"type":"hook","href":"minirp://hooks/minirp.app/preset-created"},"target":{"handler":"preset-created"}}]}
 {"path":["cards"],"value":[]}
 {"path":["cards",0],"value":{}}
@@ -189,6 +184,8 @@
 {"path":["cards",20,"program"],"value":"root = Col([Title($title, \"sm\"), Badge($data.removed ? $labels.removed : $labels.problem), $data.id != null ? Text(@Slice($data.id, 0, 350)) : null])\n$data = null\n$title = \"\"\n$labels = {}"}
 {"path":["cards",20,"labels"],"value":{"removed":"Removed","problem":"Unavailable"}}
 {"path":["cards",21],"value":{"id":"trace-current-scope","title":"Current scope","program":"root = Col([Title($title, \"sm\"), Text($labels.defaults)])\n$data = null\n$title = \"\"\n$labels = {}","labels":{"defaults":"Current selection"}}}
+{"path":["cards",22],"value":{"id":"trace-plugin-projects","title":"Plugin projects","program":"root = Col([Title($title, \"sm\"), @Count(entries) > 0 ? Table([$labels.name], @Each(@Take(entries, 16), \"item\", [item.name])) : Text($labels.empty)])\n$data = null\n$title = \"\"\n$labels = {}\nentries = @Default($data, [])","labels":{"name":"Project name","empty":"No plugin projects yet"}}}
+{"path":["cards",23],"value":{"id":"trace-plugin-project","title":"Plugin projects","program":"root = Col([Title($title, \"sm\"), $data.name != null ? Text($data.name) : null, $data.id != null ? Text($data.id) : null])\n$data = null\n$title = \"\""}}
 {"path":["i18n"],"value":{}}
 {"path":["i18n","locales"],"value":{}}
 {"path":["i18n","locales","ar"],"value":{}}
@@ -306,8 +303,6 @@
 {"path":["i18n","locales","ar","/cards/20/labels/problem"],"value":"غير متاح"}
 {"path":["i18n","locales","ar","/cards/21/title"],"value":"النطاق الحالي"}
 {"path":["i18n","locales","ar","/cards/21/labels/defaults"],"value":"التحديد الحالي"}
-{"path":["i18n","locales","ar","/skills/0/display/realSearch/title"],"value":"ابحث في الويب"}
-{"path":["i18n","locales","ar","/skills/0/display/realFetch/title"],"value":"اقرأ صفحة ويب"}
 {"path":["i18n","locales","ar","/skills/0/display/search/title"],"value":"ابحث في الويب"}
 {"path":["i18n","locales","ar","/skills/0/display/openUrl/title"],"value":"اقرأ صفحة ويب"}
 {"path":["i18n","locales","ar","/skills/1/display/viewImage/title"],"value":"اعرض الصورة"}
@@ -328,6 +323,13 @@
 {"path":["i18n","locales","ar","/skills/3/display/pluginPublish/title"],"value":"انشر مشروع الإضافة"}
 {"path":["i18n","locales","ar","/skills/3/display/pluginVerify/title"],"value":"تحقّق من الإضافة المثبتة"}
 {"path":["i18n","locales","ar","/skills/3/display/pluginUninstall/title"],"value":"أزل الإضافة المنشورة"}
+{"path":["i18n","locales","ar","/cards/22/title"],"value":"مشاريع الإضافات"}
+{"path":["i18n","locales","ar","/cards/23/title"],"value":"مشاريع الإضافات"}
+{"path":["i18n","locales","ar","/cards/22/labels/name"],"value":"اسم المشروع"}
+{"path":["i18n","locales","ar","/cards/22/labels/empty"],"value":"لا توجد مشاريع إضافات بعد"}
+{"path":["i18n","locales","ar","/skills/3/display/projectList/title"],"value":"مشاريع الإضافات"}
+{"path":["i18n","locales","ar","/skills/3/display/projectCreate/title"],"value":"إنشاء مشروع"}
+{"path":["i18n","locales","ar","/skills/3/display/projectOpen/title"],"value":"اختيار مشروع إضافة"}
 {"path":["i18n","locales","bg"],"value":{}}
 {"path":["i18n","locales","bg","/skills/2/title"],"value":"Подагенти"}
 {"path":["i18n","locales","bg","/skills/3/title"],"value":"Разработка на приставки"}
@@ -443,8 +445,6 @@
 {"path":["i18n","locales","bg","/cards/20/labels/problem"],"value":"Недостъпно"}
 {"path":["i18n","locales","bg","/cards/21/title"],"value":"Текущ обхват"}
 {"path":["i18n","locales","bg","/cards/21/labels/defaults"],"value":"Текущ избор"}
-{"path":["i18n","locales","bg","/skills/0/display/realSearch/title"],"value":"Търсене в интернет"}
-{"path":["i18n","locales","bg","/skills/0/display/realFetch/title"],"value":"Прочитане на уеб страница"}
 {"path":["i18n","locales","bg","/skills/0/display/search/title"],"value":"Търсене в интернет"}
 {"path":["i18n","locales","bg","/skills/0/display/openUrl/title"],"value":"Прочитане на уеб страница"}
 {"path":["i18n","locales","bg","/skills/1/display/viewImage/title"],"value":"Преглед на изображение"}
@@ -465,6 +465,13 @@
 {"path":["i18n","locales","bg","/skills/3/display/pluginPublish/title"],"value":"Публикуване на проект за приставка"}
 {"path":["i18n","locales","bg","/skills/3/display/pluginVerify/title"],"value":"Проверка на инсталирана приставка"}
 {"path":["i18n","locales","bg","/skills/3/display/pluginUninstall/title"],"value":"Премахване на внедрена приставка"}
+{"path":["i18n","locales","bg","/cards/22/title"],"value":"Проекти на приставки"}
+{"path":["i18n","locales","bg","/cards/23/title"],"value":"Проекти на приставки"}
+{"path":["i18n","locales","bg","/cards/22/labels/name"],"value":"Име на проекта"}
+{"path":["i18n","locales","bg","/cards/22/labels/empty"],"value":"Още няма проекти на приставки"}
+{"path":["i18n","locales","bg","/skills/3/display/projectList/title"],"value":"Проекти на приставки"}
+{"path":["i18n","locales","bg","/skills/3/display/projectCreate/title"],"value":"Създаване на проект"}
+{"path":["i18n","locales","bg","/skills/3/display/projectOpen/title"],"value":"Изберете проект на приставка"}
 {"path":["i18n","locales","bn"],"value":{}}
 {"path":["i18n","locales","bn","/skills/2/title"],"value":"উপ-এজেন্ট"}
 {"path":["i18n","locales","bn","/skills/3/title"],"value":"প্লাগইন ডেভেলপমেন্ট"}
@@ -580,8 +587,6 @@
 {"path":["i18n","locales","bn","/cards/20/labels/problem"],"value":"পাওয়া যায়নি"}
 {"path":["i18n","locales","bn","/cards/21/title"],"value":"বর্তমান পরিধি"}
 {"path":["i18n","locales","bn","/cards/21/labels/defaults"],"value":"বর্তমান নির্বাচন"}
-{"path":["i18n","locales","bn","/skills/0/display/realSearch/title"],"value":"ওয়েবে খুঁজুন"}
-{"path":["i18n","locales","bn","/skills/0/display/realFetch/title"],"value":"ওয়েবপেজ পড়ুন"}
 {"path":["i18n","locales","bn","/skills/0/display/search/title"],"value":"ওয়েবে খুঁজুন"}
 {"path":["i18n","locales","bn","/skills/0/display/openUrl/title"],"value":"ওয়েবপেজ পড়ুন"}
 {"path":["i18n","locales","bn","/skills/1/display/viewImage/title"],"value":"ছবি দেখুন"}
@@ -602,6 +607,13 @@
 {"path":["i18n","locales","bn","/skills/3/display/pluginPublish/title"],"value":"প্লাগইন প্রকল্প প্রকাশ করুন"}
 {"path":["i18n","locales","bn","/skills/3/display/pluginVerify/title"],"value":"ইনস্টল করা প্লাগইন যাচাই করুন"}
 {"path":["i18n","locales","bn","/skills/3/display/pluginUninstall/title"],"value":"ডিপ্লয় করা প্লাগইন সরান"}
+{"path":["i18n","locales","bn","/cards/22/title"],"value":"প্লাগইন প্রকল্প"}
+{"path":["i18n","locales","bn","/cards/23/title"],"value":"প্লাগইন প্রকল্প"}
+{"path":["i18n","locales","bn","/cards/22/labels/name"],"value":"প্রকল্পের নাম"}
+{"path":["i18n","locales","bn","/cards/22/labels/empty"],"value":"এখনও কোনো প্লাগইন প্রকল্প নেই"}
+{"path":["i18n","locales","bn","/skills/3/display/projectList/title"],"value":"প্লাগইন প্রকল্প"}
+{"path":["i18n","locales","bn","/skills/3/display/projectCreate/title"],"value":"প্রকল্প তৈরি করুন"}
+{"path":["i18n","locales","bn","/skills/3/display/projectOpen/title"],"value":"প্লাগইন প্রকল্প নির্বাচন করুন"}
 {"path":["i18n","locales","ca"],"value":{}}
 {"path":["i18n","locales","ca","/skills/2/title"],"value":"Subagents"}
 {"path":["i18n","locales","ca","/skills/3/title"],"value":"Desenvolupament de connectors"}
@@ -717,8 +729,6 @@
 {"path":["i18n","locales","ca","/cards/20/labels/problem"],"value":"No disponible"}
 {"path":["i18n","locales","ca","/cards/21/title"],"value":"Àmbit actual"}
 {"path":["i18n","locales","ca","/cards/21/labels/defaults"],"value":"Selecció actual"}
-{"path":["i18n","locales","ca","/skills/0/display/realSearch/title"],"value":"Cerca al web"}
-{"path":["i18n","locales","ca","/skills/0/display/realFetch/title"],"value":"Llegeix una pàgina web"}
 {"path":["i18n","locales","ca","/skills/0/display/search/title"],"value":"Cerca al web"}
 {"path":["i18n","locales","ca","/skills/0/display/openUrl/title"],"value":"Llegeix una pàgina web"}
 {"path":["i18n","locales","ca","/skills/1/display/viewImage/title"],"value":"Mostra la imatge"}
@@ -739,6 +749,13 @@
 {"path":["i18n","locales","ca","/skills/3/display/pluginPublish/title"],"value":"Publica el projecte del connector"}
 {"path":["i18n","locales","ca","/skills/3/display/pluginVerify/title"],"value":"Verifica el connector instal·lat"}
 {"path":["i18n","locales","ca","/skills/3/display/pluginUninstall/title"],"value":"Suprimeix el desplegament del connector"}
+{"path":["i18n","locales","ca","/cards/22/title"],"value":"Projectes de connectors"}
+{"path":["i18n","locales","ca","/cards/23/title"],"value":"Projectes de connectors"}
+{"path":["i18n","locales","ca","/cards/22/labels/name"],"value":"Nom del projecte"}
+{"path":["i18n","locales","ca","/cards/22/labels/empty"],"value":"Encara no hi ha projectes de connectors"}
+{"path":["i18n","locales","ca","/skills/3/display/projectList/title"],"value":"Projectes de connectors"}
+{"path":["i18n","locales","ca","/skills/3/display/projectCreate/title"],"value":"Crea un projecte"}
+{"path":["i18n","locales","ca","/skills/3/display/projectOpen/title"],"value":"Tria un projecte de connector"}
 {"path":["i18n","locales","cs"],"value":{}}
 {"path":["i18n","locales","cs","/skills/2/title"],"value":"Subagenti"}
 {"path":["i18n","locales","cs","/skills/3/title"],"value":"Vývoj doplňků"}
@@ -854,8 +871,6 @@
 {"path":["i18n","locales","cs","/cards/20/labels/problem"],"value":"Nedostupné"}
 {"path":["i18n","locales","cs","/cards/21/title"],"value":"Aktuální rozsah"}
 {"path":["i18n","locales","cs","/cards/21/labels/defaults"],"value":"Aktuální výběr"}
-{"path":["i18n","locales","cs","/skills/0/display/realSearch/title"],"value":"Hledat na webu"}
-{"path":["i18n","locales","cs","/skills/0/display/realFetch/title"],"value":"Přečíst webovou stránku"}
 {"path":["i18n","locales","cs","/skills/0/display/search/title"],"value":"Hledat na webu"}
 {"path":["i18n","locales","cs","/skills/0/display/openUrl/title"],"value":"Přečíst webovou stránku"}
 {"path":["i18n","locales","cs","/skills/1/display/viewImage/title"],"value":"Zobrazit obrázek"}
@@ -876,6 +891,13 @@
 {"path":["i18n","locales","cs","/skills/3/display/pluginPublish/title"],"value":"Publikovat projekt pluginu"}
 {"path":["i18n","locales","cs","/skills/3/display/pluginVerify/title"],"value":"Ověřit nainstalovaný plugin"}
 {"path":["i18n","locales","cs","/skills/3/display/pluginUninstall/title"],"value":"Odebrat nasazený plugin"}
+{"path":["i18n","locales","cs","/cards/22/title"],"value":"Projekty doplňků"}
+{"path":["i18n","locales","cs","/cards/23/title"],"value":"Projekty doplňků"}
+{"path":["i18n","locales","cs","/cards/22/labels/name"],"value":"Název projektu"}
+{"path":["i18n","locales","cs","/cards/22/labels/empty"],"value":"Zatím žádné projekty doplňků"}
+{"path":["i18n","locales","cs","/skills/3/display/projectList/title"],"value":"Projekty doplňků"}
+{"path":["i18n","locales","cs","/skills/3/display/projectCreate/title"],"value":"Vytvořit projekt"}
+{"path":["i18n","locales","cs","/skills/3/display/projectOpen/title"],"value":"Vybrat projekt doplňku"}
 {"path":["i18n","locales","da"],"value":{}}
 {"path":["i18n","locales","da","/skills/2/title"],"value":"Underagenter"}
 {"path":["i18n","locales","da","/skills/3/title"],"value":"Udvikling af plugins"}
@@ -991,8 +1013,6 @@
 {"path":["i18n","locales","da","/cards/20/labels/problem"],"value":"Ikke tilgængelig"}
 {"path":["i18n","locales","da","/cards/21/title"],"value":"Aktuelt omfang"}
 {"path":["i18n","locales","da","/cards/21/labels/defaults"],"value":"Aktuelt valg"}
-{"path":["i18n","locales","da","/skills/0/display/realSearch/title"],"value":"Søg på nettet"}
-{"path":["i18n","locales","da","/skills/0/display/realFetch/title"],"value":"Læs en webside"}
 {"path":["i18n","locales","da","/skills/0/display/search/title"],"value":"Søg på nettet"}
 {"path":["i18n","locales","da","/skills/0/display/openUrl/title"],"value":"Læs en webside"}
 {"path":["i18n","locales","da","/skills/1/display/viewImage/title"],"value":"Vis billede"}
@@ -1013,6 +1033,13 @@
 {"path":["i18n","locales","da","/skills/3/display/pluginPublish/title"],"value":"Udgiv pluginprojekt"}
 {"path":["i18n","locales","da","/skills/3/display/pluginVerify/title"],"value":"Verificer installeret plugin"}
 {"path":["i18n","locales","da","/skills/3/display/pluginUninstall/title"],"value":"Fjern udrullet plugin"}
+{"path":["i18n","locales","da","/cards/22/title"],"value":"Pluginprojekter"}
+{"path":["i18n","locales","da","/cards/23/title"],"value":"Pluginprojekter"}
+{"path":["i18n","locales","da","/cards/22/labels/name"],"value":"Projektnavn"}
+{"path":["i18n","locales","da","/cards/22/labels/empty"],"value":"Ingen pluginprojekter endnu"}
+{"path":["i18n","locales","da","/skills/3/display/projectList/title"],"value":"Pluginprojekter"}
+{"path":["i18n","locales","da","/skills/3/display/projectCreate/title"],"value":"Opret projekt"}
+{"path":["i18n","locales","da","/skills/3/display/projectOpen/title"],"value":"Vælg pluginprojekt"}
 {"path":["i18n","locales","de"],"value":{}}
 {"path":["i18n","locales","de","/skills/2/title"],"value":"Unteragenten"}
 {"path":["i18n","locales","de","/skills/3/title"],"value":"Plugin-Entwicklung"}
@@ -1128,8 +1155,6 @@
 {"path":["i18n","locales","de","/cards/20/labels/problem"],"value":"Nicht verfügbar"}
 {"path":["i18n","locales","de","/cards/21/title"],"value":"Aktueller Geltungsbereich"}
 {"path":["i18n","locales","de","/cards/21/labels/defaults"],"value":"Aktuelle Auswahl"}
-{"path":["i18n","locales","de","/skills/0/display/realSearch/title"],"value":"Web durchsuchen"}
-{"path":["i18n","locales","de","/skills/0/display/realFetch/title"],"value":"Webseite lesen"}
 {"path":["i18n","locales","de","/skills/0/display/search/title"],"value":"Web durchsuchen"}
 {"path":["i18n","locales","de","/skills/0/display/openUrl/title"],"value":"Webseite lesen"}
 {"path":["i18n","locales","de","/skills/1/display/viewImage/title"],"value":"Bild ansehen"}
@@ -1150,6 +1175,13 @@
 {"path":["i18n","locales","de","/skills/3/display/pluginPublish/title"],"value":"Plug-in-Projekt veröffentlichen"}
 {"path":["i18n","locales","de","/skills/3/display/pluginVerify/title"],"value":"Installiertes Plug-in prüfen"}
 {"path":["i18n","locales","de","/skills/3/display/pluginUninstall/title"],"value":"Plug-in-Bereitstellung entfernen"}
+{"path":["i18n","locales","de","/cards/22/title"],"value":"Plugin-Projekte"}
+{"path":["i18n","locales","de","/cards/23/title"],"value":"Plugin-Projekte"}
+{"path":["i18n","locales","de","/cards/22/labels/name"],"value":"Projektname"}
+{"path":["i18n","locales","de","/cards/22/labels/empty"],"value":"Noch keine Plugin-Projekte"}
+{"path":["i18n","locales","de","/skills/3/display/projectList/title"],"value":"Plugin-Projekte"}
+{"path":["i18n","locales","de","/skills/3/display/projectCreate/title"],"value":"Projekt erstellen"}
+{"path":["i18n","locales","de","/skills/3/display/projectOpen/title"],"value":"Plugin-Projekt auswählen"}
 {"path":["i18n","locales","el"],"value":{}}
 {"path":["i18n","locales","el","/skills/2/title"],"value":"Υποπράκτορες"}
 {"path":["i18n","locales","el","/skills/3/title"],"value":"Ανάπτυξη προσθέτων"}
@@ -1265,8 +1297,6 @@
 {"path":["i18n","locales","el","/cards/20/labels/problem"],"value":"Μη διαθέσιμο"}
 {"path":["i18n","locales","el","/cards/21/title"],"value":"Τρέχον πεδίο εφαρμογής"}
 {"path":["i18n","locales","el","/cards/21/labels/defaults"],"value":"Τρέχουσα επιλογή"}
-{"path":["i18n","locales","el","/skills/0/display/realSearch/title"],"value":"Αναζήτηση στον ιστό"}
-{"path":["i18n","locales","el","/skills/0/display/realFetch/title"],"value":"Ανάγνωση ιστοσελίδας"}
 {"path":["i18n","locales","el","/skills/0/display/search/title"],"value":"Αναζήτηση στον ιστό"}
 {"path":["i18n","locales","el","/skills/0/display/openUrl/title"],"value":"Ανάγνωση ιστοσελίδας"}
 {"path":["i18n","locales","el","/skills/1/display/viewImage/title"],"value":"Προβολή εικόνας"}
@@ -1287,6 +1317,13 @@
 {"path":["i18n","locales","el","/skills/3/display/pluginPublish/title"],"value":"Δημοσίευση έργου προσθέτου"}
 {"path":["i18n","locales","el","/skills/3/display/pluginVerify/title"],"value":"Επαλήθευση εγκατεστημένου προσθέτου"}
 {"path":["i18n","locales","el","/skills/3/display/pluginUninstall/title"],"value":"Κατάργηση προσθέτου που έχει αναπτυχθεί"}
+{"path":["i18n","locales","el","/cards/22/title"],"value":"Έργα πρόσθετων"}
+{"path":["i18n","locales","el","/cards/23/title"],"value":"Έργα πρόσθετων"}
+{"path":["i18n","locales","el","/cards/22/labels/name"],"value":"Όνομα έργου"}
+{"path":["i18n","locales","el","/cards/22/labels/empty"],"value":"Δεν υπάρχουν ακόμη έργα πρόσθετων"}
+{"path":["i18n","locales","el","/skills/3/display/projectList/title"],"value":"Έργα πρόσθετων"}
+{"path":["i18n","locales","el","/skills/3/display/projectCreate/title"],"value":"Δημιουργία έργου"}
+{"path":["i18n","locales","el","/skills/3/display/projectOpen/title"],"value":"Επιλογή έργου πρόσθετου"}
 {"path":["i18n","locales","es"],"value":{}}
 {"path":["i18n","locales","es","/skills/2/title"],"value":"Subagentes"}
 {"path":["i18n","locales","es","/skills/3/title"],"value":"Desarrollo de complementos"}
@@ -1402,8 +1439,6 @@
 {"path":["i18n","locales","es","/cards/20/labels/problem"],"value":"No disponible"}
 {"path":["i18n","locales","es","/cards/21/title"],"value":"Ámbito actual"}
 {"path":["i18n","locales","es","/cards/21/labels/defaults"],"value":"Selección actual"}
-{"path":["i18n","locales","es","/skills/0/display/realSearch/title"],"value":"Buscar en la web"}
-{"path":["i18n","locales","es","/skills/0/display/realFetch/title"],"value":"Leer una página web"}
 {"path":["i18n","locales","es","/skills/0/display/search/title"],"value":"Buscar en la web"}
 {"path":["i18n","locales","es","/skills/0/display/openUrl/title"],"value":"Leer una página web"}
 {"path":["i18n","locales","es","/skills/1/display/viewImage/title"],"value":"Ver imagen"}
@@ -1424,6 +1459,13 @@
 {"path":["i18n","locales","es","/skills/3/display/pluginPublish/title"],"value":"Publicar proyecto del complemento"}
 {"path":["i18n","locales","es","/skills/3/display/pluginVerify/title"],"value":"Verificar complemento instalado"}
 {"path":["i18n","locales","es","/skills/3/display/pluginUninstall/title"],"value":"Retirar despliegue del complemento"}
+{"path":["i18n","locales","es","/cards/22/title"],"value":"Proyectos de complementos"}
+{"path":["i18n","locales","es","/cards/23/title"],"value":"Proyectos de complementos"}
+{"path":["i18n","locales","es","/cards/22/labels/name"],"value":"Nombre del proyecto"}
+{"path":["i18n","locales","es","/cards/22/labels/empty"],"value":"Aún no hay proyectos de complemento"}
+{"path":["i18n","locales","es","/skills/3/display/projectList/title"],"value":"Proyectos de complementos"}
+{"path":["i18n","locales","es","/skills/3/display/projectCreate/title"],"value":"Crear proyecto"}
+{"path":["i18n","locales","es","/skills/3/display/projectOpen/title"],"value":"Elegir proyecto de complemento"}
 {"path":["i18n","locales","fa"],"value":{}}
 {"path":["i18n","locales","fa","/skills/2/title"],"value":"عامل‌های فرعی"}
 {"path":["i18n","locales","fa","/skills/3/title"],"value":"توسعهٔ افزونه"}
@@ -1539,8 +1581,6 @@
 {"path":["i18n","locales","fa","/cards/20/labels/problem"],"value":"در دسترس نیست"}
 {"path":["i18n","locales","fa","/cards/21/title"],"value":"دامنهٔ فعلی"}
 {"path":["i18n","locales","fa","/cards/21/labels/defaults"],"value":"انتخاب فعلی"}
-{"path":["i18n","locales","fa","/skills/0/display/realSearch/title"],"value":"جست‌وجو در وب"}
-{"path":["i18n","locales","fa","/skills/0/display/realFetch/title"],"value":"خواندن صفحهٔ وب"}
 {"path":["i18n","locales","fa","/skills/0/display/search/title"],"value":"جست‌وجو در وب"}
 {"path":["i18n","locales","fa","/skills/0/display/openUrl/title"],"value":"خواندن صفحهٔ وب"}
 {"path":["i18n","locales","fa","/skills/1/display/viewImage/title"],"value":"نمایش تصویر"}
@@ -1561,6 +1601,13 @@
 {"path":["i18n","locales","fa","/skills/3/display/pluginPublish/title"],"value":"انتشار پروژهٔ افزونه"}
 {"path":["i18n","locales","fa","/skills/3/display/pluginVerify/title"],"value":"تأیید افزونهٔ نصب‌شده"}
 {"path":["i18n","locales","fa","/skills/3/display/pluginUninstall/title"],"value":"حذف افزونهٔ مستقرشده"}
+{"path":["i18n","locales","fa","/cards/22/title"],"value":"پروژه‌های افزونه"}
+{"path":["i18n","locales","fa","/cards/23/title"],"value":"پروژه‌های افزونه"}
+{"path":["i18n","locales","fa","/cards/22/labels/name"],"value":"نام پروژه"}
+{"path":["i18n","locales","fa","/cards/22/labels/empty"],"value":"هنوز پروژه افزونه‌ای وجود ندارد"}
+{"path":["i18n","locales","fa","/skills/3/display/projectList/title"],"value":"پروژه‌های افزونه"}
+{"path":["i18n","locales","fa","/skills/3/display/projectCreate/title"],"value":"ساخت پروژه"}
+{"path":["i18n","locales","fa","/skills/3/display/projectOpen/title"],"value":"انتخاب پروژه افزونه"}
 {"path":["i18n","locales","fi"],"value":{}}
 {"path":["i18n","locales","fi","/skills/2/title"],"value":"Aliagentit"}
 {"path":["i18n","locales","fi","/skills/3/title"],"value":"Lisäosien kehitys"}
@@ -1676,8 +1723,6 @@
 {"path":["i18n","locales","fi","/cards/20/labels/problem"],"value":"Ei saatavilla"}
 {"path":["i18n","locales","fi","/cards/21/title"],"value":"Nykyinen soveltamisala"}
 {"path":["i18n","locales","fi","/cards/21/labels/defaults"],"value":"Nykyinen valinta"}
-{"path":["i18n","locales","fi","/skills/0/display/realSearch/title"],"value":"Hae verkosta"}
-{"path":["i18n","locales","fi","/skills/0/display/realFetch/title"],"value":"Lue verkkosivu"}
 {"path":["i18n","locales","fi","/skills/0/display/search/title"],"value":"Hae verkosta"}
 {"path":["i18n","locales","fi","/skills/0/display/openUrl/title"],"value":"Lue verkkosivu"}
 {"path":["i18n","locales","fi","/skills/1/display/viewImage/title"],"value":"Näytä kuva"}
@@ -1698,6 +1743,13 @@
 {"path":["i18n","locales","fi","/skills/3/display/pluginPublish/title"],"value":"Julkaise lisäosaprojekti"}
 {"path":["i18n","locales","fi","/skills/3/display/pluginVerify/title"],"value":"Vahvista asennettu lisäosa"}
 {"path":["i18n","locales","fi","/skills/3/display/pluginUninstall/title"],"value":"Poista käyttöönotettu lisäosa"}
+{"path":["i18n","locales","fi","/cards/22/title"],"value":"Lisäosaprojektit"}
+{"path":["i18n","locales","fi","/cards/23/title"],"value":"Lisäosaprojektit"}
+{"path":["i18n","locales","fi","/cards/22/labels/name"],"value":"Projektin nimi"}
+{"path":["i18n","locales","fi","/cards/22/labels/empty"],"value":"Ei vielä lisäosaprojekteja"}
+{"path":["i18n","locales","fi","/skills/3/display/projectList/title"],"value":"Lisäosaprojektit"}
+{"path":["i18n","locales","fi","/skills/3/display/projectCreate/title"],"value":"Luo projekti"}
+{"path":["i18n","locales","fi","/skills/3/display/projectOpen/title"],"value":"Valitse lisäosaprojekti"}
 {"path":["i18n","locales","fil"],"value":{}}
 {"path":["i18n","locales","fil","/skills/2/title"],"value":"Mga subahente"}
 {"path":["i18n","locales","fil","/skills/3/title"],"value":"Pag-develop ng plugin"}
@@ -1813,8 +1865,6 @@
 {"path":["i18n","locales","fil","/cards/20/labels/problem"],"value":"Hindi available"}
 {"path":["i18n","locales","fil","/cards/21/title"],"value":"Kasalukuyang saklaw"}
 {"path":["i18n","locales","fil","/cards/21/labels/defaults"],"value":"Kasalukuyang napili"}
-{"path":["i18n","locales","fil","/skills/0/display/realSearch/title"],"value":"Maghanap sa web"}
-{"path":["i18n","locales","fil","/skills/0/display/realFetch/title"],"value":"Basahin ang web page"}
 {"path":["i18n","locales","fil","/skills/0/display/search/title"],"value":"Maghanap sa web"}
 {"path":["i18n","locales","fil","/skills/0/display/openUrl/title"],"value":"Basahin ang web page"}
 {"path":["i18n","locales","fil","/skills/1/display/viewImage/title"],"value":"Tingnan ang larawan"}
@@ -1835,6 +1885,13 @@
 {"path":["i18n","locales","fil","/skills/3/display/pluginPublish/title"],"value":"I-publish ang proyekto ng plugin"}
 {"path":["i18n","locales","fil","/skills/3/display/pluginVerify/title"],"value":"Beripikahin ang naka-install na plugin"}
 {"path":["i18n","locales","fil","/skills/3/display/pluginUninstall/title"],"value":"Alisin ang deployment ng plugin"}
+{"path":["i18n","locales","fil","/cards/22/title"],"value":"Mga proyekto ng plugin"}
+{"path":["i18n","locales","fil","/cards/23/title"],"value":"Mga proyekto ng plugin"}
+{"path":["i18n","locales","fil","/cards/22/labels/name"],"value":"Pangalan ng proyekto"}
+{"path":["i18n","locales","fil","/cards/22/labels/empty"],"value":"Wala pang proyekto ng plugin"}
+{"path":["i18n","locales","fil","/skills/3/display/projectList/title"],"value":"Mga proyekto ng plugin"}
+{"path":["i18n","locales","fil","/skills/3/display/projectCreate/title"],"value":"Gumawa ng proyekto"}
+{"path":["i18n","locales","fil","/skills/3/display/projectOpen/title"],"value":"Pumili ng proyekto ng plugin"}
 {"path":["i18n","locales","fr"],"value":{}}
 {"path":["i18n","locales","fr","/skills/2/title"],"value":"Sous-agents"}
 {"path":["i18n","locales","fr","/skills/3/title"],"value":"Développement d’extensions"}
@@ -1950,8 +2007,6 @@
 {"path":["i18n","locales","fr","/cards/20/labels/problem"],"value":"Indisponible"}
 {"path":["i18n","locales","fr","/cards/21/title"],"value":"Portée actuelle"}
 {"path":["i18n","locales","fr","/cards/21/labels/defaults"],"value":"Sélection actuelle"}
-{"path":["i18n","locales","fr","/skills/0/display/realSearch/title"],"value":"Rechercher sur le Web"}
-{"path":["i18n","locales","fr","/skills/0/display/realFetch/title"],"value":"Lire une page Web"}
 {"path":["i18n","locales","fr","/skills/0/display/search/title"],"value":"Rechercher sur le Web"}
 {"path":["i18n","locales","fr","/skills/0/display/openUrl/title"],"value":"Lire une page Web"}
 {"path":["i18n","locales","fr","/skills/1/display/viewImage/title"],"value":"Afficher une image"}
@@ -1972,6 +2027,13 @@
 {"path":["i18n","locales","fr","/skills/3/display/pluginPublish/title"],"value":"Publier le projet d’extension"}
 {"path":["i18n","locales","fr","/skills/3/display/pluginVerify/title"],"value":"Vérifier l’extension installée"}
 {"path":["i18n","locales","fr","/skills/3/display/pluginUninstall/title"],"value":"Retirer le déploiement de l’extension"}
+{"path":["i18n","locales","fr","/cards/22/title"],"value":"Projets d’extension"}
+{"path":["i18n","locales","fr","/cards/23/title"],"value":"Projets d’extension"}
+{"path":["i18n","locales","fr","/cards/22/labels/name"],"value":"Nom du projet"}
+{"path":["i18n","locales","fr","/cards/22/labels/empty"],"value":"Aucun projet d’extension"}
+{"path":["i18n","locales","fr","/skills/3/display/projectList/title"],"value":"Projets d’extension"}
+{"path":["i18n","locales","fr","/skills/3/display/projectCreate/title"],"value":"Créer le projet"}
+{"path":["i18n","locales","fr","/skills/3/display/projectOpen/title"],"value":"Choisir un projet d’extension"}
 {"path":["i18n","locales","gu"],"value":{}}
 {"path":["i18n","locales","gu","/skills/2/title"],"value":"ઉપ-એજન્ટ"}
 {"path":["i18n","locales","gu","/skills/3/title"],"value":"પ્લગઇન વિકાસ"}
@@ -2087,8 +2149,6 @@
 {"path":["i18n","locales","gu","/cards/20/labels/problem"],"value":"ઉપલબ્ધ નથી"}
 {"path":["i18n","locales","gu","/cards/21/title"],"value":"વર્તમાન વ્યાપ"}
 {"path":["i18n","locales","gu","/cards/21/labels/defaults"],"value":"વર્તમાન પસંદગી"}
-{"path":["i18n","locales","gu","/skills/0/display/realSearch/title"],"value":"વેબ પર શોધો"}
-{"path":["i18n","locales","gu","/skills/0/display/realFetch/title"],"value":"વેબપૃષ્ઠ વાંચો"}
 {"path":["i18n","locales","gu","/skills/0/display/search/title"],"value":"વેબ પર શોધો"}
 {"path":["i18n","locales","gu","/skills/0/display/openUrl/title"],"value":"વેબપૃષ્ઠ વાંચો"}
 {"path":["i18n","locales","gu","/skills/1/display/viewImage/title"],"value":"છબી જુઓ"}
@@ -2109,6 +2169,13 @@
 {"path":["i18n","locales","gu","/skills/3/display/pluginPublish/title"],"value":"પ્લગઇન પ્રોજેક્ટ પ્રકાશિત કરો"}
 {"path":["i18n","locales","gu","/skills/3/display/pluginVerify/title"],"value":"ઇન્સ્ટૉલ કરેલો પ્લગઇન ચકાસો"}
 {"path":["i18n","locales","gu","/skills/3/display/pluginUninstall/title"],"value":"ડિપ્લોય કરેલો પ્લગઇન દૂર કરો"}
+{"path":["i18n","locales","gu","/cards/22/title"],"value":"પ્લગઇન પ્રોજેક્ટ"}
+{"path":["i18n","locales","gu","/cards/23/title"],"value":"પ્લગઇન પ્રોજેક્ટ"}
+{"path":["i18n","locales","gu","/cards/22/labels/name"],"value":"પ્રોજેક્ટનું નામ"}
+{"path":["i18n","locales","gu","/cards/22/labels/empty"],"value":"હજી સુધી કોઈ પ્લગઇન પ્રોજેક્ટ નથી"}
+{"path":["i18n","locales","gu","/skills/3/display/projectList/title"],"value":"પ્લગઇન પ્રોજેક્ટ"}
+{"path":["i18n","locales","gu","/skills/3/display/projectCreate/title"],"value":"પ્રોજેક્ટ બનાવો"}
+{"path":["i18n","locales","gu","/skills/3/display/projectOpen/title"],"value":"પ્લગઇન પ્રોજેક્ટ પસંદ કરો"}
 {"path":["i18n","locales","he"],"value":{}}
 {"path":["i18n","locales","he","/skills/2/title"],"value":"סוכני משנה"}
 {"path":["i18n","locales","he","/skills/3/title"],"value":"פיתוח תוספים"}
@@ -2224,8 +2291,6 @@
 {"path":["i18n","locales","he","/cards/20/labels/problem"],"value":"לא זמין"}
 {"path":["i18n","locales","he","/cards/21/title"],"value":"התחום הנוכחי"}
 {"path":["i18n","locales","he","/cards/21/labels/defaults"],"value":"הבחירה הנוכחית"}
-{"path":["i18n","locales","he","/skills/0/display/realSearch/title"],"value":"חיפוש ברשת"}
-{"path":["i18n","locales","he","/skills/0/display/realFetch/title"],"value":"קריאת דף אינטרנט"}
 {"path":["i18n","locales","he","/skills/0/display/search/title"],"value":"חיפוש ברשת"}
 {"path":["i18n","locales","he","/skills/0/display/openUrl/title"],"value":"קריאת דף אינטרנט"}
 {"path":["i18n","locales","he","/skills/1/display/viewImage/title"],"value":"הצגת תמונה"}
@@ -2246,6 +2311,13 @@
 {"path":["i18n","locales","he","/skills/3/display/pluginPublish/title"],"value":"פרסום פרויקט תוסף"}
 {"path":["i18n","locales","he","/skills/3/display/pluginVerify/title"],"value":"אימות תוסף מותקן"}
 {"path":["i18n","locales","he","/skills/3/display/pluginUninstall/title"],"value":"הסרת תוסף שנפרס"}
+{"path":["i18n","locales","he","/cards/22/title"],"value":"פרויקטי תוספים"}
+{"path":["i18n","locales","he","/cards/23/title"],"value":"פרויקטי תוספים"}
+{"path":["i18n","locales","he","/cards/22/labels/name"],"value":"שם הפרויקט"}
+{"path":["i18n","locales","he","/cards/22/labels/empty"],"value":"עדיין אין פרויקטי תוספים"}
+{"path":["i18n","locales","he","/skills/3/display/projectList/title"],"value":"פרויקטי תוספים"}
+{"path":["i18n","locales","he","/skills/3/display/projectCreate/title"],"value":"יצירת פרויקט"}
+{"path":["i18n","locales","he","/skills/3/display/projectOpen/title"],"value":"בחירת פרויקט תוסף"}
 {"path":["i18n","locales","hi"],"value":{}}
 {"path":["i18n","locales","hi","/skills/2/title"],"value":"उप-एजेंट"}
 {"path":["i18n","locales","hi","/skills/3/title"],"value":"प्लगइन विकास"}
@@ -2361,8 +2433,6 @@
 {"path":["i18n","locales","hi","/cards/20/labels/problem"],"value":"अनुपलब्ध"}
 {"path":["i18n","locales","hi","/cards/21/title"],"value":"मौजूदा दायरा"}
 {"path":["i18n","locales","hi","/cards/21/labels/defaults"],"value":"मौजूदा चयन"}
-{"path":["i18n","locales","hi","/skills/0/display/realSearch/title"],"value":"वेब पर खोजें"}
-{"path":["i18n","locales","hi","/skills/0/display/realFetch/title"],"value":"वेबपेज पढ़ें"}
 {"path":["i18n","locales","hi","/skills/0/display/search/title"],"value":"वेब पर खोजें"}
 {"path":["i18n","locales","hi","/skills/0/display/openUrl/title"],"value":"वेबपेज पढ़ें"}
 {"path":["i18n","locales","hi","/skills/1/display/viewImage/title"],"value":"इमेज देखें"}
@@ -2383,6 +2453,13 @@
 {"path":["i18n","locales","hi","/skills/3/display/pluginPublish/title"],"value":"प्लगइन प्रोजेक्ट प्रकाशित करें"}
 {"path":["i18n","locales","hi","/skills/3/display/pluginVerify/title"],"value":"इंस्टॉल किए गए प्लगइन को सत्यापित करें"}
 {"path":["i18n","locales","hi","/skills/3/display/pluginUninstall/title"],"value":"डिप्लॉय किया गया प्लगइन हटाएँ"}
+{"path":["i18n","locales","hi","/cards/22/title"],"value":"प्लगइन प्रोजेक्ट"}
+{"path":["i18n","locales","hi","/cards/23/title"],"value":"प्लगइन प्रोजेक्ट"}
+{"path":["i18n","locales","hi","/cards/22/labels/name"],"value":"प्रोजेक्ट का नाम"}
+{"path":["i18n","locales","hi","/cards/22/labels/empty"],"value":"अभी कोई प्लगइन प्रोजेक्ट नहीं"}
+{"path":["i18n","locales","hi","/skills/3/display/projectList/title"],"value":"प्लगइन प्रोजेक्ट"}
+{"path":["i18n","locales","hi","/skills/3/display/projectCreate/title"],"value":"प्रोजेक्ट बनाएँ"}
+{"path":["i18n","locales","hi","/skills/3/display/projectOpen/title"],"value":"प्लगइन प्रोजेक्ट चुनें"}
 {"path":["i18n","locales","hr"],"value":{}}
 {"path":["i18n","locales","hr","/skills/2/title"],"value":"Podagenti"}
 {"path":["i18n","locales","hr","/skills/3/title"],"value":"Razvoj dodataka"}
@@ -2498,8 +2575,6 @@
 {"path":["i18n","locales","hr","/cards/20/labels/problem"],"value":"Nedostupno"}
 {"path":["i18n","locales","hr","/cards/21/title"],"value":"Trenutni opseg"}
 {"path":["i18n","locales","hr","/cards/21/labels/defaults"],"value":"Trenutni odabir"}
-{"path":["i18n","locales","hr","/skills/0/display/realSearch/title"],"value":"Pretraži web"}
-{"path":["i18n","locales","hr","/skills/0/display/realFetch/title"],"value":"Pročitaj web-stranicu"}
 {"path":["i18n","locales","hr","/skills/0/display/search/title"],"value":"Pretraži web"}
 {"path":["i18n","locales","hr","/skills/0/display/openUrl/title"],"value":"Pročitaj web-stranicu"}
 {"path":["i18n","locales","hr","/skills/1/display/viewImage/title"],"value":"Prikaži sliku"}
@@ -2520,6 +2595,13 @@
 {"path":["i18n","locales","hr","/skills/3/display/pluginPublish/title"],"value":"Objavi projekt dodatka"}
 {"path":["i18n","locales","hr","/skills/3/display/pluginVerify/title"],"value":"Provjeri instalirani dodatak"}
 {"path":["i18n","locales","hr","/skills/3/display/pluginUninstall/title"],"value":"Ukloni implementirani dodatak"}
+{"path":["i18n","locales","hr","/cards/22/title"],"value":"Projekti dodataka"}
+{"path":["i18n","locales","hr","/cards/23/title"],"value":"Projekti dodataka"}
+{"path":["i18n","locales","hr","/cards/22/labels/name"],"value":"Naziv projekta"}
+{"path":["i18n","locales","hr","/cards/22/labels/empty"],"value":"Još nema projekata dodataka"}
+{"path":["i18n","locales","hr","/skills/3/display/projectList/title"],"value":"Projekti dodataka"}
+{"path":["i18n","locales","hr","/skills/3/display/projectCreate/title"],"value":"Izradi projekt"}
+{"path":["i18n","locales","hr","/skills/3/display/projectOpen/title"],"value":"Odaberi projekt dodatka"}
 {"path":["i18n","locales","hu"],"value":{}}
 {"path":["i18n","locales","hu","/skills/2/title"],"value":"Alügynökök"}
 {"path":["i18n","locales","hu","/skills/3/title"],"value":"Bővítményfejlesztés"}
@@ -2635,8 +2717,6 @@
 {"path":["i18n","locales","hu","/cards/20/labels/problem"],"value":"Nem érhető el"}
 {"path":["i18n","locales","hu","/cards/21/title"],"value":"Jelenlegi hatókör"}
 {"path":["i18n","locales","hu","/cards/21/labels/defaults"],"value":"Jelenlegi kiválasztás"}
-{"path":["i18n","locales","hu","/skills/0/display/realSearch/title"],"value":"Keresés a weben"}
-{"path":["i18n","locales","hu","/skills/0/display/realFetch/title"],"value":"Weboldal olvasása"}
 {"path":["i18n","locales","hu","/skills/0/display/search/title"],"value":"Keresés a weben"}
 {"path":["i18n","locales","hu","/skills/0/display/openUrl/title"],"value":"Weboldal olvasása"}
 {"path":["i18n","locales","hu","/skills/1/display/viewImage/title"],"value":"Kép megtekintése"}
@@ -2657,6 +2737,13 @@
 {"path":["i18n","locales","hu","/skills/3/display/pluginPublish/title"],"value":"Bővítményprojekt közzététele"}
 {"path":["i18n","locales","hu","/skills/3/display/pluginVerify/title"],"value":"Telepített bővítmény ellenőrzése"}
 {"path":["i18n","locales","hu","/skills/3/display/pluginUninstall/title"],"value":"Üzembe helyezett bővítmény eltávolítása"}
+{"path":["i18n","locales","hu","/cards/22/title"],"value":"Bővítményprojektek"}
+{"path":["i18n","locales","hu","/cards/23/title"],"value":"Bővítményprojektek"}
+{"path":["i18n","locales","hu","/cards/22/labels/name"],"value":"Projektnév"}
+{"path":["i18n","locales","hu","/cards/22/labels/empty"],"value":"Még nincsenek bővítményprojektek"}
+{"path":["i18n","locales","hu","/skills/3/display/projectList/title"],"value":"Bővítményprojektek"}
+{"path":["i18n","locales","hu","/skills/3/display/projectCreate/title"],"value":"Projekt létrehozása"}
+{"path":["i18n","locales","hu","/skills/3/display/projectOpen/title"],"value":"Bővítményprojekt kiválasztása"}
 {"path":["i18n","locales","id"],"value":{}}
 {"path":["i18n","locales","id","/skills/2/title"],"value":"Subagen"}
 {"path":["i18n","locales","id","/skills/3/title"],"value":"Pengembangan plugin"}
@@ -2772,8 +2859,6 @@
 {"path":["i18n","locales","id","/cards/20/labels/problem"],"value":"Tidak tersedia"}
 {"path":["i18n","locales","id","/cards/21/title"],"value":"Cakupan saat ini"}
 {"path":["i18n","locales","id","/cards/21/labels/defaults"],"value":"Pilihan saat ini"}
-{"path":["i18n","locales","id","/skills/0/display/realSearch/title"],"value":"Cari di web"}
-{"path":["i18n","locales","id","/skills/0/display/realFetch/title"],"value":"Baca halaman web"}
 {"path":["i18n","locales","id","/skills/0/display/search/title"],"value":"Cari di web"}
 {"path":["i18n","locales","id","/skills/0/display/openUrl/title"],"value":"Baca halaman web"}
 {"path":["i18n","locales","id","/skills/1/display/viewImage/title"],"value":"Lihat gambar"}
@@ -2794,6 +2879,13 @@
 {"path":["i18n","locales","id","/skills/3/display/pluginPublish/title"],"value":"Publikasikan proyek plugin"}
 {"path":["i18n","locales","id","/skills/3/display/pluginVerify/title"],"value":"Verifikasi plugin terpasang"}
 {"path":["i18n","locales","id","/skills/3/display/pluginUninstall/title"],"value":"Hapus penerapan plugin"}
+{"path":["i18n","locales","id","/cards/22/title"],"value":"Proyek plugin"}
+{"path":["i18n","locales","id","/cards/23/title"],"value":"Proyek plugin"}
+{"path":["i18n","locales","id","/cards/22/labels/name"],"value":"Nama proyek"}
+{"path":["i18n","locales","id","/cards/22/labels/empty"],"value":"Belum ada proyek plugin"}
+{"path":["i18n","locales","id","/skills/3/display/projectList/title"],"value":"Proyek plugin"}
+{"path":["i18n","locales","id","/skills/3/display/projectCreate/title"],"value":"Buat proyek"}
+{"path":["i18n","locales","id","/skills/3/display/projectOpen/title"],"value":"Pilih proyek plugin"}
 {"path":["i18n","locales","it"],"value":{}}
 {"path":["i18n","locales","it","/skills/2/title"],"value":"Sottoagenti"}
 {"path":["i18n","locales","it","/skills/3/title"],"value":"Sviluppo di plugin"}
@@ -2909,8 +3001,6 @@
 {"path":["i18n","locales","it","/cards/20/labels/problem"],"value":"Non disponibile"}
 {"path":["i18n","locales","it","/cards/21/title"],"value":"Ambito attuale"}
 {"path":["i18n","locales","it","/cards/21/labels/defaults"],"value":"Selezione attuale"}
-{"path":["i18n","locales","it","/skills/0/display/realSearch/title"],"value":"Cerca sul Web"}
-{"path":["i18n","locales","it","/skills/0/display/realFetch/title"],"value":"Leggi una pagina Web"}
 {"path":["i18n","locales","it","/skills/0/display/search/title"],"value":"Cerca sul Web"}
 {"path":["i18n","locales","it","/skills/0/display/openUrl/title"],"value":"Leggi una pagina Web"}
 {"path":["i18n","locales","it","/skills/1/display/viewImage/title"],"value":"Visualizza immagine"}
@@ -2931,6 +3021,13 @@
 {"path":["i18n","locales","it","/skills/3/display/pluginPublish/title"],"value":"Pubblica il progetto del plugin"}
 {"path":["i18n","locales","it","/skills/3/display/pluginVerify/title"],"value":"Verifica il plugin installato"}
 {"path":["i18n","locales","it","/skills/3/display/pluginUninstall/title"],"value":"Rimuovi la distribuzione del plugin"}
+{"path":["i18n","locales","it","/cards/22/title"],"value":"Progetti dei plugin"}
+{"path":["i18n","locales","it","/cards/23/title"],"value":"Progetti dei plugin"}
+{"path":["i18n","locales","it","/cards/22/labels/name"],"value":"Nome del progetto"}
+{"path":["i18n","locales","it","/cards/22/labels/empty"],"value":"Nessun progetto del plugin"}
+{"path":["i18n","locales","it","/skills/3/display/projectList/title"],"value":"Progetti dei plugin"}
+{"path":["i18n","locales","it","/skills/3/display/projectCreate/title"],"value":"Crea progetto"}
+{"path":["i18n","locales","it","/skills/3/display/projectOpen/title"],"value":"Scegli progetto del plugin"}
 {"path":["i18n","locales","ja"],"value":{}}
 {"path":["i18n","locales","ja","/skills/2/title"],"value":"サブエージェント"}
 {"path":["i18n","locales","ja","/skills/3/title"],"value":"プラグイン開発"}
@@ -3046,8 +3143,6 @@
 {"path":["i18n","locales","ja","/cards/20/labels/problem"],"value":"利用不可"}
 {"path":["i18n","locales","ja","/cards/21/title"],"value":"現在のスコープ"}
 {"path":["i18n","locales","ja","/cards/21/labels/defaults"],"value":"現在の選択"}
-{"path":["i18n","locales","ja","/skills/0/display/realSearch/title"],"value":"ウェブを検索"}
-{"path":["i18n","locales","ja","/skills/0/display/realFetch/title"],"value":"ウェブページを読む"}
 {"path":["i18n","locales","ja","/skills/0/display/search/title"],"value":"ウェブを検索"}
 {"path":["i18n","locales","ja","/skills/0/display/openUrl/title"],"value":"ウェブページを読む"}
 {"path":["i18n","locales","ja","/skills/1/display/viewImage/title"],"value":"画像を表示"}
@@ -3068,6 +3163,13 @@
 {"path":["i18n","locales","ja","/skills/3/display/pluginPublish/title"],"value":"プラグインプロジェクトを公開"}
 {"path":["i18n","locales","ja","/skills/3/display/pluginVerify/title"],"value":"インストール済みのプラグインを検証"}
 {"path":["i18n","locales","ja","/skills/3/display/pluginUninstall/title"],"value":"プラグインのデプロイを解除"}
+{"path":["i18n","locales","ja","/cards/22/title"],"value":"プラグインのプロジェクト"}
+{"path":["i18n","locales","ja","/cards/23/title"],"value":"プラグインのプロジェクト"}
+{"path":["i18n","locales","ja","/cards/22/labels/name"],"value":"プロジェクト名"}
+{"path":["i18n","locales","ja","/cards/22/labels/empty"],"value":"プラグインのプロジェクトはまだありません"}
+{"path":["i18n","locales","ja","/skills/3/display/projectList/title"],"value":"プラグインのプロジェクト"}
+{"path":["i18n","locales","ja","/skills/3/display/projectCreate/title"],"value":"プロジェクトを作成"}
+{"path":["i18n","locales","ja","/skills/3/display/projectOpen/title"],"value":"プラグインのプロジェクトを選択"}
 {"path":["i18n","locales","kn"],"value":{}}
 {"path":["i18n","locales","kn","/skills/2/title"],"value":"ಉಪ-ಏಜೆಂಟ್‌ಗಳು"}
 {"path":["i18n","locales","kn","/skills/3/title"],"value":"ಪ್ಲಗಿನ್ ಅಭಿವೃದ್ಧಿ"}
@@ -3183,8 +3285,6 @@
 {"path":["i18n","locales","kn","/cards/20/labels/problem"],"value":"ಲಭ್ಯವಿಲ್ಲ"}
 {"path":["i18n","locales","kn","/cards/21/title"],"value":"ಪ್ರಸ್ತುತ ವ್ಯಾಪ್ತಿ"}
 {"path":["i18n","locales","kn","/cards/21/labels/defaults"],"value":"ಪ್ರಸ್ತುತ ಆಯ್ಕೆ"}
-{"path":["i18n","locales","kn","/skills/0/display/realSearch/title"],"value":"ವೆಬ್‌ನಲ್ಲಿ ಹುಡುಕಿ"}
-{"path":["i18n","locales","kn","/skills/0/display/realFetch/title"],"value":"ವೆಬ್ ಪುಟ ಓದಿ"}
 {"path":["i18n","locales","kn","/skills/0/display/search/title"],"value":"ವೆಬ್‌ನಲ್ಲಿ ಹುಡುಕಿ"}
 {"path":["i18n","locales","kn","/skills/0/display/openUrl/title"],"value":"ವೆಬ್ ಪುಟ ಓದಿ"}
 {"path":["i18n","locales","kn","/skills/1/display/viewImage/title"],"value":"ಚಿತ್ರ ನೋಡಿ"}
@@ -3205,6 +3305,13 @@
 {"path":["i18n","locales","kn","/skills/3/display/pluginPublish/title"],"value":"ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್ ಪ್ರಕಟಿಸಿ"}
 {"path":["i18n","locales","kn","/skills/3/display/pluginVerify/title"],"value":"ಸ್ಥಾಪಿಸಿದ ಪ್ಲಗಿನ್ ಪರಿಶೀಲಿಸಿ"}
 {"path":["i18n","locales","kn","/skills/3/display/pluginUninstall/title"],"value":"ನಿಯೋಜಿಸಿದ ಪ್ಲಗಿನ್ ತೆಗೆದುಹಾಕಿ"}
+{"path":["i18n","locales","kn","/cards/22/title"],"value":"ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್‌ಗಳು"}
+{"path":["i18n","locales","kn","/cards/23/title"],"value":"ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್‌ಗಳು"}
+{"path":["i18n","locales","kn","/cards/22/labels/name"],"value":"ಪ್ರಾಜೆಕ್ಟ್ ಹೆಸರು"}
+{"path":["i18n","locales","kn","/cards/22/labels/empty"],"value":"ಇನ್ನೂ ಯಾವುದೇ ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್ ಇಲ್ಲ"}
+{"path":["i18n","locales","kn","/skills/3/display/projectList/title"],"value":"ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್‌ಗಳು"}
+{"path":["i18n","locales","kn","/skills/3/display/projectCreate/title"],"value":"ಪ್ರಾಜೆಕ್ಟ್ ರಚಿಸಿ"}
+{"path":["i18n","locales","kn","/skills/3/display/projectOpen/title"],"value":"ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್ ಆಯ್ಕೆಮಾಡಿ"}
 {"path":["i18n","locales","ko"],"value":{}}
 {"path":["i18n","locales","ko","/skills/2/title"],"value":"하위 에이전트"}
 {"path":["i18n","locales","ko","/skills/3/title"],"value":"플러그인 개발"}
@@ -3320,8 +3427,6 @@
 {"path":["i18n","locales","ko","/cards/20/labels/problem"],"value":"사용할 수 없음"}
 {"path":["i18n","locales","ko","/cards/21/title"],"value":"현재 범위"}
 {"path":["i18n","locales","ko","/cards/21/labels/defaults"],"value":"현재 선택"}
-{"path":["i18n","locales","ko","/skills/0/display/realSearch/title"],"value":"웹 검색"}
-{"path":["i18n","locales","ko","/skills/0/display/realFetch/title"],"value":"웹페이지 읽기"}
 {"path":["i18n","locales","ko","/skills/0/display/search/title"],"value":"웹 검색"}
 {"path":["i18n","locales","ko","/skills/0/display/openUrl/title"],"value":"웹페이지 읽기"}
 {"path":["i18n","locales","ko","/skills/1/display/viewImage/title"],"value":"이미지 보기"}
@@ -3342,6 +3447,13 @@
 {"path":["i18n","locales","ko","/skills/3/display/pluginPublish/title"],"value":"플러그인 프로젝트 게시"}
 {"path":["i18n","locales","ko","/skills/3/display/pluginVerify/title"],"value":"설치된 플러그인 확인"}
 {"path":["i18n","locales","ko","/skills/3/display/pluginUninstall/title"],"value":"플러그인 배포 제거"}
+{"path":["i18n","locales","ko","/cards/22/title"],"value":"플러그인 프로젝트"}
+{"path":["i18n","locales","ko","/cards/23/title"],"value":"플러그인 프로젝트"}
+{"path":["i18n","locales","ko","/cards/22/labels/name"],"value":"프로젝트 이름"}
+{"path":["i18n","locales","ko","/cards/22/labels/empty"],"value":"아직 플러그인 프로젝트가 없습니다"}
+{"path":["i18n","locales","ko","/skills/3/display/projectList/title"],"value":"플러그인 프로젝트"}
+{"path":["i18n","locales","ko","/skills/3/display/projectCreate/title"],"value":"프로젝트 만들기"}
+{"path":["i18n","locales","ko","/skills/3/display/projectOpen/title"],"value":"플러그인 프로젝트 선택"}
 {"path":["i18n","locales","lt"],"value":{}}
 {"path":["i18n","locales","lt","/skills/2/title"],"value":"Pagalbiniai agentai"}
 {"path":["i18n","locales","lt","/skills/3/title"],"value":"Papildinių kūrimas"}
@@ -3457,8 +3569,6 @@
 {"path":["i18n","locales","lt","/cards/20/labels/problem"],"value":"Nepasiekiama"}
 {"path":["i18n","locales","lt","/cards/21/title"],"value":"Dabartinė apimtis"}
 {"path":["i18n","locales","lt","/cards/21/labels/defaults"],"value":"Dabartinė parinktis"}
-{"path":["i18n","locales","lt","/skills/0/display/realSearch/title"],"value":"Ieškoti internete"}
-{"path":["i18n","locales","lt","/skills/0/display/realFetch/title"],"value":"Skaityti tinklalapį"}
 {"path":["i18n","locales","lt","/skills/0/display/search/title"],"value":"Ieškoti internete"}
 {"path":["i18n","locales","lt","/skills/0/display/openUrl/title"],"value":"Skaityti tinklalapį"}
 {"path":["i18n","locales","lt","/skills/1/display/viewImage/title"],"value":"Peržiūrėti paveikslėlį"}
@@ -3479,6 +3589,13 @@
 {"path":["i18n","locales","lt","/skills/3/display/pluginPublish/title"],"value":"Paskelbti papildinio projektą"}
 {"path":["i18n","locales","lt","/skills/3/display/pluginVerify/title"],"value":"Patikrinti įdiegtą papildinį"}
 {"path":["i18n","locales","lt","/skills/3/display/pluginUninstall/title"],"value":"Pašalinti įdiegtą papildinį"}
+{"path":["i18n","locales","lt","/cards/22/title"],"value":"Papildinių projektai"}
+{"path":["i18n","locales","lt","/cards/23/title"],"value":"Papildinių projektai"}
+{"path":["i18n","locales","lt","/cards/22/labels/name"],"value":"Projekto pavadinimas"}
+{"path":["i18n","locales","lt","/cards/22/labels/empty"],"value":"Papildinių projektų dar nėra"}
+{"path":["i18n","locales","lt","/skills/3/display/projectList/title"],"value":"Papildinių projektai"}
+{"path":["i18n","locales","lt","/skills/3/display/projectCreate/title"],"value":"Sukurti projektą"}
+{"path":["i18n","locales","lt","/skills/3/display/projectOpen/title"],"value":"Pasirinkti papildinio projektą"}
 {"path":["i18n","locales","lv"],"value":{}}
 {"path":["i18n","locales","lv","/skills/2/title"],"value":"Apakšaģenti"}
 {"path":["i18n","locales","lv","/skills/3/title"],"value":"Spraudņu izstrāde"}
@@ -3594,8 +3711,6 @@
 {"path":["i18n","locales","lv","/cards/20/labels/problem"],"value":"Nav pieejams"}
 {"path":["i18n","locales","lv","/cards/21/title"],"value":"Pašreizējais tvērums"}
 {"path":["i18n","locales","lv","/cards/21/labels/defaults"],"value":"Pašreizējā atlase"}
-{"path":["i18n","locales","lv","/skills/0/display/realSearch/title"],"value":"Meklēt tīmeklī"}
-{"path":["i18n","locales","lv","/skills/0/display/realFetch/title"],"value":"Lasīt tīmekļa lapu"}
 {"path":["i18n","locales","lv","/skills/0/display/search/title"],"value":"Meklēt tīmeklī"}
 {"path":["i18n","locales","lv","/skills/0/display/openUrl/title"],"value":"Lasīt tīmekļa lapu"}
 {"path":["i18n","locales","lv","/skills/1/display/viewImage/title"],"value":"Skatīt attēlu"}
@@ -3616,6 +3731,13 @@
 {"path":["i18n","locales","lv","/skills/3/display/pluginPublish/title"],"value":"Publicēt spraudņa projektu"}
 {"path":["i18n","locales","lv","/skills/3/display/pluginVerify/title"],"value":"Pārbaudīt instalēto spraudni"}
 {"path":["i18n","locales","lv","/skills/3/display/pluginUninstall/title"],"value":"Noņemt izvietoto spraudni"}
+{"path":["i18n","locales","lv","/cards/22/title"],"value":"Spraudņu projekti"}
+{"path":["i18n","locales","lv","/cards/23/title"],"value":"Spraudņu projekti"}
+{"path":["i18n","locales","lv","/cards/22/labels/name"],"value":"Projekta nosaukums"}
+{"path":["i18n","locales","lv","/cards/22/labels/empty"],"value":"Vēl nav spraudņu projektu"}
+{"path":["i18n","locales","lv","/skills/3/display/projectList/title"],"value":"Spraudņu projekti"}
+{"path":["i18n","locales","lv","/skills/3/display/projectCreate/title"],"value":"Izveidot projektu"}
+{"path":["i18n","locales","lv","/skills/3/display/projectOpen/title"],"value":"Atlasīt spraudņa projektu"}
 {"path":["i18n","locales","ml"],"value":{}}
 {"path":["i18n","locales","ml","/skills/2/title"],"value":"സബ്‌ഏജന്റുകൾ"}
 {"path":["i18n","locales","ml","/skills/3/title"],"value":"പ്ലഗിൻ വികസനം"}
@@ -3731,8 +3853,6 @@
 {"path":["i18n","locales","ml","/cards/20/labels/problem"],"value":"ലഭ്യമല്ല"}
 {"path":["i18n","locales","ml","/cards/21/title"],"value":"നിലവിലെ പരിധി"}
 {"path":["i18n","locales","ml","/cards/21/labels/defaults"],"value":"നിലവിലെ തിരഞ്ഞെടുപ്പ്"}
-{"path":["i18n","locales","ml","/skills/0/display/realSearch/title"],"value":"വെബിൽ തിരയുക"}
-{"path":["i18n","locales","ml","/skills/0/display/realFetch/title"],"value":"വെബ് പേജ് വായിക്കുക"}
 {"path":["i18n","locales","ml","/skills/0/display/search/title"],"value":"വെബിൽ തിരയുക"}
 {"path":["i18n","locales","ml","/skills/0/display/openUrl/title"],"value":"വെബ് പേജ് വായിക്കുക"}
 {"path":["i18n","locales","ml","/skills/1/display/viewImage/title"],"value":"ചിത്രം കാണുക"}
@@ -3753,6 +3873,13 @@
 {"path":["i18n","locales","ml","/skills/3/display/pluginPublish/title"],"value":"പ്ലഗിൻ പദ്ധതി പ്രസിദ്ധീകരിക്കുക"}
 {"path":["i18n","locales","ml","/skills/3/display/pluginVerify/title"],"value":"ഇൻസ്റ്റാൾ ചെയ്ത പ്ലഗിൻ പരിശോധിക്കുക"}
 {"path":["i18n","locales","ml","/skills/3/display/pluginUninstall/title"],"value":"വിന്യസിച്ച പ്ലഗിൻ നീക്കം ചെയ്യുക"}
+{"path":["i18n","locales","ml","/cards/22/title"],"value":"പ്ലഗിൻ പ്രോജക്റ്റുകൾ"}
+{"path":["i18n","locales","ml","/cards/23/title"],"value":"പ്ലഗിൻ പ്രോജക്റ്റുകൾ"}
+{"path":["i18n","locales","ml","/cards/22/labels/name"],"value":"പ്രോജക്റ്റിന്റെ പേര്"}
+{"path":["i18n","locales","ml","/cards/22/labels/empty"],"value":"ഇതുവരെ പ്ലഗിൻ പ്രോജക്റ്റുകളില്ല"}
+{"path":["i18n","locales","ml","/skills/3/display/projectList/title"],"value":"പ്ലഗിൻ പ്രോജക്റ്റുകൾ"}
+{"path":["i18n","locales","ml","/skills/3/display/projectCreate/title"],"value":"പ്രോജക്റ്റ് സൃഷ്ടിക്കുക"}
+{"path":["i18n","locales","ml","/skills/3/display/projectOpen/title"],"value":"പ്ലഗിൻ പ്രോജക്റ്റ് തിരഞ്ഞെടുക്കുക"}
 {"path":["i18n","locales","mr"],"value":{}}
 {"path":["i18n","locales","mr","/skills/2/title"],"value":"उप-एजंट"}
 {"path":["i18n","locales","mr","/skills/3/title"],"value":"प्लगइन विकास"}
@@ -3868,8 +3995,6 @@
 {"path":["i18n","locales","mr","/cards/20/labels/problem"],"value":"उपलब्ध नाही"}
 {"path":["i18n","locales","mr","/cards/21/title"],"value":"सध्याची व्याप्ती"}
 {"path":["i18n","locales","mr","/cards/21/labels/defaults"],"value":"सध्याची निवड"}
-{"path":["i18n","locales","mr","/skills/0/display/realSearch/title"],"value":"वेबवर शोधा"}
-{"path":["i18n","locales","mr","/skills/0/display/realFetch/title"],"value":"वेबपृष्ठ वाचा"}
 {"path":["i18n","locales","mr","/skills/0/display/search/title"],"value":"वेबवर शोधा"}
 {"path":["i18n","locales","mr","/skills/0/display/openUrl/title"],"value":"वेबपृष्ठ वाचा"}
 {"path":["i18n","locales","mr","/skills/1/display/viewImage/title"],"value":"प्रतिमा पाहा"}
@@ -3890,6 +4015,13 @@
 {"path":["i18n","locales","mr","/skills/3/display/pluginPublish/title"],"value":"प्लगइन प्रकल्प प्रकाशित करा"}
 {"path":["i18n","locales","mr","/skills/3/display/pluginVerify/title"],"value":"स्थापित प्लगइनची पडताळणी करा"}
 {"path":["i18n","locales","mr","/skills/3/display/pluginUninstall/title"],"value":"उपयोजित प्लगइन काढा"}
+{"path":["i18n","locales","mr","/cards/22/title"],"value":"प्लगइन प्रकल्प"}
+{"path":["i18n","locales","mr","/cards/23/title"],"value":"प्लगइन प्रकल्प"}
+{"path":["i18n","locales","mr","/cards/22/labels/name"],"value":"प्रकल्पाचे नाव"}
+{"path":["i18n","locales","mr","/cards/22/labels/empty"],"value":"अजून कोणतेही प्लगइन प्रकल्प नाहीत"}
+{"path":["i18n","locales","mr","/skills/3/display/projectList/title"],"value":"प्लगइन प्रकल्प"}
+{"path":["i18n","locales","mr","/skills/3/display/projectCreate/title"],"value":"प्रकल्प तयार करा"}
+{"path":["i18n","locales","mr","/skills/3/display/projectOpen/title"],"value":"प्लगइन प्रकल्प निवडा"}
 {"path":["i18n","locales","ms"],"value":{}}
 {"path":["i18n","locales","ms","/skills/2/title"],"value":"Subejen"}
 {"path":["i18n","locales","ms","/skills/3/title"],"value":"Pembangunan pemalam"}
@@ -4005,8 +4137,6 @@
 {"path":["i18n","locales","ms","/cards/20/labels/problem"],"value":"Tidak tersedia"}
 {"path":["i18n","locales","ms","/cards/21/title"],"value":"Skop semasa"}
 {"path":["i18n","locales","ms","/cards/21/labels/defaults"],"value":"Pilihan semasa"}
-{"path":["i18n","locales","ms","/skills/0/display/realSearch/title"],"value":"Cari di web"}
-{"path":["i18n","locales","ms","/skills/0/display/realFetch/title"],"value":"Baca halaman web"}
 {"path":["i18n","locales","ms","/skills/0/display/search/title"],"value":"Cari di web"}
 {"path":["i18n","locales","ms","/skills/0/display/openUrl/title"],"value":"Baca halaman web"}
 {"path":["i18n","locales","ms","/skills/1/display/viewImage/title"],"value":"Lihat imej"}
@@ -4027,6 +4157,13 @@
 {"path":["i18n","locales","ms","/skills/3/display/pluginPublish/title"],"value":"Terbitkan projek pemalam"}
 {"path":["i18n","locales","ms","/skills/3/display/pluginVerify/title"],"value":"Sahkan pemalam yang dipasang"}
 {"path":["i18n","locales","ms","/skills/3/display/pluginUninstall/title"],"value":"Alih keluar pemalam yang dilaksanakan"}
+{"path":["i18n","locales","ms","/cards/22/title"],"value":"Projek pemalam"}
+{"path":["i18n","locales","ms","/cards/23/title"],"value":"Projek pemalam"}
+{"path":["i18n","locales","ms","/cards/22/labels/name"],"value":"Nama projek"}
+{"path":["i18n","locales","ms","/cards/22/labels/empty"],"value":"Belum ada projek pemalam"}
+{"path":["i18n","locales","ms","/skills/3/display/projectList/title"],"value":"Projek pemalam"}
+{"path":["i18n","locales","ms","/skills/3/display/projectCreate/title"],"value":"Cipta projek"}
+{"path":["i18n","locales","ms","/skills/3/display/projectOpen/title"],"value":"Pilih projek pemalam"}
 {"path":["i18n","locales","nb"],"value":{}}
 {"path":["i18n","locales","nb","/skills/2/title"],"value":"Underagenter"}
 {"path":["i18n","locales","nb","/skills/3/title"],"value":"Utvikling av programtillegg"}
@@ -4142,8 +4279,6 @@
 {"path":["i18n","locales","nb","/cards/20/labels/problem"],"value":"Utilgjengelig"}
 {"path":["i18n","locales","nb","/cards/21/title"],"value":"Gjeldende omfang"}
 {"path":["i18n","locales","nb","/cards/21/labels/defaults"],"value":"Gjeldende valg"}
-{"path":["i18n","locales","nb","/skills/0/display/realSearch/title"],"value":"Søk på nettet"}
-{"path":["i18n","locales","nb","/skills/0/display/realFetch/title"],"value":"Les en nettside"}
 {"path":["i18n","locales","nb","/skills/0/display/search/title"],"value":"Søk på nettet"}
 {"path":["i18n","locales","nb","/skills/0/display/openUrl/title"],"value":"Les en nettside"}
 {"path":["i18n","locales","nb","/skills/1/display/viewImage/title"],"value":"Vis bilde"}
@@ -4164,6 +4299,13 @@
 {"path":["i18n","locales","nb","/skills/3/display/pluginPublish/title"],"value":"Publiser programtilleggsprosjekt"}
 {"path":["i18n","locales","nb","/skills/3/display/pluginVerify/title"],"value":"Verifiser installert programtillegg"}
 {"path":["i18n","locales","nb","/skills/3/display/pluginUninstall/title"],"value":"Fjern utrullingen av programtillegget"}
+{"path":["i18n","locales","nb","/cards/22/title"],"value":"Programtilleggsprosjekter"}
+{"path":["i18n","locales","nb","/cards/23/title"],"value":"Programtilleggsprosjekter"}
+{"path":["i18n","locales","nb","/cards/22/labels/name"],"value":"Prosjektnavn"}
+{"path":["i18n","locales","nb","/cards/22/labels/empty"],"value":"Ingen programtilleggsprosjekter ennå"}
+{"path":["i18n","locales","nb","/skills/3/display/projectList/title"],"value":"Programtilleggsprosjekter"}
+{"path":["i18n","locales","nb","/skills/3/display/projectCreate/title"],"value":"Opprett prosjekt"}
+{"path":["i18n","locales","nb","/skills/3/display/projectOpen/title"],"value":"Velg programtilleggsprosjekt"}
 {"path":["i18n","locales","nl"],"value":{}}
 {"path":["i18n","locales","nl","/skills/2/title"],"value":"Subagenten"}
 {"path":["i18n","locales","nl","/skills/3/title"],"value":"Plug-ins ontwikkelen"}
@@ -4279,8 +4421,6 @@
 {"path":["i18n","locales","nl","/cards/20/labels/problem"],"value":"Niet beschikbaar"}
 {"path":["i18n","locales","nl","/cards/21/title"],"value":"Huidig bereik"}
 {"path":["i18n","locales","nl","/cards/21/labels/defaults"],"value":"Huidige selectie"}
-{"path":["i18n","locales","nl","/skills/0/display/realSearch/title"],"value":"Zoek op het web"}
-{"path":["i18n","locales","nl","/skills/0/display/realFetch/title"],"value":"Lees een webpagina"}
 {"path":["i18n","locales","nl","/skills/0/display/search/title"],"value":"Zoek op het web"}
 {"path":["i18n","locales","nl","/skills/0/display/openUrl/title"],"value":"Lees een webpagina"}
 {"path":["i18n","locales","nl","/skills/1/display/viewImage/title"],"value":"Bekijk afbeelding"}
@@ -4301,6 +4441,13 @@
 {"path":["i18n","locales","nl","/skills/3/display/pluginPublish/title"],"value":"Publiceer plug-inproject"}
 {"path":["i18n","locales","nl","/skills/3/display/pluginVerify/title"],"value":"Verifieer geïnstalleerde plug-in"}
 {"path":["i18n","locales","nl","/skills/3/display/pluginUninstall/title"],"value":"Verwijder plug-inimplementatie"}
+{"path":["i18n","locales","nl","/cards/22/title"],"value":"Plug-inprojecten"}
+{"path":["i18n","locales","nl","/cards/23/title"],"value":"Plug-inprojecten"}
+{"path":["i18n","locales","nl","/cards/22/labels/name"],"value":"Projectnaam"}
+{"path":["i18n","locales","nl","/cards/22/labels/empty"],"value":"Nog geen plug-inprojecten"}
+{"path":["i18n","locales","nl","/skills/3/display/projectList/title"],"value":"Plug-inprojecten"}
+{"path":["i18n","locales","nl","/skills/3/display/projectCreate/title"],"value":"Project maken"}
+{"path":["i18n","locales","nl","/skills/3/display/projectOpen/title"],"value":"Plug-inproject kiezen"}
 {"path":["i18n","locales","pa"],"value":{}}
 {"path":["i18n","locales","pa","/skills/2/title"],"value":"ਉਪ-ਏਜੰਟ"}
 {"path":["i18n","locales","pa","/skills/3/title"],"value":"ਪਲੱਗਇਨ ਵਿਕਾਸ"}
@@ -4416,8 +4563,6 @@
 {"path":["i18n","locales","pa","/cards/20/labels/problem"],"value":"ਉਪਲਬਧ ਨਹੀਂ"}
 {"path":["i18n","locales","pa","/cards/21/title"],"value":"ਮੌਜੂਦਾ ਦਾਇਰਾ"}
 {"path":["i18n","locales","pa","/cards/21/labels/defaults"],"value":"ਮੌਜੂਦਾ ਚੋਣ"}
-{"path":["i18n","locales","pa","/skills/0/display/realSearch/title"],"value":"ਵੈੱਬ ਉੱਤੇ ਖੋਜੋ"}
-{"path":["i18n","locales","pa","/skills/0/display/realFetch/title"],"value":"ਵੈੱਬ ਸਫ਼ਾ ਪੜ੍ਹੋ"}
 {"path":["i18n","locales","pa","/skills/0/display/search/title"],"value":"ਵੈੱਬ ਉੱਤੇ ਖੋਜੋ"}
 {"path":["i18n","locales","pa","/skills/0/display/openUrl/title"],"value":"ਵੈੱਬ ਸਫ਼ਾ ਪੜ੍ਹੋ"}
 {"path":["i18n","locales","pa","/skills/1/display/viewImage/title"],"value":"ਚਿੱਤਰ ਵੇਖੋ"}
@@ -4438,6 +4583,13 @@
 {"path":["i18n","locales","pa","/skills/3/display/pluginPublish/title"],"value":"ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ ਪ੍ਰਕਾਸ਼ਿਤ ਕਰੋ"}
 {"path":["i18n","locales","pa","/skills/3/display/pluginVerify/title"],"value":"ਸਥਾਪਤ ਪਲੱਗਇਨ ਦੀ ਤਸਦੀਕ ਕਰੋ"}
 {"path":["i18n","locales","pa","/skills/3/display/pluginUninstall/title"],"value":"ਤੈਨਾਤ ਕੀਤਾ ਪਲੱਗਇਨ ਹਟਾਓ"}
+{"path":["i18n","locales","pa","/cards/22/title"],"value":"ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ"}
+{"path":["i18n","locales","pa","/cards/23/title"],"value":"ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ"}
+{"path":["i18n","locales","pa","/cards/22/labels/name"],"value":"ਪ੍ਰੋਜੈਕਟ ਦਾ ਨਾਮ"}
+{"path":["i18n","locales","pa","/cards/22/labels/empty"],"value":"ਅਜੇ ਕੋਈ ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ ਨਹੀਂ"}
+{"path":["i18n","locales","pa","/skills/3/display/projectList/title"],"value":"ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ"}
+{"path":["i18n","locales","pa","/skills/3/display/projectCreate/title"],"value":"ਪ੍ਰੋਜੈਕਟ ਬਣਾਓ"}
+{"path":["i18n","locales","pa","/skills/3/display/projectOpen/title"],"value":"ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ ਚੁਣੋ"}
 {"path":["i18n","locales","pl"],"value":{}}
 {"path":["i18n","locales","pl","/skills/2/title"],"value":"Subagenci"}
 {"path":["i18n","locales","pl","/skills/3/title"],"value":"Tworzenie wtyczek"}
@@ -4553,8 +4705,6 @@
 {"path":["i18n","locales","pl","/cards/20/labels/problem"],"value":"Niedostępne"}
 {"path":["i18n","locales","pl","/cards/21/title"],"value":"Bieżący zakres"}
 {"path":["i18n","locales","pl","/cards/21/labels/defaults"],"value":"Bieżący wybór"}
-{"path":["i18n","locales","pl","/skills/0/display/realSearch/title"],"value":"Przeszukaj internet"}
-{"path":["i18n","locales","pl","/skills/0/display/realFetch/title"],"value":"Odczytaj stronę internetową"}
 {"path":["i18n","locales","pl","/skills/0/display/search/title"],"value":"Przeszukaj internet"}
 {"path":["i18n","locales","pl","/skills/0/display/openUrl/title"],"value":"Odczytaj stronę internetową"}
 {"path":["i18n","locales","pl","/skills/1/display/viewImage/title"],"value":"Wyświetl obraz"}
@@ -4575,6 +4725,13 @@
 {"path":["i18n","locales","pl","/skills/3/display/pluginPublish/title"],"value":"Opublikuj projekt wtyczki"}
 {"path":["i18n","locales","pl","/skills/3/display/pluginVerify/title"],"value":"Zweryfikuj zainstalowaną wtyczkę"}
 {"path":["i18n","locales","pl","/skills/3/display/pluginUninstall/title"],"value":"Usuń wdrożenie wtyczki"}
+{"path":["i18n","locales","pl","/cards/22/title"],"value":"Projekty wtyczek"}
+{"path":["i18n","locales","pl","/cards/23/title"],"value":"Projekty wtyczek"}
+{"path":["i18n","locales","pl","/cards/22/labels/name"],"value":"Nazwa projektu"}
+{"path":["i18n","locales","pl","/cards/22/labels/empty"],"value":"Brak projektów wtyczek"}
+{"path":["i18n","locales","pl","/skills/3/display/projectList/title"],"value":"Projekty wtyczek"}
+{"path":["i18n","locales","pl","/skills/3/display/projectCreate/title"],"value":"Utwórz projekt"}
+{"path":["i18n","locales","pl","/skills/3/display/projectOpen/title"],"value":"Wybierz projekt wtyczki"}
 {"path":["i18n","locales","pt-BR"],"value":{}}
 {"path":["i18n","locales","pt-BR","/skills/2/title"],"value":"Subagentes"}
 {"path":["i18n","locales","pt-BR","/skills/3/title"],"value":"Desenvolvimento de plugins"}
@@ -4690,8 +4847,6 @@
 {"path":["i18n","locales","pt-BR","/cards/20/labels/problem"],"value":"Indisponível"}
 {"path":["i18n","locales","pt-BR","/cards/21/title"],"value":"Escopo atual"}
 {"path":["i18n","locales","pt-BR","/cards/21/labels/defaults"],"value":"Seleção atual"}
-{"path":["i18n","locales","pt-BR","/skills/0/display/realSearch/title"],"value":"Pesquisar na web"}
-{"path":["i18n","locales","pt-BR","/skills/0/display/realFetch/title"],"value":"Ler uma página da web"}
 {"path":["i18n","locales","pt-BR","/skills/0/display/search/title"],"value":"Pesquisar na web"}
 {"path":["i18n","locales","pt-BR","/skills/0/display/openUrl/title"],"value":"Ler uma página da web"}
 {"path":["i18n","locales","pt-BR","/skills/1/display/viewImage/title"],"value":"Ver imagem"}
@@ -4712,6 +4867,13 @@
 {"path":["i18n","locales","pt-BR","/skills/3/display/pluginPublish/title"],"value":"Publicar projeto do plug-in"}
 {"path":["i18n","locales","pt-BR","/skills/3/display/pluginVerify/title"],"value":"Verificar plug-in instalado"}
 {"path":["i18n","locales","pt-BR","/skills/3/display/pluginUninstall/title"],"value":"Remover implantação do plug-in"}
+{"path":["i18n","locales","pt-BR","/cards/22/title"],"value":"Projetos de plugin"}
+{"path":["i18n","locales","pt-BR","/cards/23/title"],"value":"Projetos de plugin"}
+{"path":["i18n","locales","pt-BR","/cards/22/labels/name"],"value":"Nome do projeto"}
+{"path":["i18n","locales","pt-BR","/cards/22/labels/empty"],"value":"Nenhum projeto de plugin ainda"}
+{"path":["i18n","locales","pt-BR","/skills/3/display/projectList/title"],"value":"Projetos de plugin"}
+{"path":["i18n","locales","pt-BR","/skills/3/display/projectCreate/title"],"value":"Criar projeto"}
+{"path":["i18n","locales","pt-BR","/skills/3/display/projectOpen/title"],"value":"Escolher projeto de plugin"}
 {"path":["i18n","locales","ro"],"value":{}}
 {"path":["i18n","locales","ro","/skills/2/title"],"value":"Subagenți"}
 {"path":["i18n","locales","ro","/skills/3/title"],"value":"Dezvoltare de extensii"}
@@ -4827,8 +4989,6 @@
 {"path":["i18n","locales","ro","/cards/20/labels/problem"],"value":"Indisponibil"}
 {"path":["i18n","locales","ro","/cards/21/title"],"value":"Domeniul curent"}
 {"path":["i18n","locales","ro","/cards/21/labels/defaults"],"value":"Selecția curentă"}
-{"path":["i18n","locales","ro","/skills/0/display/realSearch/title"],"value":"Caută pe web"}
-{"path":["i18n","locales","ro","/skills/0/display/realFetch/title"],"value":"Citește o pagină web"}
 {"path":["i18n","locales","ro","/skills/0/display/search/title"],"value":"Caută pe web"}
 {"path":["i18n","locales","ro","/skills/0/display/openUrl/title"],"value":"Citește o pagină web"}
 {"path":["i18n","locales","ro","/skills/1/display/viewImage/title"],"value":"Vezi imaginea"}
@@ -4849,6 +5009,13 @@
 {"path":["i18n","locales","ro","/skills/3/display/pluginPublish/title"],"value":"Publică proiectul de plugin"}
 {"path":["i18n","locales","ro","/skills/3/display/pluginVerify/title"],"value":"Verifică pluginul instalat"}
 {"path":["i18n","locales","ro","/skills/3/display/pluginUninstall/title"],"value":"Elimină implementarea pluginului"}
+{"path":["i18n","locales","ro","/cards/22/title"],"value":"Proiecte de pluginuri"}
+{"path":["i18n","locales","ro","/cards/23/title"],"value":"Proiecte de pluginuri"}
+{"path":["i18n","locales","ro","/cards/22/labels/name"],"value":"Numele proiectului"}
+{"path":["i18n","locales","ro","/cards/22/labels/empty"],"value":"Încă nu există proiecte de pluginuri"}
+{"path":["i18n","locales","ro","/skills/3/display/projectList/title"],"value":"Proiecte de pluginuri"}
+{"path":["i18n","locales","ro","/skills/3/display/projectCreate/title"],"value":"Creează proiect"}
+{"path":["i18n","locales","ro","/skills/3/display/projectOpen/title"],"value":"Alege proiectul de plugin"}
 {"path":["i18n","locales","ru"],"value":{}}
 {"path":["i18n","locales","ru","/skills/2/title"],"value":"Субагенты"}
 {"path":["i18n","locales","ru","/skills/3/title"],"value":"Разработка плагинов"}
@@ -4964,8 +5131,6 @@
 {"path":["i18n","locales","ru","/cards/20/labels/problem"],"value":"Недоступно"}
 {"path":["i18n","locales","ru","/cards/21/title"],"value":"Текущая область действия"}
 {"path":["i18n","locales","ru","/cards/21/labels/defaults"],"value":"Текущий выбор"}
-{"path":["i18n","locales","ru","/skills/0/display/realSearch/title"],"value":"Искать в интернете"}
-{"path":["i18n","locales","ru","/skills/0/display/realFetch/title"],"value":"Прочитать веб-страницу"}
 {"path":["i18n","locales","ru","/skills/0/display/search/title"],"value":"Искать в интернете"}
 {"path":["i18n","locales","ru","/skills/0/display/openUrl/title"],"value":"Прочитать веб-страницу"}
 {"path":["i18n","locales","ru","/skills/1/display/viewImage/title"],"value":"Посмотреть изображение"}
@@ -4986,6 +5151,13 @@
 {"path":["i18n","locales","ru","/skills/3/display/pluginPublish/title"],"value":"Опубликовать проект плагина"}
 {"path":["i18n","locales","ru","/skills/3/display/pluginVerify/title"],"value":"Проверить установленный плагин"}
 {"path":["i18n","locales","ru","/skills/3/display/pluginUninstall/title"],"value":"Удалить развёртывание плагина"}
+{"path":["i18n","locales","ru","/cards/22/title"],"value":"Проекты плагинов"}
+{"path":["i18n","locales","ru","/cards/23/title"],"value":"Проекты плагинов"}
+{"path":["i18n","locales","ru","/cards/22/labels/name"],"value":"Название проекта"}
+{"path":["i18n","locales","ru","/cards/22/labels/empty"],"value":"Пока нет проектов плагинов"}
+{"path":["i18n","locales","ru","/skills/3/display/projectList/title"],"value":"Проекты плагинов"}
+{"path":["i18n","locales","ru","/skills/3/display/projectCreate/title"],"value":"Создать проект"}
+{"path":["i18n","locales","ru","/skills/3/display/projectOpen/title"],"value":"Выбрать проект плагина"}
 {"path":["i18n","locales","sk"],"value":{}}
 {"path":["i18n","locales","sk","/skills/2/title"],"value":"Podagenti"}
 {"path":["i18n","locales","sk","/skills/3/title"],"value":"Vývoj doplnkov"}
@@ -5101,8 +5273,6 @@
 {"path":["i18n","locales","sk","/cards/20/labels/problem"],"value":"Nedostupné"}
 {"path":["i18n","locales","sk","/cards/21/title"],"value":"Aktuálny rozsah"}
 {"path":["i18n","locales","sk","/cards/21/labels/defaults"],"value":"Aktuálny výber"}
-{"path":["i18n","locales","sk","/skills/0/display/realSearch/title"],"value":"Vyhľadať na webe"}
-{"path":["i18n","locales","sk","/skills/0/display/realFetch/title"],"value":"Prečítať webovú stránku"}
 {"path":["i18n","locales","sk","/skills/0/display/search/title"],"value":"Vyhľadať na webe"}
 {"path":["i18n","locales","sk","/skills/0/display/openUrl/title"],"value":"Prečítať webovú stránku"}
 {"path":["i18n","locales","sk","/skills/1/display/viewImage/title"],"value":"Zobraziť obrázok"}
@@ -5123,6 +5293,13 @@
 {"path":["i18n","locales","sk","/skills/3/display/pluginPublish/title"],"value":"Zverejniť projekt doplnku"}
 {"path":["i18n","locales","sk","/skills/3/display/pluginVerify/title"],"value":"Overiť nainštalovaný doplnok"}
 {"path":["i18n","locales","sk","/skills/3/display/pluginUninstall/title"],"value":"Odstrániť nasadený doplnok"}
+{"path":["i18n","locales","sk","/cards/22/title"],"value":"Projekty doplnkov"}
+{"path":["i18n","locales","sk","/cards/23/title"],"value":"Projekty doplnkov"}
+{"path":["i18n","locales","sk","/cards/22/labels/name"],"value":"Názov projektu"}
+{"path":["i18n","locales","sk","/cards/22/labels/empty"],"value":"Zatiaľ žiadne projekty doplnkov"}
+{"path":["i18n","locales","sk","/skills/3/display/projectList/title"],"value":"Projekty doplnkov"}
+{"path":["i18n","locales","sk","/skills/3/display/projectCreate/title"],"value":"Vytvoriť projekt"}
+{"path":["i18n","locales","sk","/skills/3/display/projectOpen/title"],"value":"Vybrať projekt doplnku"}
 {"path":["i18n","locales","sl"],"value":{}}
 {"path":["i18n","locales","sl","/skills/2/title"],"value":"Podagenti"}
 {"path":["i18n","locales","sl","/skills/3/title"],"value":"Razvoj vtičnikov"}
@@ -5238,8 +5415,6 @@
 {"path":["i18n","locales","sl","/cards/20/labels/problem"],"value":"Ni na voljo"}
 {"path":["i18n","locales","sl","/cards/21/title"],"value":"Trenutni obseg"}
 {"path":["i18n","locales","sl","/cards/21/labels/defaults"],"value":"Trenutna izbira"}
-{"path":["i18n","locales","sl","/skills/0/display/realSearch/title"],"value":"Išči po spletu"}
-{"path":["i18n","locales","sl","/skills/0/display/realFetch/title"],"value":"Preberi spletno stran"}
 {"path":["i18n","locales","sl","/skills/0/display/search/title"],"value":"Išči po spletu"}
 {"path":["i18n","locales","sl","/skills/0/display/openUrl/title"],"value":"Preberi spletno stran"}
 {"path":["i18n","locales","sl","/skills/1/display/viewImage/title"],"value":"Prikaži sliko"}
@@ -5260,6 +5435,13 @@
 {"path":["i18n","locales","sl","/skills/3/display/pluginPublish/title"],"value":"Objavi projekt vtičnika"}
 {"path":["i18n","locales","sl","/skills/3/display/pluginVerify/title"],"value":"Preveri nameščeni vtičnik"}
 {"path":["i18n","locales","sl","/skills/3/display/pluginUninstall/title"],"value":"Odstrani uvedeni vtičnik"}
+{"path":["i18n","locales","sl","/cards/22/title"],"value":"Projekti vtičnikov"}
+{"path":["i18n","locales","sl","/cards/23/title"],"value":"Projekti vtičnikov"}
+{"path":["i18n","locales","sl","/cards/22/labels/name"],"value":"Ime projekta"}
+{"path":["i18n","locales","sl","/cards/22/labels/empty"],"value":"Ni še projektov vtičnikov"}
+{"path":["i18n","locales","sl","/skills/3/display/projectList/title"],"value":"Projekti vtičnikov"}
+{"path":["i18n","locales","sl","/skills/3/display/projectCreate/title"],"value":"Ustvari projekt"}
+{"path":["i18n","locales","sl","/skills/3/display/projectOpen/title"],"value":"Izberi projekt vtičnika"}
 {"path":["i18n","locales","sr"],"value":{}}
 {"path":["i18n","locales","sr","/skills/2/title"],"value":"Подагенти"}
 {"path":["i18n","locales","sr","/skills/3/title"],"value":"Развој додатака"}
@@ -5375,8 +5557,6 @@
 {"path":["i18n","locales","sr","/cards/20/labels/problem"],"value":"Недоступно"}
 {"path":["i18n","locales","sr","/cards/21/title"],"value":"Тренутни опсег"}
 {"path":["i18n","locales","sr","/cards/21/labels/defaults"],"value":"Тренутни избор"}
-{"path":["i18n","locales","sr","/skills/0/display/realSearch/title"],"value":"Претражи веб"}
-{"path":["i18n","locales","sr","/skills/0/display/realFetch/title"],"value":"Прочитај веб-страницу"}
 {"path":["i18n","locales","sr","/skills/0/display/search/title"],"value":"Претражи веб"}
 {"path":["i18n","locales","sr","/skills/0/display/openUrl/title"],"value":"Прочитај веб-страницу"}
 {"path":["i18n","locales","sr","/skills/1/display/viewImage/title"],"value":"Прикажи слику"}
@@ -5397,6 +5577,13 @@
 {"path":["i18n","locales","sr","/skills/3/display/pluginPublish/title"],"value":"Објави пројекат додатка"}
 {"path":["i18n","locales","sr","/skills/3/display/pluginVerify/title"],"value":"Провери инсталирани додатак"}
 {"path":["i18n","locales","sr","/skills/3/display/pluginUninstall/title"],"value":"Уклони постављени додатак"}
+{"path":["i18n","locales","sr","/cards/22/title"],"value":"Пројекти додатака"}
+{"path":["i18n","locales","sr","/cards/23/title"],"value":"Пројекти додатака"}
+{"path":["i18n","locales","sr","/cards/22/labels/name"],"value":"Назив пројекта"}
+{"path":["i18n","locales","sr","/cards/22/labels/empty"],"value":"Још нема пројеката додатака"}
+{"path":["i18n","locales","sr","/skills/3/display/projectList/title"],"value":"Пројекти додатака"}
+{"path":["i18n","locales","sr","/skills/3/display/projectCreate/title"],"value":"Направи пројекат"}
+{"path":["i18n","locales","sr","/skills/3/display/projectOpen/title"],"value":"Изабери пројекат додатка"}
 {"path":["i18n","locales","sv"],"value":{}}
 {"path":["i18n","locales","sv","/skills/2/title"],"value":"Underagenter"}
 {"path":["i18n","locales","sv","/skills/3/title"],"value":"Pluginutveckling"}
@@ -5512,8 +5699,6 @@
 {"path":["i18n","locales","sv","/cards/20/labels/problem"],"value":"Otillgänglig"}
 {"path":["i18n","locales","sv","/cards/21/title"],"value":"Aktuell omfattning"}
 {"path":["i18n","locales","sv","/cards/21/labels/defaults"],"value":"Aktuellt val"}
-{"path":["i18n","locales","sv","/skills/0/display/realSearch/title"],"value":"Sök på webben"}
-{"path":["i18n","locales","sv","/skills/0/display/realFetch/title"],"value":"Läs en webbsida"}
 {"path":["i18n","locales","sv","/skills/0/display/search/title"],"value":"Sök på webben"}
 {"path":["i18n","locales","sv","/skills/0/display/openUrl/title"],"value":"Läs en webbsida"}
 {"path":["i18n","locales","sv","/skills/1/display/viewImage/title"],"value":"Visa bild"}
@@ -5534,6 +5719,13 @@
 {"path":["i18n","locales","sv","/skills/3/display/pluginPublish/title"],"value":"Publicera tilläggsprojekt"}
 {"path":["i18n","locales","sv","/skills/3/display/pluginVerify/title"],"value":"Verifiera installerat tillägg"}
 {"path":["i18n","locales","sv","/skills/3/display/pluginUninstall/title"],"value":"Ta bort tilläggsdistribution"}
+{"path":["i18n","locales","sv","/cards/22/title"],"value":"Pluginprojekt"}
+{"path":["i18n","locales","sv","/cards/23/title"],"value":"Pluginprojekt"}
+{"path":["i18n","locales","sv","/cards/22/labels/name"],"value":"Projektnamn"}
+{"path":["i18n","locales","sv","/cards/22/labels/empty"],"value":"Inga pluginprojekt ännu"}
+{"path":["i18n","locales","sv","/skills/3/display/projectList/title"],"value":"Pluginprojekt"}
+{"path":["i18n","locales","sv","/skills/3/display/projectCreate/title"],"value":"Skapa projekt"}
+{"path":["i18n","locales","sv","/skills/3/display/projectOpen/title"],"value":"Välj pluginprojekt"}
 {"path":["i18n","locales","sw"],"value":{}}
 {"path":["i18n","locales","sw","/skills/2/title"],"value":"Mawakala wasaidizi"}
 {"path":["i18n","locales","sw","/skills/3/title"],"value":"Uundaji wa programu jalizi"}
@@ -5649,8 +5841,6 @@
 {"path":["i18n","locales","sw","/cards/20/labels/problem"],"value":"Haipatikani"}
 {"path":["i18n","locales","sw","/cards/21/title"],"value":"Wigo wa sasa"}
 {"path":["i18n","locales","sw","/cards/21/labels/defaults"],"value":"Chaguo la sasa"}
-{"path":["i18n","locales","sw","/skills/0/display/realSearch/title"],"value":"Tafuta kwenye wavuti"}
-{"path":["i18n","locales","sw","/skills/0/display/realFetch/title"],"value":"Soma ukurasa wa wavuti"}
 {"path":["i18n","locales","sw","/skills/0/display/search/title"],"value":"Tafuta kwenye wavuti"}
 {"path":["i18n","locales","sw","/skills/0/display/openUrl/title"],"value":"Soma ukurasa wa wavuti"}
 {"path":["i18n","locales","sw","/skills/1/display/viewImage/title"],"value":"Tazama picha"}
@@ -5671,6 +5861,13 @@
 {"path":["i18n","locales","sw","/skills/3/display/pluginPublish/title"],"value":"Chapisha mradi wa programu jalizi"}
 {"path":["i18n","locales","sw","/skills/3/display/pluginVerify/title"],"value":"Thibitisha programu jalizi iliyosakinishwa"}
 {"path":["i18n","locales","sw","/skills/3/display/pluginUninstall/title"],"value":"Ondoa usambazaji wa programu jalizi"}
+{"path":["i18n","locales","sw","/cards/22/title"],"value":"Miradi ya programu jalizi"}
+{"path":["i18n","locales","sw","/cards/23/title"],"value":"Miradi ya programu jalizi"}
+{"path":["i18n","locales","sw","/cards/22/labels/name"],"value":"Jina la mradi"}
+{"path":["i18n","locales","sw","/cards/22/labels/empty"],"value":"Bado hakuna miradi ya programu jalizi"}
+{"path":["i18n","locales","sw","/skills/3/display/projectList/title"],"value":"Miradi ya programu jalizi"}
+{"path":["i18n","locales","sw","/skills/3/display/projectCreate/title"],"value":"Unda mradi"}
+{"path":["i18n","locales","sw","/skills/3/display/projectOpen/title"],"value":"Chagua mradi wa programu jalizi"}
 {"path":["i18n","locales","ta"],"value":{}}
 {"path":["i18n","locales","ta","/skills/2/title"],"value":"துணை முகவர்கள்"}
 {"path":["i18n","locales","ta","/skills/3/title"],"value":"செருகுநிரல் உருவாக்கம்"}
@@ -5786,8 +5983,6 @@
 {"path":["i18n","locales","ta","/cards/20/labels/problem"],"value":"கிடைக்கவில்லை"}
 {"path":["i18n","locales","ta","/cards/21/title"],"value":"தற்போதைய வரம்பு"}
 {"path":["i18n","locales","ta","/cards/21/labels/defaults"],"value":"தற்போதைய தேர்வு"}
-{"path":["i18n","locales","ta","/skills/0/display/realSearch/title"],"value":"வலையில் தேடு"}
-{"path":["i18n","locales","ta","/skills/0/display/realFetch/title"],"value":"வலைப்பக்கத்தைப் படி"}
 {"path":["i18n","locales","ta","/skills/0/display/search/title"],"value":"வலையில் தேடு"}
 {"path":["i18n","locales","ta","/skills/0/display/openUrl/title"],"value":"வலைப்பக்கத்தைப் படி"}
 {"path":["i18n","locales","ta","/skills/1/display/viewImage/title"],"value":"படத்தைப் பார்"}
@@ -5808,6 +6003,13 @@
 {"path":["i18n","locales","ta","/skills/3/display/pluginPublish/title"],"value":"செருகுநிரல் திட்டத்தை வெளியிடு"}
 {"path":["i18n","locales","ta","/skills/3/display/pluginVerify/title"],"value":"நிறுவிய செருகுநிரலைச் சரிபார்"}
 {"path":["i18n","locales","ta","/skills/3/display/pluginUninstall/title"],"value":"நிறுவப்பட்ட செருகுநிரலை அகற்று"}
+{"path":["i18n","locales","ta","/cards/22/title"],"value":"செருகுநிரல் திட்டங்கள்"}
+{"path":["i18n","locales","ta","/cards/23/title"],"value":"செருகுநிரல் திட்டங்கள்"}
+{"path":["i18n","locales","ta","/cards/22/labels/name"],"value":"திட்டத்தின் பெயர்"}
+{"path":["i18n","locales","ta","/cards/22/labels/empty"],"value":"இன்னும் செருகுநிரல் திட்டங்கள் இல்லை"}
+{"path":["i18n","locales","ta","/skills/3/display/projectList/title"],"value":"செருகுநிரல் திட்டங்கள்"}
+{"path":["i18n","locales","ta","/skills/3/display/projectCreate/title"],"value":"திட்டத்தை உருவாக்கு"}
+{"path":["i18n","locales","ta","/skills/3/display/projectOpen/title"],"value":"செருகுநிரல் திட்டத்தைத் தேர்ந்தெடுக்கவும்"}
 {"path":["i18n","locales","te"],"value":{}}
 {"path":["i18n","locales","te","/skills/2/title"],"value":"ఉప ఏజెంట్లు"}
 {"path":["i18n","locales","te","/skills/3/title"],"value":"ప్లగిన్ అభివృద్ధి"}
@@ -5923,8 +6125,6 @@
 {"path":["i18n","locales","te","/cards/20/labels/problem"],"value":"అందుబాటులో లేదు"}
 {"path":["i18n","locales","te","/cards/21/title"],"value":"ప్రస్తుత పరిధి"}
 {"path":["i18n","locales","te","/cards/21/labels/defaults"],"value":"ప్రస్తుత ఎంపిక"}
-{"path":["i18n","locales","te","/skills/0/display/realSearch/title"],"value":"వెబ్‌లో వెతకండి"}
-{"path":["i18n","locales","te","/skills/0/display/realFetch/title"],"value":"వెబ్ పేజీని చదవండి"}
 {"path":["i18n","locales","te","/skills/0/display/search/title"],"value":"వెబ్‌లో వెతకండి"}
 {"path":["i18n","locales","te","/skills/0/display/openUrl/title"],"value":"వెబ్ పేజీని చదవండి"}
 {"path":["i18n","locales","te","/skills/1/display/viewImage/title"],"value":"చిత్రం చూడండి"}
@@ -5945,6 +6145,13 @@
 {"path":["i18n","locales","te","/skills/3/display/pluginPublish/title"],"value":"ప్లగిన్ ప్రాజెక్ట్‌ను ప్రచురించండి"}
 {"path":["i18n","locales","te","/skills/3/display/pluginVerify/title"],"value":"ఇన్‌స్టాల్ చేసిన ప్లగిన్‌ను ధృవీకరించండి"}
 {"path":["i18n","locales","te","/skills/3/display/pluginUninstall/title"],"value":"అమలు చేసిన ప్లగిన్‌ను తొలగించండి"}
+{"path":["i18n","locales","te","/cards/22/title"],"value":"ప్లగిన్ ప్రాజెక్ట్‌లు"}
+{"path":["i18n","locales","te","/cards/23/title"],"value":"ప్లగిన్ ప్రాజెక్ట్‌లు"}
+{"path":["i18n","locales","te","/cards/22/labels/name"],"value":"ప్రాజెక్ట్ పేరు"}
+{"path":["i18n","locales","te","/cards/22/labels/empty"],"value":"ఇంకా ప్లగిన్ ప్రాజెక్ట్‌లు లేవు"}
+{"path":["i18n","locales","te","/skills/3/display/projectList/title"],"value":"ప్లగిన్ ప్రాజెక్ట్‌లు"}
+{"path":["i18n","locales","te","/skills/3/display/projectCreate/title"],"value":"ప్రాజెక్ట్‌ను సృష్టించండి"}
+{"path":["i18n","locales","te","/skills/3/display/projectOpen/title"],"value":"ప్లగిన్ ప్రాజెక్ట్‌ను ఎంచుకోండి"}
 {"path":["i18n","locales","th"],"value":{}}
 {"path":["i18n","locales","th","/skills/2/title"],"value":"เอเจนต์ย่อย"}
 {"path":["i18n","locales","th","/skills/3/title"],"value":"พัฒนาปลั๊กอิน"}
@@ -6060,8 +6267,6 @@
 {"path":["i18n","locales","th","/cards/20/labels/problem"],"value":"ไม่พร้อมใช้งาน"}
 {"path":["i18n","locales","th","/cards/21/title"],"value":"ขอบเขตปัจจุบัน"}
 {"path":["i18n","locales","th","/cards/21/labels/defaults"],"value":"รายการที่เลือกอยู่"}
-{"path":["i18n","locales","th","/skills/0/display/realSearch/title"],"value":"ค้นเว็บ"}
-{"path":["i18n","locales","th","/skills/0/display/realFetch/title"],"value":"อ่านหน้าเว็บ"}
 {"path":["i18n","locales","th","/skills/0/display/search/title"],"value":"ค้นเว็บ"}
 {"path":["i18n","locales","th","/skills/0/display/openUrl/title"],"value":"อ่านหน้าเว็บ"}
 {"path":["i18n","locales","th","/skills/1/display/viewImage/title"],"value":"ดูรูปภาพ"}
@@ -6082,6 +6287,13 @@
 {"path":["i18n","locales","th","/skills/3/display/pluginPublish/title"],"value":"เผยแพร่โปรเจ็กต์ปลั๊กอิน"}
 {"path":["i18n","locales","th","/skills/3/display/pluginVerify/title"],"value":"ตรวจสอบปลั๊กอินที่ติดตั้ง"}
 {"path":["i18n","locales","th","/skills/3/display/pluginUninstall/title"],"value":"นำการปรับใช้ปลั๊กอินออก"}
+{"path":["i18n","locales","th","/cards/22/title"],"value":"โปรเจกต์ปลั๊กอิน"}
+{"path":["i18n","locales","th","/cards/23/title"],"value":"โปรเจกต์ปลั๊กอิน"}
+{"path":["i18n","locales","th","/cards/22/labels/name"],"value":"ชื่อโปรเจกต์"}
+{"path":["i18n","locales","th","/cards/22/labels/empty"],"value":"ยังไม่มีโปรเจกต์ปลั๊กอิน"}
+{"path":["i18n","locales","th","/skills/3/display/projectList/title"],"value":"โปรเจกต์ปลั๊กอิน"}
+{"path":["i18n","locales","th","/skills/3/display/projectCreate/title"],"value":"สร้างโปรเจกต์"}
+{"path":["i18n","locales","th","/skills/3/display/projectOpen/title"],"value":"เลือกโปรเจกต์ปลั๊กอิน"}
 {"path":["i18n","locales","tr"],"value":{}}
 {"path":["i18n","locales","tr","/skills/2/title"],"value":"Alt ajanlar"}
 {"path":["i18n","locales","tr","/skills/3/title"],"value":"Eklenti geliştirme"}
@@ -6197,8 +6409,6 @@
 {"path":["i18n","locales","tr","/cards/20/labels/problem"],"value":"Kullanılamıyor"}
 {"path":["i18n","locales","tr","/cards/21/title"],"value":"Geçerli kapsam"}
 {"path":["i18n","locales","tr","/cards/21/labels/defaults"],"value":"Geçerli seçim"}
-{"path":["i18n","locales","tr","/skills/0/display/realSearch/title"],"value":"Web'de ara"}
-{"path":["i18n","locales","tr","/skills/0/display/realFetch/title"],"value":"Web sayfasını oku"}
 {"path":["i18n","locales","tr","/skills/0/display/search/title"],"value":"Web'de ara"}
 {"path":["i18n","locales","tr","/skills/0/display/openUrl/title"],"value":"Web sayfasını oku"}
 {"path":["i18n","locales","tr","/skills/1/display/viewImage/title"],"value":"Görseli görüntüle"}
@@ -6219,6 +6429,13 @@
 {"path":["i18n","locales","tr","/skills/3/display/pluginPublish/title"],"value":"Eklenti projesini yayımla"}
 {"path":["i18n","locales","tr","/skills/3/display/pluginVerify/title"],"value":"Yüklü eklentiyi doğrula"}
 {"path":["i18n","locales","tr","/skills/3/display/pluginUninstall/title"],"value":"Eklenti dağıtımını kaldır"}
+{"path":["i18n","locales","tr","/cards/22/title"],"value":"Eklenti projeleri"}
+{"path":["i18n","locales","tr","/cards/23/title"],"value":"Eklenti projeleri"}
+{"path":["i18n","locales","tr","/cards/22/labels/name"],"value":"Proje adı"}
+{"path":["i18n","locales","tr","/cards/22/labels/empty"],"value":"Henüz eklenti projesi yok"}
+{"path":["i18n","locales","tr","/skills/3/display/projectList/title"],"value":"Eklenti projeleri"}
+{"path":["i18n","locales","tr","/skills/3/display/projectCreate/title"],"value":"Proje oluştur"}
+{"path":["i18n","locales","tr","/skills/3/display/projectOpen/title"],"value":"Eklenti projesi seç"}
 {"path":["i18n","locales","uk"],"value":{}}
 {"path":["i18n","locales","uk","/skills/2/title"],"value":"Субагенти"}
 {"path":["i18n","locales","uk","/skills/3/title"],"value":"Розробка плагінів"}
@@ -6334,8 +6551,6 @@
 {"path":["i18n","locales","uk","/cards/20/labels/problem"],"value":"Недоступно"}
 {"path":["i18n","locales","uk","/cards/21/title"],"value":"Поточна область дії"}
 {"path":["i18n","locales","uk","/cards/21/labels/defaults"],"value":"Поточний вибір"}
-{"path":["i18n","locales","uk","/skills/0/display/realSearch/title"],"value":"Шукати в інтернеті"}
-{"path":["i18n","locales","uk","/skills/0/display/realFetch/title"],"value":"Прочитати вебсторінку"}
 {"path":["i18n","locales","uk","/skills/0/display/search/title"],"value":"Шукати в інтернеті"}
 {"path":["i18n","locales","uk","/skills/0/display/openUrl/title"],"value":"Прочитати вебсторінку"}
 {"path":["i18n","locales","uk","/skills/1/display/viewImage/title"],"value":"Переглянути зображення"}
@@ -6356,6 +6571,13 @@
 {"path":["i18n","locales","uk","/skills/3/display/pluginPublish/title"],"value":"Опублікувати проєкт плагіна"}
 {"path":["i18n","locales","uk","/skills/3/display/pluginVerify/title"],"value":"Перевірити встановлений плагін"}
 {"path":["i18n","locales","uk","/skills/3/display/pluginUninstall/title"],"value":"Видалити розгортання плагіна"}
+{"path":["i18n","locales","uk","/cards/22/title"],"value":"Проєкти плагінів"}
+{"path":["i18n","locales","uk","/cards/23/title"],"value":"Проєкти плагінів"}
+{"path":["i18n","locales","uk","/cards/22/labels/name"],"value":"Назва проєкту"}
+{"path":["i18n","locales","uk","/cards/22/labels/empty"],"value":"Ще немає проєктів плагінів"}
+{"path":["i18n","locales","uk","/skills/3/display/projectList/title"],"value":"Проєкти плагінів"}
+{"path":["i18n","locales","uk","/skills/3/display/projectCreate/title"],"value":"Створити проєкт"}
+{"path":["i18n","locales","uk","/skills/3/display/projectOpen/title"],"value":"Вибрати проєкт плагіна"}
 {"path":["i18n","locales","ur"],"value":{}}
 {"path":["i18n","locales","ur","/skills/2/title"],"value":"ذیلی ایجنٹس"}
 {"path":["i18n","locales","ur","/skills/3/title"],"value":"پلگ اِن کی تیاری"}
@@ -6471,8 +6693,6 @@
 {"path":["i18n","locales","ur","/cards/20/labels/problem"],"value":"دستیاب نہیں"}
 {"path":["i18n","locales","ur","/cards/21/title"],"value":"موجودہ دائرہ"}
 {"path":["i18n","locales","ur","/cards/21/labels/defaults"],"value":"موجودہ انتخاب"}
-{"path":["i18n","locales","ur","/skills/0/display/realSearch/title"],"value":"ویب پر تلاش کریں"}
-{"path":["i18n","locales","ur","/skills/0/display/realFetch/title"],"value":"ویب صفحہ پڑھیں"}
 {"path":["i18n","locales","ur","/skills/0/display/search/title"],"value":"ویب پر تلاش کریں"}
 {"path":["i18n","locales","ur","/skills/0/display/openUrl/title"],"value":"ویب صفحہ پڑھیں"}
 {"path":["i18n","locales","ur","/skills/1/display/viewImage/title"],"value":"تصویر دیکھیں"}
@@ -6493,6 +6713,13 @@
 {"path":["i18n","locales","ur","/skills/3/display/pluginPublish/title"],"value":"پلگ اِن منصوبہ شائع کریں"}
 {"path":["i18n","locales","ur","/skills/3/display/pluginVerify/title"],"value":"نصب شدہ پلگ اِن کی تصدیق کریں"}
 {"path":["i18n","locales","ur","/skills/3/display/pluginUninstall/title"],"value":"تعینات شدہ پلگ اِن ہٹائیں"}
+{"path":["i18n","locales","ur","/cards/22/title"],"value":"پلگ اِن پروجیکٹس"}
+{"path":["i18n","locales","ur","/cards/23/title"],"value":"پلگ اِن پروجیکٹس"}
+{"path":["i18n","locales","ur","/cards/22/labels/name"],"value":"پروجیکٹ کا نام"}
+{"path":["i18n","locales","ur","/cards/22/labels/empty"],"value":"ابھی کوئی پلگ اِن پروجیکٹ نہیں"}
+{"path":["i18n","locales","ur","/skills/3/display/projectList/title"],"value":"پلگ اِن پروجیکٹس"}
+{"path":["i18n","locales","ur","/skills/3/display/projectCreate/title"],"value":"پروجیکٹ بنائیں"}
+{"path":["i18n","locales","ur","/skills/3/display/projectOpen/title"],"value":"پلگ اِن پروجیکٹ منتخب کریں"}
 {"path":["i18n","locales","vi"],"value":{}}
 {"path":["i18n","locales","vi","/skills/2/title"],"value":"Tác nhân phụ"}
 {"path":["i18n","locales","vi","/skills/3/title"],"value":"Phát triển plugin"}
@@ -6608,8 +6835,6 @@
 {"path":["i18n","locales","vi","/cards/20/labels/problem"],"value":"Không khả dụng"}
 {"path":["i18n","locales","vi","/cards/21/title"],"value":"Phạm vi hiện tại"}
 {"path":["i18n","locales","vi","/cards/21/labels/defaults"],"value":"Mục đang chọn"}
-{"path":["i18n","locales","vi","/skills/0/display/realSearch/title"],"value":"Tìm trên web"}
-{"path":["i18n","locales","vi","/skills/0/display/realFetch/title"],"value":"Đọc trang web"}
 {"path":["i18n","locales","vi","/skills/0/display/search/title"],"value":"Tìm trên web"}
 {"path":["i18n","locales","vi","/skills/0/display/openUrl/title"],"value":"Đọc trang web"}
 {"path":["i18n","locales","vi","/skills/1/display/viewImage/title"],"value":"Xem ảnh"}
@@ -6630,6 +6855,13 @@
 {"path":["i18n","locales","vi","/skills/3/display/pluginPublish/title"],"value":"Phát hành dự án plugin"}
 {"path":["i18n","locales","vi","/skills/3/display/pluginVerify/title"],"value":"Xác minh plugin đã cài đặt"}
 {"path":["i18n","locales","vi","/skills/3/display/pluginUninstall/title"],"value":"Gỡ bản triển khai plugin"}
+{"path":["i18n","locales","vi","/cards/22/title"],"value":"Dự án plugin"}
+{"path":["i18n","locales","vi","/cards/23/title"],"value":"Dự án plugin"}
+{"path":["i18n","locales","vi","/cards/22/labels/name"],"value":"Tên dự án"}
+{"path":["i18n","locales","vi","/cards/22/labels/empty"],"value":"Chưa có dự án plugin nào"}
+{"path":["i18n","locales","vi","/skills/3/display/projectList/title"],"value":"Dự án plugin"}
+{"path":["i18n","locales","vi","/skills/3/display/projectCreate/title"],"value":"Tạo dự án"}
+{"path":["i18n","locales","vi","/skills/3/display/projectOpen/title"],"value":"Chọn dự án plugin"}
 {"path":["i18n","locales","zh-Hans"],"value":{}}
 {"path":["i18n","locales","zh-Hans","/skills/2/title"],"value":"子智能体"}
 {"path":["i18n","locales","zh-Hans","/skills/3/title"],"value":"插件开发"}
@@ -6745,8 +6977,6 @@
 {"path":["i18n","locales","zh-Hans","/cards/20/labels/problem"],"value":"不可用"}
 {"path":["i18n","locales","zh-Hans","/cards/21/title"],"value":"当前范围"}
 {"path":["i18n","locales","zh-Hans","/cards/21/labels/defaults"],"value":"当前选择"}
-{"path":["i18n","locales","zh-Hans","/skills/0/display/realSearch/title"],"value":"搜索网页"}
-{"path":["i18n","locales","zh-Hans","/skills/0/display/realFetch/title"],"value":"读取网页"}
 {"path":["i18n","locales","zh-Hans","/skills/0/display/search/title"],"value":"搜索网页"}
 {"path":["i18n","locales","zh-Hans","/skills/0/display/openUrl/title"],"value":"读取网页"}
 {"path":["i18n","locales","zh-Hans","/skills/1/display/viewImage/title"],"value":"查看图片"}
@@ -6767,6 +6997,13 @@
 {"path":["i18n","locales","zh-Hans","/skills/3/display/pluginPublish/title"],"value":"发布插件项目"}
 {"path":["i18n","locales","zh-Hans","/skills/3/display/pluginVerify/title"],"value":"验证已安装插件"}
 {"path":["i18n","locales","zh-Hans","/skills/3/display/pluginUninstall/title"],"value":"移除插件部署"}
+{"path":["i18n","locales","zh-Hans","/cards/22/title"],"value":"插件项目"}
+{"path":["i18n","locales","zh-Hans","/cards/23/title"],"value":"插件项目"}
+{"path":["i18n","locales","zh-Hans","/cards/22/labels/name"],"value":"项目名称"}
+{"path":["i18n","locales","zh-Hans","/cards/22/labels/empty"],"value":"还没有插件项目"}
+{"path":["i18n","locales","zh-Hans","/skills/3/display/projectList/title"],"value":"插件项目"}
+{"path":["i18n","locales","zh-Hans","/skills/3/display/projectCreate/title"],"value":"创建项目"}
+{"path":["i18n","locales","zh-Hans","/skills/3/display/projectOpen/title"],"value":"选择插件项目"}
 {"path":["i18n","locales","zh-Hant"],"value":{}}
 {"path":["i18n","locales","zh-Hant","/skills/2/title"],"value":"子智慧體"}
 {"path":["i18n","locales","zh-Hant","/skills/3/title"],"value":"外掛開發"}
@@ -6882,8 +7119,6 @@
 {"path":["i18n","locales","zh-Hant","/cards/20/labels/problem"],"value":"無法使用"}
 {"path":["i18n","locales","zh-Hant","/cards/21/title"],"value":"目前範圍"}
 {"path":["i18n","locales","zh-Hant","/cards/21/labels/defaults"],"value":"目前選取項目"}
-{"path":["i18n","locales","zh-Hant","/skills/0/display/realSearch/title"],"value":"搜尋網頁"}
-{"path":["i18n","locales","zh-Hant","/skills/0/display/realFetch/title"],"value":"讀取網頁"}
 {"path":["i18n","locales","zh-Hant","/skills/0/display/search/title"],"value":"搜尋網頁"}
 {"path":["i18n","locales","zh-Hant","/skills/0/display/openUrl/title"],"value":"讀取網頁"}
 {"path":["i18n","locales","zh-Hant","/skills/1/display/viewImage/title"],"value":"檢視圖片"}
@@ -6904,22 +7139,27 @@
 {"path":["i18n","locales","zh-Hant","/skills/3/display/pluginPublish/title"],"value":"發佈外掛專案"}
 {"path":["i18n","locales","zh-Hant","/skills/3/display/pluginVerify/title"],"value":"驗證已安裝的外掛"}
 {"path":["i18n","locales","zh-Hant","/skills/3/display/pluginUninstall/title"],"value":"移除外掛部署"}
+{"path":["i18n","locales","zh-Hant","/cards/22/title"],"value":"外掛專案"}
+{"path":["i18n","locales","zh-Hant","/cards/23/title"],"value":"外掛專案"}
+{"path":["i18n","locales","zh-Hant","/cards/22/labels/name"],"value":"專案名稱"}
+{"path":["i18n","locales","zh-Hant","/cards/22/labels/empty"],"value":"尚無外掛專案"}
+{"path":["i18n","locales","zh-Hant","/skills/3/display/projectList/title"],"value":"外掛專案"}
+{"path":["i18n","locales","zh-Hant","/skills/3/display/projectCreate/title"],"value":"建立專案"}
+{"path":["i18n","locales","zh-Hant","/skills/3/display/projectOpen/title"],"value":"選擇外掛專案"}
 {"path":["skills"],"value":[]}
 {"path":["skills",0],"value":{}}
-{"path":["skills",0,"name"],"value":"SearchFull"}
-{"path":["skills",0,"description"],"value":"Search the web, read Markdown, and recall or cache research Assets."}
-{"path":["skills",0,"access"],"value":{"agents":["chat","search","env","preset","plugin","fetch","copilot"]}}
-{"path":["skills",0,"service"],"value":{"type":"action","href":"minirp://actions/minirp.base/search-full"}}
-{"path":["skills",0,"documentation"],"value":{"type":"asset","href":"minirp://assets/minirp.base/guide-search-full"}}
+{"path":["skills",0,"name"],"value":"Search"}
+{"path":["skills",0,"description"],"value":"Search the web and read page Markdown through the host search cache."}
+{"path":["skills",0,"access"],"value":{"agents":["chat","search","env","preset","fetch","copilot"]}}
+{"path":["skills",0,"service"],"value":{"type":"action","href":"minirp://actions/minirp.base/search"}}
+{"path":["skills",0,"documentation"],"value":{"type":"asset","href":"minirp://assets/minirp.base/guide-search"}}
 {"path":["skills",0,"display"],"value":{}}
-{"path":["skills",0,"display","realSearch"],"value":{"title":"Search the web","presentation":{"arguments":"trace-search-query","result":"trace-search-results"}}}
-{"path":["skills",0,"display","realFetch"],"value":{"title":"Read a web page","presentation":{"arguments":"trace-fetch-request","result":"trace-fetch-page"}}}
 {"path":["skills",0,"display","search"],"value":{"title":"Search the web","presentation":{"arguments":"trace-search-query","result":"trace-search-results"}}}
 {"path":["skills",0,"display","openUrl"],"value":{"title":"Read a web page","presentation":{"arguments":"trace-fetch-request","result":"trace-fetch-page"}}}
 {"path":["skills",1],"value":{}}
 {"path":["skills",1,"name"],"value":"Assets"}
 {"path":["skills",1,"description"],"value":"Search authorized text with Ripgrep first. Open byte streams when full content or copying is needed, or use media view Actions."}
-{"path":["skills",1,"access"],"value":{"agents":["chat","env","preset","search","fetch","temporary","plugin","copilot"]}}
+{"path":["skills",1,"access"],"value":{"agents":["chat","env","preset","search","fetch","temporary","copilot"]}}
 {"path":["skills",1,"service"],"value":{"type":"action","href":"minirp://actions/minirp.base/assets"}}
 {"path":["skills",1,"documentation"],"value":{"type":"asset","href":"minirp://assets/minirp.base/guide-assets"}}
 {"path":["skills",1,"display"],"value":{}}
@@ -6937,7 +7177,7 @@
 {"path":["skills",2,"name"],"value":"Subagents"}
 {"path":["skills",2,"title"],"value":"Subagents"}
 {"path":["skills",2,"description"],"value":"Create and manage delegated agents from template Asset URLs. Track each run by ID."}
-{"path":["skills",2,"access"],"value":{"agents":["preset"]}}
+{"path":["skills",2,"access"],"value":{"agents":["preset","chat","env","copilot","temporary"]}}
 {"path":["skills",2,"service"],"value":{"type":"action","href":"minirp://actions/minirp.base/subagents"}}
 {"path":["skills",2,"documentation"],"value":{"type":"asset","href":"minirp://assets/minirp.base/guide-subagents"}}
 {"path":["skills",2,"display"],"value":{}}
@@ -6948,8 +7188,8 @@
 {"path":["skills",3],"value":{}}
 {"path":["skills",3,"name"],"value":"PluginDev"}
 {"path":["skills",3,"title"],"value":"Plugin development"}
-{"path":["skills",3,"description"],"value":"Debug, publish and remove the PluginAgent's assigned plugin draft."}
-{"path":["skills",3,"access"],"value":{"agents":["plugin"]}}
+{"path":["skills",3,"description"],"value":"Find, edit, test, deploy and uninstall plugins owned by this preset."}
+{"path":["skills",3,"access"],"value":{"agents":["preset"]}}
 {"path":["skills",3,"service"],"value":{"type":"action","href":"minirp://actions/minirp.base/plugin-dev"}}
 {"path":["skills",3,"documentation"],"value":{"type":"asset","href":"minirp://assets/minirp.base/guide-plugin-dev"}}
 {"path":["skills",3,"display"],"value":{}}
@@ -6957,6 +7197,9 @@
 {"path":["skills",3,"display","pluginPublish"],"value":{"title":"Publish plugin project","presentation":{"arguments":"trace-project-check","result":"trace-project-state"}}}
 {"path":["skills",3,"display","pluginVerify"],"value":{"title":"Verify installed plugin","presentation":{"arguments":"trace-project-check","result":"trace-project-state"}}}
 {"path":["skills",3,"display","pluginUninstall"],"value":{"title":"Remove plugin deployment","presentation":{"arguments":"trace-current-scope","result":"trace-project-removed"}}}
+{"path":["skills",3,"display","projectList"],"value":{"title":"Plugin projects","presentation":{"arguments":"trace-current-scope","result":"trace-plugin-projects"}}}
+{"path":["skills",3,"display","projectCreate"],"value":{"title":"Create project","presentation":{"arguments":"trace-plugin-project","result":"trace-plugin-project"}}}
+{"path":["skills",3,"display","projectOpen"],"value":{"title":"Choose plugin project","presentation":{"arguments":"trace-plugin-project","result":"trace-plugin-project"}}}
 {"path":["settings"],"value":[]}
 {"path":["settings",0],"value":{}}
 {"path":["settings",0,"key"],"value":"model-group"}

@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">উদ্ধৃতিটি খুব দীর্ঘ।</string>
     <string name="attachment_type_unsupported">এই মডেলের প্রোটোকলে এ ধরনের সংযুক্তি পাঠানো যায় না।</string>
     <string name="attachment_read_failed">সংযুক্তিটি পড়া যায়নি।</string>
-    <string name="agentic_search">অনুসন্ধান এজেন্ট</string>
-    <string name="agentic_search_hint">বন্ধ থাকলে চ্যাটের মডেল সরাসরি অনুসন্ধান করে।</string>
     <string name="latest_message">সর্বশেষ বার্তা</string>
     <string name="steer">উত্তরের দিক বদলান</string>
     <string name="send_as_system">সিস্টেম বার্তা হিসেবে পাঠান</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">আনইনস্টল করুন</string>
     <string name="plugin_enabled">চালু</string>
     <string name="plugin_disabled">বন্ধ</string>
+    <string name="plugin_compatibility_disabled">সামঞ্জস্যের জন্য বন্ধ</string>
+    <string name="plugin_compatibility_detail">এই সংস্করণটি চালানো যায় না। প্রিসেট এজেন্টকে এটি আপডেট করতে বলুন অথবা নিচে সরিয়ে দিন।</string>
+    <string name="plugin_base_detail">MiniRP-এর অন্তর্নির্মিত সুবিধাগুলো দেয়। অনুসন্ধানে আপনার গবেষণার সেটিংস ব্যবহৃত হয়।</string>
+    <string name="plugin_package">প্যাকেজ</string>
+    <string name="plugin_version">সংস্করণ</string>
+    <string name="plugin_fingerprint">স্বাক্ষরের ফিঙ্গারপ্রিন্ট</string>
+    <string name="plugin_permissions">অনুমতি</string>
+    <string name="permission_db">প্লাগইনের ডেটা সংরক্ষণ করুন</string>
+    <string name="permission_harness_read">কর্মক্ষেত্রের ডেটা পড়ুন</string>
+    <string name="permission_harness_write">কর্মক্ষেত্রের ডেটা বদলান</string>
+    <string name="permission_http">নেটওয়ার্ক অনুরোধ পাঠান</string>
+    <string name="permission_model">মডেল কল করুন</string>
+    <string name="permission_picker">ফাইল ও মিডিয়া বাছাইয়ের পর্দা খুলুন</string>
+    <string name="permission_secrets">কনফিগার করা লগইন তথ্য ব্যবহার করুন</string>
+    <string name="permission_settings">প্লাগইন সেটিংস পরিচালনা করুন</string>
     <string name="uninstall_plugin_title">%1$s আনইনস্টল করবেন?</string>
     <string name="built_in">অ্যাপের সঙ্গে যুক্ত</string>
     <string name="plugin_resource_request">%1$s আপনাকে ফাইল বেছে নিতে বলছে</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">বিবরণ লোড করা যায়নি</string>
     <string name="storage_migration_title">সংরক্ষিত ডেটা আপডেট করা হচ্ছে</string>
     <string name="storage_migration_failed">সংরক্ষিত ডেটা আপডেট করা যায়নি</string>
+    <string name="plugin_projects">প্লাগইন প্রকল্প</string>
+    <string name="plugin_project_choose">প্লাগইন প্রকল্প নির্বাচন করুন</string>
+    <string name="plugin_project_new">নতুন প্লাগইন প্রকল্প</string>
+    <string name="plugin_project_name">প্রকল্পের নাম</string>
+    <string name="plugin_project_create">প্রকল্প তৈরি করুন</string>
+    <string name="plugin_project_empty">এখনও কোনো প্লাগইন প্রকল্প নেই</string>
+    <string name="plugin_project_legacy">স্থানান্তরিত খসড়া</string>
 </resources>

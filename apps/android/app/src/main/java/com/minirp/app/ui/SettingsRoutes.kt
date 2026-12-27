@@ -81,7 +81,7 @@ internal fun NavGraphBuilder.settingsRoutes(
         val state = currentState()
         val back = backFrom(entry)
         SettingsPage(stringResource(R.string.research_apis), back, snackbars) {
-            ResearchSettingsScreen(state.research, state.fetchMode, back) {
+            ResearchSettingsScreen(state.research, back) {
                 if (navigation.currentBackStackEntry == entry) {
                     model.researchSettings(it)
                     back()
@@ -114,7 +114,7 @@ internal fun NavGraphBuilder.settingsRoutes(
         LaunchedEffect(plugin, loaded) {
             if (plugin == null && loaded && navigation.currentBackStackEntry == entry) back()
         }
-        SettingsPage(plugin?.name.orEmpty(), back, snackbars) {
+        SettingsPage(plugin?.displayName().orEmpty(), back, snackbars) {
             if (plugin != null) {
                 PluginDetailsScreen(
                     plugin,
@@ -137,13 +137,13 @@ internal fun NavGraphBuilder.settingsRoutes(
         val initial = remember(settingPages, pageKey) {
             settingPages.get(pageKey) ?: state.pluginSettings.findSetting(plugin, key)
         }
-        var pageReady by remember(pageKey, settingPages) { mutableStateOf(false) }
+        var pageReady by remember(pageKey, settingPages) { mutableStateOf(settingPages.get(pageKey) != null) }
         val setting by
             produceState(
                 initial, pageKey, settingPages,
             ) {
                 value = initial
-                pageReady = false
+                pageReady = settingPages.get(pageKey) != null
                 try {
                     value = settingPages.get(pageKey)?.takeIf { plugin == "base" && (key == "notices" || key.startsWith("license-")) }
                         ?: model.plugins.page(plugin, key).also {

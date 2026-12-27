@@ -1,12 +1,9 @@
 // The plugin isolate and the Code Mode guest share one tagged JSON representation.
-// Only the host's Asset stream protocol may carry unbounded binary content.
+// Host value transfers carry complete JSON and binary values in bounded frames.
 function createBinaryCodec() {
-    const limit = 8 * 1024 * 1024;
     async function encode(value, depth = 0) {
         if (depth > 64) throw new RangeError("Value is too deeply nested.");
         if (value instanceof Blob || value instanceof ArrayBuffer || value instanceof Uint8Array) {
-            if ((value instanceof Blob ? value.size : value.byteLength) > limit)
-                throw new RangeError("Use an Asset URL for binary content over 8 MiB.");
             if (value instanceof Blob)
                 return { $minirpBinary: "blob", type: value.type, base64: new Uint8Array(await value.arrayBuffer()).toBase64() };
             if (value instanceof ArrayBuffer) return { $minirpBinary: "buffer", base64: new Uint8Array(value).toBase64() };
@@ -30,11 +27,11 @@ function createBinaryCodec() {
                 const encoded = value.base64;
                 const legacy = encoded === undefined && Array.isArray(value.bytes);
                 if (!["blob", "buffer", "bytes"].includes(tag) ||
-                    !legacy && (typeof encoded !== "string" || encoded.length > Math.ceil(limit / 3) * 4 || "bytes" in value))
+                    !legacy && (typeof encoded !== "string" || "bytes" in value))
                     throw new TypeError("Invalid binary value.");
                 // Read old Library entries without rewriting the source database.
                 const bytes = legacy ? Uint8Array.from(value.bytes) : Uint8Array.fromBase64(encoded);
-                if (bytes.byteLength > limit || !legacy && bytes.toBase64() !== encoded)
+                if (!legacy && bytes.toBase64() !== encoded)
                     throw new TypeError("Invalid binary encoding.");
                 if (tag === "buffer") return bytes.buffer;
                 if (tag === "blob") return new Blob([bytes], { type: value.type });

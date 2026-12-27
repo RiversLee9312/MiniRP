@@ -18,7 +18,7 @@ La entrada en la cola solo confirma la recepción. Antes de ejecutar la solicitu
 
 Los plugins solo ven métodos autorizados en `api.Sessions`. El sistema comprueba los permisos en cada llamada. Usa `api.Storage.getLibrary("sessions", scope)` para leer vistas autorizadas.
 
-Todas las funciones devuelven una Promise. Los identificadores de destino opcionales se toman por defecto de `environment`; se rechaza la llamada si falta el contexto necesario. Las lecturas usan `offset` (desde 0) y `limit` (30 por defecto, de 1 a 100). Los mensajes tienen la forma `{role,agent,text}`. Solo se devuelven mensajes de usuario, asistente y sistema, con un máximo de 8192 unidades UTF-16 de texto por mensaje.
+Todas las funciones devuelven una Promise. Los identificadores de destino opcionales se toman por defecto de `environment`; se rechaza la llamada si falta el contexto necesario. Las lecturas usan `offset` (desde 0) y `limit` (30 por defecto, de 1 a 100). Los mensajes tienen la forma `{role,agent,text}`. Solo se devuelven mensajes de usuario, asistente y sistema. La paginación se controla únicamente con `offset` y `limit`; el texto no se recorta.
 
 Preset, Room y Chat usan UUID estándar en minúsculas, por ejemplo `7844467a-14ae-48eb-8ef7-9c34d21b484d`. En una conversación ordinaria, Room y Chat comparten UUID. En un elenco, el Room y cada Chat tienen UUID independientes. Obtenga los identificadores reales de Environment o de las API de listado. La función `workspaceId(value)` del SDK valida los valores guardados o recibidos de fuentes externas. Las API rechazan los antiguos identificadores cortos; los nombres legibles sirven para mostrar y seleccionar elementos.
 

@@ -35,13 +35,6 @@ internal object CodeModeFixture {
         return {path};
     """.trimIndent()
 
-    fun readJob(id: String): JSONObject = JSONObject().put("code", """
-        {
-            const reader = api.Workspace.watchShell({id:${JSONObject.quote(id)}})[Symbol.asyncIterator]();
-            try { return (await reader.next()).value; } finally { await reader.return(); }
-        }
-    """.trimIndent())
-
     fun activeTools(body: JSONObject): Set<String> {
         val tools = body.optJSONArray("tools") ?: JSONArray()
         val functions = (0 until tools.length()).map {
@@ -139,7 +132,7 @@ internal object CodeModeFixture {
                 val url = if (value is JSONObject) value else {
                     val target = value as String
                     val href = if (target.startsWith("minirp://")) target else {
-                        val owner = if (target in setOf("Assets", "Library", "PluginDev", "Subagents", "SearchFull",
+                        val owner = if (target in setOf("Assets", "Library", "PluginDev", "Subagents", "Search",
                                 "CodeMode", "PresetEditing", "WorldState", "Skills")) "minirp.base" else "minirp.api"
                         "minirp://skills/$owner/$target"
                     }
@@ -150,7 +143,7 @@ internal object CodeModeFixture {
             return JSONObject().put("name", name)
                 .put("arguments", JSONObject().put("names", urls).toString())
         }
-        if (name in setOf("Curl", "FFmpeg", "FFprobe", "shell", "startShell", "waitShell", "cancelShell")) {
+        if (name in setOf("Curl", "FFmpeg", "FFprobe", "shell")) {
             val target = if (name in setOf("Curl", "FFmpeg", "FFprobe")) "$name.run" else "Workspace.$name"
             val code = "return await api.$target($args);"
             return JSONObject().put("name", "exec").put("arguments", JSONObject().put("code", code).toString())

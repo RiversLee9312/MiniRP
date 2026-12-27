@@ -40,6 +40,8 @@ public sealed partial class Engine
             {
                 if (paused.ReadFinal() is null)
                 {
+                    if (role == "preset" && paused.Plan.GetBoolean("retry_branch"))
+                        await PublishPendingPresetRetry(paused, token);
                     var prepared = PrepareModelInput(role, input, inputRole, attachments, openUiAction, null);
                     var files = await PrepareAttachments(attachments, PluginEnvironment(role), token);
                     token.ThrowIfCancellationRequested();
@@ -127,12 +129,59 @@ public sealed partial class Engine
         run.Begin();
     }
 
-    private Task ContinueInteractiveTurn(string role, InteractiveRun run, CancellationToken token, string request)
+    private async Task ContinueInteractiveTurn(string role, InteractiveRun run, CancellationToken token, string request)
     {
         var plan = run.Plan;
-        return RunMessageCore(role, plan.GetString("text"), plan.GetBoolean("advance"), plan.GetArray("attachments"),
+        await PrepareRetryAttachments(role, run, token);
+        var link = role == "preset" && plan.GetBoolean("retry_branch") ? await PresetRetryLink() : null;
+        await RunMessageCore(role, plan.GetString("text"), plan.GetBoolean("advance"), plan.GetArray("attachments"),
             token, plan.GetString("role"), request, plan["open_ui_action"] as JsonObject, plan.GetBoolean("editor_turn"),
-            plan.GetBoolean("hidden"), false, null, run);
+            plan.GetBoolean("hidden"), false, null, run, onReplayInput: link);
+    }
+
+    private async Task PublishPendingPresetRetry(InteractiveRun run, CancellationToken token)
+    {
+        await PrepareRetryAttachments("preset", run, token);
+        var link = await PresetRetryLink();
+        var plan = run.Plan;
+        var transcript = new TurnTranscript(presetConversation!.Blocks, presetTraceGate);
+        RecordTurnInput("preset", plan.GetString("text"), plan.GetString("model_input"), plan.GetString("role"),
+            plan.GetArray("attachments"), plan["open_ui_action"] as JsonObject, sessions["preset"], run,
+            resuming: true, hiddenInput: false, transcript, link);
+    }
+
+    private async Task PrepareRetryAttachments(string role, InteractiveRun run, CancellationToken token)
+    {
+        var plan = run.Plan;
+        if (!plan.GetBoolean("prepare_retry_attachments")) return;
+        try
+        {
+            var prepared = await PrepareAttachments(plan.GetArray("attachments"), PluginEnvironment(role), token);
+            token.ThrowIfCancellationRequested();
+            plan["attachments"] = prepared.DeepClone();
+            plan.Remove("prepare_retry_attachments");
+            run.Begin();
+        }
+        catch (Exception error)
+        {
+            run.RecordFailure(error);
+            EmitRunRecovery(role);
+            throw;
+        }
+    }
+
+    private async Task<Action<string>?> PresetRetryLink()
+    {
+        var parent = Workspace.Config.GetString("parent_preset");
+        var original = Workspace.Config.GetString("parent_message");
+        if (!WorkspaceIds.IsValid(parent) || original.Length == 0) return null;
+        var index = await catalog;
+        var preset = Workspace.PresetId;
+        return input =>
+        {
+            index.LinkRetry(new("", parent, "preset", "", original), preset, input);
+            Emit(new() { ["kind"] = "library_changed", ["preset"] = preset, ["presets_changed"] = true });
+        };
     }
 
     private async Task RunMessageCore(string role, string input, bool advanceRequested, JsonArray attachments, CancellationToken token,
@@ -300,7 +349,11 @@ public sealed partial class Engine
         if (!hiddenInput)
         {
             var block = interaction?.Id ?? JsonValues.NewId();
-            if (!transcript.FindAcceptedInput(block))
+            if (transcript.FindAcceptedInput(block))
+            {
+                onReplayInput?.Invoke(block);
+            }
+            else
             {
                 RecordInput(role, input, inputRole, attachments, inputRole == "user", openUiAction,
                     consumeDraft: inputRole == "user" && interaction?.Plan.GetBoolean("preset_upgrade") != true, blockId: block, onReplayInput: onReplayInput);

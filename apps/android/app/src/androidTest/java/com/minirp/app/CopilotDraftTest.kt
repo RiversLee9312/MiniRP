@@ -3,14 +3,21 @@ package com.minirp.app
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
+import androidx.test.platform.app.InstrumentationRegistry
+import com.minirp.app.R
 import com.minirp.app.ui.AgentConversation
 import com.minirp.app.ui.AgentEditorDraft
 import com.minirp.app.ui.AgentRole
@@ -24,6 +31,7 @@ import com.minirp.app.ui.MiniRPTheme
 import com.minirp.app.ui.RoomQuestionPrompt
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 
@@ -35,7 +43,7 @@ class CopilotDraftTest {
     private val replying = working.copy(awaitingStatus = true)
     private val status = CopilotUpdate("progress", "Checking the map.")
     private val prompt = CopilotQuestion("first", "Where next?",
-        listOf(CopilotChoice("North", ""), CopilotChoice("South", "")))
+        listOf(CopilotChoice("north", "North"), CopilotChoice("south", "South")), conversation = "lab")
     private val asking = idle.copy(question = prompt)
     private val current = mutableStateOf(idle)
     private val environment = idle.copy(question = prompt.copy(id = "world"))
@@ -129,7 +137,7 @@ class CopilotDraftTest {
         open(editor)
         compose.runOnIdle { current.value = asking }
         compose.runOnIdle { editor.quotes.value += QuoteAttachment("answer", "Map reference") }
-        compose.onNodeWithTag("copilot-choice-0").performClick()
+        compose.onNodeWithTag("copilot-choice-north").performClick()
         compose.waitForIdle()
         assertEquals(listOf("answer"), sentQuotes)
         assertEquals(listOf(prior), editor.quotes.value)
@@ -140,9 +148,9 @@ class CopilotDraftTest {
     fun optionDoesNotSendTextAndFailedSubmissionKeepsDraft() {
         open()
         compose.runOnIdle { current.value = asking }
-        compose.onNodeWithTag("copilot-choice-0").performClick()
+        compose.onNodeWithTag("copilot-choice-north").performClick()
         compose.waitForIdle()
-        assertEquals("first-0" to "", sent.single())
+        assertEquals("first-north" to "", sent.single())
         assertEquals("先看看地图", text)
         compose.runOnIdle { current.value = asking.copy(question = prompt.copy(id = "next")) }
         input.performClick().performImeAction()
@@ -154,5 +162,37 @@ class CopilotDraftTest {
         compose.waitUntil(5_000) { text.isEmpty() }
         compose.runOnIdle { current.value = idle }
         assertEquals("", text)
+    }
+
+    @Test
+    fun manualPauseDisablesQuestionOptionsAndInputWithLocalizedHint() {
+        var answered = false
+        val info = CopilotState(enabled = true, question = prompt)
+        val paused = mutableStateOf(true)
+        compose.setContent {
+            MiniRPTheme {
+                AgentConversation(
+                    ChatState(ready = true, preset = "fixture", chatId = "room", copilot = info,
+                        roomPaused = paused.value),
+                    AgentRole.Chat, Modifier, onCancel = {}, onModels = {}, onSend = { false },
+                    onCopilotAnswer = { _, _, _ -> answered = true; true }, showTranscript = false)
+            }
+        }
+        val hint = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.core_error_room_paused)
+        compose.onNodeWithTag("copilot-choice-north").assertIsNotEnabled()
+        compose.onNodeWithTag("copilot-choice-south").assertIsNotEnabled()
+        compose.onNodeWithTag("composer").assertIsNotEnabled()
+        compose.onNodeWithTag("send").assertIsNotEnabled()
+        compose.onNodeWithText(hint).assertIsDisplayed()
+        assertEquals(LiveRegionMode.Polite, compose.onNodeWithTag("copilot-paused-hint")
+            .fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
+        assertFalse(answered)
+        compose.runOnIdle { paused.value = false }
+        compose.onNodeWithTag("copilot-choice-north").assertIsEnabled()
+        compose.onNodeWithTag("composer").assertIsEnabled()
+        compose.onNodeWithTag("send").assertIsNotEnabled()
+        compose.onNodeWithTag("copilot-choice-north").performClick()
+        compose.waitUntil(5_000) { answered }
+        assertEquals(true, answered)
     }
 }

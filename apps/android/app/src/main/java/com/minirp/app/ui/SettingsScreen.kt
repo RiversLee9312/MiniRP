@@ -15,7 +15,6 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -87,7 +86,7 @@ internal fun DeclaredSettingsScreen(
     onLink: (PluginSetting) -> Unit,
 ) {
     if (licenseIndex) {
-        LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
+        FadingLazyColumn(modifier.fillMaxSize()) {
             items(items, key = { it.listKey }, contentType = { it.type }) { setting ->
                 Column {
                     ListItem(
@@ -103,7 +102,7 @@ internal fun DeclaredSettingsScreen(
         }
         return
     }
-    LazyColumn(modifier.fillMaxSize().testTag("declared-settings-list"), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
+    FadingLazyColumn(modifier.fillMaxSize().testTag("declared-settings-list"), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
         declaredSettingsRows(items, state, model, onPage, onLink)
     }
 }
@@ -229,7 +228,9 @@ private fun SettingItem(
             )
         "choice" -> {
             var choosing by remember { mutableStateOf(false) }
-            val active = setting.options.firstOrNull { it.value == value }
+            // Android has no isolated browser profile; page fetching is API-only.
+            val options = if (setting.binding == "fetch") setting.options.filter { it.value == "api" } else setting.options
+            val active = options.firstOrNull { it.value == value }
             val selected = if (active == null) "" else SettingTitle(active)
             Box {
                 SettingsRow(
@@ -241,7 +242,7 @@ private fun SettingItem(
                     modifier = Modifier.clickable { choosing = true },
                 )
                 DropdownMenu(choosing, { choosing = false }) {
-                    setting.options.forEach { option ->
+                    options.forEach { option ->
                         DropdownMenuItem(
                             text = { Text(SettingTitle(option)) },
                             onClick = {
@@ -411,7 +412,7 @@ internal fun LegacyLanguageSheet(close: () -> Unit) {
     FullSheet(stringResource(R.string.language), close) {
         val resources = LocalContext.current.resources
         val tags = remember(resources) { listOf("") + appLanguageTags(resources) }
-        LazyColumn {
+        FadingLazyColumn {
             itemsIndexed(tags, key = { _, tag -> tag }, contentType = { _, _ -> "language" }) { index, tag ->
                 SettingsRow(
                     index = index, count = tags.size,

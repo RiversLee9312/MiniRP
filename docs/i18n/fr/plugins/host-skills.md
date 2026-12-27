@@ -33,17 +33,17 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 
 ## Lire les signatures des méthodes
 
-Dans le magasin `methods`, recherchez une méthode par son nom pour voir son rôle et sa signature complète. Les types du SDK utilisés dans les signatures figurent dans le champ `types` de l’enregistrement `root` du magasin `documentation` de la même Library. Par exemple, `types.NativeCommand` liste les champs disponibles pour les commandes FFmpeg.
+Dans `actions/<actionName>`, recherchez le rôle et la signature complète d’une Action ; les propriétés locales en lecture seule figurent dans `properties/<propertyName>`. Les types du SDK utilisés dans les signatures figurent dans le champ `types` de l’enregistrement `root` du magasin `documentation` de la même Library. Par exemple, `types.NativeCommand` liste les champs disponibles pour les commandes FFmpeg.
 
 ```ts
 const info = (await api.Skills.list()).find(s => s.url.href === "minirp://skills/minirp.api/FFprobe")
 if (info) {
     await using doc = await api.Library.read(info.documentation)
-    return await doc.get("methods", "run")
+    return await doc.get("actions", "run")
 }
 ```
 
-Le Skill intégré `Hooks` expose les événements du cycle de vie de l’hôte avec des champs en lecture seule comme `onChatLoaded`. Consultez les champs disponibles via `api.Skills.inspect("Hooks")` ou lisez des enregistrements comme `event:onChatLoaded` dans le magasin `methods` de sa Library de documentation. Leur champ `url` correspond au champ `hooks.onChatLoaded.url` exposé par réflexion, sous la forme d’un objet HookURL `{type:"hook",href:...}`. Utilisez-le comme `source` dans une entrée de `actions.subscriptions` qui cible une Action de votre Skill renvoyant `Promise<void>`.
+Le Skill intégré `Hooks` expose les événements du cycle de vie de l’hôte avec des champs en lecture seule comme `onChatLoaded`. Consultez les champs disponibles via `api.Skills.inspect("Hooks")` ou lisez `hooks/onChatLoaded` dans la Library de documentation. Le champ `url` de l’enregistrement correspond à `hooks.onChatLoaded.url` exposé par réflexion sous la forme d’un objet HookURL `{type:"hook",href:...}`, et `event` nomme l’événement de l’hôte, par exemple `chat.loaded`. Utilisez-le comme `source` dans une entrée de `actions.subscriptions` ciblant une Action du Skill de votre paquet qui renvoie `Promise<void>`.
 
 Lors de la mise à niveau d’un ancien paquet, l’outil d’empaquetage peut convertir les anciennes déclarations prises en charge dans le champ de premier niveau `hooks`. Une liaison conservée relie un événement du cycle de vie enregistré de l’hôte à un rappel du même paquet. Si un abonnement standard et un rappel local utilisent le même événement, l’hôte le remet à l’abonnement standard.
 
@@ -51,7 +51,7 @@ Les agents peuvent consulter l’index via le sujet `api` de `api.Storage.getLib
 
 ```js
 await using db = await api.Library.read({type:"asset", href:"minirp://assets/minirp.api/ffprobe"})
-return await db.get("methods", "run")
+return await db.get("actions", "run")
 ```
 
 FFmpeg et cURL s’exécutent sur l’hôte sans espace de travail Linux. FFmpeg peut utiliser l’accélération matérielle si l’appareil et le format la prennent en charge. Pour accéder au réseau, déclarez les origines autorisées dans le manifeste.

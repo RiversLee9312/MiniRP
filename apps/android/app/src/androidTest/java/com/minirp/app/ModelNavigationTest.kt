@@ -180,7 +180,6 @@ class ModelNavigationTest : NavigationFixture() {
             compose.runOnIdle {
                 model.saveProvider(provider)
                 listOf(roleChat, primary, auxiliary, utility, image, audio).forEach { model.enableModel(it, true) }
-                model.assign(AgentRole.Search, roleChat)
             }
             openSettingsCategory(R.string.agents_settings)
             val byTier = compose.onNodeWithTag("agent-models-by-tier")
@@ -200,7 +199,7 @@ class ModelNavigationTest : NavigationFixture() {
             root.captureBottomBar("agent-settings-by-tier")
             val active = model.state.value
             listOf(AgentRole.Chat, AgentRole.World, AgentRole.Preset).forEach { assertEquals(primary, active.assigned(it)) }
-            listOf(AgentRole.Search, AgentRole.Browser, AgentRole.Plugin).forEach { assertEquals(auxiliary, active.assigned(it)) }
+            assertEquals(auxiliary, active.assigned(AgentRole.Plugin))
             assertEquals(utility, active.tierAssignments[AgentModelTier.Utility])
             assertEquals(utility, active.assigned(AgentRole.ImageDescription))
             assertEquals(null, active.assigned(AgentRole.AudioDescription))
@@ -253,7 +252,6 @@ class ModelNavigationTest : NavigationFixture() {
                 compose.activity.getString(R.string.close))).performClick()
             byRole.performClick().assertIsSelected()
             assertEquals(AgentModelMode.Roles, model.state.value.modelAssignmentMode)
-            assertEquals(roleChat, model.state.value.assigned(AgentRole.Search))
             assertEquals(roleChat, model.state.value.assigned(AgentRole.Chat))
             assertEquals(null, model.state.value.assigned(AgentRole.ImageDescription))
             assertEquals(null, model.state.value.assigned(AgentRole.AudioDescription))

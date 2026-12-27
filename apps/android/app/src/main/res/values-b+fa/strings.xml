@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">نقل‌قول بیش از حد طولانی است.</string>
     <string name="attachment_type_unsupported">این پروتکل مدل نمی‌تواند این نوع پیوست را ارسال کند.</string>
     <string name="attachment_read_failed">خواندن پیوست ممکن نشد.</string>
-    <string name="agentic_search">جست‌وجوی عامل</string>
-    <string name="agentic_search_hint">وقتی خاموش باشد، مدل گفت‌وگو مستقیماً جست‌وجو را انجام می‌دهد.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d اقدام</item>
         <item quantity="other">%1$d اقدام</item>
@@ -185,6 +183,21 @@
     <string name="remove_plugin">حذف نصب</string>
     <string name="plugin_enabled">فعال</string>
     <string name="plugin_disabled">غیرفعال</string>
+    <string name="plugin_compatibility_disabled">غیرفعال به دلیل سازگاری</string>
+    <string name="plugin_compatibility_detail">این نسخه قابل اجرا نیست. از عامل پیش‌تنظیم بخواهید آن را به‌روزرسانی کند، یا در پایین حذفش کنید.</string>
+    <string name="plugin_base_detail">امکانات داخلی MiniRP را ارائه می‌کند. جست‌وجو از تنظیمات پژوهش شما استفاده می‌کند.</string>
+    <string name="plugin_package">بسته</string>
+    <string name="plugin_version">نسخه</string>
+    <string name="plugin_fingerprint">اثر انگشت امضا</string>
+    <string name="plugin_permissions">مجوزها</string>
+    <string name="permission_db">ذخیرهٔ داده‌های افزونه</string>
+    <string name="permission_harness_read">خواندن داده‌های فضای کاری</string>
+    <string name="permission_harness_write">تغییر داده‌های فضای کاری</string>
+    <string name="permission_http">ارسال درخواست‌های شبکه</string>
+    <string name="permission_model">فراخوانی مدل‌ها</string>
+    <string name="permission_picker">باز کردن انتخابگر پرونده و رسانه</string>
+    <string name="permission_secrets">استفاده از اطلاعات احراز هویتِ تنظیم‌شده</string>
+    <string name="permission_settings">مدیریت تنظیمات افزونه</string>
     <string name="uninstall_plugin_title">‏%1$s حذف شود؟</string>
     <string name="built_in">داخلی</string>
     <string name="plugin_resource_request">%1$s از شما می‌خواهد فایل‌ها را انتخاب کنید</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">جزئیات بارگیری نشد</string>
     <string name="storage_migration_title">در حال به‌روزرسانی داده‌های ذخیره‌شده</string>
     <string name="storage_migration_failed">داده‌های ذخیره‌شده به‌روزرسانی نشدند</string>
+    <string name="plugin_projects">پروژه‌های افزونه</string>
+    <string name="plugin_project_choose">انتخاب پروژه افزونه</string>
+    <string name="plugin_project_new">پروژه افزونه جدید</string>
+    <string name="plugin_project_name">نام پروژه</string>
+    <string name="plugin_project_create">ساخت پروژه</string>
+    <string name="plugin_project_empty">هنوز پروژه افزونه‌ای وجود ندارد</string>
+    <string name="plugin_project_legacy">پیش‌نویس منتقل‌شده</string>
 </resources>

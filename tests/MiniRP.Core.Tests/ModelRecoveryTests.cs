@@ -11,12 +11,16 @@ namespace MiniRP.Core.Tests;
 public sealed class ModelRecoveryTests
 {
     [TestMethod]
-    [DataRow("openai", "Authorization: Bearer fixture")]
-    [DataRow("responses", "Authorization: Bearer fixture")]
-    [DataRow("anthropic", "x-api-key: fixture")]
-    [DataRow("gemini", "x-goog-api-key: fixture")]
-    [DataRow("ollama", "Authorization: Bearer fixture")]
-    public async Task DesktopTransportSendsOneContentTypeAndPreservesProtocolAuthentication(string protocol, string authorization)
+    [DataRow("openai", "Authorization: Bearer fixture", "provider", 8192)]
+    [DataRow("responses", "Authorization: Bearer fixture", "", 8192)]
+    [DataRow("responses", "Authorization: Bearer fixture", "8080", 8080)]
+    [DataRow("responses", "Authorization: Bearer fixture", " ProVider ", null)]
+    [DataRow("responses", "Authorization: Bearer fixture", "unknown", 8192)]
+    [DataRow("anthropic", "x-api-key: fixture", "", 8192)]
+    [DataRow("gemini", "x-goog-api-key: fixture", "", 8192)]
+    [DataRow("ollama", "Authorization: Bearer fixture", "", 8192)]
+    public async Task DesktopTransportSendsModelOptionsAndPreservesProtocolAuthentication(
+        string protocol, string authorization, string maxOutput, int? expectedOutput)
     {
         var directory = Directory.CreateTempSubdirectory("minirp-model-headers-");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -33,23 +37,47 @@ public sealed class ModelRecoveryTests
                 using var reader = new StreamReader(connection, Encoding.ASCII, leaveOpen: true);
                 var headers = new List<string>();
                 while (await reader.ReadLineAsync(token) is { Length: > 0 } line) headers.Add(line);
+                const string contentLength = "Content-Length: ";
+                var length = int.Parse(headers.Single(header => header.StartsWith(contentLength, StringComparison.OrdinalIgnoreCase))[contentLength.Length..]);
+                var body = new char[length];
+                Assert.AreEqual(length, await reader.ReadBlockAsync(body, token));
                 await connection.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), token);
-                return headers;
+                return (headers, JsonValues.ParseObject(new string(body)));
             }, token);
             var replies = Channel.CreateUnbounded<JsonObject>();
             await using var browser = new BrowserHost(directory.FullName);
             await using var platform = new PlatformHost(item => replies.Writer.TryWrite(item), _ => null, (_, _) => { },
                 browser, directory.FullName);
-            var provider = new Provider("test", "Fixture", protocol, ProviderEndpoint.Parse("http://127.0.0.1:" + destination.Port)!, "fixture", "fixture");
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, ".env"), $"""
+                MINIRP_PROVIDER_PROTOCOL={protocol}
+                DEEPSEEK_BASE_URL=http://127.0.0.1:{destination.Port}/v1
+                DEEPSEEK_API_KEY=fixture
+                DEEPSEEK_MODEL=fixture
+                DEEPSEEK_MAX_OUTPUT_TOKENS={maxOutput}
+                DEEPSEEK_THINKING=disabled
+                DEEPSEEK_REASONING_EFFORT=
+                """, token);
+            var settings = new EnvironmentSettings(directory.FullName);
+            settings.Load();
+            var provider = Provider.From(settings.Configure().GetObject("provider"));
             var request = new ModelClient(new HostPort(_ => { }), () => provider).Request(provider,
                 new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "Fixture" }), null);
             request["kind"] = "http_request";
             request["id"] = "fixture";
             Assert.IsTrue(platform.Handle(request));
-            var headers = await fixture;
+            var (headers, body) = await fixture;
             CollectionAssert.AreEqual(new[] { "Content-Type: application/json" },
                 headers.Where(header => header.StartsWith("Content-Type:", StringComparison.OrdinalIgnoreCase)).ToArray());
             Assert.IsTrue(headers.Contains(authorization, StringComparer.OrdinalIgnoreCase));
+            var output = protocol switch
+            {
+                "responses" => body["max_output_tokens"],
+                "gemini" => body.GetObject("generationConfig")["maxOutputTokens"],
+                "ollama" => body.GetObject("options")["num_predict"],
+                _ => body["max_tokens"]
+            };
+            Assert.AreEqual(expectedOutput, output?.GetValue<int>());
+            if (expectedOutput is null) Assert.IsFalse(body.ContainsKey("max_output_tokens"));
             Assert.AreEqual(200, (await replies.Reader.ReadAsync(token)).GetInt32("status"));
         }
         finally
@@ -307,13 +335,13 @@ public sealed class ModelRecoveryTests
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            using (var first = TestAgentSession.Open("plugin", database, Model(port), _ => { }, () => [Mutation(() => ++executions)]))
+            using (var first = TestAgentSession.Open("temporary", database, Model(port), _ => { }, () => [Mutation(() => ++executions)]))
             {
                 var interrupted = await Assert.ThrowsExactlyAsync<ModelEvents.Interrupted>(
                     () => first.Run("Fixture", "First task.", timeout.Token));
                 Assert.IsFalse(interrupted.ResponseStarted);
             }
-            using (var resumed = TestAgentSession.Open("plugin", database, Model(port), _ => { }, () => [Mutation(() => ++executions)]))
+            using (var resumed = TestAgentSession.Open("temporary", database, Model(port), _ => { }, () => [Mutation(() => ++executions)]))
                 Assert.AreEqual("Resumed.", (await resumed.Run("Fixture", "Continue this task.", timeout.Token)).GetString("content"));
             Assert.AreEqual(1, executions);
         }
@@ -486,9 +514,8 @@ public sealed class ModelRecoveryTests
             runtime.Load();
             var model = Model(port);
             var factory = new AgentSession.Factory(port, runtime, Path.Combine(root, "attachments"), () => "", () => workspace);
-            var pages = new PageSource(port, new BrowserAgent(port, _ => throw new AssertFailedException("Unexpected browser job.")), () => new());
-            var coordinator = new SubagentCoordinator(root, factory, runtime, _ => model.SelectedProvider, (_, _, _) => pages,
-                () => { }, _ => { }, token);
+            var pages = new PageSource(port, new LocalPageFetcher(port), () => new());
+            var coordinator = new SubagentCoordinator(root, factory, runtime, _ => model.SelectedProvider, _ => { }, token);
             var context = new JsonObject { ["agent"] = "preset", ["preset"] = preset };
             void Trace(JsonObject item)
             {
@@ -496,9 +523,25 @@ public sealed class ModelRecoveryTests
             }
             Task<JsonNode?> Execute(JsonObject command) => coordinator.Execute(context, command, Trace, token);
 
-            var created = await Execute(new() { ["action"] = "subagentSpawn", ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("plugin")), ["name"] = "Fixture worker", ["message"] = "Record the fixture." });
-            var id = created.GetString("id");
-            Assert.AreEqual("running", (await statuses.Reader.ReadAsync(token)).GetString("status"));
+            var created = await Execute(new() { ["action"] = "subagentSpawn", ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("temporary")), ["name"] = "Fixture worker", ["message"] = "Record the fixture." });
+            Assert.AreEqual("subagent", created.GetString("kind"));
+            var firstRun = created.GetString("id");
+            string id;
+            using (var owner = TestAgentSession.Open("preset", presetDatabase, model, _ => { }))
+            {
+                owner.HookPreset = () => preset;
+                var page = await AgentOutbox.ReadHistory(AgentOutbox.Context(owner), firstRun, token: token);
+                var initial = page.Items.Single()!.AsObject();
+                Assert.AreEqual("running", initial.GetString("status"));
+                Assert.AreEqual(firstRun, initial.GetString("run"));
+                id = initial.GetString("id");
+                Assert.IsTrue(WorkspaceIds.IsValid(id));
+                Assert.AreNotEqual(firstRun, id);
+            }
+            var started = await statuses.Reader.ReadAsync(token);
+            Assert.AreEqual("running", started.GetString("status"));
+            Assert.AreEqual(id, started.GetString("plugin_agent"));
+            Assert.AreEqual(firstRun, started.GetString("plugin_run"));
             var request = await requests.Reader.ReadAsync(token);
             Frame(port, request, Tool("persisted-write", CodeMode.Name, new() { ["code"] = """
                 await using db = await api.Library.transform(await api.Storage.getLibrary("memory"));
@@ -515,6 +558,7 @@ public sealed class ModelRecoveryTests
             var interrupted = await statuses.Reader.ReadAsync(token);
             Assert.AreEqual("interrupted", interrupted.GetString("status"));
             Assert.AreEqual(id, interrupted.GetString("plugin_agent"));
+            Assert.AreEqual(firstRun, interrupted.GetString("plugin_run"));
             using (var owner = MemoryDb.ReadOnly(presetDatabase))
             {
                 var report = SubagentCoordinator.ReadRunReceipt(owner, interrupted.GetString("plugin_run"));
@@ -527,12 +571,19 @@ public sealed class ModelRecoveryTests
             var restarted = await statuses.Reader.ReadAsync(token);
             Assert.AreEqual(id, restarted.GetString("plugin_agent"));
             Assert.AreEqual("running", restarted.GetString("status"));
+            var secondRun = restarted.GetString("plugin_run");
+            Assert.IsTrue(WorkspaceIds.IsValid(secondRun));
+            Assert.AreNotEqual(firstRun, secondRun);
             request = await requests.Reader.ReadAsync(token);
             var messages = Messages(request);
+            Assert.AreEqual(1, messages.Count(message => message.GetString("content").Contains("Record the fixture.", StringComparison.Ordinal)));
             Assert.IsTrue(messages.Any(message => message.GetString("content").Contains("Describe the saved fixture.", StringComparison.Ordinal)));
             Assert.AreEqual(1, messages.Count(message => message.GetString("tool_call_id") == "persisted-write"));
             Frame(port, request, new() { ["content"] = "The fixture is saved." });
-            Assert.AreEqual("finished", (await statuses.Reader.ReadAsync(token)).GetString("status"));
+            var finished = await statuses.Reader.ReadAsync(token);
+            Assert.AreEqual("finished", finished.GetString("status"));
+            Assert.AreEqual(id, finished.GetString("plugin_agent"));
+            Assert.AreEqual(secondRun, finished.GetString("plugin_run"));
             await coordinator.Drain();
             using var db = MemoryDb.ReadOnly(Path.Combine(SessionFiles.PluginDirectory(root, preset), id, "session.sqlite"));
             var entry = db.ReadEntry("recovery-fixture", new());

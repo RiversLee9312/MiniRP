@@ -137,7 +137,7 @@ public sealed partial class Engine
             if (effects.ContainsKey("discard"))
             {
                 var deliveries = effects.GetArray("discard").Select(item => JsonValues.GetText(item)).ToArray();
-                Session.Db.WriteInternal(SessionNotifications.Complete(Session.Db, deliveries).ToArray());
+                Session.Db.WriteInternal(SessionNotifications.Complete(Session.Db, deliveries, preserveFlows: false).ToArray());
             }
             else if (effects.ContainsKey("enableMessage"))
             {

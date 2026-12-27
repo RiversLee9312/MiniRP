@@ -188,8 +188,6 @@
     <string name="attachment_quote_too_long">उद्धरण खूप लांब आहे.</string>
     <string name="attachment_type_unsupported">या मॉडेलचा प्रोटोकॉल अशा प्रकारचे संलग्नक पाठवू शकत नाही.</string>
     <string name="attachment_read_failed">संलग्नक वाचता आले नाही.</string>
-    <string name="agentic_search">शोध एजंट</string>
-    <string name="agentic_search_hint">बंद असल्यास चॅट मॉडेल स्वतः शोध घेते.</string>
     <string name="latest_message">नवीनतम संदेश</string>
     <string name="steer">उत्तराला दिशा द्या</string>
     <string name="send_as_system">सिस्टम संदेश म्हणून पाठवा</string>
@@ -202,6 +200,21 @@
     <string name="remove_plugin">अनइंस्टॉल करा</string>
     <string name="plugin_enabled">सुरू</string>
     <string name="plugin_disabled">बंद</string>
+    <string name="plugin_compatibility_disabled">सुसंगततेसाठी बंद</string>
+    <string name="plugin_compatibility_detail">ही आवृत्ती चालवता येत नाही. प्रीसेट एजंटला ती अपडेट करायला सांगा किंवा खाली ती काढा.</string>
+    <string name="plugin_base_detail">MiniRP ची अंगभूत वैशिष्ट्ये पुरवते. शोधासाठी तुमच्या संशोधन सेटिंग्ज वापरल्या जातात.</string>
+    <string name="plugin_package">पॅकेज</string>
+    <string name="plugin_version">आवृत्ती</string>
+    <string name="plugin_fingerprint">स्वाक्षरीचा फिंगरप्रिंट</string>
+    <string name="plugin_permissions">परवानग्या</string>
+    <string name="permission_db">प्लगइनचा डेटा जतन करा</string>
+    <string name="permission_harness_read">कार्यक्षेत्राचा डेटा वाचा</string>
+    <string name="permission_harness_write">कार्यक्षेत्राचा डेटा बदला</string>
+    <string name="permission_http">नेटवर्क विनंत्या पाठवा</string>
+    <string name="permission_model">मॉडेलना कॉल करा</string>
+    <string name="permission_picker">फाइल आणि मीडिया निवडण्याची साधने उघडा</string>
+    <string name="permission_secrets">कॉन्फिगर केलेली क्रेडेन्शियल वापरा</string>
+    <string name="permission_settings">प्लगइन सेटिंग्ज व्यवस्थापित करा</string>
     <string name="uninstall_plugin_title">%1$s अनइंस्टॉल करायचे?</string>
     <string name="built_in">अ‍ॅपमध्ये समाविष्ट</string>
     <string name="plugin_resource_request">%1$s तुम्हाला फाइल निवडण्यास सांगत आहे</string>
@@ -381,4 +394,11 @@
     <string name="details_load_failed">तपशील लोड करता आले नाहीत</string>
     <string name="storage_migration_title">जतन केलेला डेटा अपडेट होत आहे</string>
     <string name="storage_migration_failed">जतन केलेला डेटा अपडेट करता आला नाही</string>
+    <string name="plugin_projects">प्लगइन प्रकल्प</string>
+    <string name="plugin_project_choose">प्लगइन प्रकल्प निवडा</string>
+    <string name="plugin_project_new">नवीन प्लगइन प्रकल्प</string>
+    <string name="plugin_project_name">प्रकल्पाचे नाव</string>
+    <string name="plugin_project_create">प्रकल्प तयार करा</string>
+    <string name="plugin_project_empty">अजून कोणतेही प्लगइन प्रकल्प नाहीत</string>
+    <string name="plugin_project_legacy">स्थलांतरित मसुदा</string>
 </resources>

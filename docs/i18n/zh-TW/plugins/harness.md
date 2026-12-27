@@ -18,7 +18,7 @@
 
 外掛的 `api.Sessions` 僅顯示已授權的方法。宿主在呼叫時重新檢查權限。用 `api.Storage.getLibrary("sessions", scope)` 讀取已授權的資料檢視。
 
-所有函式均回傳 Promise。可省略的目標 ID 預設取 `environment`，缺少所需上下文時會拒絕。讀介面用 `offset`（從 0 開始）和 `limit`（預設 30，範圍 1–100）。訊息結構為 `{role,agent,text}`，只返回使用者、助手及系統訊息，單條文字最多 8192 UTF-16 個字元。
+所有函式均回傳 Promise。可省略的目標 ID 預設取 `environment`，缺少所需上下文時會拒絕。讀介面用 `offset`（從 0 開始）和 `limit`（預設 30，範圍 1–100）。訊息結構為 `{role,agent,text}`，只返回使用者、助手及系統訊息；分頁只由 `offset` 和 `limit` 決定，不截斷單條文字。
 
 Preset、Room 和 Chat 都使用標準小寫 UUID，例如 `7844467a-14ae-48eb-8ef7-9c34d21b484d`。普通對話的 Room 和 Chat 共享一個 UUID；群像中的每條 Chat 都有自己的 UUID，Room 由獨立 UUID 標識。外掛應從 Environment 或列表 API 取得實際 ID。SDK 的 `workspaceId(value)` 可對已儲存或外部傳入的值做格式驗證。外掛介面會拒絕舊短 ID，人類可讀的名稱適合展示和由使用者選擇。
 

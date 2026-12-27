@@ -67,8 +67,8 @@ internal sealed partial class PluginRuntime
             var data = new byte[source.Length];
             source.ReadExactly(data);
             using var library = LibraryDb.ReadImage(data);
-            library.BeginSkillReference();
-            var root = library.Get("documentation", "root");
+            library.BeginSkillReferenceV3();
+            var root = library.Get("documentation", "root")!;
             if (root.GetString("name") != id) throw new InvalidDataException("Mismatched built-in Skill guide.");
             var methods = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var (method, endpoint) in binding.Methods)
@@ -85,9 +85,9 @@ internal sealed partial class PluginRuntime
                     native = HostSkills!.Value.GetObject(route.Skill).GetObject("methods").GetObject(method);
                 }
                 else PluginActions.BindRequired(package.Manifest, endpoint.GetString("handler"));
-                if (library.Get("methods", method) is not JsonObject doc || doc.GetString("name") != method ||
+                if (library.Get("actions", method) is not JsonObject doc || doc.GetString("name") != method ||
                     doc.GetString("signature").Length == 0 || doc.GetString("description").Length == 0)
-                    throw new InvalidDataException($"Missing built-in Skill method reference for {id}.{method}.");
+                    throw new InvalidDataException($"Missing built-in Skill action reference for {id}.{method}.");
                 if (endpoint.GetString("hostAction").Length == 0 && (doc["parameters"] is not JsonObject ||
                     doc["returns"] is not JsonObject result || result.GetString("type") != "object"))
                     throw new InvalidDataException($"Incomplete built-in service contract for {id}.{method}.");
@@ -97,22 +97,15 @@ internal sealed partial class PluginRuntime
                 methods.Add(method, doc);
             }
             if (root.GetString("context") == "development")
-                methods.Add("preview", library.Get("methods", "preview") as JsonObject ??
+                methods.Add("preview", library.Get("actions", "preview") as JsonObject ??
                     throw new InvalidDataException("Missing OpenUI preview declaration."));
             // The built-in guide supplies usage text for the registered C# Hook fields.
-            var hooks = library.Scan("methods", new() { ["lower"] = "event:", ["upper"] = "event;", ["upperOpen"] = true })
+            var hooks = library.Scan("hooks", new())
                 .Select(row => row?["value"] is JsonObject hook && hook.GetString("kind") == "event" &&
                     hook.GetString("name") == row.GetString("key") ? hook.DeepClone().AsObject() :
                     throw new InvalidDataException($"Invalid built-in Skill Hook reference for {id}."))
                 .ToArray();
             var references = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-            if (id == "Subagents")
-                foreach (var definition in SubagentRunSkill.DescribeActions())
-                {
-                    var member = definition.GetObject("function").GetString("name");
-                    references.Add(member, library.Get("methods", member) as JsonObject ??
-                        throw new InvalidDataException($"Missing built-in Skill method reference for {id}.{member}."));
-                }
             library.Commit();
             guides.Add(binding.Service, new(root.GetString("context"), root.GetString("instructions"), methods, hooks, references));
         }
@@ -150,7 +143,7 @@ internal sealed partial class PluginRuntime
                     using var stream = File.OpenRead(path);
                     var package = ReadPackage(stream, path);
                     if (Path.GetFileNameWithoutExtension(path) == package.Id && package.PackageName != Base.Value.PackageName)
-                        installed.Add(package with { Enabled = owner.ReadEnabled(package) });
+                        installed.Add(owner.ReadPolicy(package));
                 }
                 catch (Exception error)
                 {
@@ -183,7 +176,8 @@ internal sealed partial class PluginRuntime
             foreach (var package in collisions)
             {
                 installed.Remove(package);
-                lock (Gate) disabled[package.ArchivePath] = new(package.Id, package.PackageName, package.Signer, false, package.PresetId);
+                lock (Gate) disabled[package.ArchivePath] = new(package.Id, package.PackageName, package.Signer,
+                    false, package.PresetId, package.Name, package.Manifest.GetString("version"));
                 owner.Fault(package.Id, duplicateNames.Contains(package.PackageName)
                     ? "Multiple archives claim this plugin package." : "Plugin group belongs to multiple signers.");
             }
@@ -264,7 +258,7 @@ internal sealed partial class PluginRuntime
                 if (inspect) return package;
                 if (isNew && Directory.EnumerateFiles(owner.root, "*.plugin").Take(MaxInstalledPlugins).Count() >= MaxInstalledPlugins)
                     throw new InvalidOperationException($"At most {MaxInstalledPlugins} plugins can be installed.");
-                package = package with { Enabled = owner.ReadEnabled(package) };
+                package = owner.ReadPolicy(package);
                 var temp = target + ".tmp";
                 input.Position = 0;
                 try

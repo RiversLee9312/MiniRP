@@ -10,12 +10,16 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
@@ -38,6 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,14 +91,40 @@ internal fun DisclosureChevron(
     Box(Modifier.graphicsLayer { rotationZ = rotation }) { Symbol("expand_more", description, size) }
 }
 
+internal fun Modifier.fadingVerticalScroll(scroll: ScrollState): Modifier =
+    fadingScrollEdges(scroll, Orientation.Vertical).verticalScroll(scroll)
+
+@Composable
+internal fun FadingLazyColumn(
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    bottomBarHeight: Dp = 0.dp,
+    bottomBarInset: Dp = 0.dp,
+    content: LazyListScope.() -> Unit,
+) {
+    LazyColumn(
+        modifier = modifier.fadingScrollEdges(state, bottomBarHeight, bottomBarInset),
+        state = state,
+        contentPadding = contentPadding,
+        verticalArrangement = verticalArrangement,
+        content = content,
+    )
+}
+
 internal fun Modifier.fadingScrollEdges(scroll: ScrollState, orientation: Orientation): Modifier =
     fadingScrollEdges(orientation) { reach ->
         if (scroll.maxValue == Int.MAX_VALUE) 0f to 0f
         else minOf(reach, scroll.value.toFloat()) to minOf(reach, (scroll.maxValue - scroll.value).coerceAtLeast(0).toFloat())
     }
 
-internal fun Modifier.fadingScrollEdges(scroll: LazyListState): Modifier =
-    fadingScrollEdges(Orientation.Vertical) { reach ->
+private fun Modifier.fadingScrollEdges(
+    scroll: LazyListState,
+    bottomBarHeight: Dp,
+    bottomBarInset: Dp,
+): Modifier =
+    fadingScrollEdges(Orientation.Vertical, bottomBarHeight, bottomBarInset) { reach ->
         val layout = scroll.layoutInfo
         val last = layout.visibleItemsInfo.lastOrNull()
         val before = when {
@@ -110,7 +141,12 @@ internal fun Modifier.fadingScrollEdges(scroll: LazyListState): Modifier =
         if (layout.reverseLayout) after to before else before to after
     }
 
-private fun Modifier.fadingScrollEdges(orientation: Orientation, distances: (Float) -> Pair<Float, Float>): Modifier =
+private fun Modifier.fadingScrollEdges(
+    orientation: Orientation,
+    bottomBarHeight: Dp = 0.dp,
+    bottomBarInset: Dp = 0.dp,
+    distances: (Float) -> Pair<Float, Float>,
+): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
         val horizontal = orientation == Orientation.Horizontal
@@ -118,17 +154,22 @@ private fun Modifier.fadingScrollEdges(orientation: Orientation, distances: (Flo
         if (length <= 0f) return@drawWithContent
         val (leading, trailing) = distances(minOf(16.dp.toPx(), length / 2))
         if (leading == 0f && trailing == 0f) return@drawWithContent
-        val before = leading / length
-        val after = trailing / length
         val reverse = horizontal && layoutDirection == LayoutDirection.Rtl
-        val start = if (reverse) after else before
-        val end = if (reverse) before else after
+        val leftOrTop = if (reverse) trailing else leading
+        val rightOrBottom = if (reverse) leading else trailing
+        // With an overlaid composer, fade across its whole visible height, not the keyboard or navigation inset.
+        val hasBar = bottomBarHeight > 0.dp && rightOrBottom > 0f
+        val end = if (hasBar) (length - bottomBarInset.toPx()).coerceIn(1f.coerceAtMost(length), length) else length
+        val startOfEnd = if (hasBar) (end - bottomBarHeight.toPx()).coerceAtLeast(0f) else end - rightOrBottom
+        val start = leftOrTop.coerceAtMost(startOfEnd) / end
+        val endAlpha = if (hasBar) 1f - (rightOrBottom / 16.dp.toPx()).coerceIn(0f, 1f)
+            else if (rightOrBottom > 0f) 0f else 1f
         val stops = arrayOf(
             0f to (if (start > 0f) Color.Transparent else Color.Black),
             start to Color.Black,
-            (1f - end) to Color.Black,
-            1f to (if (end > 0f) Color.Transparent else Color.Black),
+            (startOfEnd / end) to Color.Black,
+            1f to Color.Black.copy(alpha = endAlpha),
         )
-        val mask = if (horizontal) Brush.horizontalGradient(*stops) else Brush.verticalGradient(*stops)
+        val mask = if (horizontal) Brush.horizontalGradient(*stops) else Brush.verticalGradient(*stops, endY = end)
         drawRect(mask, blendMode = BlendMode.DstIn)
     }

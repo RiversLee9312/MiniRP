@@ -156,3 +156,6 @@
 }
 
 .workspace-tools .workspace-memory-actions > .destructive { margin-inline-end: auto; }
+
+.plugin-about { margin: 0; }
+.plugin-about dd { margin: 0; color: var(--variant); overflow-wrap: anywhere; }

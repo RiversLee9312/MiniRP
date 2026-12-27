@@ -11,11 +11,14 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     internal const string Area = "research-assets";
     internal const string Index = "research_assets";
     internal const string Library = PresetKnowledge.Prefix + "research";
-    private const string Prefix = "minirp://assets/minirp.base/research-";
+    internal static readonly string Prefix = "minirp://assets/minirp.base/research-";
     private static readonly UTF8Encoding Utf8 = ResearchLibrary.Utf8;
-    private sealed record Document(bool Page, JsonObject Metadata, byte[] Bytes);
+    internal sealed record Document(bool Page, JsonObject Metadata, byte[] Bytes);
     private readonly Dictionary<string, Document> drafts = new(StringComparer.Ordinal);
     private readonly ResearchLibrary content = new(workspace.Root, WorkspaceIds.Require(workspace.PresetId));
+    private SearchCache? cache;
+    internal SearchCache Cache => cache ??= shared?.SearchCache ?? SearchCache.ForRoom(workspace);
+    internal bool CacheReady => Cache.Exists;
     public bool Changed { get; private set; }
     internal static bool NeedsMigration(JsonObject state) => HasLegacyReferences(state) ||
         state.GetObject("pages").Any(item => item.Value is JsonObject page && page.ContainsKey("content")) ||
@@ -72,6 +75,30 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 
     internal IEnumerable<(string Url, string Title, string Category, string Description)> Entries(CancellationToken ct)
     {
+        if (CacheReady)
+        {
+            var entries = new Dictionary<string, (string Url, string Title, string Category, string Description)>(StringComparer.Ordinal);
+            void Add(JsonObject record, bool page)
+            {
+                if (record["assetUrl"] is not JsonObject address) return;
+                var assetUrl = address.GetString("href");
+                if (!IsUrl(assetUrl) || entries.ContainsKey(assetUrl)) return;
+                var title = record.GetString("title").Trim();
+                var web = record["url"] is JsonObject url ? url.GetString("href") : "";
+                if (title.Length == 0) title = web.Length > 0 ? web : assetUrl;
+                var description = page ? assetUrl : web + "\n" + record.GetString("snippet");
+                entries[assetUrl] = (assetUrl, title, page ? "Web pages" : "Search results", description);
+            }
+            foreach (var record in Cache.PageRecords().Values) Add(record, true);
+            foreach (var records in Cache.QueryRecords().Values)
+                foreach (var record in records.OfType<JsonObject>()) Add(record, false);
+            foreach (var entry in entries.Values)
+            {
+                ct.ThrowIfCancellationRequested();
+                yield return entry;
+            }
+            yield break;
+        }
         var available = shared?.Read() ?? state;
         var pages = available.GetObject("pages").Select(item => (Address: item.Key, Url: CachedReference(item.Value), Page: true));
         var results = available.GetObject("search_cache").Where(item => item.Value is JsonArray)
@@ -85,7 +112,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
             JsonObject metadata;
             try
             {
-                metadata = ReadStoredUrls(content.Metadata(record, ct));
+                metadata = ReadStoredUrlsStored(content.Metadata(record, ct));
                 if (!page && !metadata.ContainsKey("title")) metadata = DocumentAt(entry.Key);
             }
             catch (IOException) { continue; }
@@ -118,19 +145,25 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 
     public static bool IsUrl(string url) => url.StartsWith(Prefix, StringComparison.Ordinal) &&
         url.Length == Prefix.Length + 32 && url.AsSpan(Prefix.Length).IndexOfAnyExcept("0123456789abcdef") < 0;
+    internal static bool IsLibraryUrl(string url) => SearchCache.IsLibraryUrl(url);
 
     public string Draft(JsonObject document, bool page)
     {
         var url = Prefix + Guid.NewGuid().ToString("N");
         var encoded = Encode(document, page);
-        if (shared is null) drafts.Add(url, encoded);
-        else Store(url, encoded);
+        drafts.Add(url, encoded);
         return url;
     }
 
     public bool Contains(string url) => IsUrl(url) && (drafts.ContainsKey(url) || Record(url) is not null);
+    internal bool IsDraft(string url) => IsUrl(url) && drafts.ContainsKey(url);
 
-    private JsonObject? Record(string url) => (shared?.Read()[Index]?[url] ?? state[Index]?[url]) as JsonObject;
+    private JsonObject? Record(string url)
+    {
+        if (!IsUrl(url)) return null;
+        if (CacheReady && Cache.TryGetAsset(url) is { } asset) return asset.LegacyRecord();
+        return (shared?.Read()[Index]?[url] ?? state[Index]?[url]) as JsonObject;
+    }
 
     public static IEnumerable<string> Hashes(JsonNode? world)
     {
@@ -179,32 +212,30 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         foreach (var (query, node) in state.GetObject("search_cache"))
             if (node is JsonArray results)
                 for (var i = 0; i < results.Count; i++)
-                    if (results[i] is JsonObject item && item.ContainsKey("url") && ReadStoredUrls(item).GetString("url").Length > 0)
+                    if (results[i] is JsonObject item && item.ContainsKey("url") && ReadStoredUrlsStored(item).GetString("url").Length > 0)
                         results[i] = AssetUrlValue.Write(Retain(item, page: false));
-    }
-
-    internal LibraryDb ReadOnlyLibrary(Action<string> grant, CancellationToken ct)
-    {
-        var snapshot = shared?.Read() ?? state;
-        var source = new ResearchAssets(workspace, snapshot);
-        var projection = SearchTurn.ResearchProjection(snapshot, url =>
-        {
-            ct.ThrowIfCancellationRequested();
-            var result = SearchTurn.PreviewDocument(source.DocumentAt(url), 512);
-            grant(url);
-            return PluginRuntime.PublicResult(result);
-        }, ct);
-        try { projection.SealReadOnly(); return projection; }
-        catch { projection.Dispose(); throw; }
     }
 
     public JsonObject DocumentAt(string url)
     {
+        if (GetDraft(url) is { } draft)
+        {
+            var document = draft.Page ? ReadStoredUrlsStored(draft.Metadata) : ResultDocument(Utf8.GetString(draft.Bytes));
+            if (draft.Page) document["content"] = Utf8.GetString(draft.Bytes);
+            document["asset_url"] = url;
+            return document;
+        }
+        if (CacheReady && Cache.TryGetAsset(url) is { } asset)
+        {
+            var document = SearchCache.DocumentObject(asset);
+            document["asset_url"] = url;
+            return document;
+        }
         var item = Read(url);
-        var document = item.Page ? ReadStoredUrls(item.Metadata) : ResultDocument(Utf8.GetString(item.Bytes));
-        if (item.Page) document["content"] = Utf8.GetString(item.Bytes);
-        document["asset_url"] = url;
-        return document;
+        var legacyDocument = item.Page ? ReadStoredUrlsStored(item.Metadata) : ResultDocument(Utf8.GetString(item.Bytes));
+        if (item.Page) legacyDocument["content"] = Utf8.GetString(item.Bytes);
+        legacyDocument["asset_url"] = url;
+        return legacyDocument;
     }
 
     public PluginRuntime.AssetContent Open(string url)
@@ -213,9 +244,16 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         if (item is not null)
             return new(Mime(item.Page), item.Bytes.Length, ct => PluginRuntime.ReadBytes(item.Bytes, ct),
                 Name: Name(item.Page, item.Metadata), Writable: true);
+        if (CacheReady && Cache.TryGetAsset(url) is { } asset)
+        {
+            var bytes = Utf8.GetBytes(asset.Content);
+            var metadata = ReadStoredUrlsStored(asset.Metadata);
+            return new(Mime(asset.Page), bytes.Length, ct => PluginRuntime.ReadBytes(bytes, ct),
+                Name: Name(asset.Page, metadata), Writable: false);
+        }
         var record = Stored(url);
         var page = record.GetBoolean("page");
-        return content.Asset(record.GetString("hash"), Mime(page), Name(page, record.GetObject("metadata")), writable: true);
+        return content.Asset(record.GetString("hash"), Mime(page), Name(page, record.GetObject("metadata")), writable: false);
     }
 
     internal JsonObject? Published(string url) => IsUrl(url) ? Record(url)?.DeepClone().AsObject() : null;
@@ -230,14 +268,6 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     private static string Mime(bool page) => page ? "text/markdown" : "application/json";
     private static string Name(bool page, JsonObject metadata) => page ? metadata.GetString("title") : "search-result.json";
 
-    internal string CopyFrom(ResearchAssets source, string url, bool page, CancellationToken ct, bool dryRun)
-    {
-        var document = source.Read(url);
-        if (document.Page != page) throw new ArgumentException("The research Asset has a different document type.");
-        if (!dryRun) Store(url, document, ct);
-        return url;
-    }
-
     public string Retain(JsonObject document, bool page)
     {
         var url = document.GetString("asset_url");
@@ -249,8 +279,36 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         return url;
     }
 
+    internal sealed record PreparedCacheRetention(string Url, SearchCache.CacheAsset? Asset, JsonObject Record);
+
+    internal PreparedCacheRetention PrepareCacheRetention(JsonObject document, bool page)
+    {
+        var url = document.GetString("asset_url");
+        if (!IsUrl(url)) throw new ArgumentException("A cache document needs an authorized Asset URL.");
+        var draft = GetDraft(url);
+        if (draft is not null)
+        {
+            if (draft.Page != page) throw new ArgumentException("The research Asset has a different document type.");
+            var added = SearchCache.FromDocument(url, draft);
+            return new(url, added, SearchCache.PublicRecord(added));
+        }
+        if (CacheReady && Cache.TryGetAsset(url) is { } existing)
+        {
+            if (existing.Page != page) throw new ArgumentException("The research Asset has a different document type.");
+            return new(url, null, SearchCache.PublicRecord(existing));
+        }
+        throw new FileNotFoundException("This research Asset is unavailable.");
+    }
+
+    internal void CompleteCacheRetention(string url)
+    {
+        drafts.Remove(url);
+        Changed = true;
+    }
+
     public async Task<JsonObject> Edit(string method, string url, JsonObject args, CancellationToken ct)
     {
+        if (!IsDraft(url)) throw new UnauthorizedAccessException("Only the current uncommitted research draft can be edited.");
         var item = Read(url);
         using var source = new MemoryStream(item.Bytes, writable: false);
         using var target = new MemoryStream();
@@ -260,6 +318,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 
     public async Task<JsonObject> Import(string url, Stream input, CancellationToken ct)
     {
+        if (!IsDraft(url)) throw new UnauthorizedAccessException("Only the current uncommitted research draft can be edited.");
         var item = Read(url);
         using var target = new MemoryStream();
         await input.CopyToAsync(target, ct);
@@ -268,16 +327,17 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 
     private JsonObject ReplaceBytes(string url, Document item, byte[] bytes, int changes, CancellationToken ct)
     {
+        if (!IsDraft(url)) throw new UnauthorizedAccessException("Only the current uncommitted research draft can be edited.");
         if (bytes.Length > MessageAttachments.MaxAssetBytes) throw new IOException("Research Asset is too large.");
         var text = Utf8.GetString(bytes);
         if (item.Page && string.IsNullOrWhiteSpace(text)) throw new ArgumentException("A cached page needs Markdown.");
         if (!item.Page)
         {
             var record = ResultDocument(text);
-            SearchAgent.ValidateUrl(record.GetString("url"));
+            PageSource.ValidateUrl(record.GetString("url"));
             if (record.GetString("title").Length == 0) throw new ArgumentException("A search result needs a title.");
-            item = item with { Metadata = SearchMetadata(record) };
-            bytes = Utf8.GetBytes(JsonValues.Serialize(WriteStoredUrls(record)));
+            item = item with { Metadata = SearchMetadataStored(record) };
+            bytes = Utf8.GetBytes(JsonValues.Serialize(WriteStoredUrlsStored(record)));
             if (bytes.Length > MessageAttachments.MaxAssetBytes) throw new IOException("Research Asset is too large.");
         }
         ct.ThrowIfCancellationRequested();
@@ -285,22 +345,23 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         return new() { ["url"] = url, ["changes"] = changes, ["size"] = bytes.Length };
     }
 
-    private static Document Encode(JsonObject document, bool page)
+    internal static Document Encode(JsonObject document, bool page)
     {
-        var metadata = ReadStoredUrls(document);
+        var metadata = ReadStoredUrlsStored(document);
         metadata.Remove("ref");
         metadata.Remove("asset_url");
         metadata.Remove("assetUrl");
-        var text = page ? metadata.GetString("content") : JsonValues.Serialize(WriteStoredUrls(metadata));
+        var text = page ? metadata.GetString("content") : JsonValues.Serialize(WriteStoredUrlsStored(metadata));
         metadata.Remove("content");
         var bytes = Utf8.GetBytes(text);
         if (bytes.Length > MessageAttachments.MaxAssetBytes) throw new IOException("Research Asset is too large.");
-        return new(page, page ? metadata : SearchMetadata(metadata), bytes);
+        return new(page, page ? metadata : SearchMetadataStored(metadata), bytes);
     }
 
     private Document Read(string url)
     {
         if (GetDraft(url) is { } draft) return draft;
+        if (CacheReady && Cache.TryGetAsset(url) is { } asset) return SearchCache.Document(asset);
         var item = Stored(url);
         return new(item.GetBoolean("page"), content.Metadata(item, default), content.Read(item.GetString("hash")));
     }
@@ -315,18 +376,27 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 
     private void Write(string url, Document document, CancellationToken ct)
     {
-        if (Record(url) is not null)
-            Store(url, document, ct);
-        else
-            drafts[url] = document;
+        if (!drafts.ContainsKey(url))
+            throw new UnauthorizedAccessException("Only the current uncommitted research draft can be edited.");
+        drafts[url] = document;
     }
 
     private void Store(string url, Document document, CancellationToken ct = default)
     {
+        if (CacheReady)
+        {
+            if (Cache.TryGetAsset(url) is not null && !drafts.ContainsKey(url))
+                throw new UnauthorizedAccessException("Retained research Assets are immutable.");
+            var asset = SearchCache.FromDocument(url, document);
+            Cache.WriteAsset(asset, publish: false);
+            drafts.Remove(url);
+            Changed = true;
+            return;
+        }
         var hash = Hash(document.Bytes);
         var record = new JsonObject
         {
-            ["hash"] = hash, ["page"] = document.Page, ["metadata"] = WriteStoredUrls(document.Metadata)
+            ["hash"] = hash, ["page"] = document.Page, ["metadata"] = WriteStoredUrlsStored(document.Metadata)
         };
         content.Store(hash, document.Bytes, record, ct);
         shared?.Set(Index, url, record);
@@ -336,7 +406,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         Changed = true;
     }
 
-    private static JsonObject SearchMetadata(JsonObject document) => new()
+    internal static JsonObject SearchMetadataStored(JsonObject document) => new()
     {
         ["title"] = document.GetString("title"),
         ["url"] = document.GetString("url"),
@@ -345,9 +415,9 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 
     internal static string Hash(byte[] bytes) => ContentHash.Hex(bytes);
 
-    private static JsonObject ResultDocument(string content) => ReadStoredUrls(JsonValues.ParseObject(content));
+    internal static JsonObject ResultDocument(string content) => ReadStoredUrlsStored(JsonValues.ParseObject(content));
 
-    private static JsonObject ReadStoredUrls(JsonObject document)
+    internal static JsonObject ReadStoredUrlsStored(JsonObject document)
     {
         var result = (JsonObject)document.DeepClone();
         foreach (var field in new[] { "url", "resolved_url" })
@@ -355,7 +425,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         return result;
     }
 
-    private static JsonObject WriteStoredUrls(JsonObject document)
+    internal static JsonObject WriteStoredUrlsStored(JsonObject document)
     {
         var result = (JsonObject)document.DeepClone();
         foreach (var field in new[] { "url", "resolved_url" })

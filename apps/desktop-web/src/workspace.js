@@ -14,6 +14,7 @@ export const initial = {
   config: {}, title: "", presets: [], chats: [], ensemble: null, participants: [],
   privateParticipant: "", ensembleActivity: {},
   templates: [], plugins: [], pluginSettings: [], interactions: {}, draft: null,
+  pluginProjects: { preset: "", selected: "", items: [], loaded: false },
   opened: 0, panes: { chat: [], env: [], preset: [], ensemble: [] },
   history: {}, historyVersion: 0,
 };
@@ -78,6 +79,10 @@ function applyEvent(state, event, editing) {
       return { ...state, plugins: event.items || [], pluginUpgrade: event.upgrade_required === true };
     case "plugin_settings":
       return !event.preset || event.preset === state.preset ? { ...state, pluginSettings: event.items || [] } : state;
+    case "plugin_projects":
+      if (!event.preset || event.preset !== state.preset) return state;
+      return { ...state, pluginProjects: { preset: event.preset, selected: event.selected || "",
+        items: event.items || [], loaded: true } };
     case "web_picker":
     case "web_preview":
     case "web_browser_setup":

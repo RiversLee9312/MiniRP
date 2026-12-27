@@ -77,7 +77,8 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
         for (var index = 0; index < records.Count; index++)
         {
             var record = records[index];
-            if (Resolve(snapshot, record.GetArray("path")) is not { } destination) continue;
+            var location = record.GetArray("path");
+            if (Resolve(snapshot, location) is not { } destination) continue;
             var item = record["event"]!.AsObject();
             var id = item.GetString("block");
             if (!destinations.TryGetValue(destination, out var blocks))
@@ -91,7 +92,11 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
             if (!TranscriptTrace.Record(item, blocks, destination)) continue;
             var updated = blocks[id];
             updated[Position] = record.GetString("position");
-            if (record["metadata"] is JsonObject metadata)
+            // A legacy Copilot completion can carry placement metadata as if it
+            // were a new block. Replay the result without moving the original row.
+            var splitCopilotResult = saved is not null && location.Count == 2 &&
+                location[0]?.GetValue<string>() == "_copilot" && item.GetString("kind") == "tool_end";
+            if (!splitCopilotResult && record["metadata"] is JsonObject metadata)
                 foreach (var key in MetadataKeys)
                     if (metadata[key] is { } value) updated[key] = value.DeepClone();
         }

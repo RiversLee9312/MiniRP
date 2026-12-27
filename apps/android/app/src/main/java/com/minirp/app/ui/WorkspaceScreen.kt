@@ -1,15 +1,18 @@
 package com.minirp.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -35,7 +38,7 @@ internal fun WorkspaceScreen(
     }
     val navigation = rememberNavController()
     val settingPages = remember(appLocale, state.preset, state.installedPlugins, state.pluginSettings) {
-        android.util.LruCache<Pair<String, String>, PluginSetting>(8)
+        model.plugins.pageCache(appLocale, state)
     }
     val destination by navigation.currentBackStackEntryAsState()
     val active = destination?.destination
@@ -62,14 +65,15 @@ internal fun WorkspaceScreen(
         copilotLog = trace
     }
     val environmentQuestion = state.roomQuestion?.let { question ->
-        RoomQuestionPrompt(question, state.roomQuestionSpeaker) { draft, option -> model.roomActions.answerQuestion(question, draft, option) }
+        RoomQuestionPrompt(question, state.roomQuestionSpeaker) { draft, optionId -> model.roomActions.answerQuestion(question, draft, optionId) }
     }
     val roomPauseAction: (@Composable () -> Unit)? = if (state.ensembleChats != null && state.chatId.isNotBlank()) {
         { RoomPauseAction(state.roomPaused) { paused -> model.roomActions.setPaused(state.chatId, paused) } }
     } else null
     var showSubagents by rememberSaveable(state.preset, state.chatId, state.ensembleChatId) { mutableStateOf(false) }
     val isConversation = isChat || active.hasRoute<AppRoute.EnsembleChat>() || active.hasRoute<AppRoute.Copilot>()
-    val homePreset = remember(state.preset, state.chatId) { HomePresetMotion() }
+    val homePreset = rememberHomePresetMotion(state.preset, state.chatId, state.presetEditor != PresetEditorPhase.Closed)
+    val presetOpening = state.presetEditor == PresetEditorPhase.Opening && !homePreset.presented
     val activePanel = if (isConversation && state.presetEditorOpen) "preset" else panel
     TrackWorkspaceDestinations(navigation, model) { pendingCopilotHint = it }
     fun exitAgentPage(toHome: Boolean): Boolean {
@@ -149,9 +153,9 @@ internal fun WorkspaceScreen(
         WorkspaceLibraryDrawer(state, model, sheet, archives, presetsFirst)
     }
     BindPresetEditorRoute(navigation, destination, isConversation, state, model, homePreset)
-    val agentPage: @Composable (AgentRole, NavBackStackEntry, Boolean) -> Unit = { role, entry, showTranscript ->
+    val agentPage: @Composable (AgentRole, NavBackStackEntry) -> Unit = { role, entry ->
         AgentPanelPage(
-            role, entry, destination == entry, showTranscript, state, model, navigation, homePreset,
+            role, entry, destination == entry, state, model, navigation, homePreset,
             assetDownloader, screens, modelPicker, { modelPicker = it }, archives, library, snackbars,
             ::dismissKeyboard, ::exitAgentPage, { open(AppRoute.Settings) }, upgradePrompt,
         )
@@ -159,7 +163,7 @@ internal fun WorkspaceScreen(
     WorkspaceDrawer(
         homePreset = homePreset,
         drawerState = drawer,
-        gesturesEnabled = isChat && activePanel.isBlank(),
+        gesturesEnabled = isChat && activePanel.isBlank() && !presetOpening,
         drawerContent = { library(drawer, false) },
     ) {
         Surface(Modifier.fillMaxSize()) {
@@ -174,7 +178,7 @@ internal fun WorkspaceScreen(
             PageNavHost(
                 navigation,
                 startDestination = AppRoute.Chat,
-                modifier = Modifier.fillMaxSize(),
+                modifier = if (presetOpening) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize(),
                 backEnabled = !drawer.coversPage,
                 isContainer = { it.hasRoute<AppRoute.Copilot>() },
             ) {
@@ -190,10 +194,10 @@ internal fun WorkspaceScreen(
                     pickModel = { modelPicker = it },
                 )
                 page<AppRoute.AgentChat> { entry ->
-                    agentPage(if (entry.toRoute<AppRoute.AgentChat>().role == "env") AgentRole.World else AgentRole.Preset, entry, true)
+                    agentPage(if (entry.toRoute<AppRoute.AgentChat>().role == "env") AgentRole.World else AgentRole.Preset, entry)
                 }
                 // Saved navigation state from an older version may still contain this route.
-                page<AppRoute.HomePreset> { entry -> agentPage(AgentRole.Preset, entry, true) }
+                page<AppRoute.HomePreset> { entry -> agentPage(AgentRole.Preset, entry) }
                 page<AppRoute.Chat> { entry ->
                     WorkspaceHomePage(
                         state, model, navigation, entry, destination == entry, isChat, homePreset, drawer,
@@ -271,16 +275,24 @@ internal fun WorkspaceScreen(
                 }
             }
             WorkspaceBubbles(model, state,
-                visible = isConversation && drawer.isClosed && activePanel.isBlank() && environmentQuestion == null,
+                visible = isConversation && drawer.isClosed && activePanel.isBlank() && environmentQuestion == null && !presetOpening,
                 showing = if (active?.hasRoute<AppRoute.EnsembleChat>() == true) state.ensembleChatId else "",
                 open = { open(AppRoute.EnsembleChat(state.chatId, it), destination) },
             )
             WorkspaceCopilotWindow(
-                state, model, navigation, destination, copilotSurface, drawer.isClosed && activePanel.isBlank() && environmentQuestion == null,
+                state, model, navigation, destination, copilotSurface,
+                drawer.isClosed && activePanel.isBlank() && environmentQuestion == null && !presetOpening,
                 copilotOpenedThisVisit, { copilotOpenedThisVisit = true }, pendingCopilotHint, { pendingCopilotHint = "" },
                 sceneFooter.intValue, roomActivityHeight.intValue, roomSnackbarHeight.intValue, snackbars,
                 onBounds = { if (!it.isEmpty) copilotBounds.value = it },
             )
+            if (presetOpening) {
+                LaunchedEffect(Unit) { dismissKeyboard() }
+                BackHandler { if (!state.presetExitLocked) closePanel() }
+                AgentSessionLoadingScreen(Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent() }
+                })
+            }
         }
     }
     WorkspaceConversationOverlays(

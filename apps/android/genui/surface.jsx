@@ -7,6 +7,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./surface.css";
 import { AssetMedia, library, originalAssetUrl, toolLibrary } from "./catalog.mjs";
 import { createPreview } from "./preview.mjs";
+import { frameMessage, WEBVIEW_MESSAGE_LIMIT } from "./transport.mjs";
 import { SurfaceLocale } from "./DatePicker.mjs";
 
 const host = window.MiniRPSurface;
@@ -18,6 +19,8 @@ const toolPresentation = document.documentElement.dataset.surface === "tool-pres
 let initialState;
 let preview;
 let readOnly = false;
+let nativeInvocation = null;
+let previewStream = 0;
 
 function desktopTypography(theme) {
     const families = {
@@ -38,8 +41,42 @@ function desktopTypography(theme) {
 const desktopLight = desktop && desktopTypography(defaultLightTheme);
 const desktopDark = desktop && desktopTypography(defaultDarkTheme);
 
+function previewFailure(code, message) {
+    if (!nativeInvocation) return;
+    try {
+        host?.postMessage(JSON.stringify({
+            type: "preview_error", document: nativeDocument, previewInvocation: nativeInvocation, code, message,
+        }));
+    } catch { /* Leave the normal timeout diagnostic if even the failure cannot be serialized. */ }
+}
+
 function post(type, data = {}) {
-    host?.postMessage(JSON.stringify({ type, document: nativeDocument, ...data }));
+    let message;
+    try {
+        message = JSON.stringify({
+            type, document: nativeDocument, ...data,
+            ...(nativeInvocation ? { previewInvocation: nativeInvocation } : {}),
+        });
+    } catch (error) {
+        if (!nativeInvocation) throw error;
+        previewFailure("preview-serialization", "The preview result could not be serialized: " + (error?.message || String(error)));
+        return;
+    }
+    if (!desktop && nativeInvocation && message.length > WEBVIEW_MESSAGE_LIMIT) {
+        let frames;
+        try {
+            const stream = `${nativeInvocation}:${++previewStream}`;
+            frames = frameMessage(message, {
+                document: nativeDocument, previewInvocation: nativeInvocation, stream,
+            });
+        } catch (error) {
+            previewFailure("preview-frame-limit", error?.message || String(error));
+            return;
+        }
+        for (const frame of frames) host?.postMessage(frame);
+        return;
+    }
+    host?.postMessage(message);
 }
 
 class RenderBoundary extends Component {
@@ -71,6 +108,10 @@ function sendAction(type, data) {
 
 window.renderOpenUi = (state) => {
     const preparing = state.prepare === true;
+    const nextInvocation = !preparing && typeof state.previewInvocation === "string" && state.previewInvocation
+        ? state.previewInvocation : null;
+    if (nextInvocation !== nativeInvocation) previewStream = 0;
+    nativeInvocation = nextInvocation;
     if (!preparing) initialState ??= state.initialState ?? {};
     if (state.previewSteps) {
         preview = createPreview(container, state.previewSteps, (result) => post("preview_result", { result }));

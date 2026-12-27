@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">Kutipan terlalu panjang.</string>
     <string name="attachment_type_unsupported">Protokol model ini tidak dapat mengirim jenis lampiran ini.</string>
     <string name="attachment_read_failed">Lampiran tidak dapat dibaca.</string>
-    <string name="agentic_search">Pencarian agen</string>
-    <string name="agentic_search_hint">Saat nonaktif, model obrolan menangani pencarian secara langsung.</string>
     <plurals name="trace_actions">
         <item quantity="other">%1$d tindakan</item>
     </plurals>
@@ -183,6 +181,21 @@
     <string name="remove_plugin">Copot pemasangan</string>
     <string name="plugin_enabled">Aktif</string>
     <string name="plugin_disabled">Nonaktif</string>
+    <string name="plugin_compatibility_disabled">Dinonaktifkan karena kompatibilitas</string>
+    <string name="plugin_compatibility_detail">Versi ini tidak dapat dijalankan. Minta agen preset memperbaruinya atau hapus di bawah.</string>
+    <string name="plugin_base_detail">Menyediakan fitur bawaan MiniRP. Penelusuran memakai setelan riset Anda.</string>
+    <string name="plugin_package">Paket</string>
+    <string name="plugin_version">Versi</string>
+    <string name="plugin_fingerprint">Sidik jari tanda tangan</string>
+    <string name="plugin_permissions">Izin</string>
+    <string name="permission_db">Simpan data plugin</string>
+    <string name="permission_harness_read">Baca data ruang kerja</string>
+    <string name="permission_harness_write">Ubah data ruang kerja</string>
+    <string name="permission_http">Kirim permintaan jaringan</string>
+    <string name="permission_model">Panggil model</string>
+    <string name="permission_picker">Buka pemilih berkas dan media</string>
+    <string name="permission_secrets">Gunakan kredensial yang dikonfigurasi</string>
+    <string name="permission_settings">Kelola pengaturan plugin</string>
     <string name="uninstall_plugin_title">Uninstal %1$s?</string>
     <string name="built_in">Bawaan</string>
     <string name="plugin_resource_request">%1$s ingin Anda memilih file</string>
@@ -379,4 +392,11 @@
     <string name="details_load_failed">Tidak dapat memuat detail</string>
     <string name="storage_migration_title">Memperbarui data tersimpan</string>
     <string name="storage_migration_failed">Tidak dapat memperbarui data tersimpan</string>
+    <string name="plugin_projects">Proyek plugin</string>
+    <string name="plugin_project_choose">Pilih proyek plugin</string>
+    <string name="plugin_project_new">Proyek plugin baru</string>
+    <string name="plugin_project_name">Nama proyek</string>
+    <string name="plugin_project_create">Buat proyek</string>
+    <string name="plugin_project_empty">Belum ada proyek plugin</string>
+    <string name="plugin_project_legacy">Draf yang dimigrasikan</string>
 </resources>

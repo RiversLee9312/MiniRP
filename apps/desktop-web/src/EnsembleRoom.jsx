@@ -1,5 +1,5 @@
 import { LoadingStatus } from "./LoadingStatus.jsx";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { archivedChatPage, assetUrl, send } from "./api.js";
 import { MessageBlock, TraceGroup, Transcript } from "./Conversation.jsx";
 import { ChatAvatar, ProfileAvatar } from "./ChatAvatar.jsx";
@@ -7,7 +7,7 @@ import { DetailsButton } from "./ConversationDetails.jsx";
 import { groupTraceRows } from "./trace-groups.js";
 import { SubagentActivity, SubagentButton } from "./SubagentActivity.jsx";
 import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
-import { DialogFooter, Icon, IconButton, Modal, Surface } from "./ui.jsx";
+import { DialogFooter, Icon, IconButton, Modal, Surface, useScrollEdgeFade } from "./ui.jsx";
 import "./EnsembleRoom.css";
 
 export function ThinkingAvatar({ person, id, preset }) {
@@ -118,12 +118,14 @@ function RoomConversationItem({ chat, scene, name, members, preset, avatars, dis
 }
 
 export function EnsembleOverview({ chat, scenes, groups = [], cast = [], avatars = {}, preset, open, disabled, t }) {
+  const viewport = useRef(null);
+  useScrollEdgeFade(viewport, "vertical");
   const publicScenes = scenes.filter(scene => !scene.private_participant);
   const groupIds = new Set(groups.map(group => group.id));
   const castById = new Map(cast.map(person => [person.id, person.name]));
   const buckets = groups.map(group => ({ ...group, scenes: publicScenes.filter(scene => scene.group === group.id) }));
   buckets.push({ id: "", scenes: publicScenes.filter(scene => !groupIds.has(scene.group)) });
-  return <section className="ensemble-overview" data-private="false" aria-label={t("conversations")}>
+  return <section ref={viewport} className="ensemble-overview scroll-fade-y" data-private="false" aria-label={t("conversations")}>
     {buckets.filter(group => group.scenes.length > 0).map(group => <div key={group.id} className="ensemble-group">
       {group.id !== "default" && group.name && <h2 dir="auto">{group.name}</h2>}
       <ul className="ensemble-scene-list">{group.scenes.map(scene => {

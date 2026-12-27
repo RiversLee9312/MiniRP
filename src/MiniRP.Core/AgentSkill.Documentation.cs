@@ -32,22 +32,23 @@ public sealed partial class AgentSkill
 
     private byte[] LibraryReference(JsonObject summary, SkillReflection.Members members)
     {
-        using var db = LibraryDb.EditImage(LibraryGuide.Value);
-        db.Begin(["documentation", "methods"], "readwrite");
-        var guide = db.Get("documentation", "root");
+        using var db = LibraryDb.ReadImage(LibraryGuide.Value);
+        db.BeginSkillReferenceV3();
+        var guide = db.Get("documentation", "root")!.AsObject();
         summary["instructions"] = string.Join("\n", new[] { instructions, guide.GetString("instructions") }.Where(s => s.Length > 0));
-        db.Put("documentation", "root", summary);
-        var allowed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var method in members.Actions.Concat(members.Hooks))
-        {
-            var name = method.GetString("name");
-            var reference = db.Get("methods", name)?.DeepClone().AsObject() ?? new JsonObject();
-            foreach (var (field, value) in method) reference[field] = value?.DeepClone();
-            db.Put("methods", name, reference);
-            allowed.Add(name);
-        }
+        var root = (JsonObject)guide.DeepClone();
+        foreach (var (field, value) in summary) root[field] = value?.DeepClone();
+        var authored = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var store in new[] { "actions", "hooks", "properties" })
+            foreach (var row in db.Scan(store, new()).Where(row => row?["value"] is JsonObject))
+            {
+                var record = (JsonObject)row!["value"]!.DeepClone();
+                var key = row.GetString("key");
+                authored[key] = record;
+                if (store == "hooks") authored["event:" + key] = record;
+            }
         db.Commit();
-        return LibraryDb.ProjectSkillReference(db.Image(), allowed);
+        return SkillDocumentation.ReferenceV3(root, members, name => authored.GetValueOrDefault(name));
     }
 
     private PluginRuntime.AssetContent Reference(SkillReflection.Members members, Func<string, bool> activeSkill)
@@ -59,8 +60,7 @@ public sealed partial class AgentSkill
         };
         if (ClientMethods.Any()) summary["types"] = members.ReferencedTypes(PluginRuntime.AgentHostTypes(Name));
         var bytes = IsLibrary ? LibraryReference(summary, members)
-            : LibraryDb.WithReference(LibraryDb.Document("documentation", summary),
-                members.Actions.Concat(members.Hooks));
+            : SkillDocumentation.ReferenceV3(summary, members);
         return new("application/vnd.sqlite3", bytes.Length, token => PluginRuntime.ReadBytes(bytes, token));
     }
 

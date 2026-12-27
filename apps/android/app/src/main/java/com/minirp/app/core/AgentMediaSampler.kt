@@ -40,6 +40,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal object AgentMediaSampler {
+    private const val MaxAssetBytes = 128L * 1024 * 1024
+
     suspend fun sample(directory: File, event: JSONObject, context: Context? = null): JSONObject {
         val source = file(directory, event.getString("source"), "asset-source-")
         val output = file(directory, event.getString("output"), "asset-sample-")
@@ -263,7 +265,7 @@ internal object AgentMediaSampler {
                         },
                         PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
                     )
-                    preview(bitmap, output, it.width, it.height)
+                    preview(bitmap, output, it.width, it.height, preservePng = true)
                 } finally {
                     bitmap.recycle()
                 }
@@ -319,7 +321,14 @@ internal object AgentMediaSampler {
             }
         }
     @Suppress("DEPRECATION")
-    private fun preview(bitmap: Bitmap, output: File, sourceWidth: Int, sourceHeight: Int, region: ImageViewport? = null): JSONObject {
+    private fun preview(
+        bitmap: Bitmap,
+        output: File,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        region: ImageViewport? = null,
+        preservePng: Boolean = false,
+    ): JSONObject {
         val crop = if (region == null) bitmap else Bitmap.createBitmap(bitmap, region.x, region.y, region.width, region.height)
         val (width, height) = ImageViewport.fit(crop.width, crop.height)
         val scaled = if (width == crop.width && height == crop.height) crop else Bitmap.createScaledBitmap(crop, width, height, true)
@@ -328,7 +337,12 @@ internal object AgentMediaSampler {
                 check(scaled.compress(format, quality, it)) { "Image encoding failed" }
             }
             encode(Bitmap.CompressFormat.PNG, 100)
-            val mime = if (output.length() <= 10_000_000) "image/png" else {
+            val mime = if (preservePng) {
+                check(output.length() <= MaxAssetBytes) {
+                    "The rendered PDF page PNG exceeds the 128 MiB Asset size limit."
+                }
+                "image/png"
+            } else if (output.length() <= 10_000_000) "image/png" else {
                 encode(Bitmap.CompressFormat.WEBP, 90)
                 "image/webp"
             }

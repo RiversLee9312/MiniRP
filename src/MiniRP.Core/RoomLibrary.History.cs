@@ -17,6 +17,7 @@ internal static partial class RoomLibrary
             var legacy = JsonValues.ParseObject(AtomicFile.Read(path));
             if (presetBlocksOnly && legacy.ContainsKey("chat") && !legacy.ContainsKey("blocks"))
                 LegacyImporter.ImportChat(legacy);
+            ApplyWorldTitle(path, legacy);
             return project(legacy, legacy.GetArray(store));
         }
         using var db = new LibraryDb(location, false);
@@ -24,6 +25,7 @@ internal static partial class RoomLibrary
         var head = Head(db);
         var room = head.GetObject("room");
         head.Remove("room");
+        ApplyWorldTitle(path, room);
         return project(room, Pages(db, head, store, ct, presetBlocksOnly).SelectMany(page => page));
     }
 
@@ -34,6 +36,7 @@ internal static partial class RoomLibrary
         var head = Head(db);
         var room = head.GetObject("room");
         room.Remove("messages"); // The preview is only a subset of the paged messages.
+        ApplyWorldTitle(path, room);
         visit(room);
         foreach (var store in Stores.AsSpan(1, 2))
             foreach (var page in Pages(db, head, store, ct, false)) visit(page);

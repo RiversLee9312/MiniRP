@@ -25,6 +25,6 @@
   "permission_http": "নেটওয়ার্ক অনুরোধ পাঠান",
   "permission_model": "মডেল কল করুন",
   "permission_picker": "ফাইল ও মিডিয়া বাছাইয়ের পর্দা খুলুন",
-  "permission_secrets": "প্লাগইনের গোপন তথ্য সংরক্ষণ ও পড়ুন",
+  "permission_secrets": "কনফিগার করা লগইন তথ্য ব্যবহার করুন",
   "permission_settings": "প্লাগইন সেটিংস পরিচালনা করুন"
 }

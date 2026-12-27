@@ -30,6 +30,14 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
         return IsCurrentOutput(file) ? file : null;
     }
 
+    internal static string? DraftFileId(MemoryDb db, string url)
+    {
+        if (!IsUrl(url) || db.Get(DraftPrefix + url[Prefix.Length..]) is not { Length: > 0 } content) return null;
+        var id = JsonValues.ParseObject(content).GetString("id");
+        return id.StartsWith(FilePrefix, StringComparison.Ordinal) && PluginProjects.IsProjectId(id[FilePrefix.Length..])
+            ? id : null;
+    }
+
     internal PluginRuntime.AssetContent Open(string url)
     {
         var file = Find(url) ?? throw new UnauthorizedAccessException("This Asset is unavailable in the session.");

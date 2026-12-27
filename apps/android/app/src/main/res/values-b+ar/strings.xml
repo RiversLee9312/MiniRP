@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">الاقتباس طويل جدًا.</string>
     <string name="attachment_type_unsupported">لا يمكن لهذا البروتوكول إرسال هذا النوع من المرفقات.</string>
     <string name="attachment_read_failed">تعذرت قراءة المرفق.</string>
-    <string name="agentic_search">بحث الوكيل</string>
-    <string name="agentic_search_hint">عند إيقافه، يتولى نموذج المحادثة البحث مباشرةً.</string>
     <plurals name="trace_actions">
         <item quantity="zero">%1$d إجراءات</item>
         <item quantity="one">إجراء واحد (%1$d)</item>
@@ -193,6 +191,21 @@
     <string name="remove_plugin">إلغاء تثبيت</string>
     <string name="plugin_enabled">مفعّل</string>
     <string name="plugin_disabled">متوقف</string>
+    <string name="plugin_compatibility_disabled">معطّلة للتوافق</string>
+    <string name="plugin_compatibility_detail">لا يمكن تشغيل هذا الإصدار. اطلب من وكيل الإعداد المسبق تحديثه، أو أزله أدناه.</string>
+    <string name="plugin_base_detail">يوفّر ميزات MiniRP المدمجة. يستخدم البحث إعدادات البحث لديك.</string>
+    <string name="plugin_package">الحزمة</string>
+    <string name="plugin_version">الإصدار</string>
+    <string name="plugin_fingerprint">بصمة التوقيع</string>
+    <string name="plugin_permissions">الأذونات</string>
+    <string name="permission_db">تخزين بيانات الإضافة</string>
+    <string name="permission_harness_read">قراءة بيانات مساحة العمل</string>
+    <string name="permission_harness_write">تعديل بيانات مساحة العمل</string>
+    <string name="permission_http">إرسال طلبات الشبكة</string>
+    <string name="permission_model">استدعاء النماذج</string>
+    <string name="permission_picker">فتح منتقي الملفات والوسائط</string>
+    <string name="permission_secrets">استخدام بيانات الاعتماد المُعدّة</string>
+    <string name="permission_settings">إدارة إعدادات الإضافة</string>
     <string name="uninstall_plugin_title">هل تريد إلغاء تثبيت %1$s؟</string>
     <string name="built_in">مدمج</string>
     <string name="plugin_resource_request">يريد %1$s منك اختيار ملفات</string>
@@ -389,4 +402,11 @@
     <string name="details_load_failed">تعذّر تحميل التفاصيل</string>
     <string name="storage_migration_title">جارٍ تحديث البيانات المحفوظة</string>
     <string name="storage_migration_failed">تعذّر تحديث البيانات المحفوظة</string>
+    <string name="plugin_projects">مشاريع الإضافات</string>
+    <string name="plugin_project_choose">اختيار مشروع إضافة</string>
+    <string name="plugin_project_new">مشروع إضافة جديد</string>
+    <string name="plugin_project_name">اسم المشروع</string>
+    <string name="plugin_project_create">إنشاء مشروع</string>
+    <string name="plugin_project_empty">لا توجد مشاريع إضافات بعد</string>
+    <string name="plugin_project_legacy">مسودة منقولة</string>
 </resources>

@@ -10,7 +10,7 @@
 
 ## Actions & Hooks
 
-公開結果には camelCase を使います。`api.Text.read` の `nextOffset` が `null` になるまで、その値を次の開始位置に指定します。`api.Pdf.renderPage` は元の寸法を `sourceWidth` と `sourceHeight` で返します。`api.Actions.publishOutput` は長い出力に対して `assetUrl` を返します。Code Mode の `api.Skills.inspect` は `displayName` を返します。
+公開結果には camelCase を使います。`api.Text.read` の `nextOffset` が `null` になるまで、その値を次の開始位置に指定します。`api.Pdf.renderPage` は元の寸法を `sourceWidth` と `sourceHeight` で返します。`api.Actions.publishOutput` はすべての入力について完全なテキストを `output` で返し、サイズによって Asset に変換しません。サイズに基づく Asset 保存は `exec` のモデル向け投影だけが行います。Code Mode の `api.Skills.inspect` は `displayName` を返します。
 
 プラグイン専用の場合も、ドキュメント付きの Skill を通じて TypeScript サービスを公開します。Stub は Promise を返すメソッドと、イベントの発生源となる読み取り専用の Hook を持ちます。ローカルハンドラーは非公開です。ホストは呼び出し時と配信時に権限を確認します。
 
@@ -40,7 +40,7 @@ const events = api.Hooks.sharedFlow(reports.ready)
 
 ### 長いツール出力
 
-ページ本文やログをタイトル、終了コード、出典 URL と一緒に返せます。Code Mode スクリプトは結果全体を受け取り、返す前に絞り込みや結合ができます。`exec` の最終結果がモデルの予算を超えると、プレビューを返します。Asset にアクセスできるセッションには、`api.Ripgrep.search` で検索できる完全な結果の URL も返します。JSON の結果は返す前に 8 MiB 以下に絞り込んでください。
+ページ本文やログをタイトル、終了コード、出典 URL と一緒に返せます。Code Mode スクリプトは結果全体を受け取り、返す前に絞り込みや結合ができます。`api.Actions.publishOutput` も完全なテキストを `{output}` で返し、サイズによって Asset に変換しません。`exec` の最終結果がモデルの予算を超えるとプレビューを返します。Asset にアクセスできるセッションには、`api.Ripgrep.search` で検索できる完全な結果の URL も返します。モデルに見える結果プレビューは永続化された `exec` 出力（exec output）とは別です。後者は生成順の JSONL（`log.verbose`、`log.err`、`err`、`result`）で、セッションデータベースに 7 日間保存されます。長すぎるブロックや区間は同じ投影から短いプレビューと読み取り専用 Asset URL を返します。完全な内容は既存の読み取り専用 `api.Ripgrep.search` または権限のある `api.Assets.openRead` で区間ごとに読め、所有セッション、確定済み範囲、権限、寿命を確認します。詳しくは [Code Mode ガイド](codemode.md) を参照してください。
 
 ```js
 return {
@@ -49,7 +49,7 @@ return {
 };
 ```
 
-A streaming Action returns progress as `AsyncIterable<T>`. Use `for await` to collect in this execution. Host jobs that continue beyond it return an individual receipt and can be observed through a registered Flow.
+ストリーミング Action は `AsyncIterable<T>` で進捗を返し、この実行内で `for await` により収集します。標準 Action は `StateFlow<T>` や `SharedFlow<T>` を直接返すこともできます。Flow は現在の実行に紐づき、イテレーターを終えると読み手だけが解放されます。通常の AsyncIterable は復元可能な Flow ではありません。
 
 <a id="topic-4"></a>
 
@@ -108,7 +108,7 @@ interface Notes {
 
 書き込み可能な Asset の新しい版を正常にコミットすると、ホストが `asset.changed` を配信します。動的 Asset の所有者はデータ更新後に `await api.Assets.notifyChanged(api.Assets.url("summary"))` を呼べます。手動通知は宣言済みの動的 Asset に限り、このイベントソースのイベントはホストが生成します。
 
-Action は `url`、`source`、`sender`、`assets.asset`、`reason` を受け取ります。書き込みの理由は `write` で、新しい内容の `size` を伴います。動的通知の理由は `invalidate` です。イベントに含まれる URL は該当プリセットの最新内容に解決されます。変更時のプリセットと言語で、そのプリセットの読み取り権限を持つ購読者だけに配信します。有界キューが満杯ならその購読者への通知をスキップします。`notifyChanged` は受理された購読者数を返します。
+Action は `url`、`source`、`sender`、`assets.asset`、`reason` を受け取ります。書き込みの理由は `write` で、新しい内容の `size` を伴います。動的通知の理由は `invalidate` です。イベントに含まれる URL は該当プリセットの最新内容に解決されます。変更時のプリセットと言語で、そのプリセットの読み取り権限を持つ購読者だけに配信します。配信前に通知対象の全静的な購読者のキュー領域を予約し、いずれかが満杯ならその購読者だけをスキップせず通知の発行を失敗させます。`notifyChanged` は成功時にキューへ入った購読者数を返します。
 
 <a id="topic-6"></a>
 
@@ -130,7 +130,7 @@ globalThis.handlers = {
 };
 ```
 
-公開後、担当の PluginAgent が `Assets` を有効化し、`api.Ripgrep.search` で `minirp://assets/com.example.notes/summary` を開いて `Ready` を照合します。読み取りは現在のプリセットにインストールされたハンドラーを実行します。プロジェクトの自己検査から利用できるのは、このプロジェクトがインストールした公開リソースだけです。
+公開後、PresetAgent は現在のプラグインプロジェクトで `api.Ripgrep.search` を使い `minirp://assets/com.example.notes/summary` を開いて `Ready` を照合します。読み取りは現在のプリセットにインストールされたハンドラーを実行します。Assets は許可された Agent で既定で有効になり、プロジェクトの自己検査から利用できるのはこのプロジェクトがインストールした公開リソースだけです。
 
 | API | 引数と結果 |
 | --- | --- |
@@ -143,7 +143,7 @@ globalThis.handlers = {
 
 許可済み Asset に Markdown 返信からリンクすると、タップでシステムの保存画面が開きます。OpenUI の `Link` も同様にダウンロードでき、`Image` は PNG、JPEG、GIF、WebP、AVIF などのラスター画像を読み込めます。読み取りは該当返信またはカードに限定されます。セッションで作ったファイルと共有したファイルの版は Room またはセーブと一緒にエクスポートされます。
 
-`search` と `SearchFull` は取得ページや検索項目の非公開 Asset URL を提供します。本文は Markdown、項目は JSON で、どちらも `Assets` で表示・編集できます。権限は現在のセッションがツール結果から受け取り、分岐はスナップショットの版を使います。仮の候補は調査ターンのみ有効で、キャッシュ済みのリソースは Room やプリセットのセーブに含まれます。ホストは本文を内容ハッシュで保存し、インポート時に検証します。
+`Search` は取得ページや検索項目に、読み取り専用の管理対象検索キャッシュ Asset URL を提供します。本文は Markdown、項目は JSON です。キャッシュは現在の Room またはプリセットの `searchCache` 読み取り専用 Library に保存され、ホストが完全なレコードを標準 Library トランザクションで書き込みます。分岐と保存ファイルは対応するデータベースのスナップショットを保持します。旧 `research` アドレスと旧調査 Asset は引き続き読めます。キャッシュ済みリソースは Room またはプリセットのセーブと一緒にエクスポートされます。ホストは本文を内容ハッシュで保存し、インポート時に検証します。
 
 <a id="topic-7"></a>
 
@@ -153,7 +153,7 @@ globalThis.handlers = {
 
 プリセットは `appearance` に保存されます。`background_url` は宣言済み Asset URL、`background_blur` は既定で有効、`theme_color` は `#RRGGBB` で背景由来のテーマ色を上書きできます。アニメーション画像と動画はプレビューのフレームから色を取得し、再生中は色を維持します。`background_url` または `theme_color` に空文字列を渡すと対応する値を消去します。背景のぼかしは Android 12 以降に対応します。チャットは明暗テーマに応じて背景の明るさも調整します。背景リソースは所有プラグインと一緒にエクスポートされます。
 
-**HEIF → JPEG** 背景専用の新規下書きで FFmpeg、PluginDev、Library 和 Assets を有効にし、添付ファイルの実際の AssetURL を指定します。デバッグ後に許可を得て公開し、プリセットのカタログで URL を確認します。
+**HEIF → JPEG** この例は背景専用のプラグインにのみ使います。PresetAgent に新しいプロジェクトを作成するか、対象のプロジェクトを開くよう依頼します。PresetAgent がそのプロジェクトで FFmpeg、PluginDev、Library、Assets を有効にし、添付ファイルの実際の AssetURL を指定します。デバッグ後に許可を得て公開し、プリセットのカタログで URL を確認します。
 
 ```js
 async function installBackgroundFile(src) {
@@ -234,7 +234,7 @@ Picker は `{files:[{id,name,mime}]}` を返し、キャンセル時は `files` 
 
 `getLibrary("catalog")` で得られる公開知識カタログの `entries` ストアは AssetURL オブジェクトをキーに使います。各レコードには `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description`、`writable` が含まれます。読み取り、検索、権限のある編集にはエントリの `assetUrl` オブジェクトをそのまま渡します。`library` は所属 Library のインデックス Asset を指します。
 
-Research cache は検索セッションの Room またはプリセットの範囲を維持します。`api.Storage.getLibrary("research")` で開き、検索結果を `queries`、ページを `pages` に保存します。
+`searchCache` は検索で使う Room またはプリセットの範囲を維持し、Agent とプラグインからは読み取り専用です。`await api.Library.read(await api.Storage.getLibrary("searchCache"))` で開き、`queries` は検索語ごとに完全な結果レコードを、`pages` は WebURL ごとに完全なページレコードを保持します。各レコードの `assetUrl` は対応する調査 Asset を指します。旧 `research` アドレスも読み取り専用で利用できます。新しい検索結果はホストが標準 Library トランザクションで書き込みます。
 
 追加の指示は `api.Communications.sendMessage` の `to` に子 Agent ID を指定して送ります。チャットへの投稿には現在許可されている `chatSend` を使います。 `chatSend` と `sendMessage` の任意の `attachments` パラメーターには、許可済みの `AssetURL[]` を指定します。たとえば `[assetUrl]` の各要素は `{type:"asset",href:...}` オブジェクトで、受信者に読み取り権限を付与します。本文 `text` はテキストのままで、Markdown リンクには `assetUrl.href` を使用します。
 

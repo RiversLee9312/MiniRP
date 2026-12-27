@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PreviewPager } from "./AttachmentPreview.jsx";
+import { useScrollEdgeFade } from "./ui.jsx";
 
 GlobalWorkerOptions.workerSrc = worker;
 const resources = import.meta.env.DEV ? "/node_modules/pdfjs-dist/" : "/pdf-preview/";
@@ -13,7 +14,9 @@ export default function AttachmentPdfPreview({ src, t }) {
   const [failed, setFailed] = useState(false);
   const [paintedIndex, setPaintedIndex] = useState(null);
   const canvas = useRef(null);
+  const scroll = useRef(null);
   const render = useRef(null);
+  useScrollEdgeFade(scroll, "vertical", Boolean(document && !failed));
 
   useEffect(() => {
     let active = true;
@@ -64,7 +67,8 @@ export default function AttachmentPdfPreview({ src, t }) {
   if (failed) return <p role="status">{t("attachment_read_failed")}</p>;
   if (!document) return <LoadingStatus title={t("attachment_loading")} />;
   return <>
-    <div className="attachment-preview-scroll attachment-preview-pdf" tabIndex={0} aria-label={t("preview_attachment_label")}>
+    <div ref={scroll} className="attachment-preview-scroll attachment-preview-pdf scroll-fade-y"
+      tabIndex={0} aria-label={t("preview_attachment_label")}>
       {paintedIndex !== index && <LoadingStatus title={t("attachment_loading")} className="attachment-loading-overlay" />}
       <canvas ref={canvas} style={{ visibility: paintedIndex === index ? "visible" : "hidden" }} role="img" aria-label={t("preview_pdf_page", index + 1, document.numPages)} />
     </div>

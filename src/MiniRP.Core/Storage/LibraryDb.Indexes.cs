@@ -14,28 +14,34 @@ internal sealed partial class LibraryDb
             throw new ArgumentException("Expected an object store, index name and key path.");
         if (options.ContainsKey("dimensions") && options.GetInt32("dimensions") is < 1 or > 65536)
             throw new ArgumentException("Invalid vector dimensions.");
-        // Index b-trees spill medium-sized vectors to an overflow page per row.
-        // Switch to a table b-tree only when adding a vector index. This runs
-        // in the same versionchange transaction as the index and its backfill.
-        if (options.ContainsKey("dimensions") &&
-            db.Query("SELECT 1 FROM pragma_table_list WHERE schema='main' AND name='terms' AND wr=1").Count != 0)
+        ExecuteAtomically(() =>
         {
-            db.Execute("ALTER TABLE terms RENAME TO old_terms");
-            db.Execute(TermsSchema);
-            db.Execute("INSERT INTO terms SELECT store,name,term,key,original FROM old_terms");
-            db.Execute("DROP TABLE old_terms");
-            db.Execute(TermsByRecord);
-        }
-        db.Execute("INSERT INTO indexes VALUES(?,?,?)", store, name, JsonValues.Serialize(options));
-        foreach (var row in db.Query("SELECT key,value FROM records WHERE store=?", store))
-            Index(store, row["key"], JsonNode.Parse(row["value"]), name, options);
+            // Index b-trees spill medium-sized vectors to an overflow page per row.
+            // Switch to a table b-tree only when adding a vector index. This runs
+            // in the same versionchange transaction as the index and its backfill.
+            if (options.ContainsKey("dimensions") &&
+                db.Query("SELECT 1 FROM pragma_table_list WHERE schema='main' AND name='terms' AND wr=1").Count != 0)
+            {
+                db.Execute("ALTER TABLE terms RENAME TO old_terms");
+                db.Execute(TermsSchema);
+                db.Execute("INSERT INTO terms SELECT store,name,term,key,original FROM old_terms");
+                db.Execute("DROP TABLE old_terms");
+                db.Execute(TermsByRecord);
+            }
+            db.Execute("INSERT INTO indexes VALUES(?,?,?)", store, name, JsonValues.Serialize(options));
+            foreach (var row in db.Query("SELECT key,value FROM records WHERE store=?", store))
+                Index(store, row["key"], JsonNode.Parse(row["value"]), name, options);
+        });
     }
 
     internal void DeleteIndex(string store, string name)
     {
         Require(store, true, true);
-        db.Execute("DELETE FROM terms WHERE store=? AND name=?", store, name);
-        db.Execute("DELETE FROM indexes WHERE store=? AND name=?", store, name);
+        ExecuteAtomically(() =>
+        {
+            db.Execute("DELETE FROM terms WHERE store=? AND name=?", store, name);
+            db.Execute("DELETE FROM indexes WHERE store=? AND name=?", store, name);
+        });
     }
 
     private void Index(string store, string key, JsonNode? value, string name, JsonObject options)
@@ -103,6 +109,8 @@ internal sealed partial class LibraryDb
     internal JsonArray Nearest(string store, string index, JsonNode? input, int limit, CancellationToken ct)
     {
         Require(store);
+        RequireIndexKeyReadable(store, index);
+        RequireInlineKeyReadable(store);
         var spec = IndexOptions(store, index);
         var dimensions = spec.GetInt32("dimensions");
         if (dimensions is < 1 or > 65536) throw new ArgumentException("Expected a vector index.");
@@ -126,7 +134,8 @@ internal sealed partial class LibraryDb
         {
             ct.ThrowIfCancellationRequested();
             var row = db.Query("SELECT original,value FROM records WHERE store=? AND key=?", store, key).Single();
-            rows.Insert(0, new JsonObject { ["key"] = JsonNode.Parse(row["original"]), ["value"] = JsonNode.Parse(row["value"]), ["score"] = score });
+            rows.Insert(0, new JsonObject { ["key"] = JsonNode.Parse(row["original"]),
+                ["value"] = MaskValue(store, JsonNode.Parse(row["value"])), ["score"] = score });
         }
         return rows;
     }
@@ -145,6 +154,7 @@ internal sealed partial class LibraryDb
         var index = options.GetString("index");
         var indexed = index.Length > 0;
         var query = Fold(options.GetString("query"));
+        var keysOnly = options.GetBoolean("keysOnly");
         var term = indexed ? "t.term" : "r.key";
         var key = indexed ? "t.original" : "r.original";
         var direction = options.GetString("direction", "next") switch
@@ -153,20 +163,27 @@ internal sealed partial class LibraryDb
             "prev" => " DESC",
             _ => throw new ArgumentException("Expected a next or prev cursor.")
         };
+        var storePolicy = policy is null ? null : RequirePolicyAccess(store, false);
+        if (indexed) RequireIndexKeyReadable(store, index);
+        RequireInlineKeyReadable(store);
+        if (storePolicy is not null && query.Length > 0 && storePolicy.HidesFields(policyRole!))
+            return ScanFiltered(store, options, count, indexed, index, query, direction, keysOnly, ct);
         // The shared JS get/getKey API uses a one-row scan to distinguish missing
         // records from stored null values. Session views can answer that lookup
         // directly, without copying every note or history key into the sort table.
-        if (session is not null && !indexed && options["only"] is { } exact &&
+        if (session is not null && !indexed && !keysOnly && options["only"] is { } exact &&
             options.All(pair => pair.Key is "only" or "index" or "direction" or "limit"))
         {
             _ = Key(exact);
-            var value = session.Read(store, exact);
+            var value = MaskValue(store, session.Read(store, exact));
             if (count) return new JsonArray(JsonValue.Create(value is null ? 0L : 1L));
             if (value is null) return [];
             return new JsonArray(new JsonObject { ["key"] = exact.DeepClone(),
                 ["primaryKey"] = exact.DeepClone(), ["value"] = value });
         }
-        var sql = count ? "SELECT count(*) AS total" : $"SELECT {key} AS term,r.original,r.value";
+        var sql = count ? "SELECT count(*) AS total" : keysOnly
+            ? $"SELECT {key} AS term,r.original"
+            : $"SELECT {key} AS term,r.original,r.value";
         sql += " FROM records r";
         var parameters = new List<object?>();
         if (indexed)
@@ -238,9 +255,88 @@ internal sealed partial class LibraryDb
         {
             ct.ThrowIfCancellationRequested();
             var primaryKey = JsonNode.Parse(row["original"])!;
-            result.AddNode(new JsonObject { ["key"] = JsonNode.Parse(row["term"]), ["primaryKey"] = primaryKey,
-                ["value"] = session is null ? JsonNode.Parse(row["value"]) : session.Read(store, primaryKey) });
+            var item = new JsonObject { ["key"] = JsonNode.Parse(row["term"]), ["primaryKey"] = primaryKey };
+            if (!keysOnly)
+                item["value"] = MaskValue(store, session is null ? JsonNode.Parse(row["value"]) : session.Read(store, primaryKey));
+            result.AddNode(item);
         }
         return result;
+    }
+
+    // Full-text postings mix every string field. Roles that cannot read some
+    // field must not query or count matches from hidden text, so search their
+    // masked projection in key order instead of joining the shared fulltext table.
+    private JsonArray ScanFiltered(string store, JsonObject options, bool count, bool indexed, string index,
+        string query, string direction, bool keysOnly, CancellationToken ct)
+    {
+        var term = indexed ? "t.term" : "r.key";
+        var key = indexed ? "t.original" : "r.original";
+        var sql = $"SELECT {key} AS term,r.original,r.value";
+        sql += " FROM records r";
+        var parameters = new List<object?>();
+        if (indexed)
+        {
+            if (IndexOptions(store, index).GetInt32("dimensions") != 0) throw new ArgumentException("Use nearest on a vector index.");
+            sql += " JOIN terms t ON t.store=r.store AND t.key=r.key AND t.name=?";
+            parameters.Add(index);
+        }
+        sql += " WHERE r.store=?";
+        parameters.Add(store);
+        foreach (var bound in new[] { "only", "lower", "upper" })
+        {
+            if (!options.TryGetPropertyValue(bound, out var b)) continue;
+            var op = bound == "only" ? "=" : (bound == "lower" ? ">" : "<") + (options.GetBoolean(bound + "Open") ? "" : "=");
+            sql += $" AND {term}{op}?";
+            parameters.Add(Key(b));
+        }
+        if (options.ContainsKey("afterKey") || options.ContainsKey("afterPrimaryKey"))
+        {
+            if (count || options["afterKey"] is not { } after || options["afterPrimaryKey"] is not { } primary)
+                throw new ArgumentException("A cursor continuation requires both keys.");
+            var op = direction == " DESC" ? "<" : ">";
+            var encoded = Key(after);
+            var record = Key(primary);
+            if (!indexed || options.ContainsKey("only"))
+            {
+                if (encoded != (indexed ? Key(options["only"]) : record))
+                    throw new ArgumentException("Cursor continuation does not match its range.");
+                sql += indexed ? $" AND t.key{op}?" : $" AND r.key{op}?";
+                parameters.Add(record);
+            }
+            else
+            {
+                sql += $" AND (t.term,t.key){op}(?,?)";
+                parameters.Add(encoded);
+                parameters.Add(record);
+            }
+        }
+        if (!count)
+            sql += indexed ? $" ORDER BY t.term{direction},t.key{direction}" : $" ORDER BY r.key{direction}";
+        if (session is not null)
+            session.PrepareScan(store, false,
+                id => db.Execute("INSERT INTO records(store,key,original,value) VALUES(?,?,?,'')", store, Key(id), JsonValues.Serialize(JsonValue.Create(id))),
+                (_, _) => { }, ct);
+        var result = new JsonArray();
+        long total = 0;
+        var offset = count ? 0 : Math.Max(0, options.GetInt32("offset"));
+        var limit = Math.Clamp(options.GetInt32("limit", 100), 1, 1000);
+        var skipped = 0;
+        foreach (var row in db.Query(ct, sql, parameters.ToArray()))
+        {
+            ct.ThrowIfCancellationRequested();
+            var primaryKey = JsonNode.Parse(row["original"])!;
+            var value = MaskValue(store, session is not null ? session.Read(store, primaryKey) :
+                row["value"] is { Length: > 0 } ? JsonNode.Parse(row["value"]) : null);
+            var body = new StringBuilder();
+            Text(value, body);
+            if (!Fold(body.ToString()).Contains(query, StringComparison.Ordinal)) continue;
+            if (count) { total++; continue; }
+            if (skipped < offset) { skipped++; continue; }
+            var item = new JsonObject { ["key"] = JsonNode.Parse(row["term"]), ["primaryKey"] = primaryKey };
+            if (!keysOnly) item["value"] = value;
+            result.AddNode(item);
+            if (result.Count >= limit) break;
+        }
+        return count ? new JsonArray(JsonValue.Create(total)) : result;
     }
 }

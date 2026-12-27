@@ -25,6 +25,6 @@
   "permission_http": "Pošiljanje omrežnih zahtev",
   "permission_model": "Klicanje modelov",
   "permission_picker": "Odpiranje izbirnikov datotek in predstavnosti",
-  "permission_secrets": "Shranjevanje in branje skrivnosti vtičnika",
+  "permission_secrets": "Uporaba nastavljenih poverilnic",
   "permission_settings": "Upravljanje nastavitev vtičnika"
 }

@@ -47,6 +47,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
 
     internal string Generation { get; init; } = JsonValues.NewId();
     internal bool Enabled { get; init; } = true;
+    internal string[] DeniedPermissions { get; init; } = [];
     internal PluginManifestLocalization? Localization { get; } = PluginManifestLocalization.Read(Manifest);
     internal IReadOnlyDictionary<string, int> RoomLoadingProgress { get; } = ReadRoomLoadingProgress(Manifest);
     internal JsonObject LocalizedManifest(string? locale) => Localization?.Project(Manifest, locale) ?? Manifest;
@@ -74,7 +75,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
 
     internal const string ManifestFile = "manifest.library";
     internal const int ManifestLimit = 2 * 1024 * 1024;
-    internal const int SkillContractVersion = 2;
+    internal const int SkillContractVersion = 3;
 
     internal static JsonObject ReadManifest(Stream input, long length)
     {
@@ -84,7 +85,8 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         return LibraryDb.ReadDocument("manifest", bytes);
     }
 
-    internal sealed record ArchiveIdentity(string Id, string PackageName, string Signer, bool Legacy, string PresetId = "")
+    internal sealed record ArchiveIdentity(string Id, string PackageName, string Signer, bool Legacy, string PresetId = "",
+        string Name = "", string Version = "")
     {
         internal string StorageKey => PackageName + "." + Signer;
     }
@@ -104,7 +106,8 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         var id = Identifier(manifest.GetString("id"));
         if (id is "base" or "licenses") throw new InvalidDataException("This plugin identifier is reserved.");
         return new(id, PackageIdentifier(manifest.GetString("packageName")), signer,
-            entry.FullName == "manifest.json" || UsesLegacySkillContract(manifest), manifest.GetString("presetId"));
+            entry.FullName == "manifest.json" || UsesLegacySkillContract(manifest),
+            manifest.GetString("presetId"), manifest.GetString("name"), manifest.GetString("version"));
     }
 
     private static bool UsesLegacySkillContract(JsonObject manifest) =>
@@ -165,27 +168,14 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
 
         ValidateHooks(manifest, manifest.GetObject("hooks"), signed);
         var skillDescriptions = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
-        foreach (var (path, methods) in SkillDocumentation.References(manifest))
+        foreach (var reference in SkillDocumentation.ReferencesV3(manifest, includeDescriptions: false))
         {
-            var entryFileDocs = archive.GetEntry(path) ?? throw new InvalidDataException("Missing Skill documentation.");
+            var entryFileDocs = archive.GetEntry(reference.Path) ?? throw new InvalidDataException("Missing Skill documentation.");
+            if (entryFileDocs.Length > MaxPackageBytes) throw new InvalidDataException("Skill documentation is too large.");
             using var input = entryFileDocs.Open();
             var bytes = new byte[entryFileDocs.Length];
             input.ReadExactly(bytes);
-            using var docs = LibraryDb.ReadImage(bytes);
-            docs.BeginSkillReference();
-            var descriptions = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var method in methods)
-            {
-                var member = method.GetString("name");
-                var reference = docs.Get("methods", member) as JsonObject;
-                var description = reference.GetString("description");
-                if (description.Length > 0) descriptions.Add(member, description);
-                if (!method.ContainsKey("description")) reference?.Remove("description");
-                if (!JsonNode.DeepEquals(method, reference))
-                    throw new InvalidDataException("The Skill documentation does not match its RPC contract.");
-            }
-            docs.Commit();
-            skillDescriptions.Add(path, descriptions);
+            skillDescriptions.Add(reference.Path, SkillDocumentation.ValidateV3(bytes, reference));
         }
         ValidateAttachments(manifest, assets, signed);
         ValidateAccess(manifest);
@@ -296,6 +286,8 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             if (kind == "choice" && (setting.GetArray("options").Count is 0 or > 20 ||
                 setting.GetArray("options").Any(option => option.GetString("value").Length == 0 || option.GetString("title").Length == 0)))
                 throw new InvalidDataException("Choices need options with values and titles.");
+            if (kind is "boolean" or "choice" or "text")
+                PluginSettingsLibrary.ValidateDeclaration(setting, kind);
             if (kind == "link")
             {
                 var url = setting.GetString("url");
@@ -384,7 +376,10 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
     private static bool IsLegacyInteractionUrl(string value) => value.Length <= 4096 &&
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && PluginUrls.IsScheme(uri.Scheme) && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0;
 
-    public bool Has(string permission) => Manifest.GetArray("permissions").Any(value => JsonValues.GetText(value) == permission);
+    internal bool DeclaresPermission(string permission) =>
+        Manifest.GetArray("permissions").Any(value => JsonValues.GetText(value) == permission);
+
+    public bool Has(string permission) => DeclaresPermission(permission) && !DeniedPermissions.Contains(permission, StringComparer.Ordinal);
 
     internal static bool TryHttp(string value, out Uri uri)
     {
@@ -399,11 +394,13 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
 
     internal static string Identifier(string value)
     {
-        if (value.Length is 0 or > 48 || !char.IsAsciiLetterLower(value[0]) ||
-            value.Any(c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c is not ('-' or '_')))
-            throw new InvalidDataException("Invalid plugin identifier.");
+        if (!SafeIdentifier(value)) throw new InvalidDataException("Invalid plugin identifier.");
         return value;
     }
+
+    internal static bool SafeIdentifier(string value) => value.Length is > 0 and <= 48 &&
+        char.IsAsciiLetterLower(value[0]) &&
+        value.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '_');
 
     internal static string PackageIdentifier(string value, bool allowReserved = false)
     {

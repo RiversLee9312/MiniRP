@@ -10,32 +10,7 @@ public sealed partial class Engine
     {
         var workerRouting = workerTrace is null ? null : Volatile.Read(ref routing);
         Routing Selected() => workerRouting ?? turnRouting;
-        var browser = new BrowserAgent(Port, (job, parent) =>
-        {
-            var context = presetTask
-                ? new JsonObject { ["agent"] = "fetch", ["preset"] = workspace.PresetId }
-                : fetchContext?.Invoke() ?? PluginEnvironment("fetch");
-            var session = "fetch-" + job;
-            context["session"] = session;
-            var fetch = agentSessions.Open(AgentTemplate.BuiltIn("fetch"), SessionFiles.Fetch(sessionRoot, job), () => Selected().For("fetch"),
-                () => context, (item, info) =>
-                {
-                    item["session"] = session;
-                    if ((parent ?? owner) is { } parentAgent) item["parent_agent"] = parentAgent;
-                    if (owner is not null)
-                    {
-                        item["agent"] = owner;
-                        item["speaker"] = "BrowserAgent";
-                    }
-                    if (roomMailTurn.Value?.HasPrivateMail == true && !FinishesVisibleTool(item)) return;
-                    if (workerTrace is null) Record(item, sessionInfo: info);
-                    else workerTrace(item);
-                }, canReadChat: canReadChat, presetWorkspace: presetTask ? workspace : null, conversationWorkspace: presetTask ? null : workspace);
-            fetch.CanRunDuringCopilotResponse = copilotResponse;
-            fetch.RunsWhileRoomPaused = owner == "EnvAgent";
-            return fetch;
-        }, () => workspace.AgentPrompt("fetch"));
-        return new(Port, browser, () => Selected().Settings);
+        return new(Port, new LocalPageFetcher(Port), () => Selected().Settings);
     }
 
     private PresetAgent CreatePresetAgent(AgentSession session)
@@ -47,6 +22,7 @@ public sealed partial class Engine
 
     private AgentSession CreateWorkspaceSession(string role, string database, JsonObject? previous, Workspace workspace)
     {
+        AgentSession? created = null;
         var session = agentSessions.Open(AgentTemplate.BuiltIn(role), database, () => (roomMailTurn.Value?.Routing ?? turnRouting).For(role), () => PluginEnvironment(role),
             (item, info) =>
             {
@@ -59,10 +35,18 @@ public sealed partial class Engine
                 }
                 Record(item, sessionInfo: info);
             },
-            () => RoomSkills(role),
+            () => RoomSkills(role, created!),
             role == "env" ? target => ensemble?.List().Any(chat => chat.GetString("id") == target) == true : null,
             presetWorkspace: role == "preset" ? workspace : null,
             conversationWorkspace: role == "preset" ? null : workspace);
+        created = session;
+        if (role is "env" or "chat")
+            session.ExecNotificationQueued = () =>
+            {
+                if (ReferenceEquals(workspace, Workspace)) Volatile.Read(ref roomAgentMail)?.Wake(role);
+            };
+        if (role == "preset" && session.Assets is not null)
+            session.Assets.EnsureDevelopment = () => EnsurePresetDevelopmentProject(workspace, session);
         try
         {
             if (role == "chat")
@@ -100,6 +84,7 @@ public sealed partial class Engine
         sessions.Add("preset", session);
         presetConversation = conversation;
         presets = CreatePresetAgent(session);
+        BindPresetPluginProject(Workspace, session, createIfMissing: false);
     }
 
     private void OpenPresetEditor(string request, bool created = false, bool selected = false)
@@ -108,7 +93,8 @@ public sealed partial class Engine
         ReconcilePausedInput("preset");
         lock (presetTraceGate)
         {
-            var history = WebHistory ? new JsonObject() : null;
+            var web = WebHistory;
+            var history = web || AndroidTranscriptPaging ? new JsonObject() : null;
             var item = new JsonObject
             {
                 ["kind"] = "preset_opened",
@@ -119,7 +105,7 @@ public sealed partial class Engine
                 ["upgrade_required"] = Workspace.UpgradeRequired,
                 ["config"] = Workspace.Config.DeepClone(),
                 ["draft"] = presetConversation!.Draft?.DeepClone(),
-                ["blocks"] = transcriptProjection.ProjectPreset(Workspace, presetConversation!, history)
+                ["blocks"] = transcriptProjection.ProjectPreset(Workspace, presetConversation!, history, android: !web)
             };
             if (history is not null) item["history"] = history;
             Emit(item);
@@ -148,7 +134,7 @@ public sealed partial class Engine
         if (string.IsNullOrWhiteSpace(cleaned.GetString("id"))) cleaned["id"] = fallbackId ?? JsonValues.NewId();
         if (!cleaned.ContainsKey("kind") && cleaned.GetString("role") is "user" or "system")
             cleaned["kind"] = cleaned.GetString("role");
-        cleaned["running"] = false;
+        cleaned["running"] = block.GetBoolean(ToolTrace.ExecutionOwned) && block.GetBoolean("running");
         return cleaned;
     }
 }

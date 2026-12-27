@@ -4,7 +4,7 @@
 [简体中文](../../../project/macos.md) · [繁體中文](../../zh-TW/project/macos.md) · [English](../../en/project/macos.md) · [日本語](../../ja/project/macos.md) · **한국어** · [Español](../../es/project/macos.md) · [Français](../../fr/project/macos.md) · [Deutsch](../../de/project/macos.md)
 <!-- /doc-languages -->
 
-macOS ARM64 데스크톱 빌드는 네이티브 .NET 호스트와 NativeAOT 코어를 사용하며 React WebUI, SQLite Library, ClearScript V8을 공유합니다. 앱 창에는 macOS Cocoa와 WebKit을 사용하고 BrowserAgent에는 검증된 Chromium 런타임을 사용합니다.
+macOS ARM64 데스크톱 빌드는 네이티브 .NET 호스트와 NativeAOT 코어를 사용하며 React WebUI, SQLite Library, ClearScript V8을 공유합니다. 앱 창에는 macOS Cocoa와 WebKit을 사용하고 로컬 페이지 수집에는 검증된 Chromium 런타임을 사용합니다.
 
 ## 소스에서 빌드
 
@@ -41,7 +41,7 @@ macOS에서는 Cocoa/WebKit 창이 일반 데스크톱 프로세스의 메인 �
 
 ## 브라우저와 선택 도구
 
-- 앱 창은 macOS WebKit을 사용합니다. BrowserAgent는 기본적으로 `/Applications`와 `~/Applications` 순서로 완전한 Google Chrome, Microsoft Edge, Chromium 설치를 찾은 다음 선택적으로 앱에 포함된 Playwright Chromium과 Playwright 캐시를 확인합니다. `MINIRP_BROWSER=chrome`, `msedge` 또는 `chromium`으로 해당 종류를 우선할 수 있습니다. 후보는 Chromium 135 이상과 샌드박스 MCP 검사를 통과해야 합니다. 기본 `.app`에는 서드파티 브라우저가 포함되지 않습니다. 시스템 브라우저를 별도로 설치하거나 `MINIRP_MACOS_BUNDLE_CHROMIUM=1`을 명시적으로 설정하고 원래 서명과 완성된 앱 번들의 무결성을 검증합니다.
+- 앱 창은 macOS WebKit을 사용합니다. 로컬 페이지 수집은 기본적으로 `/Applications`와 `~/Applications` 순서로 완전한 Google Chrome, Microsoft Edge, Chromium 설치를 찾은 다음 선택적으로 앱에 포함된 Playwright Chromium과 Playwright 캐시를 확인합니다. `MINIRP_BROWSER=chrome`, `msedge` 또는 `chromium`으로 해당 종류를 우선할 수 있습니다. 후보는 Chromium 135 이상과 샌드박스 MCP 검사를 통과해야 합니다. 기본 `.app`에는 서드파티 브라우저가 포함되지 않습니다. 시스템 브라우저를 별도로 설치하거나 `MINIRP_MACOS_BUNDLE_CHROMIUM=1`을 명시적으로 설정하고 원래 서명과 완성된 앱 번들의 무결성을 검증합니다.
 - PDF 메타데이터, 페이지 및 영역 렌더링, 이미지 PDF 변환에는 앱과 함께 빌드되는 네이티브 CoreGraphics 및 ImageIO 도구를 사용합니다. Poppler와 img2pdf를 별도로 설치할 필요가 없습니다.
 - Linux Workspace는 ARM64 QEMU TCG, mapped-xattr 지원 VirtIO 9p와 공유 Alpine 이미지를 사용합니다. `MINIRP_CONTAINER_IMAGE`, `MINIRP_QEMU_RUNTIME`, `MINIRP_LAYERFS_RUNTIME`에 검증된 이미지, QEMU, 서명된 LayerFS 도구를 지정합니다. [컨테이너](agent-container.md) 및 [LayerFS](../../../../eng/container/layerfs/README.md)를 참조합니다.
 - Python, Ninja, pkg-config, GLib, Pixman, libslirp가 준비된 Mac에서는 검증한 QEMU 11.1.4 소스를 `sh eng/container/build-qemu.sh macos <소스-디렉터리> <빌드-디렉터리>`로 빌드할 수도 있습니다. 로컬 개발에서 `MINIRP_QEMU`를 `<빌드-디렉터리>/macos/qemu-system-aarch64`로 설정한 후 `node eng/container/verify-macos.mjs "$MINIRP_QEMU"`를 실행하여 QMP, TCG 및 네트워크 장치를 확인합니다. 배포 시에는 링크된 의존성과 라이선스도 수집하고 검증해야 합니다.
@@ -64,4 +64,4 @@ node tests/desktop-macos-app-smoke.mjs ./artifacts/installers/MiniRP.app/Content
 
 WebUI 스모크 테스트는 임시 작업공간과 로컬 모의 모델을 사용합니다. `MINIRP_TEST_BROWSER=chrome`으로 설치된 Chrome을 선택할 수 있습니다. 대상 Mac에서 SQLite, V8, 브라우저 수집, 첨부파일, Curl, FFmpeg, Linux 작업 컨테이너의 첫 호출과 종속성이 없는 경우를 모두 검증합니다.
 
-`node eng/media/macos/verify-browser.mjs <node_modules가 포함된 실제 런타임 디렉터리> <브라우저 실행 파일 절대 경로>`로 격리된 프로필에서 샌드박스 MCP의 `about:blank` 탐색, 평가 및 종료를 확인합니다. `dotnet run --project tests/MiniRP.Core.Tests -- --filter FullyQualifiedName~BrowserTests.PlaywrightCapturesFullLongPageWithoutReplacingItWithSummary`는 BrowserAgent의 실제 시스템 브라우저 검색과 로컬 긴 페이지 전체 캡처를 확인합니다.
+`node eng/media/macos/verify-browser.mjs <node_modules가 포함된 실제 런타임 디렉터리> <브라우저 실행 파일 절대 경로>`로 격리된 프로필에서 샌드박스 MCP의 `about:blank` 탐색, 평가 및 종료를 확인합니다. `dotnet run --project tests/MiniRP.Core.Tests -- --filter FullyQualifiedName~BrowserTests.PlaywrightCapturesFullLongPageWithoutReplacingItWithSummary`는 실제 시스템 브라우저 검색과 로컬 긴 페이지 전체 캡처를 확인합니다.

@@ -63,6 +63,14 @@ internal sealed class PluginHostCommands(PluginRuntime plugins, Func<string> cur
                 EmitPluginSettings();
                 refreshCards(null);
                 return true;
+            case "plugin_permission":
+                if (command["allowed"] is not JsonValue access || !access.TryGetValue<bool>(out var allowed))
+                    throw new ArgumentException("Choose whether to allow this permission.");
+                plugins.SetPermission(command.GetString("id"), command.GetString("permission"), allowed);
+                EmitPluginList(request, LocaleFor(command));
+                EmitPluginSettings();
+                refreshCards(null);
+                return true;
             case "plugin_settings":
                 EmitPluginSettings(request, LocaleFor(command), Client(command));
                 return true;

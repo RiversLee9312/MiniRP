@@ -1,6 +1,7 @@
 import { subagentKind } from "./subagent-traces.js";
 
-export function paneFor(agent) {
+export function paneFor(agent, block = null) {
+  if (block && (block.plugin_run || block.plugin_agent || block.plugin_status)) return "preset";
   if (agent === "env" || agent === "EnvAgent") return "env";
   if (["preset", "PresetAgent", "plugin", "PluginAgent"].includes(agent)) return "preset";
   return "chat";
@@ -8,7 +9,7 @@ export function paneFor(agent) {
 
 export function splitPanes(blocks) {
   const panes = { chat: [], env: [], preset: [], ensemble: [] };
-  for (const block of blocks || []) panes[paneFor(block.agent)].push(block);
+  for (const block of blocks || []) panes[paneFor(block.agent, block)].push(block);
   return panes;
 }
 
@@ -93,7 +94,7 @@ const toolMetadata = ["tool_title", "skill_title", "tool_arguments_ui", "tool_re
 function updateTrace(state, event, editing) {
   if (event.preset && event.preset !== state.preset) return state;
   if (event.conversation && (event.conversation !== state.conversation || event.chat !== state.chat)) return state;
-  const pane = event.conversation ? "ensemble" : paneFor(event.agent);
+  const pane = event.conversation ? "ensemble" : paneFor(event.agent, event);
   if (pane === "ensemble" && event.kind !== "open_ui_card_update") return state;
   if (pane !== "preset" && event.chat && event.chat !== state.chat) return state;
   const refresh = event.kind === "tool_trace_update";
@@ -131,7 +132,7 @@ function updateTrace(state, event, editing) {
       case "tool_end":
         for (const key of toolMetadata) if (Object.hasOwn(event, key)) next[key] = event[key];
         return event.kind === "tool_start"
-          ? { ...next, tool: event.name, arguments: event.arguments, running: true }
+          ? { ...next, tool: event.name, arguments: event.arguments, running: !Object.hasOwn(block, "result") }
           : { ...next, tool: event.name, result: event.text, running: false };
       case "context_trace":
         return { ...next, compaction: true, compaction_failed: Boolean(event.compaction_failed), result: event.text,

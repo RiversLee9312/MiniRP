@@ -18,7 +18,7 @@
 
 플러그인의 `api.Sessions`에는 허용된 메서드만 표시되고 호출 시 권한을 다시 확인합니다. `api.Storage.getLibrary("sessions", scope)`로 허용된 뷰를 읽으세요.
 
-모든 함수는 Promise를 반환합니다. 생략 가능한 대상 ID는 기본적으로 `environment`를 사용하며 필요한 컨텍스트가 없으면 거부됩니다. 읽기 API는 `offset` (0부터 시작)와 `limit` (기본 30, 범위 1~100)를 사용합니다. 메시지 형식은 `{role,agent,text}`이며 사용자, 어시스턴트, 시스템 메시지만 반환합니다. 본문은 메시지당 UTF-16 기준 최대 8192자입니다.
+모든 함수는 Promise를 반환합니다. 생략 가능한 대상 ID는 기본적으로 `environment`를 사용하며 필요한 컨텍스트가 없으면 거부됩니다. 읽기 API는 `offset` (0부터 시작)와 `limit` (기본 30, 범위 1~100)를 사용합니다. 메시지 형식은 `{role,agent,text}`이며 사용자, 어시스턴트, 시스템 메시지만 반환합니다. 페이징은 `offset`과 `limit`으로만 제어하며 본문은 자르지 않습니다.
 
 Preset, Room, Chat은 표준 소문자 UUID(예: `7844467a-14ae-48eb-8ef7-9c34d21b484d`)를 사용합니다. 일반 대화는 Room과 Chat의 UUID가 같고 군상극에서는 각 Chat과 Room이 서로 다른 UUID를 가집니다. 플러그인은 Environment 또는 목록 API에서 실제 ID를 가져와야 합니다. 저장된 값이나 외부 입력의 형식은 SDK의 `workspaceId(value)`로 검증할 수 있습니다. 이전의 짧은 ID는 거부되며 사람이 읽기 쉬운 이름은 표시와 사용자 선택에 적합합니다.
 

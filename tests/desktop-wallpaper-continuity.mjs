@@ -3,7 +3,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { createSmokeWorkspace } from "./smoke-storage.mjs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
@@ -36,6 +37,29 @@ if (fixture) {
 await writeFile(join(root, "presets", preset + ".json"), JSON.stringify({
   name: "Wallpaper fixture", appearance: { background_url: "minirp://assets/test.appearance/" + asset },
 }));
+const model = createServer(async (request, response) => {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  if (!request.url?.endsWith("/chat/completions")) {
+    response.writeHead(404).end();
+    return;
+  }
+  const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (!body.stream) {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ choices: [{ message: { content: "Upgrade complete." }, finish_reason: "stop" }] }));
+    return;
+  }
+  response.writeHead(200, { "Content-Type": "text/event-stream" });
+  response.end("data: " + JSON.stringify({ choices: [{ index: 0, delta: { content: "Upgrade complete." }, finish_reason: "stop" }] }) +
+    "\n\ndata: [DONE]\n\n");
+});
+await new Promise(resolve => model.listen(0, "127.0.0.1", resolve));
+await writeFile(join(root, ".env"), [
+  "DEEPSEEK_BASE_URL=http://127.0.0.1:" + model.address().port,
+  "DEEPSEEK_API_KEY=fixture",
+  "DEEPSEEK_MODEL=fixture-model",
+].join("\n"));
 const child = spawn(resolve(binary), [root, "--web", "--no-open"], { windowsHide: true, stdio: ["ignore", "pipe", "inherit"],
   env: { ...process.env, MINIRP_CONTAINER_IMAGE: join(root, "no-container") } });
 const exited = once(child, "exit");
@@ -68,7 +92,7 @@ try {
     };
   });
   await page.goto(output.match(/MiniRP WebUI: (\S+)/)[1]);
-  const media = await page.waitForFunction(() => window.visibleWallpaper());
+  let media = await page.waitForFunction(() => window.visibleWallpaper());
   await page.evaluate(() => requestAnimationFrame(window.trackWallpaper));
   const originalRequests = requests;
   await page.getByRole("button", { name: "Wallpaper fixture", exact: true }).last().click();
@@ -82,6 +106,24 @@ try {
   assert.ok(await media.evaluate(el => el.isConnected));
   assert.equal(requests, originalRequests);
 
+  // A legacy preset with a background requires the normal PresetAgent upgrade before chat selection.
+  const upgrade = page.getByRole("button", { name: "Upgrade preset", exact: true });
+  await upgrade.waitFor();
+  await upgrade.click();
+  await page.getByRole("heading", { name: "Edit preset" }).waitFor();
+  const upgradeInput = page.locator(".composer textarea");
+  await page.waitForFunction(() => document.querySelector(".composer textarea")?.value.includes("Upgrade this preset"));
+  await page.locator(".composer .send-action").click();
+  await page.locator(".transcript").getByText("Upgrade complete.", { exact: true }).waitFor();
+  await page.locator(".composer .stop-action").waitFor({ state: "hidden" });
+  await page.locator(".toolbar").getByRole("button", { name: "Back", exact: true }).click();
+  await page.locator(".preset-home").waitFor();
+  await page.waitForFunction(() => !document.querySelector(".preset-home")?.textContent.includes("Upgrade preset"));
+  await page.waitForFunction(() => Boolean(window.visibleWallpaper()));
+  media = await page.waitForFunction(() => window.visibleWallpaper());
+  await access(join(root, "presets", preset + ".json"));
+  await access(join(root, "presets", preset + ".library"));
+
   const chat = randomUUID();
   const chats = join(root, "conversations", preset);
   await mkdir(chats, { recursive: true });
@@ -91,6 +133,9 @@ try {
   const command = new URL("/api/command", page.url()).href;
   assert.ok((await page.request.post(command, { data: { op: "select_chat", preset, id: chat } })).ok());
   await page.getByRole("heading", { name: "Wallpaper chat" }).waitFor();
+  await access(join(chats, chat + ".library"));
+  await access(join(chats, chat, "migration", "room-v1.json"));
+  await assert.rejects(access(join(chats, chat + ".json")));
   await page.locator(".toolbar").getByRole("button", { name: "More options" }).click();
   await page.getByRole("menuitem", { name: "World", exact: true }).click();
   await page.getByRole("heading", { name: "World", exact: true }).waitFor();
@@ -146,5 +191,7 @@ try {
   await browser.close();
   child.kill();
   await exited;
+  model.closeAllConnections();
+  await new Promise(resolve => model.close(resolve));
   await rm(root, { recursive: true, force: true, maxRetries: 10 });
 }

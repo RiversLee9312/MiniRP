@@ -163,8 +163,6 @@
     <string name="attachment_quote_too_long">A citação é longa demais.</string>
     <string name="attachment_type_unsupported">Este protocolo de modelo não pode enviar este tipo de anexo.</string>
     <string name="attachment_read_failed">Não foi possível ler o anexo.</string>
-    <string name="agentic_search">Busca do agente</string>
-    <string name="agentic_search_hint">Quando desativada, o modelo da conversa realiza a busca diretamente.</string>
     <plurals name="trace_actions">
         <item quantity="one">%1$d ação</item>
         <item quantity="many">%1$d ações</item>
@@ -187,6 +185,21 @@
     <string name="remove_plugin">Desinstalar</string>
     <string name="plugin_enabled">Ativado</string>
     <string name="plugin_disabled">Desativado</string>
+    <string name="plugin_compatibility_disabled">Desativado por compatibilidade</string>
+    <string name="plugin_compatibility_detail">Esta versão não pode ser executada. Peça ao agente da predefinição para atualizá-la ou desinstale-a abaixo.</string>
+    <string name="plugin_base_detail">Oferece os recursos integrados do MiniRP. A busca usa suas configurações de pesquisa.</string>
+    <string name="plugin_package">Pacote</string>
+    <string name="plugin_version">Versão</string>
+    <string name="plugin_fingerprint">Impressão digital da assinatura</string>
+    <string name="plugin_permissions">Permissões</string>
+    <string name="permission_db">Armazenar dados do plugin</string>
+    <string name="permission_harness_read">Ler dados do espaço de trabalho</string>
+    <string name="permission_harness_write">Alterar dados do espaço de trabalho</string>
+    <string name="permission_http">Enviar solicitações de rede</string>
+    <string name="permission_model">Chamar modelos</string>
+    <string name="permission_picker">Abrir seletores de arquivos e mídia</string>
+    <string name="permission_secrets">Usar credenciais configuradas</string>
+    <string name="permission_settings">Gerenciar configurações do plugin</string>
     <string name="uninstall_plugin_title">Desinstalar %1$s?</string>
     <string name="built_in">Integrado</string>
     <string name="plugin_resource_request">%1$s quer que você escolha arquivos</string>
@@ -383,4 +396,11 @@
     <string name="details_load_failed">Não foi possível carregar os detalhes</string>
     <string name="storage_migration_title">Atualizando dados salvos</string>
     <string name="storage_migration_failed">Não foi possível atualizar os dados salvos</string>
+    <string name="plugin_projects">Projetos de plugin</string>
+    <string name="plugin_project_choose">Escolher projeto de plugin</string>
+    <string name="plugin_project_new">Novo projeto de plugin</string>
+    <string name="plugin_project_name">Nome do projeto</string>
+    <string name="plugin_project_create">Criar projeto</string>
+    <string name="plugin_project_empty">Nenhum projeto de plugin ainda</string>
+    <string name="plugin_project_legacy">Rascunho migrado</string>
 </resources>

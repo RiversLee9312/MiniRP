@@ -20,7 +20,7 @@ A queued response confirms receipt only. Before execution the host checks access
 
 Plugins see only authorized methods on `api.Sessions`. The host checks permissions again at invocation. Use `api.Storage.getLibrary("sessions", scope)` to read authorized views.
 
-Every function returns a Promise. Optional target IDs default to those in `environment`. Calls reject if the required context is missing. Read methods accept `offset` (zero-based) and `limit` (default 30, range 1–100). Messages have the shape `{role,agent,text}`. Only user, assistant and system messages are returned. Text is limited to 8,192 UTF-16 code units per message.
+Every function returns a Promise. Optional target IDs default to those in `environment`. Calls reject if the required context is missing. Read methods accept `offset` (zero-based) and `limit` (default 30, range 1–100). Messages have the shape `{role,agent,text}`. Only user, assistant and system messages are returned. Paging is controlled only by `offset` and `limit`; message text is not truncated.
 
 Presets, Rooms and Chats use standard lowercase UUIDs, for example `7844467a-14ae-48eb-8ef7-9c34d21b484d`. An ordinary conversation’s Room and Chat share a UUID. In an ensemble, each Chat has its own UUID and the Room has a separate one. Obtain IDs from the Environment or a list API. Use the SDK’s `workspaceId(value)` to validate stored or externally supplied values. Plugin APIs reject legacy short IDs. Human-readable names are suitable for display and user selection.
 

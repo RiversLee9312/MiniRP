@@ -22,11 +22,12 @@ public sealed partial class AgentSkill(
                 return MailReceipt.From(Engine.DeliverAgentMessage(sender, initiator, EnsembleConversation.RequireText(mail.Text), deliver));
             });
 
-    internal static AgentSkill MailSkill(string description, string instructions, Func<AgentMail, CancellationToken, MailReceipt> send)
+    internal static AgentSkill MailSkill(string description, string instructions, Func<AgentMail, CancellationToken, MailReceipt> send,
+        string important = "")
     {
         var action = EnsembleChatsSkill.MethodSendMessage.BindSync(send);
         return new("Communications", description, new(action.Definition), (_, args, token) => action.Execute(args, token),
-            Required: true, Instructions: instructions) { Behavior = _ => action.Behavior };
+            Required: true, Instructions: instructions, Important: important) { Behavior = _ => action.Behavior };
     }
 
     public string Name { get; } = Name;
@@ -75,10 +76,11 @@ public sealed partial class AgentSkill(
         private int openUiExplicitlyActivated;
         private bool OpenUiExplicitlyActivated => Volatile.Read(ref openUiExplicitlyActivated) != 0;
         internal bool StreamsOpenUI { get; }
+        internal bool AllowsBackgroundExec { get; }
 
         public Turn(IEnumerable<AgentSkill> skills, IEnumerable<string>? previouslyActive = null,
             string locale = AgentLanguage.Default, bool allowActivation = true, string openUiInstructions = "",
-            Action<SkillURL>? skillActivated = null)
+            Action<SkillURL>? skillActivated = null, bool allowBackgroundExec = true)
         {
             this.locale = locale;
             this.skillActivated = skillActivated;
@@ -98,6 +100,7 @@ public sealed partial class AgentSkill(
             StreamsOpenUI = supportsStreaming && OpenUiExplicitlyActivated;
             offeredSkills = ActiveNames.ToHashSet(StringComparer.Ordinal);
             CanActivateSkills = allowActivation;
+            AllowsBackgroundExec = allowBackgroundExec;
             managementSkill = new AgentSkill(Management,
                     """
                     Discover and activate Skills.
@@ -163,7 +166,7 @@ public sealed partial class AgentSkill(
             var title = skill.GetDisplayName(locale);
             var summary = title == skill.Name ? skill.description : title + " — " + skill.description;
             if (!CanUse(skill.Name)) return summary;
-            return summary + " Docs " + skill.ReferenceUrl +
+            return summary + " Docs " + JsonValues.Serialize(SkillUrlValue.Write(skill.ReferenceUrl, "asset")) +
                 (skill.important.Length == 0 ? "" : "\n" + skill.important);
         }
 
@@ -253,7 +256,7 @@ public sealed partial class AgentSkill(
         }
 
         internal Task<AgentLibraryBridge.Resource?> LibraryFile(string url, CancellationToken ct) =>
-            Mount is { } files && files.FileLibraryResource is { } open
+            FileLibraryMount is { } files && files.FileLibraryResource is { } open
                 ? open(url, ct) : Task.FromResult<AgentLibraryBridge.Resource?>(null);
 
         internal JsonArray ModelDefinitions()
@@ -263,7 +266,7 @@ public sealed partial class AgentSkill(
                 codeTools[id] = new JsonArray(catalog[id].tools.Select(tool => (JsonNode?)JsonValue.Create(ToolName(tool))).ToArray());
             var definitions = new JsonArray();
             if (CanActivateSkills) definitions.AddNode(toolsBySkill[(Management, Activate)].Definition.DeepClone());
-            definitions.AddNode(CodeMode.Definition(codeTools, CanActivateSkills));
+            definitions.AddNode(CodeMode.Definition(codeTools, CanActivateSkills, AllowsBackgroundExec));
             definitions.AddNode(CodeMode.ResetDefinition());
             return definitions;
         }
@@ -294,9 +297,6 @@ public sealed partial class AgentSkill(
             return skill;
         }
 
-        internal FlowSession.Binding ResolveShellFlow(string id) => RegisteredStream("Workspace", "watchShell").LinuxFiles?.WatchShell(id) ??
-            throw new UnauthorizedAccessException("This Shell job is unavailable.");
-
         internal FlowSession.Binding ResolveLibraryFlow(string url)
         {
             RequireClientMember(AgentLibrary.Name, "watch");
@@ -322,7 +322,8 @@ public sealed partial class AgentSkill(
                 stub["methods"] = new JsonArray(projected.Remote.Select(method => (JsonNode)NativeSkillContract.OmitAbsent(new()
                 {
                     ["name"] = method["name"]?.DeepClone(), ["kind"] = method["kind"]?.DeepClone(),
-                    ["flow"] = method["flow"]?.DeepClone(), ["source"] = method["source"]?.DeepClone()
+                    ["flow"] = method["flow"]?.DeepClone(), ["source"] = method["source"]?.DeepClone(),
+                    ["resultFlow"] = method["resultFlow"]?.DeepClone(), ["returns"] = method["returns"]?.DeepClone()
                 })).ToArray());
                 if (projected.Members.Hooks.Length != 0) stub["hooks"] = projected.Members.HookBindings();
                 result[skill.Name] = stub;
@@ -396,7 +397,7 @@ public sealed partial class AgentSkill(
         }
 
         internal Task<JsonObject?> RipgrepFile(JsonObject args, bool replace, CancellationToken ct) =>
-            Mount is { } files && files.FileRipgrep is { } operation
+            RipgrepMount is { } files && files.FileRipgrep is { } operation
                 ? operation(args, replace, ct) : Task.FromResult<JsonObject?>(null);
 
         public async Task<JsonNode?> Invoke(string name, JsonObject args, CancellationToken ct, string? skill = null)

@@ -38,7 +38,6 @@ public sealed partial class Engine : IAsyncDisposable
     private Routing routing = new(Provider.From(new()), new(), new());
     private Routing turnRouting;
     private ChatAgent? chat;
-    private SearchAgent? search;
     private EnvAgent? environment;
     private PresetAgent? presets;
     private PresetConversation? presetConversation;
@@ -56,6 +55,12 @@ public sealed partial class Engine : IAsyncDisposable
     private bool curlAvailable;
     private bool mediaAvailable;
     private readonly SubagentCoordinator subagents;
+
+    private void OnPluginsChanged()
+    {
+        pluginCommands.EmitPluginList();
+        pluginCommands.EmitPluginSettings();
+    }
 
     public Workspace Workspace
     {
@@ -77,6 +82,7 @@ public sealed partial class Engine : IAsyncDisposable
         this.seedDefaultPreset = seedDefaultPreset;
         WorkspaceIdMigration.Run(Path.GetFullPath(root));
         Workspace = new(root, seedDefaultPreset);
+        PluginProjects.EnsureAllLegacyRegistered(Workspace.Root);
         var initialPreset = Workspace.InitialPreset(preferredPreset);
         if (initialPreset.Id.Length > 0) Workspace.UsePreset(initialPreset.Id);
         attachmentRoot = Path.Combine(Workspace.Root, "attachments");
@@ -121,13 +127,7 @@ public sealed partial class Engine : IAsyncDisposable
         temporarySessions = new(plugins, agentSessions, () => Volatile.Read(ref routing).For("chat"), RequireText, PageMessages);
         modelHelp = new(agentSessions, () => Volatile.Read(ref routing).For("chat"), RequireText, Emit, lifetime.Token);
         subagents = new(Workspace.Root, agentSessions, plugins, role => Volatile.Read(ref routing).For(role),
-            (world, agent, trace) => CreatePageSource(world, SessionFiles.PresetDirectory(world.Root, world.PresetId), owner: agent, workerTrace: trace, presetTask: true),
-            () =>
-            {
-                pluginCommands.EmitPluginList();
-                pluginCommands.EmitPluginSettings();
-            }, SubagentCompleted,
-            lifetime.Token);
+            SubagentCompleted, lifetime.Token);
         plugins.SubagentRuns = subagents;
         Model = new(Port, () => Volatile.Read(ref routing).Default);
         Dispatch(new() { ["op"] = "plugins_start" });
