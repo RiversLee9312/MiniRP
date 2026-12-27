@@ -316,7 +316,8 @@ internal fun PresetBackdrop(
     val running = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED) &&
         LocalBackdropMotionEnabled.current
     val treatment = when {
-        contrast != null -> sampleHomeWallpaper(background, contrast, colors.surface, running)
+        contrast != null -> Modifier.homeWallpaperHalo(contrast)
+            .then(sampleHomeWallpaper(background, contrast, colors.surface, running))
         conversation && blur -> backdropGlass(background, dark, running)
         conversation -> {
             val tint = backgroundScrim(colors, dark)

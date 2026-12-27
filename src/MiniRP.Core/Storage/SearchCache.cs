@@ -349,31 +349,33 @@ internal sealed class SearchCache
             return existing;
         }
 
-        var pageRefs = new Dictionary<string, string>(StringComparer.Ordinal);
+        var pages = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var (key, value) in working.GetObject("pages").ToArray())
         {
             ct.ThrowIfCancellationRequested();
             if (WebUrl.Parse(key) is not { } address) throw new InvalidDataException("Invalid legacy research page address.");
+            CacheAsset asset;
             if (value is JsonObject page && page.ContainsKey("content"))
             {
                 var copy = (JsonObject)page.DeepClone();
-                if (copy.GetString("url").Length == 0) copy["url"] = key;
+                if (LegacyWebUrl(copy["url"]) is null) copy["url"] = address.ToJson();
                 WebPageMarkdown.Normalize(copy, key);
-                var asset = Inline(copy, true);
-                pageRefs[key] = asset.Url;
+                asset = Inline(copy, true);
             }
             else
             {
-                pageRefs[key] = Resolve(value, "pages").Url;
+                asset = Resolve(value, "pages");
+                if (!asset.Page) throw new InvalidDataException("Invalid legacy research page Asset.");
+                // Earlier versions could retain a page with its address only in the index.
+                if (LegacyWebUrl(asset.Metadata["url"]) is null)
+                {
+                    var metadata = (JsonObject)asset.Metadata.DeepClone();
+                    metadata["url"] = address.ToJson();
+                    assets[asset.Url] = asset = asset with { Metadata = metadata };
+                }
             }
-            _ = address;
-        }
-        var pages = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        foreach (var (key, value) in pageRefs)
-        {
-            if (WebUrl.Parse(key) is not { } address) throw new InvalidDataException("Invalid legacy research page address.");
             if (key == address.Href || !pages.ContainsKey(address.Href))
-                pages[address.Href] = PublicRecord(assets[value]);
+                pages[address.Href] = PublicRecord(asset);
         }
         var queries = new Dictionary<string, JsonArray>(StringComparer.Ordinal);
         foreach (var (query, node) in working.GetObject("search_cache").ToArray())
@@ -385,17 +387,25 @@ internal sealed class SearchCache
             foreach (var item in results)
             {
                 CacheAsset asset;
-                if (item is JsonObject inline && inline.ContainsKey("url") &&
-                    ResearchAssets.ReadStoredUrlsStored(inline).GetString("url").Length > 0)
+                if (item is JsonObject inline && ResearchAssets.CachedReference(inline).Length == 0)
+                {
+                    if (LegacyWebUrl(inline["url"]) is null) continue;
                     asset = Inline(inline, false);
+                }
                 else
                     asset = Resolve(item, "search_cache");
-                records.AddNode(PublicRecord(asset));
+                var document = DocumentObject(asset);
+                // The original result stays in the migration backup and, for references, in the Asset store.
+                // A query string cannot supply a missing source URL.
+                if (LegacyWebUrl(document["url"]) is not null) records.AddNode(PublicRecord(asset, document));
             }
             queries[query] = records;
         }
         return new(assets, pages, queries);
     }
+
+    private static WebUrl? LegacyWebUrl(JsonNode? value) => value is JsonValue text && text.TryGetValue<string>(out var href)
+        ? WebUrl.Parse(href) : WebUrl.Read(value);
 
     private void WriteBackup(JsonObject legacy)
     {

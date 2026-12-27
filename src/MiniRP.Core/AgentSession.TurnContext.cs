@@ -53,10 +53,10 @@ public sealed partial class AgentSession
             session.sessionInfo = null;
             Budget = new ContextBudget(Model.SelectedProvider, session.profile.DeferCheckpoint);
             instructions = new SessionInstructions(session.instructionState);
-            messagesInTurn = new TurnMessages(session, Working, messageInput, inputId, interaction, checkpointBranch);
+            messagesInTurn = new TurnMessages(session, Working, messageInput, inputId, interaction, checkpointBranch, ct);
             Working.AddNode(messageInput);
             if (session.bindings.Assets is { } turnAssets)
-                foreach (var entry in Working.OfType<JsonObject>()) turnAssets.RegisterMessage(entry);
+                foreach (var entry in Working.OfType<JsonObject>()) turnAssets.RegisterMessage(entry, ct);
             request = messageInput;
             // Some providers require a user message to request a completion even after a system event.
             if (inputRole == "system")

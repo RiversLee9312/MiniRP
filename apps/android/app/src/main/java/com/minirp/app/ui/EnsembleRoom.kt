@@ -279,7 +279,6 @@ internal fun EnsembleMemberToolbar(
     back: () -> Unit,
     subtitle: String? = null,
     onTrace: (() -> Unit)? = null,
-    onBackground: Boolean = false,
     onSubagents: (() -> Unit)? = null,
     subagents: Int = 0,
     hideSubagentsWhenEmpty: Boolean = false,
@@ -291,9 +290,7 @@ internal fun EnsembleMemberToolbar(
     pauseAction: (@Composable () -> Unit)? = null,
     details: DetailsActions? = null,
 ) {
-    TopAppBar(
-        windowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-        colors = chatToolbarColors(onBackground),
+    ConversationTopBar(
         title = {
             Column {
                 if (minimize) CopilotTextTransition(title, label = "Copilot scene title") {

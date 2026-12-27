@@ -29,7 +29,7 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
         var guidance = Guidance(setupPending);
         Task<JsonObject> Ask() => session.RunTurn(guidance, input, [files.Editing()], ct,
             attachments: attachments, inputRole: inputRole, privateInput: privateInput, inputId: interaction?.Delivery);
-        var answer = await (web is not null && session.Assets?.PresetResearch is { } research
+        var answer = await (!world.UpgradeRequired && web is not null && session.Assets?.PresetResearch is { } research
             ? research.Run(session, web, Ask) : Ask());
         ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(answer.GetString("content")))

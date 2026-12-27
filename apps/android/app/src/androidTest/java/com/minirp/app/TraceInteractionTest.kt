@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import com.minirp.app.ui.PinnedTraceHeader
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -34,12 +35,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
@@ -76,9 +79,11 @@ import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.minirp.app.ui.AgentConversation
+import com.minirp.app.ui.FadingLazyColumn
 import com.minirp.app.ui.AgentPanel
 import com.minirp.app.ui.AgentRole
 import com.minirp.app.ui.ChatState
+import com.minirp.app.ui.ConversationTopBar
 import com.minirp.app.ui.MiniRPTheme
 import com.minirp.app.ui.TraceBlock
 import com.minirp.app.ui.TraceLog
@@ -363,46 +368,21 @@ class TraceInteractionTest {
     }
 
     @Test
-    fun unpinKeepsColorUntilTheFadeFinishesAndRepinningReversesIt() {
-        var pinned by mutableStateOf(true)
-        var exits = 0
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            PinnedTraceHeader(Modifier.size(100.dp, 40.dp),
-                pinned = pinned, onExit = { exits++ }) {}
-        }
-        compose.mainClock.advanceTimeBy(240)
-        compose.runOnIdle { pinned = false }
-        compose.mainClock.advanceTimeBy(80)
-        compose.runOnIdle { assertEquals(0, exits); pinned = true }
-        compose.mainClock.advanceTimeBy(240)
-        compose.runOnIdle { assertEquals(0, exits); pinned = false }
-        compose.mainClock.advanceTimeBy(80)
-        compose.runOnIdle { assertEquals(0, exits) }
-        compose.mainClock.advanceTimeBy(200)
-        compose.runOnIdle { assertEquals(1, exits) }
-    }
-
-    @Test
-    fun pinnedTraceTracksTitleBarColorsWithAndWithoutWallpaper() {
-        var wallpaper by mutableStateOf(false)
+    fun pinnedTraceAndPageTitleLeaveTheirBackgroundVisibleWithMatchingInk() {
         var dark by mutableStateOf(false)
-        var expected = Color.Unspecified
-        var expectedText = Color.Unspecified
+        var titleText = Color.Unspecified
         var headerText = Color.Unspecified
         val backdrop = Color.Magenta
         compose.setContent {
             MiniRPTheme(darkTheme = dark) {
-                val toolbar = com.minirp.app.ui.chatToolbarColors(wallpaper)
-                expected = toolbar.containerColor
-                expectedText = toolbar.titleContentColor
-                com.minirp.app.ui.PageScaffold(topBar = {}, snackbarHost = {}, toolbarOnBackground = wallpaper) {
-                    Column {
-                        Box(Modifier.size(100.dp, 40.dp).background(expected).testTag("toolbar-reference"))
-                        Box(Modifier.size(100.dp, 60.dp).background(backdrop).testTag("plate")) {
-                            PinnedTraceHeader(Modifier.size(100.dp, 40.dp), true, {}) {
-                                headerText = androidx.compose.material3.LocalContentColor.current
-                            }
+                Column {
+                    Box(Modifier.fillMaxWidth().background(backdrop).testTag("toolbar-reference")) {
+                        ConversationTopBar(title = { titleText = androidx.compose.material3.LocalContentColor.current },
+                            navigationIcon = {}, actions = {}, windowInsets = WindowInsets(0, 0, 0, 0))
+                    }
+                    Box(Modifier.fillMaxWidth().size(40.dp).background(backdrop).testTag("pinned-background")) {
+                        PinnedTraceHeader(Modifier.fillMaxSize()) {
+                            headerText = androidx.compose.material3.LocalContentColor.current
                         }
                     }
                 }
@@ -410,20 +390,62 @@ class TraceInteractionTest {
         }
         fun verify() {
             compose.waitForIdle()
-            val pixels = compose.onNodeWithTag("plate").captureToImage().toPixelMap()
-            val reference = compose.onNodeWithTag("toolbar-reference").captureToImage().toPixelMap()
-            val x = pixels.width / 2
-            val body = reference[reference.width / 2, reference.height / 2].toArgb()
-            assertEquals("Pinned background", body, pixels[x, reference.height / 2].toArgb())
-            val tail = pixels[x, pixels.height * 4 / 5].toArgb()
-            assertTrue("Pinned background blends into the content below", tail != body && tail != backdrop.toArgb())
-            assertEquals("No plate beyond the fade", backdrop.toArgb(), pixels[x, pixels.height - 2].toArgb())
-            assertEquals("Pinned text", expectedText, headerText)
+            for (tag in listOf("toolbar-reference", "pinned-background")) {
+                val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+                assertEquals(backdrop.toArgb(), pixels[pixels.width / 2, pixels.height / 2].toArgb())
+            }
+            assertEquals(titleText, headerText)
         }
         verify()
-        compose.runOnIdle { wallpaper = true }
-        verify()
         compose.runOnIdle { dark = true }
+        verify()
+    }
+
+    @Test
+    fun pinnedAndNormalTitleEdgesHaveTheSameFadeOverContent() {
+        var direction by mutableStateOf(LayoutDirection.Ltr)
+        var offset = 0
+        val backdrop = Color.Gray
+        compose.setContent {
+            MiniRPTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    offset = with(LocalDensity.current) { 40.dp.roundToPx() }
+                    Column {
+                        for (pinned in listOf(false, true)) {
+                            Box(Modifier.size(100.dp, 160.dp).background(backdrop).testTag("edge:$pinned")) {
+                                FadingLazyColumn(Modifier.fillMaxSize(), rememberLazyListState(1),
+                                    topFadeOffset = { if (pinned) offset else 0 }) {
+                                    items(12) {
+                                        Box(Modifier.fillMaxWidth().size(24.dp).drawBehind {
+                                            drawRect(Color.Black)
+                                            drawRect(Color.White, topLeft = Offset(size.width / 2f, 0f),
+                                                size = androidx.compose.ui.geometry.Size(size.width / 2f, size.height))
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fun verify() {
+            val normal = compose.onNodeWithTag("edge:false").captureToImage().toPixelMap()
+            val pinned = compose.onNodeWithTag("edge:true").captureToImage().toPixelMap()
+            val x = normal.width / 2 - 2
+            val seam = offset / 2
+            val normalEdge = normal[x, seam].red
+            val pinnedEdge = pinned[x, offset + seam].red
+            assertEquals(normalEdge, pinnedEdge, .05f)
+            assertEquals(Color.Black.toArgb(), normal[x, offset].toArgb())
+            assertEquals(Color.Black.toArgb(), pinned[x, offset * 2].toArgb())
+            if (Build.VERSION.SDK_INT >= 33) {
+                assertTrue("The top edge mixes neighboring pixels", normalEdge > .05f)
+                assertTrue("The bottom edge mixes neighboring pixels", normal[x, normal.height - seam].red > .05f)
+            }
+        }
+        verify()
+        compose.runOnIdle { direction = LayoutDirection.Rtl }
         verify()
     }
 
@@ -843,7 +865,7 @@ class TraceInteractionTest {
     }
 
     @Test
-    fun tracePlateFadesOnReturnOrCollapseAndLeavesImmediatelyAtTheSectionEnd() {
+    fun traceHeaderReturnsToTheListOnScrollOrCollapse() {
         val blocks = List(40) { TraceBlock("motion-$it", reasoning = "Thought $it") } +
             List(60) { TraceBlock("after-$it", content = "Reply $it") }
         val list = LazyListState()
@@ -851,7 +873,6 @@ class TraceInteractionTest {
             MaterialExpressiveTheme { TraceLog(blocks, expandThoughts = true, list = list) }
         }
         val pinned = compose.onNodeWithTag("pinned:activity:motion-0")
-        val fading = compose.onNodeWithTag("unpinning:activity:motion-0")
         compose.mainClock.autoAdvance = false
         fun scroll(index: Int, ms: Long) {
             compose.runOnIdle { list.requestScrollToItem(index) }
@@ -868,18 +889,14 @@ class TraceInteractionTest {
         scroll(5, 260)
         pinned.assertIsDisplayed()
         scroll(0, 48)
-        fading.assertExists()
-        compose.mainClock.advanceTimeBy(240)
-        fading.assertDoesNotExist()
+        pinned.assertDoesNotExist()
         scroll(5, 260)
         scroll(45, 48)
-        fading.assertDoesNotExist()
+        pinned.assertDoesNotExist()
         scroll(5, 260)
         pinned.performClick()
         compose.mainClock.advanceTimeBy(48)
-        fading.assertExists()
-        compose.mainClock.advanceTimeBy(240)
-        fading.assertDoesNotExist()
+        pinned.assertDoesNotExist()
     }
 
     @Test

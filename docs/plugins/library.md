@@ -25,6 +25,15 @@ await using manual = await api.Library.read(await api.Storage.getLibrary("manual
 
 表中定位方法均属于 `api.Storage`。插件允许的 Library 类型为 `state` 和 `sessions`。Agent 的 `manual`、`history`、`searchCache` 等入口按当前会话授权；旧 `research` 地址继续只读兼容。用 `db.objectStoreNames` 检查仓库，用 `await db.getAll(store, undefined, 3)` 查看少量样本。遇到缺失记录先检查键和作用域。
 
+当前会话 History Library 的只读 `attachments` 仓库按 AssetURL 的 `href` 查询用户发送的文件。记录包含 `assetUrl`、`name`、`mimeType` 和字节 `length`。文件原始字节以 BLOB 保存在会话库中，通过 Assets 流式读取。
+
+```js
+await using history = await api.Library.read(await api.Storage.getLibrary("history"))
+const attachment = await history.get("attachments", assetUrl.href)
+await using file = await api.Assets.openRead(attachment.assetUrl)
+// 用 file.body 读取或复制文件的字节流。
+```
+
 手册的 `index` 仓库中 `root` 记录包含每个主题的 `key`、`title`、`sections` 和 `assetUrl: AssetURL`。`topics` 仓库仍以主题文本键索引，记录包含 `text` 和 `assetUrl: AssetURL`。
 
 公开知识目录 `getLibrary("catalog")` 的 `entries` 仓库使用 AssetURL 对象作为键，每条记录包括 `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description` 和 `writable`。将条目的 `assetUrl` 对象直接作为读取、搜索或获得授权后的编辑入口；`library` 指向所属库的索引 Asset。

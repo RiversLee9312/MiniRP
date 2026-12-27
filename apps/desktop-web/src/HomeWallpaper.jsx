@@ -1,9 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-
-const linearRgb = Array.from({ length: 256 }, (_, channel) => {
-  const s = channel / 255;
-  return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
-});
+import { perceptualLuminance, textContrastOn } from "./perceptual-contrast.js";
 
 function paintContrast(context, pane, media, heading) {
   const viewport = media.getBoundingClientRect();
@@ -28,12 +24,13 @@ function paintContrast(context, pane, media, heading) {
   const xScale = width / viewport.width;
   const yScale = height / viewport.height;
   const range = document.createRange();
-  function textContrast(selector, minimum) {
+  function textContrast(selector) {
     let blackFailure = 0;
     let whiteFailure = 0;
     let advantage = 0;
     let sampled = false;
     for (const text of heading.querySelectorAll(selector)) {
+      const minimum = text.matches(".home-preset-name") ? 60 : 75;
       range.selectNodeContents(text);
       for (const rect of range.getClientRects()) {
         if (!rect.width || !rect.height || rect.bottom <= viewport.top || rect.top >= viewport.bottom ||
@@ -48,10 +45,8 @@ function paintContrast(context, pane, media, heading) {
         for (let y = top; y < bottom; y++) {
           for (let x = left; x < right; x++) {
             const pixel = (y * width + x) * 4;
-            const level = .05 + .2126 * linearRgb[pixels[pixel]] +
-              .7152 * linearRgb[pixels[pixel + 1]] + .0722 * linearRgb[pixels[pixel + 2]];
-            const black = level / .05;
-            const white = 1.05 / level;
+            const level = perceptualLuminance(pixels[pixel], pixels[pixel + 1], pixels[pixel + 2]);
+            const { black, white } = textContrastOn(level);
             if (black < minimum) blackMisses++;
             if (white < minimum) whiteMisses++;
             advantage += black - white;
@@ -68,13 +63,23 @@ function paintContrast(context, pane, media, heading) {
     return { ink: black ? "black" : "white", failure: Math.min(blackFailure, whiteFailure),
       halo: `rgb(${black ? "255 255 255" : "0 0 0"} / 80%)` };
   }
-  const title = textContrast(".preset-home-caption, .home-preset-name", 4.5);
+  const title = textContrast(".preset-home-caption, .home-preset-name");
   if (title) {
     heading.style.setProperty("--home-title-ink", title.ink);
     heading.style.setProperty("--home-title-halo", title.failure > .10 ? `0 0 24px ${title.halo}` : "none");
+    pane.toggleAttribute("data-home-halo", title.failure > .10);
+    if (title.failure > .10) {
+      const titleBounds = heading.getBoundingClientRect();
+      const paneBounds = pane.getBoundingClientRect();
+      pane.style.setProperty("--home-halo-left", titleBounds.left - paneBounds.left + "px");
+      pane.style.setProperty("--home-halo-top", titleBounds.top - paneBounds.top + "px");
+      pane.style.setProperty("--home-halo-width", titleBounds.width + "px");
+      pane.style.setProperty("--home-halo-height", titleBounds.height + "px");
+      pane.style.setProperty("--home-halo-tint", title.halo);
+    }
   }
   // The smaller guidance can sit on a different part of the wallpaper from the heading.
-  const detail = textContrast(".preset-home-detail", 4.5);
+  const detail = textContrast(".preset-home-detail");
   if (detail) {
     heading.style.setProperty("--home-detail-ink", detail.ink);
     heading.style.setProperty("--home-detail-backdrop", detail.failure > 0 ? detail.halo : "transparent");
@@ -126,6 +131,9 @@ export function useWallpaperContrast(heading, wallpaper, theme, caption, title, 
       for (const event of events) pane.removeEventListener(event, schedule, true);
       scroll.removeEventListener("scroll", schedule);
       scroll.removeEventListener("animationend", schedule);
+      pane.removeAttribute("data-home-halo");
+      for (const field of ["left", "top", "width", "height", "tint"])
+        pane.style.removeProperty("--home-halo-" + field);
     };
   }, [heading, wallpaper, theme, caption, title, detail]);
 }

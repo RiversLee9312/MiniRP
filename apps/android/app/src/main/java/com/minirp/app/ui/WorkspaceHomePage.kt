@@ -71,7 +71,6 @@ internal fun WorkspaceHomePage(
     val home: @Composable () -> Unit = {
         PageScaffold(
             drawBehindNavigation = true,
-            toolbarOnBackground = background != null && !state.presetUpgradeRequired,
             topBar = {
                 ChatToolbar(
                     state,
@@ -93,7 +92,6 @@ internal fun WorkspaceHomePage(
                     },
                     onShareRoom = share.takeIf { state.chatId.isNotBlank() },
                     onPresetHintSeen = chatHint.takeIf { isChat },
-                    onBackground = background != null && !state.presetUpgradeRequired,
                     onArchive = ({ archiveOpen = true }).takeIf { state.ensembleChats != null },
                     onSubagents = showSubagents.takeIf {
                         state.chatId.isNotBlank() && state.ensembleChats == null
@@ -115,7 +113,7 @@ internal fun WorkspaceHomePage(
                 review = reviewUpgrade,
                 editor = { model.openPresetEditor() },
                 choose = { scope.launch { drawer.open() } },
-            ) else ChatOpeningTransition(state.openingChat != null && state.roomLoading == null) {
+            ) else ChatOpeningTransition(state.openingChat != null && state.roomLoading == null, state.chatId) {
                 ChatPageContent(
                     state, model, screens, background, assetDownloader, avatarImages, environmentQuestion,
                     homeHint, modelPicker, pickModel,

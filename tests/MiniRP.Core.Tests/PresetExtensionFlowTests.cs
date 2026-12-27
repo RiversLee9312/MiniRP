@@ -158,6 +158,9 @@ public sealed class PresetExtensionFlowTests
         AtomicFile.Write(path, config.ToJsonString());
         var worker = Directory.CreateDirectory(Path.Combine(SessionFiles.PluginDirectory(root, id), "broken"));
         File.WriteAllBytes(Path.Combine(worker.FullName, "session.sqlite"), new byte[4096]);
+        var database = SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(root, id));
+        const string brokenCache = """{"pages":{"https://fixture.invalid/missing":{"type":"asset","href":"minirp://assets/minirp.base/research-00000000000000000000000000000000"}}}""";
+        using (var db = new MemoryDb(database)) db.WriteInternal((PresetResearch.StateKey, brokenCache));
         using var scripts = new PluginScripts();
         await using (var engine = new Engine(root, false))
         {
@@ -193,6 +196,8 @@ public sealed class PresetExtensionFlowTests
         world.UsePreset(id);
         Assert.IsFalse(world.UpgradeRequired);
         Assert.IsTrue(File.Exists(path));
+        using var research = MemoryDb.ReadOnly(database);
+        Assert.AreEqual(brokenCache, research.Get(PresetResearch.StateKey));
     }
 
     [TestMethod]

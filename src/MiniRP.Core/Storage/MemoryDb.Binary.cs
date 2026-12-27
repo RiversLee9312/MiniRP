@@ -19,6 +19,42 @@ public sealed partial class MemoryDb
             return BindBlob(statement, index, pointer, checked(data.Length * sizeof(float)), -1);
     }
 
+    private static unsafe int BindBytes(nint statement, int index, ReadOnlyMemory<byte> data)
+    {
+        fixed (byte* pointer = data.Span)
+            return BindBlob(statement, index, pointer, data.Length, -1);
+    }
+
+    // Attachment chunks and their descriptor become visible together. Replaying the
+    // same message uses the existing immutable bytes.
+    internal void WriteHistoryAttachment(string key, string content, string chunks, Stream source, long length,
+        CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            if (Get(key) is not null) return;
+            Execute("BEGIN IMMEDIATE");
+            try
+            {
+                var buffer = new byte[HistoryAttachments.ChunkSize];
+                for (var index = 0; length > 0; index++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var size = (int)Math.Min(length, buffer.Length);
+                    source.ReadExactly(buffer.AsSpan(0, size));
+                    Execute("INSERT INTO entries VALUES (?, ?, 1, '')",
+                        chunks + index, new ReadOnlyMemory<byte>(buffer, 0, size));
+                    length -= size;
+                }
+                if (source.ReadByte() != -1) throw new IOException("The attachment changed while saving history.");
+                ct.ThrowIfCancellationRequested();
+                UpsertUnindexed(key, content);
+                Execute("COMMIT");
+            }
+            catch { Execute("ROLLBACK"); throw; }
+        }
+    }
+
     // SQLite owns both spans until the next step. The callback cannot retain them.
     internal unsafe void ScanBinary(string sql, Action<ReadOnlySpan<byte>, ReadOnlySpan<byte>, bool> visit,
         CancellationToken ct, params object?[] values)

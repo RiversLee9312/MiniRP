@@ -59,12 +59,11 @@ internal fun CopilotConversationPage(
         }
         PageScaffold(
             drawBehindNavigation = true,
-            toolbarOnBackground = background != null,
             topBar = {
                 EnsembleMemberToolbar(sceneTitle, back,
                     details = details,
                     subtitle = stringResource(R.string.copilot).takeIf { state.copilot.sceneName.isNotBlank() },
-                    onBackground = background != null, minimize = true,
+                    minimize = true,
                     onCopilotHistory = { showLog(false) },
                     onCopilotTrace = { showLog(true) }.takeIf { state.professionalMode },
                     onShareRoom = shareRoom, shareEnabled = !state.archiveBusy && !state.preparing,

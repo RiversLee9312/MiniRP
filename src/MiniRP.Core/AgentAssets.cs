@@ -5,13 +5,14 @@ namespace MiniRP.Core;
 
 internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string directory,
     Func<JsonObject> environment, Func<Workspace>? workspace = null, PresetResearch? presetResearch = null,
-    bool protectDraftAssets = false, string role = "", Workspace? templateWorkspace = null)
+    bool protectDraftAssets = false, string role = "", Workspace? templateWorkspace = null, MemoryDb? sessionDb = null)
 {
     private const string Grants = "_context/asset-grants";
     private const string FileGrants = "_context/asset-file/";
     private const string ResearchGrants = "_context/research-asset/";
     private const string ReceivedGrants = "_context/received-asset/";
     private readonly MessageAttachments files = new(directory);
+    private readonly MemoryDb history = sessionDb ?? db;
     private readonly AgentAssetStorage storage = new(runtime, db, directory, protectDraftAssets);
     private static readonly Regex AssetLinks = new(@"minirp://assets/[a-z0-9._]+/[A-Za-z0-9_.-]+", RegexOptions.NonBacktracking);
     internal AgentAssetStorage Files => storage;
@@ -221,13 +222,21 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         return url;
     }
 
-    internal void RegisterMessage(JsonObject message)
+    internal void RegisterMessage(JsonObject message, CancellationToken ct = default)
     {
         var role = message.GetString("role");
-        if (message.GetBoolean("_harness_asset") || role is not ("user" or "system")) return;
+        if (role is not ("user" or "system")) return;
         RegisterForwarded(message.GetObject("_shared_assets"));
         foreach (var file in message.GetArray("attachments").OfType<JsonObject>())
-            if (!MessageAttachments.IsQuote(file)) file["url"] = AssetUrlValue.Write(StoreFile(file));
+        {
+            if (MessageAttachments.IsQuote(file)) continue;
+            var url = StoreFile(file);
+            file["url"] = AssetUrlValue.Write(url);
+            file.Remove("_history_blob");
+            if (role == "user" && !message.GetBoolean("_harness_hidden") &&
+                HistoryAttachments.Retain(history, url, file, files.FileFor(file), ct))
+                file["_history_blob"] = true;
+        }
     }
 
     internal JsonObject Forward(JsonArray attachments)
@@ -407,9 +416,10 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         if (MessageAttachments.IsAttachmentUrl(url))
         {
             var file = FileGrant(url) ?? throw MissingGrant();
+            void CheckGrant() { if (FileGrant(url) is null) throw MissingGrant(); }
             return MessageAttachments.IsQuote(file)
                 ? PresetKnowledge.TextAsset(file.GetString("text"), "quote.txt") with { MimeType = "text/plain" }
-                : runtime.OpenAttachmentAsset(file);
+                : HistoryAttachments.Open(history, url, file.GetString("text"), CheckGrant) ?? runtime.OpenAttachmentAsset(file);
         }
         var grant = Load()[url] as JsonObject;
         if (grant is null)

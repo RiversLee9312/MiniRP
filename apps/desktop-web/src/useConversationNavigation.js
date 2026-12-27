@@ -16,7 +16,7 @@ export function useConversationNavigation({ workspace, sending, connected, local
   const role = setupPending ? "preset" : selectedRole;
   const presetRunning = Boolean(generating.preset);
   const presetWorking = presetRunning || role === "preset" && sending;
-  const navigationBusy = !connected || !workspace.ready || busy || presetWorking || creatingPreset || Boolean(presetOpening);
+  const navigationBusy = !connected || !workspace.ready || busy || presetWorking || creatingPreset || Boolean(presetOpening || opening?.creating);
   const presetExitLocked = !connected || creatingPreset || Boolean(presetOpening);
   const presetSwitchBusy = !connected || !workspace.ready || creatingPreset || sending || Boolean(presetOpening) || (busy && !presetRunning);
   const context = (extra) => ({ preset, chat, conversation: role === "chat" ? conversation : "", ...extra });
@@ -64,7 +64,8 @@ export function useConversationNavigation({ workspace, sending, connected, local
   const chatVersion = workspace.history.chat?.version;
   const ensembleVersion = workspace.history.ensemble?.version;
   const version = opening?.scene ? ensembleVersion : chatVersion;
-  const ready = opening && workspace.ready && opening.preset === preset && opening.chat === chat &&
+  const matchingChat = opening?.creating ? Boolean(chat && chat !== opening.chat) : opening?.chat === chat;
+  const ready = opening && workspace.ready && opening.preset === preset && matchingChat &&
     opening.conversation === conversation && version != null && version !== opening.version;
   useLayoutEffect(() => {
     if (!opening) return;
@@ -127,7 +128,23 @@ export function useConversationNavigation({ workspace, sending, connected, local
     });
   }
   const roomPreset = config.chat_mode === "ensemble";
-  const startConversation = () => select(roomPreset ? "select_chat" : "start_chat", { preset });
+  const startConversation = () => run(async () => {
+    if (navigationBusy || pending.current?.creating) return;
+    cancelOpening();
+    setRole("chat");
+    const controller = new AbortController();
+    const request = crypto.randomUUID();
+    const next = { preset, chat, conversation: "", controller, request, creating: true, version: chatVersion };
+    pending.current = next;
+    setOpening(next);
+    try {
+      return await send(roomPreset ? "select_chat" : "start_chat", { preset, locale, request }, controller.signal);
+    } catch (error) {
+      if (pending.current !== next) return;
+      cancelOpening();
+      throw error;
+    }
+  });
   function createPreset() {
     if (navigationBusy) return;
     setCreatingPreset(true);

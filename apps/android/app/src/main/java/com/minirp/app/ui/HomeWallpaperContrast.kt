@@ -14,14 +14,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.blur.BlurRadiusSpec
+import androidx.compose.ui.graphics.blur.BlurStop
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -30,6 +34,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +42,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal class HomeWallpaperContrast {
@@ -47,16 +51,17 @@ internal class HomeWallpaperContrast {
     var nameLines by mutableStateOf(emptyList<Rect>())
 
     val ink by derivedStateOf(structuralEqualityPolicy()) {
-        samples?.ink(bounds, captionLines + nameLines)
+        samples?.ink(bounds, nameLines, captionLines)
+    }
+
+    val haloBand by derivedStateOf(structuralEqualityPolicy()) {
+        val lines = (captionLines + nameLines).filter { it.overlaps(bounds) }
+        if (ink?.needsHalo != true || lines.isEmpty()) null
+        else (lines.minOf { it.top } - bounds.top)..(lines.maxOf { it.bottom } - bounds.top)
     }
 }
 
 internal data class WallpaperInk(val color: Color, val needsHalo: Boolean = false)
-
-private val linearRgb = FloatArray(256) { channel ->
-    val s = channel / 255f
-    if (s <= .04045f) s / 12.92f else ((s + .055f) / 1.055f).pow(2.4f)
-}
 
 internal class WallpaperSamples(bitmap: Bitmap) {
     private val width = bitmap.width
@@ -68,19 +73,19 @@ internal class WallpaperSamples(bitmap: Bitmap) {
         val pixels = IntArray(luminance.size)
         readable.getPixels(pixels, 0, width, 0, 0, width, height)
         pixels.forEachIndexed { index, pixel ->
-            luminance[index] = .2126f * linearRgb[(pixel ushr 16) and 255] +
-                .7152f * linearRgb[(pixel ushr 8) and 255] + .0722f * linearRgb[pixel and 255]
+            luminance[index] = PerceptualContrast.luminance((pixel ushr 16) and 255, (pixel ushr 8) and 255, pixel and 255)
         }
         if (readable !== bitmap) readable.recycle()
     }
 
-    fun ink(bounds: Rect, lines: List<Rect>): WallpaperInk? {
+    fun ink(bounds: Rect, titleLines: List<Rect>, captions: List<Rect>): WallpaperInk? {
         if (bounds.isEmpty) return null
         var blackFailure = 0f
         var whiteFailure = 0f
         var advantage = 0f
         var sampled = false
-        for (line in lines) {
+        val lines = titleLines.map { it to PerceptualContrast.titleMinimum } + captions.map { it to 75f }
+        for ((line, minimum) in lines) {
             if (line.isEmpty || !line.overlaps(bounds)) continue
             sampled = true
             val left = floor((line.left - bounds.left) * width / bounds.width).toInt().coerceIn(0, width - 1)
@@ -90,11 +95,11 @@ internal class WallpaperSamples(bitmap: Bitmap) {
             var blackMisses = 0
             var whiteMisses = 0
             for (y in top until bottom) for (x in left until right) {
-                val level = luminance[y * width + x] + .05f
-                val black = level / .05f
-                val white = 1.05f / level
-                if (black < 4.5f) blackMisses++
-                if (white < 4.5f) whiteMisses++
+                val level = luminance[y * width + x]
+                val black = PerceptualContrast.blackOn(level)
+                val white = PerceptualContrast.whiteOn(level)
+                if (black < minimum) blackMisses++
+                if (white < minimum) whiteMisses++
                 advantage += black - white
             }
             val area = ((right - left) * (bottom - top)).toFloat()
@@ -107,6 +112,28 @@ internal class WallpaperSamples(bitmap: Bitmap) {
         return WallpaperInk(if (black) Color.Black else Color.White, minOf(blackFailure, whiteFailure) > .10f)
     }
 }
+
+private val wallpaperHaloBlur = listOf(BlurStop(0f, 0.dp), BlurStop(.34f, 10.dp),
+    BlurStop(.66f, 10.dp), BlurStop(1f, 0.dp))
+
+internal fun Modifier.homeWallpaperHalo(contrast: HomeWallpaperContrast): Modifier =
+    drawWithContent {
+        drawContent()
+        val band = contrast.haloBand ?: return@drawWithContent
+        val ink = contrast.ink ?: return@drawWithContent
+        val tint = (if (ink.color == Color.Black) Color.White else Color.Black).copy(alpha = .24f)
+        drawRect(Brush.verticalGradient(
+            0f to Color.Transparent, .32f to tint, .68f to tint, 1f to Color.Transparent,
+            startY = band.start - 40.dp.toPx(), endY = band.endInclusive + 40.dp.toPx(),
+        ))
+    }.blur {
+        val band = contrast.haloBand
+        blurRadiusSpec = if (band == null) BlurRadiusSpec.uniform(0.dp) else BlurRadiusSpec.linearGradient(
+            start = DpOffset(0.dp, band.start.toDp() - 40.dp),
+            end = DpOffset(0.dp, band.endInclusive.toDp() + 40.dp),
+            stops = wallpaperHaloBlur,
+        )
+    }
 
 @Composable
 internal fun sampleHomeWallpaper(
@@ -182,8 +209,11 @@ internal fun HomeWallpaperText(
     SideEffect {
         if (name) contrast.nameLines = positioned else contrast.captionLines = positioned
     }
+    val surface = MaterialTheme.colorScheme.surface.convert(ColorSpaces.Srgb)
+    val level = PerceptualContrast.luminance((surface.red * 255).roundToInt(),
+        (surface.green * 255).roundToInt(), (surface.blue * 255).roundToInt())
     val ink = contrast.ink ?: WallpaperInk(
-        if (MaterialTheme.colorScheme.surface.luminance() >= .17913f) Color.Black else Color.White,
+        if (PerceptualContrast.blackOn(level) >= PerceptualContrast.whiteOn(level)) Color.Black else Color.White,
     )
     val halo = if (ink.needsHalo) Shadow(
         color = (if (ink.color == Color.Black) Color.White else Color.Black).copy(alpha = .80f),

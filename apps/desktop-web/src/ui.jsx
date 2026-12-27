@@ -77,6 +77,8 @@ export function useScrollEdgeFade(ref, orientation, enabled = true) {
       scroll.style.setProperty("--fade-end", (end <= 1 ? 0 : Math.min(reach, end)) + "px");
       if (orientation === "vertical") {
         scroll.toggleAttribute("data-scroll-overflow", start > 1 || end > 1);
+        scroll.toggleAttribute("data-scroll-leading", start > 1);
+        scroll.toggleAttribute("data-scroll-trailing", end > 1);
         // A measured footer keeps its full fade span; near the end of the list only its strength changes.
         scroll.style.setProperty("--fade-bottom-bar-opacity", end <= 1 ? 1 : 1 - Math.min(16, end) / 16);
       }
@@ -98,6 +100,8 @@ export function useScrollEdgeFade(ref, orientation, enabled = true) {
       observer.disconnect();
       scroll.removeEventListener("scroll", measure);
       scroll.removeAttribute("data-scroll-overflow");
+      scroll.removeAttribute("data-scroll-leading");
+      scroll.removeAttribute("data-scroll-trailing");
       scroll.style.removeProperty("--fade-start");
       scroll.style.removeProperty("--fade-end");
       scroll.style.removeProperty("--fade-bottom-bar-opacity");

@@ -344,7 +344,8 @@ internal sealed partial class LibraryDb : IDisposable
         {
             library.Begin([], "versionchange", 1);
             library.CreateStore(history ? "messages" : "notes", new());
-            if (!history) library.CreateStore("jobs", new());
+            if (history) library.CreateStore(HistoryAttachments.Store, new());
+            else library.CreateStore("jobs", new());
             library.Commit();
             return library;
         }

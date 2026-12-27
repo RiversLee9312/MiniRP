@@ -138,7 +138,7 @@ class PresetBackgroundTest {
         val title = mutableStateOf("Previous chat")
         compose.setContent {
             MiniRPTheme(darkTheme = true) {
-                ChatOpeningTransition(pending.value) { androidx.compose.material3.Text(title.value) }
+                ChatOpeningTransition(pending.value, title.value) { androidx.compose.material3.Text(title.value) }
             }
         }
         val cover = compose.onNodeWithTag("agent-session-opening")

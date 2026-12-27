@@ -2,11 +2,11 @@ import { ToolbarActions } from "./ActionMenu.jsx";
 import { IconButton } from "./ui.jsx";
 
 export function WorkspaceToolbar({
-  t, role, home, background, menuButton, sidebar, presetWorking, presetExitLocked, closeAgentPage, conversation,
+  t, role, home, menuButton, sidebar, presetWorking, presetExitLocked, closeAgentPage, conversation,
   camera, busy, closeCopilot, openScene, privateChat, title, canRename, editChat, toolbarActions, preset, conversationActions, moreButton,
   openMenu,
 }) {
-  return <header className="toolbar" data-home={home} data-accent={Boolean(background)}>
+  return <header className="toolbar" data-home={home}>
     <IconButton icon="menu" className="mobile-only" ref={menuButton} label={t("open_menu")}
       aria-expanded={sidebar} aria-controls="library" onClick={openMenu} />
     <div className="toolbar-title">

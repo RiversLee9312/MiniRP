@@ -112,6 +112,47 @@ public sealed class SearchCacheTests
     }
 
     [TestMethod]
+    public void LegacyPageUsesIndexedAddressAndMalformedHitsStayInTheBackup()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-cache-address-");
+        try
+        {
+            var world = new Workspace(root.FullName);
+            world.Select(world.InitialPreset().Id, null);
+            const string address = "https://fixture.invalid/legacy-page";
+            var old = new ResearchAssets(world, world.State);
+            var page = old.Retain(new() { ["title"] = "Old page", ["content"] = "Saved text" }, page: true);
+            var hit = old.Retain(new() { ["title"] = "Old search hit without a URL" }, page: false);
+            world.State.GetObject("pages")[address] = AssetUrlValue.Write(page);
+            world.State.GetObject("search_cache")["lookup"] = new JsonArray(AssetUrlValue.Write(hit),
+                new JsonObject { ["title"] = "Valid hit", ["url"] = address });
+            var cache = SearchCache.ForRoom(world);
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                Assert.ThrowsExactly<OperationCanceledException>(() => cache.EnsureMigrated(cancelled.Token));
+                Assert.IsFalse(cache.Exists);
+            }
+            world.Save(touch: false);
+            var reopened = new Workspace(root.FullName, false);
+            reopened.Select(world.PresetId, world.ChatId);
+            cache = SearchCache.ForRoom(reopened);
+            cache.EnsureMigrated();
+            cache.EnsureMigrated();
+            var record = cache.GetPage(address)!;
+            Assert.AreEqual(address, WebUrl.Read(record["url"])!.Href);
+            Assert.AreEqual(page, AssetUrlValue.Read(record["assetUrl"]));
+            Assert.AreEqual("Saved text", record.GetString("content"));
+            Assert.AreEqual(address, SearchCache.DocumentObject(cache.TryGetAsset(page)!).GetString("url"));
+            Assert.HasCount(1, cache.GetQuery("lookup")!);
+            Assert.IsNotNull(cache.TryGetAsset(hit));
+            var backup = JsonValues.ParseObject(File.ReadAllText(Path.Combine(reopened.ChatRoot, "migration", "searchCache-v1.json")));
+            Assert.AreEqual(hit, AssetUrlValue.Read(backup["search_cache"]!["lookup"]![0]));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestMethod]
     public void DamagedLegacyCacheFailsClosedWithoutLosingOldStateOrOtherPresets()
     {
         var root = Directory.CreateTempSubdirectory("minirp-search-cache-corrupt-");

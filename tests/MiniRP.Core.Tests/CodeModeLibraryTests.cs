@@ -58,6 +58,53 @@ public sealed class CodeModeLibraryTests
     }
 
     [TestMethod]
+    public async Task ChatReadsUserAttachmentFromItsHistoryAfterTheUploadIsRemoved()
+    {
+        var root = ExtensionTestFixtures.NewRoot();
+        using var scripts = new PluginScripts();
+        await using var engine = new Engine(root);
+        ExtensionTestFixtures.Configure(engine);
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
+        await ExtensionTestFixtures.Until(engine, "ready", scripts);
+        var id = WorkspaceIds.New();
+        var href = MessageAttachments.AssetPrefix + id;
+        var source = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "attachments")).FullName, id);
+        var data = new byte[HistoryAttachments.ChunkSize + 7];
+        data[0] = 11;
+        data[^1] = 29;
+        File.WriteAllBytes(source, data);
+        engine.Dispatch(new() { ["op"] = "message", ["text"] = "Read my attachment.",
+            ["attachments"] = new JsonArray(new JsonObject { ["id"] = id, ["name"] = "fixture.bin",
+                ["mime"] = "application/octet-stream" }) });
+        var request = await ExtensionTestFixtures.NextModel(engine, scripts);
+        StringAssert.Contains(request.GetString("body"), "Attachments in this session's History Library");
+        StringAssert.Contains(request.GetString("body"), href);
+        File.Delete(source);
+        ExtensionTestFixtures.ReplyTool(engine, request, "activateSkill", new() { ["name"] = "Assets" });
+        request = await ExtensionTestFixtures.NextModel(engine, scripts);
+        ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = $$"""
+            await using history = await api.Library.read(await api.Storage.getLibrary("history"));
+            const file = await history.get("attachments", "{{href}}");
+            await using asset = await api.Assets.openRead(file.assetUrl);
+            const reader = asset.body.getReader();
+            let total = 0, first = 0, last = 0;
+            while (true) {
+                const {value, done} = await reader.read();
+                if (done) break;
+                if (total === 0) first = value[0];
+                total += value.length;
+                last = value[value.length - 1];
+            }
+            return file.name + ":" + file.length + ":" + total + ":" + first + ":" + last;
+            """ });
+        request = await ExtensionTestFixtures.NextModel(engine, scripts);
+        var result = JsonValues.ParseObject(request.GetString("body")).GetArray("messages").Last(message => message.GetString("role") == "tool");
+        Assert.AreEqual($"fixture.bin:{data.Length}:{data.Length}:11:29", result.GetString("content"));
+        ExtensionTestFixtures.Reply(engine, request, "Read both chunks.");
+        await ExtensionTestFixtures.Until(engine, "completed", scripts);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task MemorySubscriptionSurvivesAHostReopenAndDeliversEachCommitOnce(bool legacyReference)

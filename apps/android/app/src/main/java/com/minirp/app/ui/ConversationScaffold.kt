@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -52,7 +53,6 @@ internal fun ChatToolbar(
     onPresetHintSeen: (() -> Unit)? = null,
     onExportTranscript: (() -> Unit)? = null,
     onShareRoom: (() -> Unit)? = null,
-    onBackground: Boolean = false,
     onArchive: (() -> Unit)? = null,
     onSubagents: (() -> Unit)? = null,
     subagents: Int = 0,
@@ -67,9 +67,7 @@ internal fun ChatToolbar(
     chatSettings: ToolbarAction? = null,
 ) {
     val hasChat = state.chatId.isNotEmpty()
-    TopAppBar(
-        windowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-        colors = chatToolbarColors(onBackground),
+    ConversationTopBar(
         title = {
             if (hasChat) {
                 Text(
@@ -129,15 +127,47 @@ internal fun ChatToolbar(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun chatToolbarColors(onBackground: Boolean): TopAppBarColors {
-    if (!onBackground) return TopAppBarDefaults.topAppBarColors()
-    val scheme = MaterialTheme.colorScheme
-    return TopAppBarDefaults.topAppBarColors(
-        containerColor = scheme.primaryContainer,
-        scrolledContainerColor = scheme.primaryContainer,
-        navigationIconContentColor = scheme.onPrimaryContainer,
-        titleContentColor = scheme.onPrimaryContainer,
-        actionIconContentColor = scheme.onPrimaryContainer,
+internal fun ConversationTopBar(
+    title: @Composable () -> Unit,
+    navigationIcon: @Composable () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+    windowInsets: WindowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+) {
+    val ink = conversationHeaderInk()
+    TopAppBar(
+        windowInsets = windowInsets,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = Color.Transparent,
+            scrolledContainerColor = Color.Transparent,
+            navigationIconContentColor = ink,
+            titleContentColor = ink,
+            actionIconContentColor = ink,
+        ),
+        title = title, navigationIcon = navigationIcon, actions = actions,
+    )
+}
+
+private val LocalConversationHeaderInk = compositionLocalOf<Color?> { null }
+
+@Composable
+internal fun conversationHeaderInk(): Color = LocalConversationHeaderInk.current ?: MaterialTheme.colorScheme.onBackground
+
+@Composable
+internal fun ConversationSheetTopBar(
+    title: String, back: (() -> Unit)?, close: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    ConversationTopBar(
+        title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        navigationIcon = {
+            if (back != null) IconButton(onClick = back) { Symbol("arrow_back", stringResource(R.string.back)) }
+        },
+        actions = {
+            actions()
+            if (back == null) IconButton(onClick = close) { Symbol("close", stringResource(R.string.close)) }
+        },
+        // FullSheetFrame already consumes the modal window insets.
+        windowInsets = WindowInsets(0, 0, 0, 0),
     )
 }
 
@@ -148,7 +178,6 @@ internal fun PageScaffold(
     topBar: @Composable () -> Unit,
     snackbarHost: @Composable () -> Unit,
     drawBehindNavigation: Boolean = false,
-    toolbarOnBackground: Boolean = false,
     sharedFooter: MutableIntState? = null,
     content: @Composable () -> Unit,
 ) {
@@ -171,9 +200,7 @@ internal fun PageScaffold(
         else insets.union(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            val bar = chatToolbarColors(toolbarOnBackground)
             CompositionLocalProvider(
-                LocalTraceBarColors provides TraceBarColors(bar.containerColor, bar.titleContentColor),
                 LocalConversationFooter provides footer,
             ) { content() }
         }
@@ -209,7 +236,7 @@ internal fun FullSheetFrame(
     ) { close ->
         Column(Modifier.heightIn(max = heightLimit).fillMaxSize()) {
             CompositionLocalProvider(
-                LocalTraceBarColors provides TraceBarColors(BottomSheetDefaults.ContainerColor, LocalContentColor.current),
+                LocalConversationHeaderInk provides LocalContentColor.current,
             ) {
                 content(close)
             }

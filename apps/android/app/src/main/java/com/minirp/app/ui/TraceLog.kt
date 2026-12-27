@@ -80,6 +80,7 @@ internal fun TraceLog(
                 verticalArrangement = Arrangement.Bottom,
                 bottomBarHeight = bottomBarHeight,
                 bottomBarInset = (bottomOverlay - bottomBarHeight).coerceAtLeast(0.dp),
+                topFadeOffset = { viewport.pins.headers.value.lastOrNull()?.let { it.offset + it.height } ?: 0 },
             ) {
                 items(viewport.entries, key = { it.id }, contentType = { it.type }) { item ->
                     val spacing = when (item) {
@@ -150,7 +151,7 @@ internal fun TraceLog(
             }
         }
         PinnedTranscriptHeaders(
-            list, viewport.pins, viewport.expanded,
+            list, viewport.pins,
             onToggleGroup = { viewport.toggleGroup(it, true) },
             onToggleStep = viewport.toggleStep,
         )

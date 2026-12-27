@@ -116,7 +116,8 @@ public sealed partial class AgentSession
                 var assetWorkspace = conversationWorkspace is null ? workspace : () => conversationWorkspace;
                 var assets = plugins is not null && attachmentRoot is not null
                     ? new AgentAssets(plugins, assetDb, attachmentRoot, context, role == "preset" ? null : assetWorkspace,
-                        presetResearch, protectDraftAssets: role == "preset", role: role, templateWorkspace: presetWorkspace ?? conversationWorkspace) : null;
+                        presetResearch, protectDraftAssets: role == "preset", role: role,
+                        templateWorkspace: presetWorkspace ?? conversationWorkspace, sessionDb: session.Db) : null;
                 MediaDescriptions? DescribeMedia(Provider selected, string locale)
                 {
                     if (assets is null || policy.Plugins == PluginAccess.None || descriptionModels is null) return null;

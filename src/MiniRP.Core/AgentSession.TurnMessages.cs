@@ -5,7 +5,7 @@ namespace MiniRP.Core;
 public sealed partial class AgentSession
 {
     private sealed class TurnMessages(AgentSession session, JsonArray working, JsonObject messageInput, string? inputId,
-        InteractiveRun? interaction, bool checkpointBranch)
+        InteractiveRun? interaction, bool checkpointBranch, CancellationToken ct)
     {
         private readonly HashSet<string> queuedSteers = new(inputId is null ? [] : [inputId], StringComparer.Ordinal);
         private readonly HashSet<string> unprocessedSteers = new(StringComparer.Ordinal);
@@ -36,7 +36,7 @@ public sealed partial class AgentSession
         public void Append(JsonObject message)
         {
             if (message.GetString("_inbox_id") is { Length: > 0 } id) queuedSteers.Add(id);
-            session.bindings.Assets?.RegisterMessage(message);
+            session.bindings.Assets?.RegisterMessage(message, ct);
             var original = (JsonObject)message.DeepClone();
             Interruptions.Add((message, original));
             Accepted.Add(original);

@@ -63,6 +63,7 @@ internal sealed class AgentSessionLibrary(MemoryDb owner, bool history, bool rea
         if (key is not JsonValue scalar || !scalar.TryGetValue<string>(out var id) || id.Contains('\0')) return null;
         if (history && store == "messages" && Source.Get(Messages + id) is { } message)
             return new JsonObject { ["content"] = message, ["role"] = id[(id.LastIndexOf('/') + 1)..] };
+        if (history && store == HistoryAttachments.Store) return HistoryAttachments.Read(Source, id);
         return null;
     }
 
@@ -71,7 +72,12 @@ internal sealed class AgentSessionLibrary(MemoryDb owner, bool history, bool rea
 
     internal void PrepareScan(string store, bool search, Action<string> addKey, Action<string, JsonNode?> addText, CancellationToken ct)
     {
-        if (!history || store != "messages") throw new UnauthorizedAccessException();
+        var prefix = history ? store switch
+        {
+            "messages" => Messages,
+            HistoryAttachments.Store => HistoryAttachments.Records,
+            _ => throw new UnauthorizedAccessException()
+        } : throw new UnauthorizedAccessException();
         var keys = ordered.Add(store);
         var text = search && indexed.Add(store);
         if (!keys && !text) return;
@@ -81,12 +87,12 @@ internal sealed class AgentSessionLibrary(MemoryDb owner, bool history, bool rea
             ct.ThrowIfCancellationRequested();
             var rows = Source.Query(ct,
                 "SELECT key FROM entries WHERE key>? AND key GLOB ? ORDER BY key LIMIT 256",
-                after, Messages + "*");
+                after, prefix + "*");
             foreach (var row in rows)
             {
                 ct.ThrowIfCancellationRequested();
                 after = row["key"];
-                var key = after[Messages.Length..];
+                var key = after[prefix.Length..];
                 if (keys) addKey(key);
                 if (text) addText(key, Read(store, key));
             }

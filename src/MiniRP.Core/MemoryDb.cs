@@ -445,6 +445,7 @@ public sealed partial class MemoryDb : IDisposable
                 Check(args[i] switch
                 {
                     float[] data => BindVector(statement, i + 1, data),
+                    ReadOnlyMemory<byte> data => BindBytes(statement, i + 1, data),
                     int value => BindInt64(statement, i + 1, value),
                     long value => BindInt64(statement, i + 1, value),
                     null => BindNull(statement, i + 1),

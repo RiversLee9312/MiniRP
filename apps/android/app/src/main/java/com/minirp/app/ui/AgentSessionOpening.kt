@@ -1,6 +1,7 @@
 package com.minirp.app.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -11,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -73,7 +75,7 @@ internal fun AgentSessionLoadingScreen(modifier: Modifier = Modifier) {
 // Keep one live transcript. Start fading the cover in the same composition that
 // installs the new content (or restores the previous editor after a failure).
 @Composable
-internal fun ChatOpeningTransition(opening: Boolean, content: @Composable () -> Unit) {
+internal fun ChatOpeningTransition(opening: Boolean, chatId: String, content: @Composable () -> Unit) {
     val covered = if (opening) {
         val focus = LocalFocusManager.current
         var show by remember { mutableStateOf(false) }
@@ -85,8 +87,23 @@ internal fun ChatOpeningTransition(opening: Boolean, content: @Composable () -> 
         show
     } else false
     val motion = MaterialTheme.motionScheme
+    val arrival = remember { Animatable(1f) }
+    var displayedChat by remember { mutableStateOf(chatId) }
+    LaunchedEffect(chatId, opening) {
+        if (opening) arrival.snapTo(1f)
+        else if (displayedChat != chatId) {
+            displayedChat = chatId
+            if (chatId.isNotEmpty()) {
+                arrival.snapTo(0f)
+                arrival.animateTo(1f, motion.defaultEffectsSpec())
+            } else arrival.snapTo(1f)
+        }
+    }
     Box(Modifier.fillMaxSize()) {
-        Box(if (opening) Modifier.clearAndSetSemantics {} else Modifier) { content() }
+        Box(Modifier.graphicsLayer {
+            alpha = .7f + .3f * arrival.value
+            translationY = 8.dp.toPx() * (1f - arrival.value)
+        }.then(if (opening) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
         if (opening) Spacer(Modifier.matchParentSize().pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent() }
         })

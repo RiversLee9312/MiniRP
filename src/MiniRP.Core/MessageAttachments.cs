@@ -156,14 +156,26 @@ internal sealed class MessageAttachments(string root)
         }
         var assets = files.OfType<JsonObject>().Where(file => !IsQuote(file)).ToArray();
         if (assets.Length == 0) return content;
+        var archived = assets.Where(file => file.GetBoolean("_history_blob") && file["url"] is not null).ToArray();
+        if (archived.Length > 0)
+        {
+            content += "\n\nAttachments in this session's History Library:\n" + string.Join("\n", archived.Select(Reference));
+            if (modelResources)
+                content += "\nOpen the History Library with api.Library.read(await api.Storage.getLibrary(\"history\")). " +
+                    "Read the attachments store using the Asset URL's href as the key, then pass the record's assetUrl to api.Assets.openRead.";
+            assets = assets.Except(archived).ToArray();
+            if (assets.Length == 0) return content;
+        }
         if (message.GetBoolean("_harness_asset"))
             return content + "\n\nAttachments: " + string.Join(", ", assets.Select(file => file.GetString("name")));
-        return content + "\n\nResources:\n" + string.Join("\n", assets.Where(file => file["url"] is not null).Select(file =>
+        return content + "\n\nResources:\n" + string.Join("\n", assets.Where(file => file["url"] is not null).Select(Reference));
+
+        string Reference(JsonObject file)
         {
             var href = AssetUrlValue.Read(file["url"]);
             var reference = modelResources ? JsonValues.Serialize(file["url"]) : href;
             return $"- {reference} ({Mime(file)}, {JsonValues.Serialize(file["name"])})";
-        }));
+        }
     }
 
     internal static string RequestText(JsonNode? message)

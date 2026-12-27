@@ -17,15 +17,16 @@ public sealed class AgentLibraryBridgeTests
             using var history = AgentSessionLibrary.Open(owner, true).Connect!();
             CollectionAssert.AreEquivalent(new[] { "notes", "jobs" }, first.Schema().GetObject("stores").Select(item => item.Key).ToArray());
             Assert.AreEqual(1, first.Version);
-            CollectionAssert.AreEqual(new[] { "messages" }, history.Schema().GetObject("stores").Select(item => item.Key).ToArray());
+            CollectionAssert.AreEquivalent(new[] { "messages", "attachments" }, history.Schema().GetObject("stores").Select(item => item.Key).ToArray());
             Assert.AreEqual(1, history.Version);
             first.Begin(["notes"], "readwrite");
             second.Begin(["notes"], "readonly");
-            history.Begin(["messages"], "readonly");
+            history.Begin(["messages", "attachments"], "readonly");
             first.Put("notes", "pending", new JsonObject { ["content"] = "private pending" });
             Assert.IsNull(second.Get("notes", "pending"));
             Assert.AreEqual($"fixture {index}", second.Get("notes", "note").GetString("content"));
             Assert.IsEmpty(history.Scan("messages", new()));
+            Assert.IsEmpty(history.Scan("attachments", new()));
             Assert.HasCount(1, first.Scan("notes", new() { ["query"] = "pending" }));
             Assert.IsEmpty(second.Scan("notes", new() { ["query"] = "pending" }));
             first.Abort();
@@ -37,6 +38,42 @@ public sealed class AgentLibraryBridgeTests
             Assert.IsEmpty(later.Scan("notes", new() { ["query"] = "pending" }));
             later.Commit();
         });
+    }
+
+    [TestMethod]
+    public async Task HistoryAttachmentBytesSurviveReopenAndBranchWithTheSession()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-history-blob-");
+        try
+        {
+            var session = Path.Combine(root.FullName, "session.sqlite");
+            var branch = Path.Combine(root.FullName, "branch.sqlite");
+            var id = WorkspaceIds.New();
+            var url = MessageAttachments.AssetPrefix + id;
+            var upload = Path.Combine(root.FullName, id);
+            var bytes = new byte[HistoryAttachments.ChunkSize + 1];
+            bytes[^1] = 42;
+            File.WriteAllBytes(upload, bytes);
+            using (var db = new MemoryDb(session))
+            {
+                Assert.IsTrue(HistoryAttachments.Retain(db, url, new() { ["name"] = "input.bin" }, new(upload), default));
+                File.Delete(upload);
+                Assert.IsTrue(HistoryAttachments.Retain(db, url, new() { ["name"] = "different.bin" }, new(upload), default));
+                Assert.AreEqual("blob", db.Query("SELECT typeof(content) AS type FROM entries WHERE key LIKE '_history/attachment-bytes/%' LIMIT 1").Single()["type"]);
+                db.SnapshotSession(branch, branchHistory: true);
+            }
+            foreach (var path in new[] { session, branch })
+            {
+                using var saved = MemoryDb.ReadOnly(path);
+                using var library = AgentSessionLibrary.Open(saved, true).Connect!();
+                library.Begin(["attachments"], "readonly");
+                Assert.AreEqual("input.bin", library.Get("attachments", url).GetString("name"));
+                library.Commit();
+                var restored = await LibraryDb.ReadBytes(HistoryAttachments.Open(saved, url, "", () => { })!, bytes.Length, default);
+                CollectionAssert.AreEqual(bytes, restored);
+            }
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     [TestMethod]

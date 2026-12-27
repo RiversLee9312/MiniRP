@@ -45,7 +45,6 @@ internal fun EnsembleScenePage(
     environmentQuestion: RoomQuestionPrompt?,
     snackbar: @Composable () -> Unit,
 ) {
-    val onBackground = background != null
     val route = entry.toRoute<AppRoute.EnsembleChat>()
     val room = route.room
     val info = state.ensembleScene(route)
@@ -91,7 +90,6 @@ internal fun EnsembleScenePage(
     PageScaffold(
         drawBehindNavigation = true,
         sharedFooter = sceneFooter.takeIf { observing || privateChat },
-        toolbarOnBackground = onBackground,
         topBar = {
             ChatToolbar(
                 state,
@@ -122,7 +120,6 @@ internal fun EnsembleScenePage(
                     }
                 },
                 onPresetHintSeen = onPresetHintSeen,
-                onBackground = onBackground,
             )
         },
         snackbarHost = { snackbar() },

@@ -194,6 +194,7 @@ internal fun OpenUiReply(
                         renderedBlock,
                         interactions,
                         Modifier.matchParentSize().graphicsLayer { alpha = if (loaded) 1f else 0f }
+                            .then(if (hasPreview) Modifier.progressiveScrollBlur({ false }, { loaded }) else Modifier)
                             .then(if (loaded) Modifier.testTag("open-ui-rendered:$viewKey") else Modifier),
                         inlineOverflow,
                         pages,

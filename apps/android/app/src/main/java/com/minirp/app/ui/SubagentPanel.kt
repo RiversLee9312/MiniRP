@@ -208,8 +208,7 @@ internal fun AgentPanel(
         SurfaceBackHandler(enabled = active && !drawerShowing && locked && !showingWorkers) {}
         val page: @Composable () -> Unit = {
             AgentPanelFrame(topBar = {
-                TopAppBar(
-                    windowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                ConversationTopBar(
                     title = { Text(stringResource(parent.label), Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
                         if (locked) {
@@ -294,7 +293,7 @@ private fun SubagentSheet(
     FullSheetFrame(onClose, dismissOnBack = root) { close ->
         val panelPage: AgentPanelPage = { title, atRoot, back, actions, content ->
             Column(Modifier.fillMaxSize().background(BottomSheetDefaults.ContainerColor)) {
-                SheetHeading(title, back.takeUnless { atRoot }, actions, close)
+                ConversationSheetTopBar(title, back.takeUnless { atRoot }, close) { actions() }
                 content()
                 currentSnackbar()
             }
@@ -371,7 +370,6 @@ private fun AgentPanelFrame(
     content: @Composable () -> Unit,
 ) {
     val footer = remember { mutableIntStateOf(0) }
-    val bar = chatToolbarColors(onBackground = false)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
             topBar()
@@ -379,7 +377,6 @@ private fun AgentPanelFrame(
                 .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Horizontal))) {
                 CompositionLocalProvider(
                     LocalContentColor provides MaterialTheme.colorScheme.onBackground,
-                    LocalTraceBarColors provides TraceBarColors(bar.containerColor, bar.titleContentColor),
                     LocalConversationFooter provides footer,
                 ) { content() }
             }

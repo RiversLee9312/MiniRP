@@ -92,7 +92,9 @@ internal fun DisclosureChevron(
 }
 
 internal fun Modifier.fadingVerticalScroll(scroll: ScrollState): Modifier =
-    fadingScrollEdges(scroll, Orientation.Vertical).verticalScroll(scroll)
+    fadingScrollEdges(scroll, Orientation.Vertical)
+        .progressiveScrollBlur({ scroll.canScrollBackward }, { scroll.canScrollForward })
+        .verticalScroll(scroll)
 
 @Composable
 internal fun FadingLazyColumn(
@@ -102,10 +104,13 @@ internal fun FadingLazyColumn(
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     bottomBarHeight: Dp = 0.dp,
     bottomBarInset: Dp = 0.dp,
+    topFadeOffset: (() -> Int)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     LazyColumn(
-        modifier = modifier.fadingScrollEdges(state, bottomBarHeight, bottomBarInset),
+        modifier = modifier.fadingScrollEdges(state, bottomBarHeight, bottomBarInset, topFadeOffset)
+            .progressiveScrollBlur({ state.canScrollBackward }, { state.canScrollForward }, topFadeOffset,
+                bottomBarHeight, bottomBarInset),
         state = state,
         contentPadding = contentPadding,
         verticalArrangement = verticalArrangement,
@@ -123,8 +128,9 @@ private fun Modifier.fadingScrollEdges(
     scroll: LazyListState,
     bottomBarHeight: Dp,
     bottomBarInset: Dp,
+    topFadeOffset: (() -> Int)?,
 ): Modifier =
-    fadingScrollEdges(Orientation.Vertical, bottomBarHeight, bottomBarInset) { reach ->
+    fadingScrollEdges(Orientation.Vertical, bottomBarHeight, bottomBarInset, topFadeOffset) { reach ->
         val layout = scroll.layoutInfo
         val last = layout.visibleItemsInfo.lastOrNull()
         val before = when {
@@ -145,6 +151,7 @@ private fun Modifier.fadingScrollEdges(
     orientation: Orientation,
     bottomBarHeight: Dp = 0.dp,
     bottomBarInset: Dp = 0.dp,
+    topFadeOffset: (() -> Int)? = null,
     distances: (Float) -> Pair<Float, Float>,
 ): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
@@ -161,12 +168,14 @@ private fun Modifier.fadingScrollEdges(
         val hasBar = bottomBarHeight > 0.dp && rightOrBottom > 0f
         val end = if (hasBar) (length - bottomBarInset.toPx()).coerceIn(1f.coerceAtMost(length), length) else length
         val startOfEnd = if (hasBar) (end - bottomBarHeight.toPx()).coerceAtLeast(0f) else end - rightOrBottom
-        val start = leftOrTop.coerceAtMost(startOfEnd) / end
+        val (fadeFrom, fadeTo) = leadingFadeRange(topFadeOffset?.invoke()?.toFloat() ?: 0f,
+            leftOrTop, startOfEnd, end)
         val endAlpha = if (hasBar) 1f - (rightOrBottom / 16.dp.toPx()).coerceIn(0f, 1f)
             else if (rightOrBottom > 0f) 0f else 1f
         val stops = arrayOf(
-            0f to (if (start > 0f) Color.Transparent else Color.Black),
-            start to Color.Black,
+            0f to (if (fadeTo > fadeFrom) Color.Transparent else Color.Black),
+            fadeFrom to (if (fadeTo > fadeFrom) Color.Transparent else Color.Black),
+            fadeTo to Color.Black,
             (startOfEnd / end) to Color.Black,
             1f to Color.Black.copy(alpha = endAlpha),
         )

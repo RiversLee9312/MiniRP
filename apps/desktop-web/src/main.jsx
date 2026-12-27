@@ -115,7 +115,7 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
   const switching = useRef(false);
   useLayoutEffect(() => {
     const previous = previousRoute.current;
-    previousRoute.current = routeKey;
+    if (!opening) previousRoute.current = routeKey;
     if (previous && previous !== routeKey) setDialog(current => current?.type === "chatSettings" ? null : current);
     const anchor = retryAnchor.current;
     if (anchor && (anchor.target !== (role === "preset" ? preset : chat) || anchor.role !== role))
@@ -302,7 +302,7 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
       data-home={home} data-background-blur={Boolean(background && config.appearance.background_blur !== false)}
       inert={Boolean(presetOpening) || sidebar && compact}>
       <WorkspaceToolbar
-        {...{ t, role, home, background, menuButton, sidebar, presetWorking, presetExitLocked, closeAgentPage, conversation,
+        {...{ t, role, home, menuButton, sidebar, presetWorking, presetExitLocked, closeAgentPage, conversation,
           camera, busy: busy || Boolean(opening), closeCopilot, openScene, privateChat, title, canRename, editChat, toolbarActions, preset, conversationActions, moreButton }}
         openMenu={() => setSidebar(true)} />
       {ensembleRoom && conversation && !camera && <WorkspaceSceneStrip

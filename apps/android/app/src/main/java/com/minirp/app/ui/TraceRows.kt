@@ -4,15 +4,11 @@ import android.content.ClipData
 import android.util.JsonToken
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -29,9 +25,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -63,44 +57,16 @@ internal data class TraceHeader(
     val hasReasoning: Boolean = false,
 )
 
-internal data class TraceBarColors(val background: Color, val foreground: Color)
-internal val LocalTraceBarColors = compositionLocalOf<TraceBarColors?> { null }
 private val LocalPinnedHeading = compositionLocalOf { false }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun PinnedTraceHeader(
     modifier: Modifier,
-    pinned: Boolean,
-    onExit: () -> Unit,
-    fadeBottom: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val colors = LocalTraceBarColors.current ?: chatToolbarColors(false).let { TraceBarColors(it.containerColor, it.titleContentColor) }
-    val opacity = remember { Animatable(0f) }
-    val finished by rememberUpdatedState(onExit)
-    LaunchedEffect(pinned) {
-        opacity.animateTo(if (pinned) 1f else 0f, tween(180))
-        if (!pinned) finished()
-    }
     Box(modifier) {
-        Box(Modifier.matchParentSize().drawWithCache {
-            val fadeHeight = 16.dp.toPx()
-            val fade = Brush.verticalGradient(
-                listOf(colors.background, colors.background.copy(alpha = 0f)),
-                startY = size.height,
-                endY = size.height + fadeHeight,
-            )
-            onDrawBehind {
-                val alpha = opacity.value
-                drawRect(colors.background, alpha = alpha)
-                if (fadeBottom) {
-                    drawRect(fade, topLeft = Offset(0f, size.height), size = Size(size.width, fadeHeight), alpha = alpha)
-                }
-            }
-        })
         CompositionLocalProvider(LocalPinnedHeading provides true,
-            LocalContentColor provides colors.foreground) { content() }
+            LocalContentColor provides conversationHeaderInk()) { content() }
     }
 }
 

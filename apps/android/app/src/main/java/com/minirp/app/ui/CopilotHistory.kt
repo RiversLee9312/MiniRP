@@ -60,8 +60,9 @@ internal fun CopilotHistorySheet(
 
     FullSheetFrame(onDismiss) { close ->
         val details = loadDetails?.let { rememberDetailsActions(professionalMode, trace, it) }
-        SheetHeading(stringResource(if (trace) R.string.copilot_trace else R.string.copilot_history), null,
-            { if (details != null) ConversationInfoButton(details.conversation) }, close)
+        ConversationSheetTopBar(stringResource(if (trace) R.string.copilot_trace else R.string.copilot_history), null, close) {
+            if (details != null) ConversationInfoButton(details.conversation)
+        }
         if (blocks.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (loading) LoadingStatus(stringResource(R.string.agent_session_loading), Modifier.padding(16.dp))
