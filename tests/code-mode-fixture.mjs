@@ -13,12 +13,14 @@ export function codeCall(active, name, args, id) {
 }
 
 export function libraryScript(store, operation, write = true) {
+  const scope = store === "chats" ? { view: write ? "manage" : "directory" } : {};
   return `
-    const url = await api.Storage.getLibrary("${store}");
-    await using db = await api.Library.${write ? "transform" : "read"}(url);
-    const doc = await db.get("${store}", "root");
+    const url = await api.Storage.getLibraryAssetURL("${store}", ${JSON.stringify(scope)});
+    await using db = await api.Library.${write ? "modify" : "read"}(url);
+    const root = Selector.where(Selector.key().eq("root")).select(db.tables["${store}"]);
+    const [doc] = await root.result();
     ${operation}
-    ${write ? `await db.put("${store}", doc, "root"); await db.finish();` : ""}
+    ${write ? `await Transform.set(Selector.value(), doc).apply(root); await db.finish();` : ""}
     return ${write ? "{updated:true}" : "doc.chats"};
   `;
 }

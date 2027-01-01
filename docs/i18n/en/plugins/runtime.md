@@ -2,9 +2,9 @@
 
 # Runtime, manifest and events
 
-Await and settle promises within one Execution in plugin Actions and Code Mode. The host owns the `AbortController` and supplies its `AbortSignal` as read-only `api.Harness.signal`. C# receives `CancellationToken`. A regular Action returns `Promise<Result>`. A progress Action uses an `async *` implementation and an `AsyncIterable<Progress>` service signature. The host pulls and validates each item on demand. Standard lifecycle Hooks are read-only `onXxx` fields. Package-local callbacks use a `{handler}` binding.
+Await and settle promises within one Execution in plugin Actions and Code Mode. The host owns the `AbortController` and supplies its `AbortSignal` as read-only `api.Harness.signal`. C# receives `CancellationToken`. A regular Action returns `Promise<Result>`. A progress Action uses an `async *` implementation with `kind:"stream"` and a single-item result type. The host pulls and validates each item on demand. Standard lifecycle Hooks are read-only `onXxx` fields. Package-local callbacks use a `{handler}` binding.
 
-Structured URLs in manifests and APIs use `{type, href}`. Prefer the URL object returned by the API. SDK code can validate text with `parseURL(text, type)`. Chat content, Markdown links and command text stay textual. The host independently verifies resource access. The packager writes `skillContractVersion: 3` in the signed manifest.
+Structured URLs in manifests and APIs use `{type, href}`. Prefer the URL object returned by the API. SDK code can validate text with `parseURL(text, type)`. Chat content, Markdown links and command text stay textual. The host independently verifies resource access. The packager writes `skillContractVersion: 5` in the signed manifest.
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · [繁體中文](../../zh-TW/plugins/runtime.md) · **English** · [日本語](../../ja/plugins/runtime.md) · [한국어](../../ko/plugins/runtime.md) · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · [Deutsch](../../de/plugins/runtime.md)
@@ -49,26 +49,26 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | Field | Type and meaning |
 | --- | --- |
 | `id` | Short ID used by the host UI, plugin commands and Skill tool prefixes. Starts with a lowercase letter. Allows lowercase letters, digits, hyphens and underscores, up to 48 characters. |
-| `packageName` | Reverse-domain name used in URLs and signing identity, for example `com.example.notes`. Each segment starts with a lowercase letter and allows lowercase letters, digits and underscores. Maximum total length 150 characters. `minirp.*` and legacy prefix `minichat.*` are reserved. |
+| `packageName` | The name used in URLs and the signed identity. Use 1 to 150 ASCII lowercase letters, digits, or dots, with a letter or digit at each end. See [Public names](foundations.md#public-names) for reserved names. |
 | `name` | Name shown during installation, 1–120 characters. |
 | `apiVersion` | Host contract version, currently `2`. |
 | `entry` | UTF-8 entry point path inside the ZIP. `.js` is one script up to 2 MiB. `.mjs` is an ES module entry. All packaged `.js` and `.mjs` files together may total at most 2 MiB. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | List exact HTTP(S) origins for HTTP access, e.g. `{type:"web", href:"https://example.com/"}`. Paths, wildcards and automatic redirects do not grant access. |
-| `actions` | `services` registers the typed services exported by Skills. `subscriptions` maps Hook subscription URLs to a local Action specified as `{service, method}`. Legacy manifests use `handlers` for handler bindings and `events` for event sources. |
-| `hooks` | Legacy host-event handler bindings. Read Skill Hooks through fields on the owning service Stub. |
+| `actions` | `handlers` maps local callbacks. Each `subscriptions` item uses `{source: HookURL, target: {skill: SkillURL, method: string}}` to route an event to a local Action. |
+| `hooks` | Local lifecycle callbacks. Use `actions.subscriptions` to subscribe across Skills. |
 | `roomLoading` | Optional. Declares maximum preparation progress for ensemble characters. |
 | `assets` | Array of resource declarations. See Assets. |
-| `skills` | Array of agent Skill declarations. See Skills. |
+| `skills` | An array of public, read-only Library AssetURLs in this package, one per Skill. |
 | `stateEntries` | Plugin-maintained structured state declarations, projectable into the session DB as read-only items by role Skill. |
-| `cards` | OpenUI cards that agents can reference. |
+| `dependencies` | Optional array of package names required at runtime. Each Skill still checks the caller’s access. |
 | `attachments` | Array of attachment type declarations. |
 | `settings` | Array of settings nodes. |
 | `i18n` | Optional. Override declared translatable manifest text by language. |
 
 The host invokes local callbacks as `handlers[exportName](event, api)`. They may return a Promise. Local registrations include attachment and dynamic Asset handlers. Static subscriptions call a typed Action exported by a Skill in the receiving package.
 
-Legacy `actions.handlers` maps a handler ID such as `show-count` to its JavaScript name in `globalThis.handlers`, for example `showCount`. Use up to 64 ASCII letters, digits, `_` or `$`. The handler receives `api` as its second argument. See [Plugins and Skills](foundations.md) for typed services and Hook fields.
+`actions.handlers` maps a handler ID such as `show-count` to its JavaScript name in `globalThis.handlers`, for example `showCount`. Use up to 64 ASCII letters, digits, `_` or `$`. The handler receives `api` as its second argument. See [Plugins and Skills](foundations.md) for Skill declarations and Hook fields.
 
 Modules load by package path in their respective isolates. A file is evaluated once per isolate. The entry point registers callbacks in `globalThis.handlers`. Use static `import` and `export`, referencing `.js` or `.mjs` files in the same signed package via `./` or `../`, preserving case and extensions. External dependencies may be bundled locally into the output. Use module top level for synchronous initialization. Call async host APIs inside callbacks. See [multi-file JavaScript](getting-started.md#topic-4).
 
@@ -76,7 +76,7 @@ Modules load by package path in their respective isolates. A file is evaluated o
 
 Users set preset scope in plugin management. Third-party plugins default to all presets and can be limited to selected presets or exclude selected presets. Inclusion mode skips events without preset context. Exclusion mode still receives them. Built-in plugins are always global. The host stores scope configuration. Signed packages and their `manifest.library` stay read-only.
 
-Scope covers events, skills, attachments, settings, and Hooks and Assets accessed by URL. Explicit preset targets in Harness calls are also checked. `api.Storage.getLibrary("sessions", {view: "presets"})` paginates within scope. Removing a preset does not automatically broaden plugin scope.
+Scope covers events, skills, attachments, settings, and Hooks and Assets accessed by URL. Explicit preset targets in Harness calls are also checked. `api.Storage.getLibraryAssetURL("sessions", {view: "presets"})` paginates within scope. Removing a preset does not automatically broaden plugin scope.
 
 <a id="topic-5"></a>
 

@@ -263,7 +263,7 @@
     <string name="background_turn_running">جارٍ</string>
     <string name="background_turn_battery">تحسين البطارية</string>
     <string name="background_turn_battery_exempt">يعمل \u2066MiniRP\u2069 دون قيود تحسين البطارية في \u2066Android\u2069.</string>
-    <string name="background_turn_battery_description">إذا توقفت الردود عند إطفاء الشاشة، يمكنك السماح لـ \u2066MiniRP\u2069 بالعمل دون تحسين البطارية.</string>
+    <string name="background_turn_battery_description">إذا توقفت الردود عند إطفاء الشاشة، يمكنك السماح لـ\u00A0\u2066MiniRP\u2069 بالعمل دون تحسين البطارية.</string>
     <string name="background_turn_app_info">معلومات التطبيق</string>
     <string name="background_turn_app_info_description">تحقق مما إذا كان جهازك يقيّد نشاط \u2066MiniRP\u2069 في الخلفية.</string>
     <string name="background_turn_live_updates">التحديثات المباشرة</string>

@@ -25,6 +25,7 @@ for await (const update of await task.watch()) {
 
 Die `exec`-Ausgabe (exec output) ist ein geordneter JSONL-Strom in Erzeugungsreihenfolge. Jede Zeile ist ein Block: `log.verbose` oder `log.err` für Konsolenausgaben, `err` für einen echten Fehler und `result` für den Abschluss. Der letzte Ausdruck oder ein explizites `return` liefert das Ergebnis. Explizite `null`, `false`, `0` und `""` bleiben Werte; kein Rückgabewert, `return undefined` oder eine Anweisung ohne Abschlusswert gibt `{"type":"result","undefined":true}` ohne `value`-Schlüssel aus. `console`-Aufrufe erzeugen Protokollblöcke und liefern nicht das Ergebnis. Nicht abgefangene Skript-, Werkzeug- oder Aufräumfehler enden mit einem `err`-Block. Abbruch ist ein äußerer Endstatus: bestätigte Protokolle bleiben, es wird kein künstlicher `err`- oder `result`-Block angehängt, und ein Abbruch macht bestätigte Wirkungen nicht rückgängig.
 
+`err.diagnostic.errors` listet Ausnahmen und abgelehnte Promises als `{name,message}` auf, auch abgefangene. Bei erfolgreichem Abschluss steht `err` mit `code:"caught"` vor `result`. Bei einem Fehler gehört die Liste zum letzten `err`.
 Das optionale `timeoutSeconds` akzeptiert 0.001 bis 4294967.294 Sekunden und beträgt standardmäßig 10 Sekunden; es umfasst Wartezeit in der Warteschlange sowie Werkzeug-I/O, und Werte außerhalb des Bereichs werden als ungültige Argumente abgelehnt, statt still gekürzt zu werden. Es steuert nur das sanfte Warten nach Annahme des Aufrufs, kein hartes Laufzeitlimit. Beim Ablauf gibt `exec` einen Laufbeleg mit derselben exec-ID, dem bestätigten Ausgabe-Präfix, `cursor`/`next_cursor`, `rangeUrl` und `outputUrl` zurück; die angenommene Aufgabe läuft im Hintergrund weiter. Ein abgetrennter Hintergrund-exec besitzt seine Ressourcen und überlebt Abbruch oder Ende des alten Durchgangs. Später bestätigte Blöcke werden durch verborgene Inbox-Hinweise `exec_output` angekündigt, die nur Locator und Cursor und keinen Blockinhalt enthalten; die Inbox bietet keinen zweiten Zustandsweg. Erneutes Lesen eines Segments oder Wiederholen einer Meldung führt das Skript nie erneut aus und dupliziert keine bestätigten Blöcke; bei ungewissen Wirkungen prüfe vor einem Wiederholungsversuch mit `api.Outbox.listTasks()` oder `api.Outbox.getTask({id})` den maßgeblichen Zustand. Der Beleg zum sanften Warten verweist auf diese Outbox-Aufgaben-API. Lies die Ausgabe des Hintergrund-execs (State `ExecOutput`) separat mit `task.readHistory({cursor?,limit?})`, beobachte mit `task.watch()` und brich mit `task.controller.cancel()` ab. Beim erneuten Öffnen derselben Sitzung werden bestätigte Bereiche idempotent gelesen; eine Verzweigung sieht nur das in ihrem Snapshot bestätigte Präfix. Ohne aktiven Worker markiert ein erneutes Öffnen den Hintergrund-exec als `interrupted`, ohne ihn neu auszuführen. Ausgabe und ihre schreibgeschützten Assets werden 7 Tage aufbewahrt; Lesen außerhalb der besitzenden Sitzung oder des bestätigten Bereichs, abgelaufenes Lesen und Schreiben werden abgelehnt.
 
 Sehr lange Ausgaben bleiben vollständig gespeichert. Blöcke über 4096 Zeichen und Segmente über 12000 Zeichen werden als kurze Vorschau plus schreibgeschützte `assetUrl` projiziert, die den vollständigen Block oder das JSONL-Segment atomar enthält; dieselbe Projektion liefert auch `rangeUrl` (dieser bestätigte Bereich) und `outputUrl` (die bisherige exec-Ausgabe). Lies vollständige Inhalte Segment für Segment mit den vorhandenen schreibgeschützten Asset-Lesemethoden, etwa `api.Ripgrep.search({asset, pattern})` für Ausschnitte oder `api.Assets.openRead(asset)`, wenn autorisiert; alle Zugriffe prüfen die besitzende Sitzung, den bestätigten Bereich, Berechtigungen und die 7-Tage-Lebensdauer. Gehe nicht davon aus, dass das vollständige Ergebnis eingebettet wird.
@@ -54,31 +55,31 @@ return (await api.Skills.list()).map(s => [s.url, s.active, s.description])
 return (await api.Skills.listActive()).filter(s => s.callable).map(s => s.name)
 ~~~
 
-Übergib die von `list()` gelieferte `url` an `inspect(url)`. Die berechtigten `actions` und `hooks` erscheinen als Objekte mit camelCase-Mitgliedsnamen. Dienste mit `callable: true` kannst du mit `open(url)` öffnen. Bestehende Programme können weiterhin den exakten Kurznamen verwenden.
+Öffne den Skill per `await api.Skills.open(nameOrURL)`. Verwende bei gleichen Namen die vollständige SkillURL. Lies Hooks als schreibgeschützte Felder des Clients.
 
 Übergib bei einem inaktiven Skill seine URL an das separate Modellwerkzeug `activateSkill`, etwa `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/Library"}]}`. Die Aktivierung liefert eine Zusammenfassung und einen Dokumentationsverweis. Der Skill steht ab der nächsten Anfrage mit den vorhandenen Berechtigungen zur Verfügung.
 
 ~~~js
 const info = await api.Skills.inspect({ type: "skill", href: "minirp://skills/minirp.base/Library" })
 await using db = await api.Library.read(info.documentation)
-return await db.get("documentation", "root")
+return (await Selector.where(Selector.key().eq("root")).select(db.tables.metadata).result())[0]
 ~~~
 
-Für einen Action-Vertrag lies `actions/<actionName>` in der Dokumentations-Library; `hooks/<fieldName>` beschreibt einen Hook und `properties/<propertyName>` eine lokale Eigenschaft. Verwende für einen aufrufbaren Skill `const service = await api.Skills.open(url)` und `await service[method](args)` für seine Action. Nutze für integrierte Funktionen die dokumentierte direkte API. Skill-ID und JavaScript-Eigenschaft können unterschiedliche Namen haben.
+Lege Name und Zugriff in `metadata/root` fest. `actions` und `hooks` enthalten die Aufrufverträge, `exportedTypes` und `importedTypes` die eigenen und referenzierten Typen. Die Karten stehen in `cards`. `guide` kann mit `{library,table}` auf eine separate Library verweisen.
 
 ## Ein Handbuchthema lesen
 
 PresetAgent kann bei aktivem Library-Skill das Handbuch verwenden. `getLibrary` liefert ein AssetURL-Objekt. Lies Datensätze über Library. PresetAgent kann beispielsweise einen Abschnitt finden, ohne die gesamte Anleitung an das Modell zu senden.
 
 ~~~js
-await using manual = await api.Library.read(await api.Storage.getLibrary("manual"))
-const {text} = await manual.get("topics", "preset-creation")
-return text.split("\n").filter(line => line.startsWith("## "))
+await using manual = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))
+const [{content}] = await Selector.where(Selector.key().eq("preset-creation")).select(manual.tables.knowledge).result()
+return content.split("\n").filter(line => line.startsWith("## "))
 ~~~
 
-Lies bei unbekanntem Thema zuerst das kurze Inhaltsverzeichnis. `await manual.get("index","root")` liefert Themenschlüssel, Titel, Abschnittsnamen und `assetUrl: AssetURL`. `await manual.get("topics", key)` liefert das Dokument mit demselben Feld `assetUrl`. Verwende für eine bestimmte Datei `api.ContainerFS.entries(container, "templates")` mit der ursprünglichen ContainerURL oder öffne den bekannten Pfad direkt. Die Namen der Datenbank-Stores stehen in `db.objectStoreNames`.
+Das Handbuch verwendet die Tabelle `knowledge`. Suche Kapitel anhand von `id`. Jede Zeile enthält `id`, `title`, `summary`, `content` und optional `order`.
 
-Für eine Volltextsuche übergib die URL an `api.Ripgrep.search({asset:url, pattern:"term", stores:["topics"]})`. Wähle genau eines von `string`, `blob`, `asset` oder `path`. `pattern` enthält den Suchausdruck.
+Für eine Volltextsuche übergib die URL an `api.Ripgrep.search({asset:url, pattern:"term", stores:["knowledge"]})`. Wähle genau eines von `string`, `blob`, `asset` oder `path`. `pattern` enthält den Suchausdruck.
 
 Bei einer AssetURL für Text, Markdown, Protokolle oder rohes JSON suche zuerst mit `api.Ripgrep.search({asset:url,pattern:keyword,limit:5,before:2,after:2})` nach relevanten Begriffen. Erweitere bei Bedarf den Kontext oder blättere durch Treffer. Für vollständiges Lesen, Kopieren oder Streaming-Transformationen verwende `Assets.openRead` und `Assets.openWrite`. Beide Umgebungen unterstützen Web Streams, TextEncoderStream, TextDecoderStream sowie die Deno-Helfer toText, toJson, toArrayBuffer und TextLineStream.
 
@@ -86,15 +87,15 @@ Bei einer AssetURL für Text, Markdown, Protokolle oder rohes JSON suche zuerst 
 
 ## Recherche über mehrere Runden behalten
 
-Öffne die berechtigte schreibgeschützte Such-Cache-Library während einer Suche oder eines Seitenabrufs. Der Schlüssel in `queries` ist der ursprüngliche Suchtext. Der Schlüssel in `pages` ist ein WebURL-Objekt für die vollständige Seitenadresse. Lies sie mit `await cache.get("pages", pageUrl)`. Datensätze enthalten vollständigen Inhalt und `assetUrl`, ohne Kürzung an der Modellkontextgröße. Der Host schreibt neue Suchergebnisse bei der Einreichung in Standard-Library-Transaktionen; Agents und Plugins können nur lesen. Verzweigungen und Archive behalten den passenden Snapshot. Ermittle `ref` in jeder Runde neu.
+Öffne die berechtigte schreibgeschützte Such-Cache-Library während einer Suche oder eines Seitenabrufs. Der Schlüssel in `queries` ist der ursprüngliche Suchtext. Der Schlüssel in `pages` ist ein WebURL-Objekt für die vollständige Seitenadresse. Lies sie mit `(await Selector.where(Selector.key().eq(pageUrl)).select(cache.tables.pages).result())[0]`. Datensätze enthalten vollständigen Inhalt und `assetUrl`, ohne Kürzung an der Modellkontextgröße. Der Host schreibt neue Suchergebnisse bei der Einreichung in Standard-Library-Transaktionen; Agents und Plugins können nur lesen. Verzweigungen und Archive behalten den passenden Snapshot. Ermittle `ref` in jeder Runde neu.
 
 ~~~js
-await using cache = await api.Library.read(await api.Storage.getLibrary("searchCache"))
-const page = await cache.get("pages", pageUrl);
+await using cache = await api.Library.read(await api.Storage.getLibraryAssetURL("searchCache", {context:"room"}))
+const page = (await Selector.where(Selector.key().eq(pageUrl)).select(cache.tables.pages).result())[0];
 return page?.assetUrl;
 ~~~
 
-Der Schlüssel in `pages` sowie die Felder `url` und optional `resolvedUrl` sind WebURL-Objekte; `assetUrl` ist eine Recherche-AssetURL. Die alte Library-Adresse `research` bleibt als schreibgeschützter Alias lesbar.
+Der Schlüssel in `pages` sowie die Felder `url` und optional `resolvedUrl` sind WebURL-Objekte; `assetUrl` ist eine Recherche-AssetURL.
 
 Dauerhafte Referenzen auf Suchergebnisse und zwischengespeicherte Seiten sind AssetURLs. Übergib die `assetUrl` eines Datensatzes an Assets, um den gesamten freigegebenen Inhalt zu lesen; historische Recherche-Assets bleiben unter ihrer ursprünglichen Adresse lesbar. Der Markdown-Seiteninhalt bleibt Text und gilt als nicht vertrauenswürdig.
 
@@ -102,17 +103,17 @@ Berechtigte Such-Cache-Anbieter für Räume oder Vorlagen unterstützen ein pers
 
 ## Raum- und Welt-Libraries
 
-Wenn nur eine Übergabe im Lesemodus gewünscht ist oder Datensätze unverändert bleiben sollen, nutze je nach Bedarf die freigegebenen Quellen: Raumwissen, deinen Sitzungsverlauf oder Anhänge. Suche gezielt nach einem Begriff zu einem fehlenden Beleg, etwa `await api.Ripgrep.search({asset:await api.Storage.getLibrary("knowledge"),stores:["entries"],pattern:"TERM",limit:3})`. Verwende für Sitzungsnachrichten `history` und `stores:["messages"]`. Prüfe einen Treffer mit `Library.read` anhand seines Speichers und Schlüssels. Nutze `Storage.listLibraries()` für unbekannte Libraries oder Abfragebereiche. Liefere das Ergebnis, sobald genügend Belege vorliegen; schreibe keine Erinnerungen und erhalte die Quelldatensätze unverändert.
+Wenn nur eine Übergabe im Lesemodus gewünscht ist oder Datensätze unverändert bleiben sollen, nutze je nach Bedarf die freigegebenen Quellen: Raumwissen, deinen Sitzungsverlauf oder Anhänge. Suche gezielt nach einem Begriff zu einem fehlenden Beleg, etwa `await api.Ripgrep.search({asset:await api.Storage.getLibraryAssetURL("knowledge", {context:"room"}),stores:["entries"],pattern:"TERM",limit:3})`. Verwende für Sitzungsnachrichten `history` und `stores:["messages"]`. Prüfe einen Treffer mit `Library.read` anhand seines Speichers und Schlüssels. Nutze `Storage.listLibraries()` für unbekannte Libraries oder Abfragebereiche. Liefere das Ergebnis, sobald genügend Belege vorliegen; schreibe keine Erinnerungen und erhalte die Quelldatensätze unverändert.
 
-Wenn verfügbar, liefert `api.Storage.getLibrary("world")` die vom Host verwaltete `world.library` des aktuellen Rooms mit einem einzigen Datensatz `world/root`. Lies und bearbeite sie mit `api.Library.transform`; eine Transaktion kann `phase`, `sim_date`, `title` und das alte Kompatibilitätsfeld `chat_search_guidance` gemeinsam aktualisieren, und `finish()` bestätigt alles atomar oder rollt den gesamten Datensatz bei ungültigem Datum, geschütztem Feld oder Policy-Fehler zurück. Bearbeitungsberechtigt ist EnvAgent (Hintergrundrunden verwenden eine Rolle, die das Ersetzen eines manuellen Titels nicht bestätigen kann); andere Rollen haben auf `world` und `facts` kein Schreibrecht.
+Wenn verfügbar, liefert `api.Storage.getLibraryAssetURL("world", {})` die vom Host verwaltete `world.library` des aktuellen Rooms mit einem einzigen Datensatz `world/root`. Lies und bearbeite sie mit `api.Library.modify`; eine Transaktion kann `phase`, `sim_date`, `title` und das alte Kompatibilitätsfeld `chat_search_guidance` gemeinsam aktualisieren, und `finish()` bestätigt alles atomar oder rollt den gesamten Datensatz bei ungültigem Datum, geschütztem Feld oder Policy-Fehler zurück. Bearbeitungsberechtigt ist EnvAgent (Hintergrundrunden verwenden eine Rolle, die das Ersetzen eines manuellen Titels nicht bestätigen kann); andere Rollen haben auf `world` und `knowledge` kein Schreibrecht.
 
 Die deklarativen Host-Feldregeln gelten beim Commit. Agent-Lesevorgänge blenden `formatVersion`, `title_source`, `manual_day` und das verborgene `legacy`-Objekt aus; `date_mode` darf nur der Host schreiben; `sim_date` muss ein gültiges Datum sein; `title` übernimmt die erste nicht leere Zeile, entfernt Anführungszeichen und Markdown-artige Titelmarken und ist auf 64 Textelemente begrenzt. Im Echtzeit-Datumsmodus setzt eine Änderung von `sim_date` zusätzlich das verborgene `manual_day` auf das lokale Datum des Hosts. Eine Änderung von `title` setzt `title_source` auf `generated`, und `replace_manual` wird nach dem Schreiben auf `false` zurückgesetzt. Ein leerer vorhandener Titel oder ein Titel mit Herkunft `generated`, `default` oder `branch` lässt sich normal ersetzen; ein manueller Titel bleibt erhalten, sofern ein Agent das Ersetzen nicht ausdrücklich mit `replace_manual: true` bestätigt. Hintergrundrunden können nicht bestätigen; sie können andere Felder derselben Transaktion bestätigen, ohne den manuellen Titel zu überschreiben. Ein EnvAgent ohne Host-Titelcallback nutzt eine gesperrte Rolle und kann `title` nicht schreiben. Datum, Zustand und Titel lassen sich in derselben Transaktion bestätigen; ein getrennter Titel-Schreibschritt existiert nicht.
 
 Veraltete Host- oder Workspace-Snapshots werden nicht komplett abgewiesen. Ihr Schreiben wird dreiseitig gegen die zuletzt gespeicherte Basis, den aktuellen Datensatz und die Anfrage zusammengeführt: Änderungen an disjunkten Feldern, einschließlich der aufbewahrten alten Cache-Felder und des Titels, behalten beide Seiten; ändern beide Seiten dasselbe Feld unterschiedlich, wird ausdrücklich ein Konflikt gemeldet und ein Neuladen verlangt, ohne Teilzustand oder Beobachtungsrevision zu veröffentlichen. Alte Cache- und Erweiterungsfelder bleiben im verborgenen `legacy`-Objekt, werden in Agent-Lesevorgängen nicht angezeigt und können von Agents nicht geschrieben werden.
 
-`api.Storage.getLibrary("knowledge")` liefert die vom Host verwaltete `knowledge.library` des aktuellen Raums mit einem einzigen deklarativen Speicher `entries`, dessen Datensätze UUID-Schlüssel und die Felder `title`, `category` und `body` verwenden. Beim Erstellen eines neuen Raums wird vor dem erfolgreichen Abschluss der Erstellung ein unabhängiger Snapshot des aktuellen Vorlagen-Knowledge-Seeds eingefroren; spätere Änderungen am Vorlagen-Seed ändern bestehende Räume nicht. Beim ersten Zugriff auf einen älteren Raum werden die damals lesbaren Vorlageninhalte und alten Fakten zusammengeführt und eingefroren; die alte `facts.library`, altes JSON und die Sicherung `migration/facts-canon.json` bleiben am ursprünglichen Ort. Alte `facts`-URLs werden derselben Raum-Library mit derselben Rollenberechtigung zugeordnet, während die alten Dateien schreibgeschützt erhalten bleiben. EnvAgent darf in diese Raum-Library schreiben, andere Raumrollen sind schreibgeschützt; PresetAgent bearbeitet den Vorlagen-Seed über die Knowledge-Library der Vorlage. Zeitlinie, Verlauf und Raumwissen werden in getrennten Libraries gespeichert, und Branches sowie Archive werden gemäß ihrem jeweiligen Schnittpunkt wiederhergestellt; alte historische Archive werden nicht nachträglich mit einer neuen Library befüllt.
+`api.Storage.getLibraryAssetURL("knowledge", {context:"room"})` liefert die vom Host verwaltete `knowledge.library` des aktuellen Raums mit einem einzigen deklarativen Speicher `entries`, dessen Datensätze UUID-Schlüssel und die Felder `title`, `category` und `body` verwenden. Beim Erstellen eines neuen Raums wird vor dem erfolgreichen Abschluss der Erstellung ein unabhängiger Snapshot des aktuellen Vorlagen-Knowledge-Seeds eingefroren; spätere Änderungen am Vorlagen-Seed ändern bestehende Räume nicht. Beim ersten Zugriff auf einen älteren Raum werden die damals lesbaren Vorlageninhalte und alten Fakten zusammengeführt und eingefroren; die alte `facts.library`, altes JSON und die Sicherung `migration/facts-canon.json` bleiben am ursprünglichen Ort. EnvAgent darf in diese Raum-Library schreiben, andere Raumrollen sind schreibgeschützt; PresetAgent bearbeitet den Vorlagen-Seed über die Knowledge-Library der Vorlage. Zeitlinie, Verlauf und Raumwissen werden in getrennten Libraries gespeichert, und Branches sowie Archive werden gemäß ihrem jeweiligen Schnittpunkt wiederhergestellt; alte historische Archive werden nicht nachträglich mit einer neuen Library befüllt.
 
-`api.Storage.getLibrary("chats")` liefert in `chats` unter `root` die für die aktuelle Rolle erlaubte Ansicht. Eine Figur sieht nur ihre eigenen Mitgliedschaften. Lies eine erlaubte Verlaufsseite mit `{view:"history", chat, query?, before?, limit?}` oder im gewöhnlichen Raum mit einem Chat mit `{view:"history", current:true, query?, before?, limit?}`. Verwende `history.next_before` für ältere Nachrichten. Die Standardansicht von EnvAgent enthält das öffentliche Verwaltungsverzeichnis. Gib zum Lesen einer erlaubten Chatseite deren ID an. Copilot sieht nur für den Spieler zugängliche Chats. Leite keine weitergehende Sichtbarkeit ab.
+`api.Storage.getLibraryAssetURL("chats", {view:"directory"})` liefert in `chats` unter `root` die für die aktuelle Rolle erlaubte Ansicht. Eine Figur sieht nur ihre eigenen Mitgliedschaften. Lies eine erlaubte Verlaufsseite mit `{view:"history", chat, query?, before?, limit?}` oder im gewöhnlichen Raum mit einem Chat mit `{view:"history", current:true, query?, before?, limit?}`. Verwende `history.next_before` für ältere Nachrichten. EnvAgent öffnet das Verwaltungsverzeichnis mit `{view:"manage"}`. Gib zum Lesen einer erlaubten Chatseite deren ID an. Copilot sieht nur für den Spieler zugängliche Chats. Leite keine weitergehende Sichtbarkeit ab.
 
 Prüfe mit `Storage.listLibraries()` die verfügbaren Abfrageansichten für `chats` und deren `modes`. `{view:"directory"}` und `{view:"history", chat}` erlauben Lesen und Beobachten. Die berechtigte Ansicht `{view:"manage"}` erlaubt auch Bearbeiten. Übergib die entsprechende AssetURL an `Library.watch(url)` und nutze `Communications.subscribeFlow({flow})`, um wiederherstellbare Änderungsmeldungen in die Inbox zu senden. Einzelheiten zu Beobachtungsumfang, erneutem Beitritt und Sitzungswiederaufnahme stehen im [Library-Leitfaden](library.md).
 
@@ -120,44 +121,43 @@ Sende Folgeanweisungen mit `api.Communications.sendMessage` und der Subagent-ID 
 
 In Code Mode kann eine Figur mit `api.Communications.chatSend({chat, text, attachments: [assetUrl]})` posten und mit `api.Communications.sendMessage({to, text, attachments: [assetUrl]})` eine Agentennachricht senden. Der Ensemble-Copilot nutzt bei `chatSend` dasselbe AssetURL-Array und wählt das Ziel über `audience`, etwa `{audience:"scene", chat, text, attachments:[assetUrl]}`.
 
-EnvAgent kann das `chats`-Array des Verwaltungsverzeichnisses in einer `Library.transform`-Transaktion einmal oder mehrfach ändern: Füge einen Datensatz mit `name`, `group` und `members` ohne ID hinzu, entferne einen öffentlichen Datensatz zum Archivieren oder ersetze `members` eines vorhandenen Datensatzes. Erhalte alle anderen Felder. Beim Commit weist der Host neue IDs zu, prüft Eigentum, Gruppen und Mitgliedschaften in derselben Transaktion und archiviert entfernte Chats. Öffne oder lies nach einem erfolgreichen Commit erneut. Verwende die Kommunikations- und Anwesenheitswerkzeuge für Nachrichten, Beitritt, Austritt und Figurenlebenszyklus.
+EnvAgent kann das `chats`-Array des Verwaltungsverzeichnisses in einer `Library.modify`-Transaktion einmal oder mehrfach ändern: Füge einen Datensatz mit `name`, `group` und `members` ohne ID hinzu, entferne einen öffentlichen Datensatz zum Archivieren oder ersetze `members` eines vorhandenen Datensatzes. Erhalte alle anderen Felder. Beim Commit weist der Host neue IDs zu, prüft Eigentum, Gruppen und Mitgliedschaften in derselben Transaktion und archiviert entfernte Chats. Öffne oder lies nach einem erfolgreichen Commit erneut. Verwende die Kommunikations- und Anwesenheitswerkzeuge für Nachrichten, Beitritt, Austritt und Figurenlebenszyklus.
 
 ~~~js
-const url = await api.Storage.getLibrary("world");
-await using db = await api.Library.transform(url);
-const world = await db.get("world", "root");
+const url = await api.Storage.getLibraryAssetURL("world", {});
+await using db = await api.Library.modify(url);
+const world = (await Selector.where(Selector.key().eq("root")).select(db.tables.world).result())[0];
 world.phase = "The harbor is open.";
-await db.put("world", world, "root");
+await Transform.set(Selector.value(), world).apply(Selector.where(Selector.key().eq("root")).select(db.tables.world));
 await db.finish();
 ~~~
 
 ## Vorlagen- und Template-Bearbeitung
 
-`PresetEditing` ruft den Library-Container der aktuellen Vorlage mit `api.Storage.getContainer("preset")` ab. `preset/root` in `preset.library` und `template/root` in `templates/<role>.library` sind echte bestätigbare Arbeitsversionen; ein hosteigener Store `runnable` hält die zuletzt gültige ausführbare Version und ist für die Bearbeitungsrolle unsichtbar. Lies und bearbeite sie mit dem Standardaufruf `api.Library.transform(url)`. `db.diagnostic` meldet unveröffentlichte Diagnosen: Eine schema-gültige, noch nicht ausführbare Änderung bleibt in der Arbeitsversion, du kannst denselben Datensatz nach der Diagnose korrigieren, während die letzte gültige Version weiterläuft. `catalog/root` in `catalog.library` wird vom Host erzeugt und ist schreibgeschützt. Die Originalbytes des Katalogs und beider Arbeitsdateien verwaltet der Host; sie lassen sich nicht direkt lesen oder ersetzen. Dateizugriff, Store- und Feldberechtigungen und das Datensatzschema werden gemeinsam geprüft; Identitätsfelder, Schemaänderungen und das Löschen des Wurzeldatensatzes sind nicht erlaubt. Datenmigration und Schadensreparatur bewahren Sicherungen neben den Originaldateien. Alle Felder, Diagnosen und öffentlichen integrierten Vorlagen-URLs stehen im [Library-Leitfaden](library.md).
+`PresetEditing` ruft den Library-Container der aktuellen Vorlage mit `api.Storage.getContainerAssetURL("preset", {})` ab. `preset/root` in `preset.library` und `template/root` in `templates/<role>.library` sind echte bestätigbare Arbeitsversionen; ein hosteigener Store `runnable` hält die zuletzt gültige ausführbare Version und ist für die Bearbeitungsrolle unsichtbar. Lies und bearbeite sie mit dem Standardaufruf `api.Library.modify(url)`. `db.diagnostic` meldet unveröffentlichte Diagnosen: Eine schema-gültige, noch nicht ausführbare Änderung bleibt in der Arbeitsversion, du kannst denselben Datensatz nach der Diagnose korrigieren, während die letzte gültige Version weiterläuft. `catalog/root` in `catalog.library` wird vom Host erzeugt und ist schreibgeschützt. Die Originalbytes des Katalogs und beider Arbeitsdateien verwaltet der Host; sie lassen sich nicht direkt lesen oder ersetzen. Dateizugriff, Store- und Feldberechtigungen und das Datensatzschema werden gemeinsam geprüft; Identitätsfelder, Schemaänderungen und das Löschen des Wurzeldatensatzes sind nicht erlaubt. Datenmigration und Schadensreparatur bewahren Sicherungen neben den Originaldateien. Alle Felder, Diagnosen und öffentlichen integrierten Vorlagen-URLs stehen im [Library-Leitfaden](library.md).
 
 ~~~js
-const dir = await api.Storage.getContainer("preset")
+const dir = await api.Storage.getContainerAssetURL("preset", {})
 const fs = api.ContainerFS
 const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  await using db = await api.Library.transform(url)
-  const doc = await db.get("preset", "root")
+  await using db = await api.Library.modify(url)
+  const doc = (await Selector.where(Selector.key().eq("root")).select(db.tables.preset).result())[0]
   doc.name = "The Orchard"
-  await db.put("preset", doc, "root")
+  await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq("root")).select(db.tables.preset))
   await db.finish()
   return db.diagnostic
 } finally { await fs.close(url) }
 ~~~
 
-## Dienst-Streams
+## Streams eines Skills
 
 `inboxStatus()` fasst ausstehende Benachrichtigungen und Sitzungsabonnements zusammen. Die Inbox stellt nur Benachrichtigungen zu und ist keine parallele Aufgabenverfolgung; vollständige Abonnementdaten werden im Skript gelesen. Aufgaben prüfst und brichst du über die Outbox-APIs ab: `api.Outbox.listTasks()` liefert das vollständige `Task[]`, `api.Outbox.getTask({id})` dieselbe Referenz, `task.controller.cancel()` fordert den Abbruch an, ohne bestätigte Wirkungen rückgängig zu machen, `task.watch()` liefert einen `SharedFlow` und `task.readHistory({cursor?,limit?})` liest die Historie. `mode: "control"` stellt nur diese Outbox-Aufgaben-APIs bereit.
 
-Ein Dienst-Stub bietet Promise-Methoden und schreibgeschützte Stream-Felder. Für das Feld `ready` lies `hooks/ready` in der Dokumentations-Library des Skills. Im Beispiel liefert ein Dienst bei Aktualisierung einen neuen Wert.
+Öffne den Skill per `await api.Skills.open(nameOrURL)`. Verwende bei gleichen Namen die vollständige SkillURL. Lies Hooks als schreibgeschützte Felder des Clients.
 
 ~~~js
-const {service} = await api.Skills.inspect({ type: "skill", href: "minirp://skills/example.reports/Reports" })
-const client = api.Actions.stub(service)
+const client = await api.Skills.open({type:"skill",href:"minirp://skills/example.reports/Reports"})
 const before = await client.ready.current()
 const update = client.ready.next()
 await client.refresh()

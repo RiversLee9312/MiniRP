@@ -151,25 +151,26 @@ public sealed class PluginLifecycleTests
         var chat = loaded.GetObject("chat").GetString("id");
         await fixture.Install(fixture.Package("stale", """
             globalThis.handlers = { async run(_, api) {
-              const url = await api.Storage.getLibrary("sessions", {view:"chat"});
+              const url = await api.Storage.getLibraryAssetURL("sessions", {view:"chat"});
               {
                 await using read = await api.Library.read(url);
-                const before = await read.get("records", "value"); await read.finish();
+                const current = db => Selector.where(Selector.key().eq("value")).select(db.tables.records);
+                const [before] = await current(read).result(); await read.finish();
                 for (const invalid of ["invalid", [before], {...before, extra:true}]) {
                   let rejected = false;
                   try {
-                    await using invalidEdit = await api.Library.transform(url);
-                    await invalidEdit.put("records", invalid, "value"); await invalidEdit.finish();
+                    await using invalidEdit = await api.Library.modify(url);
+                    await Transform.set(Selector.value(), invalid).apply(current(invalidEdit)); await invalidEdit.finish();
                   } catch { rejected = true; }
                   if (!rejected) throw new Error("Invalid session projection was committed");
                 }
-                await using edit = await api.Library.transform(url);
-                const value = await edit.get("records", "value");
+                await using edit = await api.Library.modify(url);
+                const [value] = await current(edit).result();
                 if (JSON.stringify(value) !== JSON.stringify(before)) throw new Error("Rejected write changed the projection");
                 await api.Picker.file({wait:true});
                 value.name = "Stale plugin title";
                 try {
-                  await edit.put("records", value, "value"); await edit.finish();
+                  await Transform.set(Selector.value(), value).apply(current(edit)); await edit.finish();
                   await api.Picker.file({accepted:true});
                 } catch { await api.Picker.file({rejected:true}); }
               }
@@ -196,16 +197,18 @@ public sealed class PluginLifecycleTests
         await fixture.Install(fixture.Package("queue", """
             async function counter(api, write) {
                 if (api.state) throw new Error("Unexpected state access.");
-                const root = await api.Storage.getContainer("plugin", "preset");
+                const root = await api.Storage.getContainerAssetURL("plugin", {scope:"preset"});
                 const file = await api.ContainerFS.getFile(root, "state.library");
                 const url = await api.ContainerFS.open(file, write ? ["read","write"] : ["read"]);
                 try {
                     if (write) {
-                        await using edit = await api.Library.transform(url);
-                        await edit.put("state", {revision:0,value:{value:1}}, "counter"); await edit.finish();
+                        await using edit = await api.Library.modify(url);
+                        const counter = Selector.where(Selector.key().eq("counter")).select(edit.tables.state);
+                        await Transform.set(Selector.value(), {revision:0,value:{value:1}}).apply(counter);
+                        await edit.finish();
                     }
                     await using read = await api.Library.read(url);
-                    const record = await read.get("state", "counter");
+                    const [record] = await Selector.where(Selector.key().eq("counter")).select(read.tables.state).result();
                     return Uint8Array.of(record.revision);
                 } finally { await api.ContainerFS.close(url); }
             }
@@ -220,7 +223,7 @@ public sealed class PluginLifecycleTests
             """, hooks: """{"plugin.command":"command"}""", permissions: ["picker"], assets: ["read", "write"],
             state: """
             [{"key":"counter","scope":"preset","description":"Counter","initial":{"value":0},
-              "onChange":"minirp://actions/test.lifecycle.queue/hooks/changed"}]
+              "onChange":{"handler":"changed"}}]
             """));
         void Command(JsonObject args) => fixture.Engine.Dispatch(new() { ["op"] = "plugin_command",
             ["id"] = "queue", ["arguments"] = args });
@@ -329,7 +332,7 @@ public sealed class PluginLifecycleTests
             string[]? assets = null, string? file = null, string state = "[]")
         {
             var package = "test.lifecycle." + id;
-            string Handler(string name) => $"minirp://actions/{package}/hooks/{name}";
+            static JsonObject Handler(string name) => new() { ["handler"] = name };
             var handlers = new JsonObject();
             var hookMap = JsonValues.ParseObject(hooks);
             foreach (var hook in hookMap.ToArray())

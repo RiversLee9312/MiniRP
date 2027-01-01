@@ -485,10 +485,14 @@ class EnsemblePresenceFlowTest {
                 compose.onRoot().captureBottomBar("room-character-debug")
                 val toggle = compose.onNodeWithTag("room-pause-toggle")
                 toggle.performClick()
-                waitFor { model.state.value.roomPaused }
+                val pausedStatus = compose.onNodeWithText(label(R.string.core_error_room_paused))
+                waitFor { model.state.value.roomPaused && pausedStatus.isDisplayed() }
+                composer.assertDoesNotExist()
+                compose.onNodeWithContentDescription(label(R.string.add_attachment)).assertDoesNotExist()
+                compose.onNodeWithTag("send").assertDoesNotExist()
                 compose.onRoot().captureBottomBar("room-manually-paused")
                 toggle.performClick()
-                waitFor { !model.state.value.roomPaused }
+                waitFor { !model.state.value.roomPaused && composer.isDisplayed() }
             } finally {
                 releaseRadio.countDown()
                 compose.runOnIdle { owner.clear() }

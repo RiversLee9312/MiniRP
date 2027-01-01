@@ -206,17 +206,17 @@ const service = createServer(async (request, response) => {
       const used = name => completion.messages.some(message => message.tool_call_id?.startsWith("fixture_" + name + "_"));
       const marker = "The fixture bell rings at low tide.";
       if (!used("knowledgeWrite")) return script("knowledgeWrite", `
-        await using db = await api.Library.transform(await api.Storage.getLibrary("knowledge"));
-        await db.put("entries", { category:"Locations", title:"Harbor handbook",
-          body:"A dated sighting on the harbor pier.\\n".repeat(150) + "${marker}" }, "10aa1111-1111-4111-8111-111111111111");
+        await using db = await api.Library.modify(await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"}));
+        await Transform.insert({ category:"Locations", title:"Harbor handbook",
+          body:"A dated sighting on the harbor pier.\\n".repeat(150) + "${marker}" }, "10aa1111-1111-4111-8111-111111111111").apply(db.tables.entries);
         await db.finish();
         return true;
       `);
       if (!used("knowledgeRead")) return script("knowledgeRead", `
-        const url = await api.Storage.getLibrary("knowledge");
+        const url = await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"});
         {
           await using db = await api.Library.read(url);
-          const entry = await db.get("entries", "10aa1111-1111-4111-8111-111111111111");
+          const [entry] = await Selector.where(Selector.key().eq("10aa1111-1111-4111-8111-111111111111")).select(db.tables.entries).result();
           if (entry.category !== "Locations" || !entry.body.includes("${marker}")) throw Error("Missing entry");
         }
         return (await api.Ripgrep.search({asset:url, pattern:"${marker}"})).total;
@@ -225,7 +225,7 @@ const service = createServer(async (request, response) => {
       if (!used("preset")) {
         const code = `
           const fs = api.ContainerFS;
-          const container = await api.Storage.getContainer("preset");
+          const container = await api.Storage.getContainerAssetURL("preset", {});
           const file = await fs.getFile(container, "preset.library");
           const stat = await fs.stat(file);
           if (stat.kind !== "file" || stat.path !== "preset.library") throw Error("Unexpected preset file");
@@ -233,10 +233,11 @@ const service = createServer(async (request, response) => {
           const store = "preset";
           try {
             async function save(update) {
-              await using edit = await api.Library.transform(url);
-              const doc = await edit.get(store, "root");
+              await using edit = await api.Library.modify(url);
+              const root = Selector.where(Selector.key().eq("root")).select(edit.tables[store]);
+              const [doc] = await root.result();
               update(doc);
-              await edit.put(store, doc, "root");
+              await Transform.set(Selector.value(), doc).apply(root);
               await edit.finish();
               if (edit.diagnostic) throw Error(edit.diagnostic);
             }
@@ -249,7 +250,7 @@ const service = createServer(async (request, response) => {
             });
             await save(doc => { doc.setup_status = "complete"; });
             await using saved = await api.Library.read(url);
-            return (await saved.get(store, "root")).setup_status;
+            return (await Selector.where(Selector.key().eq("root")).select(saved.tables[store]).result())[0].setup_status;
           } finally { await fs.close(url); }
         `;
         chunk({ tool_calls: [{ index: 0, id: "fixture_preset_update", type: "function",

@@ -16,32 +16,36 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 모델 도구의 `names` 배열에는 `api.Skills.list()`의 URL을 전달합니다. 플러그인 핸들러는 호출에 전달된 `api`를 사용하여 허가된 Skill을 `api.Skills.open(url)`로 직접 엽니다. 두 경우 모두 `api.Skills.inspect(url)`은 접근 가능한 Action과 Hook을 이름별로 반환합니다. Action은 매개변수와 결과를, Hook은 상태 타입과 구독 URL을 설명합니다. Hook을 읽으려면 바인딩된 Stub의 필드에 `current()`, `next()` 또는 Flow 어댑터를 사용합니다. 공유 문서에는 호출자가 읽을 수 있는 멤버가 포함됩니다.
 
-이름이 고유한 직접 속성(예: `api.Ripgrep`)은 `await api.Skills.open("Ripgrep")` 또는 SkillURL로 연 것과 동일한 Stub을 가리킵니다. 서비스가 있는 Skill은 `api.Actions.stub(service)`에서도 같은 Stub을 반환합니다. 짧은 이름이 겹치면 전체 SkillURL을 사용합니다.
+`await api.Skills.open(nameOrURL)`로 Skill을 엽니다. 이름이 중복되면 전체 SkillURL을 사용합니다. Hook은 클라이언트의 읽기 전용 필드입니다.
 
-리플렉션의 `kind`는 멤버의 호출 형식을 나타냅니다. 일반 RPC Action은 Promise를, 스트리밍 Action은 AsyncIterable을 반환하며, StateFlow 또는 SharedFlow로 선언된 멤버는 각각의 Flow 계약을 따릅니다. 표준 Action도 Flow를 반환할 수 있습니다. 결과 형식에 `format: "action-flow"`와 `resultFlow`가 기록되고 스크립트는 현재 실행에 바인딩된 StateFlow 또는 SharedFlow를 받습니다. 일반 AsyncIterable은 Flow가 아닙니다. 표준 Action은 통일된 Task 계약 `Task<Controller>` 또는 `ValueTask<Controller, State>`도 사용할 수 있으며 모든 작업이 `task.controller.cancel()`을 제공하고 상태가 있는 작업만 `task.watch()`와 `task.readHistory({cursor?,limit?})`를 제공합니다. `kind`는 등록된 개방형 작업 유형입니다. 공개 Outbox 작업은 `api.Outbox.listTasks()`와 `api.Outbox.getTask({id})`뿐입니다. `listTasks()`는 확장 등록 작업을 포함한 전체 `Task[]`를 반환하고 `getTask({id})`는 상태나 기록 배열을 내장하지 않는 같은 호출 가능 Task 참조를 반환합니다. 기록의 `items`와 `SharedFlow`는 같은 State 타입을 노출합니다. 제네릭 State는 `ShellOutput`, `ExecOutput`, `SubagentOutput`입니다. `Workspace.startShell()`은 `ValueTask<ShellController,ShellOutput>`를 반환하며 더 이상 `StateFlow`를 공개하지 않습니다. 기존 `Communications.outboxStatus`/`cancelCall`과 `Subagents`의 `watchRun`/`cancelRun`도 공개되지 않습니다. `Actions.stub`과 같은 로컬 SDK 헬퍼는 동기 멤버입니다. 역할, 활성화 상태, 공급자 또는 권한에 의존하는 기능은 SDK에서 선택 항목입니다. 호출 전에 `Skills.open`, `Skills.inspect` 또는 멤버 존재 여부로 확인하세요.
+리플렉션의 `kind`는 멤버의 호출 형식을 나타냅니다. 일반 RPC Action은 Promise를, 스트리밍 Action은 AsyncIterable을 반환하며, StateFlow 또는 SharedFlow로 선언된 멤버는 각각의 Flow 계약을 따릅니다. 표준 Action도 Flow를 반환할 수 있습니다. 결과 형식에 `format: "action-flow"`와 `resultFlow`가 기록되고 스크립트는 현재 실행에 바인딩된 StateFlow 또는 SharedFlow를 받습니다. 일반 AsyncIterable은 Flow가 아닙니다. 표준 Action은 통일된 Task 계약 `Task<Controller>` 또는 `ValueTask<Controller, State>`도 사용할 수 있으며 모든 작업이 `task.controller.cancel()`을 제공하고 상태가 있는 작업만 `task.watch()`와 `task.readHistory({cursor?,limit?})`를 제공합니다. `kind`는 등록된 개방형 작업 유형입니다. 공개 Outbox 작업은 `api.Outbox.listTasks()`와 `api.Outbox.getTask({id})`뿐입니다. `listTasks()`는 확장 등록 작업을 포함한 전체 `Task[]`를 반환하고 `getTask({id})`는 상태나 기록 배열을 내장하지 않는 같은 호출 가능 Task 참조를 반환합니다. 기록의 `items`와 `SharedFlow`는 같은 State 타입을 노출합니다. 제네릭 State는 `ShellOutput`, `ExecOutput`, `SubagentOutput`입니다. `Workspace.startShell()`은 `ValueTask<ShellController,ShellOutput>`를 반환하며 더 이상 `StateFlow`를 공개하지 않습니다. 기존 `Communications.outboxStatus`/`cancelCall`과 `Subagents`의 `watchRun`/`cancelRun`도 공개되지 않습니다. `Hooks.source`과 같은 로컬 SDK 헬퍼는 동기 멤버입니다. 역할, 활성화 상태, 공급자 또는 권한에 의존하는 기능은 SDK에서 선택 항목입니다. 호출 전에 `Skills.open`, `Skills.inspect` 또는 멤버 존재 여부로 확인하세요.
 
 Harness와 내장 플러그인도 소유 Skill에 공개 Action과 Hook을 등록하고 바인딩합니다. 탐색, 문서, 바인딩, 실행, 구독은 같은 등록된 계약을 따릅니다. 호스트 바로가기는 같은 권한 확인을 거친 바인딩을 사용합니다. [플러그인과 Skill](foundations.md)을 참고하세요.
 
 <a id="skill-description"></a>
 
-기본 활성화된 Skill의 `description`은 첫 모델 요청부터 시스템 프롬프트에 들어갑니다. 표시되지만 활성화되지 않은 Skill은 요약을 제공합니다. 별도의 `activateSkill` 도구로 활성화하면 다음 모델 요청부터 호출할 수 있습니다.
+기본 활성화된 Skill의 `summary`은 첫 모델 요청부터 시스템 프롬프트에 들어갑니다. 표시되지만 활성화되지 않은 Skill은 요약을 제공합니다. 별도의 `activateSkill` 도구로 활성화하면 다음 모델 요청부터 호출할 수 있습니다.
 
-`description`에 Skill을 언제 쓰는지 한 문장으로 적으세요. 보충 설명은 필요한 경우 다음 내용을 짧은 목록으로 정리합니다.
+`summary`에 Skill을 언제 쓰는지 한 문장으로 적으세요. 보충 설명은 필요한 경우 다음 내용을 짧은 목록으로 정리합니다.
 
 - 첫 Action과 그다음 단계를 담은 주요 호출 흐름.
 - 요청 수락과 실제 완료의 차이처럼 오해하기 쉬운 동작.
 - 범위, 부수 효과, 권한처럼 사용에 영향을 주는 제약. 반드시 기억할 내용은 `important`에 강조합니다.
 
-`documentation`에 공개 문서 Library의 AssetURL을 지정합니다. 호스트는 활성화된 Skill과 함께 문서 링크를 제공합니다. Action, Hook, 로컬 속성은 `actions/<actionName>`, `hooks/<fieldName>`, `properties/<propertyName>`에 `description`, 선택적 `usage`, `examples`와 함께 작성하고 안내는 `documentation/root`에 둡니다. 구성원 설명은 TypeScript JSDoc에 씁니다. 배포 시 패키저가 TypeScript 서비스에서 계약 필드를 채우고 누락, 추가 또는 불일치 레코드를 거부합니다.
+각 Skill마다 같은 패키지에 공개 읽기 전용 Library를 하나씩 둡니다. `manifest.skills`에는 해당 AssetURL만 나열합니다. 각 Library에 다음 여섯 테이블을 만듭니다.
+
+이름과 접근 권한은 `metadata/root`에, 호출 계약은 `actions`와 `hooks`에 저장합니다. 타입은 `exportedTypes`와 `importedTypes`에, 카드는 `cards`에 둡니다. `guide`에서 `{library,table}`로 별도 Library를 참조할 수 있습니다.
+
+`metadata/root`
 
 ```json
 {
   "name": "Reports",
-  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
+  "version": 1,
+  "title": "Shift reports",
+  "summary": "Record a shift handoff with report.",
   "important": "Keep credentials out of reports.",
-  "access": {"agents":["chat"]},
-  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
-  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
+  "access": {"agents":["chat"]}
 }
 ```
 
@@ -51,7 +55,7 @@ Agent의 Code Mode에서 `{"names":[{"type":"skill","href":"minirp://skills/exam
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("actions", "report")
+return (await Selector.where(Selector.key().eq("report")).select(db.tables.actions).result())[0]
 ```
 
 
@@ -61,17 +65,11 @@ return await db.get("actions", "report")
 
 ## 도구 추적 표시
 
-`skills[].display.<method>`에 `presentation`를 추가하면 Android와 WebUI 도구 추적에 읽기 전용 OpenUI 카드를 표시합니다. `arguments`와 `result`는 각각 인수와 결과 카드를 지정하며 한쪽만 설정해도 됩니다. 값은 같은 서명 매니페스트 최상위 `cards`의 `id`이며 일반 답변용과 별도로 선언할 수 있습니다. 추적 표시용 카드는 `state` 필드를 생략합니다.
+`actions/report`에서 `"presentation":{"arguments":"report-input","result":"report-output"}`로 같은 Skill Library의 `cards` 테이블에 있는 읽기 전용 카드를 참조합니다. 한 필드만 지정해도 됩니다.
 
-예를 들어 `report` 도구에서 `"presentation": {"arguments":"report-input", "result":"report-output"}`를 선언하고 같은 매니페스트에 해당 카드를 선언합니다.
-
-```json
-{
-  "cards": [
-    {"id":"report-input", "title":"上报的状态", "program":"root = Col([Title($title, \"md\"), Text($data.line)])"},
-    {"id":"report-output", "title":"已保存的状态", "program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}
-  ]
-}
+```jsonl
+{"key":"report-input","value":{"id":"report-input","title":"Report","desc":"Show the submitted line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.line)])"}}
+{"key":"report-output","value":{"id":"report-output","title":"Saved","desc":"Show the saved line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}}
 ```
 
 - `$data`는 이번 도구 추적의 인수 또는 결과입니다. JSON을 파싱해 객체, 배열, 숫자, 불리언, 문자열 또는 `null`로 전달합니다. 일반 텍스트를 반환하면 문자열을 받습니다. 예제 인수에는 `line`, 결과에는 `value.line`가 포함됩니다.
@@ -89,7 +87,7 @@ return await db.get("actions", "report")
 
 ## 설정
 
-[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainerAssetURL("plugin", {})` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 

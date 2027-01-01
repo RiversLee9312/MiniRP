@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">ການສົນທະນາປ່ຽນໄປແລ້ວ.</string>
+    <string name="core_error_choose_chat">ເລືອກການສົນທະນາກ່ອນ.</string>
+    <string name="core_error_preset_changed">ຄ່າຕັ້ງລ່ວງໜ້າປ່ຽນໄປແລ້ວ.</string>
+    <string name="core_error_choose_preset">ເລືອກຄ່າຕັ້ງລ່ວງໜ້າກ່ອນ.</string>
+    <string name="core_error_no_run">ບໍ່ມີວຽກທີ່ຖືກຂັດຈັງຫວະໃຫ້ສືບຕໍ່.</string>
+    <string name="core_error_empty_reply">ໂມເດວເຮັດວຽກສຳເລັດໂດຍບໍ່ມີຄຳຕອບໃຫ້ເຫັນ.</string>
+    <string name="core_error_prompt">ເລືອກໂຕແທນທີ່ຮອງຮັບ ແລະ ປ້ອນບໍ່ເກີນ 16,000 ຕົວອັກສອນ.</string>
+    <string name="core_error_empty_message">ໃສ່ຂໍ້ຄວາມ ຫຼື ໄຟລ໌ແນບທີ່ຮອງຮັບກ່ອນສົ່ງ.</string>
+    <string name="core_error_copilot_unavailable">ບໍ່ສາມາດໃຊ້ Copilot ໄດ້.</string>
+    <string name="core_error_room_paused">ເປີດຫ້ອງຄືນກ່ອນສົ່ງຂໍ້ຄວາມອື່ນ.</string>
+    <string name="core_error_interaction_unavailable">ບໍ່ສາມາດໃຊ້ຄຳຕອບໂຕ້ຕອບນີ້ໄດ້ອີກ.</string>
+    <string name="core_error_interaction_size">ຂໍ້ມູນຂອງຄຳຕອບໂຕ້ຕອບໃຫຍ່ເກີນໄປ.</string>
+    <string name="core_error_preset_setup">ຕັ້ງຄ່າລ່ວງໜ້າກັບ PresetAgent ໃຫ້ສຳເລັດກ່ອນເລີ່ມສົນທະນາ.</string>
+    <string name="core_error_attachment_limit">ເລືອກໄຟລ໌ແນບໄດ້ເຖິງ 20 ໄຟລ໌.</string>
+    <string name="core_error_request_expired">ຄຳຂໍນີ້ໝົດອາຍຸແລ້ວ.</string>
+    <string name="core_error_language">ເລືອກພາສາສະແດງຜົນ.</string>
+    <string name="core_error_operation">MiniRP ເຮັດວຽກນີ້ບໍ່ສຳເລັດ.</string>
+    <string name="provider_authorization_failed">ຜູ້ໃຫ້ບໍລິການປະຕິເສດຄຳຂໍ. ກວດກະແຈ API ແລະ ສິດໃຊ້ໂມເດວ.</string>
+    <string name="compaction_failed">ຫຍໍ້ປະຫວັດບໍ່ສຳເລັດ. ໄດ້ເກັບປະຫວັດເດີມໄວ້.</string>
+</resources>

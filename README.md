@@ -185,11 +185,11 @@ Android 和桌面 WebUI 都可在提供商设置中选择 [Coding Plan、Agent P
 
 ChatAgent 和 EnvAgent 的会话与 SQLite DB 分别保存在 `conversations/<preset>/<chat>/agents`，彼此独立。PresetAgent 的会话和 DB 保存在 `preset_sessions/<preset>`，供该预设的所有聊天共享。
 
-用 `api.Storage.getLibrary("memory")` 获取当前智能体的记忆库地址，再用 `api.Library.read(url)` 打开 `notes`。历史库 `history` 的 `messages` 只读。优先用 `api.Ripgrep.search` 定位记录，用 `api.Ripgrep.replace` 局部修改可写字段。事务提交后，即使停止生成或重置代码环境，修改也会保留。
+用 `api.Storage.getLibraryAssetURL("memory", {})` 获取当前智能体的记忆库地址，再用 `api.Library.read(url)` 打开 `notes`。历史库 `history` 的 `messages` 只读。优先用 `api.Ripgrep.search` 定位记录，用 `api.Ripgrep.replace` 局部修改可写字段。事务提交后，即使停止生成或重置代码环境，修改也会保留。
 
-所有智能体都会被提示主动记录值得保留的信息，并及时更新过期笔记。`api.Library.read(await api.Storage.getLibrary("history"))` 用于在自己的会话中搜索和分页读取原始消息，无需依赖模型的上下文。压缩会滚动更新任务、事实、引用和 DB key 的摘要。后台压缩应用后，用摘要替换检查点覆盖的全部历史，并接回此后新增的消息。前台压缩保留尚未处理的输入。应用摘要时会归档被替换的历史和上一个检查点。世界进度和搜索缓存按聊天隔离，分支时恢复对应版本。
+所有智能体都会被提示主动记录值得保留的信息，并及时更新过期笔记。`api.Library.read(await api.Storage.getLibraryAssetURL("history", {}))` 用于在自己的会话中搜索和分页读取原始消息，无需依赖模型的上下文。压缩会滚动更新任务、事实、引用和 DB key 的摘要。后台压缩应用后，用摘要替换检查点覆盖的全部历史，并接回此后新增的消息。前台压缩保留尚未处理的输入。应用摘要时会归档被替换的历史和上一个检查点。世界进度和搜索缓存按聊天隔离，分支时恢复对应版本。
 
-各智能体通过同一会话路径构建请求、估算输入和应用压缩。输入估算基于协议实际会发送的指令、消息、附件和工具定义。提供商返回输入 token 数时，后续请求沿用仍然匹配的用量基准，只估算新增内容。压缩、历史改写和模型切换会使旧用量基准失效。PresetAgent 用 `api.Storage.getContainer("preset")` → `preset.library` 读取当前配置，预设快照留在预设存储中。
+各智能体通过同一会话路径构建请求、估算输入和应用压缩。输入估算基于协议实际会发送的指令、消息、附件和工具定义。提供商返回输入 token 数时，后续请求沿用仍然匹配的用量基准，只估算新增内容。压缩、历史改写和模型切换会使旧用量基准失效。PresetAgent 用 `api.Storage.getContainerAssetURL("preset", {})` → `preset.library` 读取当前配置，预设快照留在预设存储中。
 
 异步压缩默认开启。用量到上下文窗口的 70% 时后台生成检查点，到 80% 时可应用已完成的检查点，并接回这期间新增的消息。检查点仍在生成时，默认继续回复，达到 95% 才等待。同步和异步压缩都从当前会话分支，用会话所选的模型续跑，并在分支末尾附加生成检查点的系统消息。分支保留模型窗口能容纳的原始消息前缀，可只读检索会话笔记和归档，生成的检查点会提示后续智能体关注相关事实和准确的 DB key。前缀能否命中缓存取决于模型提供商。
 

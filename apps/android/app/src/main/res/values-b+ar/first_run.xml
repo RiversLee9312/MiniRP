@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">مرحبًا بك في MiniRP</string>
-    <string name="setup_welcome_detail">اربط خدمة ذكاء اصطناعي، ثم اختر النموذج الذي سيستخدمه MiniRP للمحادثات وإعداد الإعدادات المسبقة.</string>
+    <string name="setup_welcome_detail">اربط خدمة ذكاء اصطناعي واختر نماذجك. يمكنك بعدها بدء محادثة أو إنشاء إعداد مسبق.</string>
     <string name="setup_begin">البدء</string>
     <string name="setup_download_notice">MiniRP تطبيق مجاني ومفتوح المصدر وغير ربحي. نزّله من صفحة الإصدارات الرسمية. إذا حصلت عليه من مصدر آخر أو طُلب منك دفع ثمنه، فاحذر الاحتيال.</string>
     <string name="setup_official_download">التنزيل الرسمي</string>
     <string name="setup_connect_provider">ربط خدمة ذكاء اصطناعي</string>
-    <string name="setup_provider_detail">المزوّد هو الخدمة التي تشغّل النموذج. اختر قالبه لملء بيانات الاتصال. إذا كان يتطلب مفتاح API، فاحصل عليه من موقع المزوّد.</string>
+    <string name="setup_provider_detail">اضغط على «إضافة مزوّد» واختر خدمة الذكاء الاصطناعي. سيملأ MiniRP عنوان API. إذا طلبت الخدمة مفتاح API، فانسخه من موقع المزوّد.</string>
     <string name="setup_per_request_warning">تجنب واجهات RP التقليدية التي تحاسب على عدد الطلبات. فقد يؤدي إجراء واحد إلى عدة طلبات واستنفاد حصتك بسرعة.</string>
     <string name="setup_unsure">لا أعرف</string>
     <string name="setup_choose_model">اختيار نموذج</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">متابعة</string>
     <string name="setup_media_title">وصف الصور والصوت</string>
     <string name="setup_media_detail">اختياري. اختر نماذج منفصلة لوصف الصور والصوت عندما يتعذر على نموذج المحادثة قراءتهما.</string>
-    <string name="setup_effort_title">إلى أي حد ينبغي أن يفكّر؟</string>
-    <string name="setup_effort_detail">يحدد مستوى التفكير الوقت الذي يقضيه الذكاء الاصطناعي قبل الإجابة. لقصّة معقّدة أو إضافة، ابدأ بأعلى مستوى. لمحادثة سريعة، جرّب مستوى أقل. قد تطول المستويات الأعلى وتستهلك قدرًا أكبر من حصتك. يمكنك تغييرها في الإعدادات ← النماذج.</string>
+    <string name="setup_effort_title">ضبط مستوى التفكير</string>
+    <string name="setup_effort_detail">تمنح المستويات الأعلى النموذج وقتًا أطول للتفكير. قد يستغرق الرد وقتًا أطول أو يستهلك جزءًا أكبر من حصتك. إذا لم تكن متأكدًا، فابدأ بالمستوى الافتراضي. يمكنك تغييره من «الإعدادات ← النماذج والمزوّدون ← النماذج».</string>
     <string name="setup_help_title">مساعدة في إعداد MiniRP</string>
     <string name="setup_help_detail">انسخ هذه التعليمات إلى %1$s، ثم اتبع الخطوات التي يقترحها.</string>
     <string name="setup_assistants_china">DeepSeek أو Qwen</string>

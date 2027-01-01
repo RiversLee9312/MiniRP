@@ -12,13 +12,10 @@ internal sealed partial class PluginRuntime
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }
-    private static readonly Lazy<PluginPackage> Base = new(() =>
+    private static readonly Lazy<(PluginPackage Package, IReadOnlyDictionary<string, SkillTypeScope> Scopes)> BaseDefinitions = new(() =>
     {
         using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream("MiniRP.BasePlugin.manifest.library")!;
         var manifest = PluginManifestEncoding.Decode(PluginPackage.ReadManifest(source, source.Length));
-        PluginSkillExports.Validate(manifest);
-        ValidateStateDeclarations(manifest, signed: true);
-        ValidateToolPresentations(manifest, signed: true);
         var resources = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["app-info.openui"] = "MiniRP.BasePlugin.appinfo",
@@ -27,13 +24,11 @@ internal sealed partial class PluginRuntime
             ["codemode/index.md"] = "MiniRP.BasePlugin.codemode.index",
             ["codemode/guide.md"] = "MiniRP.BasePlugin.codemode.guide"
         };
-        foreach (var skill in manifest.GetArray("skills"))
+        foreach (var asset in manifest.GetArray("assets"))
         {
-            var (_, service) = PluginRpc.Parse(skill.GetString("service"));
-            if (skill.GetString("documentation") != $"minirp://assets/minirp.base/guide-{service}" ||
-                skill.GetObject("access").ContainsKey("plugins"))
-                throw new InvalidDataException("Invalid built-in Agent service binding.");
-            resources.Add($"skills/{service}.library", $"MiniRP.BasePlugin.skills.{service}.library");
+            var path = asset.GetString("path");
+            if (path.StartsWith("skills/", StringComparison.Ordinal) && path.EndsWith(".library", StringComparison.Ordinal))
+                resources.Add(path, "MiniRP.BasePlugin." + path.Replace('/', '.'));
         }
         foreach (var url in manifest.GetArray("agentTemplates"))
         {
@@ -41,20 +36,34 @@ internal sealed partial class PluginRuntime
             resources.Add($"agents/{id}.library", $"MiniRP.BasePlugin.agents.{id}.library");
         }
         var assets = PluginPackage.ReadAssets(manifest, resources.ContainsKey);
+        var scopes = SkillLibraries.Load(manifest, assets, path => Embedded(resources[path]), builtIn: true);
+        PluginSkillExports.Validate(manifest);
+        ValidateStateDeclarations(manifest, signed: true);
+        ValidateToolPresentations(manifest, signed: true);
         AgentTemplate.ValidateDeclarations(manifest, true, assets);
         ValidateLibraries(manifest, signed: true, assets);
-        return new(manifest.GetString("id"), manifest.GetString("name"), Resource("MiniRP.BasePlugin.index.js"), manifest, BuiltIn: true,
-            Assets: assets, Resources: resources);
+        return (new(manifest.GetString("id"), manifest.GetString("name"), Resource("MiniRP.BasePlugin.index.js"), manifest, BuiltIn: true,
+            Assets: assets, Resources: resources), scopes);
     });
+    private static readonly Lazy<PluginPackage> Base = new(() => BaseDefinitions.Value.Package);
+
+    private static byte[] Embedded(string resource)
+    {
+        using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream(resource)
+            ?? throw new InvalidDataException("Missing embedded Library " + resource);
+        var bytes = new byte[source.Length];
+        source.ReadExactly(bytes);
+        return bytes;
+    }
 
     private sealed record BaseGuide(string Context, string Instructions, Dictionary<string, JsonObject> Methods,
-        JsonObject[] HookReferences, Dictionary<string, JsonObject> References);
+        JsonObject[] HookReferences, Dictionary<string, JsonObject> References, SkillDocument Document);
 
     // The guide supplies usage and descriptions. Registered native Actions share
     // the same validation and signature in both guest environments.
     private static readonly Lazy<Dictionary<string, BaseGuide>> BaseGuides = new(() =>
     {
-        var package = Base.Value;
+        var (package, scopes) = BaseDefinitions.Value;
         var guides = new Dictionary<string, BaseGuide>(StringComparer.Ordinal);
         foreach (var binding in PluginSkillExports.Bindings(package))
         {
@@ -63,13 +72,15 @@ internal sealed partial class PluginRuntime
             if (owner != package.PackageName)
                 throw new InvalidDataException("Invalid built-in Skill documentation URL.");
             var asset = package.Assets![assetId];
-            using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream(package.Resources![asset.Path])!;
-            var data = new byte[source.Length];
-            source.ReadExactly(data);
-            using var library = LibraryDb.ReadImage(data);
-            library.BeginSkillReferenceV3();
-            var root = library.Get("documentation", "root")!;
-            if (root.GetString("name") != id) throw new InvalidDataException("Mismatched built-in Skill guide.");
+            var doc = SkillDocumentation.Read(Embedded(package.Resources![asset.Path]));
+            if (doc.Metadata.GetString("name") != id) throw new InvalidDataException("Mismatched built-in Skill guide.");
+            var types = new SkillTypeCompiler(scopes[id], builtIn: true);
+            var context = id switch { "Search" => "search", "Assets" => "assets", "PluginDev" => "development", _ => "" };
+            var table = doc.Metadata.GetObject("guide").GetString("table");
+            using var knowledge = LibraryDb.ReadImage(Embedded("MiniRP.BasePlugin.skills.knowledge.library"));
+            knowledge.Begin([table], "readonly");
+            var instructions = knowledge.Get(table, "overview").GetString("content");
+            knowledge.Commit();
             var methods = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var (method, endpoint) in binding.Methods)
             {
@@ -77,37 +88,32 @@ internal sealed partial class PluginRuntime
                 JsonObject? native = null;
                 if (endpoint.GetString("hostAction") is { Length: > 0 } operation)
                 {
-                    RequireHostSkill(package, operation, binding.Service);
+                    RequireHostSkill(package, operation, binding.Name);
                     var route = ResolveHostOperation(operation);
-                    if (!HarnessActions.TryGetValue(operation, out var sourceSkill) || sourceSkill != binding.Service ||
+                    if (!HarnessActions.TryGetValue(operation, out var sourceSkill) || sourceSkill != binding.Name ||
                         route.Method != method || endpoint is not JsonObject { Count: 1 })
                         throw new InvalidDataException("Invalid native Skill binding.");
                     native = HostSkills!.Value.GetObject(route.Skill).GetObject("methods").GetObject(method);
                 }
                 else PluginActions.BindRequired(package.Manifest, endpoint.GetString("handler"));
-                if (library.Get("actions", method) is not JsonObject doc || doc.GetString("name") != method ||
-                    doc.GetString("signature").Length == 0 || doc.GetString("description").Length == 0)
-                    throw new InvalidDataException($"Missing built-in Skill action reference for {id}.{method}.");
-                if (endpoint.GetString("hostAction").Length == 0 && (doc["parameters"] is not JsonObject ||
-                    doc["returns"] is not JsonObject result || result.GetString("type") != "object"))
-                    throw new InvalidDataException($"Incomplete built-in service contract for {id}.{method}.");
-                if (native is not null)
-                    foreach (var field in new[] { "parameters", "returns", "signature", "kind" })
-                        doc[field] = native[field]?.DeepClone();
-                methods.Add(method, doc);
+                var declaration = doc.Actions.Single(item => item.GetString("name") == method);
+                var reference = native?.DeepClone().AsObject() ?? types.Action(declaration);
+                if (context == "assets" && reference["returns"] is JsonObject response)
+                    response["additionalProperties"] = true;
+                reference["name"] = method;
+                reference["description"] = declaration.GetString("summary");
+                reference["usage"] = declaration.GetString("desc");
+                if (context == "search") reference["basic"] = true;
+                methods.Add(method, reference);
             }
-            if (root.GetString("context") == "development")
-                methods.Add("preview", library.Get("actions", "preview") as JsonObject ??
-                    throw new InvalidDataException("Missing OpenUI preview declaration."));
-            // The built-in guide supplies usage text for the registered C# Hook fields.
-            var hooks = library.Scan("hooks", new())
-                .Select(row => row?["value"] is JsonObject hook && hook.GetString("kind") == "event" &&
-                    hook.GetString("name") == row.GetString("key") ? hook.DeepClone().AsObject() :
-                    throw new InvalidDataException($"Invalid built-in Skill Hook reference for {id}."))
-                .ToArray();
-            var references = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-            library.Commit();
-            guides.Add(binding.Service, new(root.GetString("context"), root.GetString("instructions"), methods, hooks, references));
+            if (context == "development")
+            {
+                var preview = types.Action(doc.Actions.Single(item => item.GetString("name") == "preview"));
+                preview.GetObject("returns")["additionalProperties"] = true;
+                preview["name"] = "preview";
+                methods.Add("preview", preview);
+            }
+            guides.Add(binding.Name, new(context, instructions, methods, doc.Hooks, new(StringComparer.Ordinal), doc));
         }
         return guides;
     });
@@ -187,7 +193,7 @@ internal sealed partial class PluginRuntime
         public PluginPackage ReadPackage(Stream source, string path = "", CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
-            return PluginPackage.Read(source, path, PlatformVerifier(ct));
+            return PluginPackage.Read(source, path, PlatformVerifier(ct), ct);
         }
 
         public PluginPackage.ArchiveIdentity? ReadIdentity(string path, CancellationToken ct = default)
@@ -203,7 +209,7 @@ internal sealed partial class PluginRuntime
             owner.Fault(identity.Id, "Legacy plugin disabled. Ask PresetAgent to upgrade this plugin.", upgrade: true);
         }
 
-        private Func<byte[], byte[], string>? PlatformVerifier(CancellationToken ct)
+        internal Func<byte[], byte[], string>? PlatformVerifier(CancellationToken ct)
         {
     #if MINIRP_ANDROID_BIONIC
             return (payload, signature) =>

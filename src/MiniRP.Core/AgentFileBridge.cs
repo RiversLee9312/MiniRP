@@ -75,6 +75,24 @@ internal sealed class AgentFileBridge : IAsyncDisposable
         return Session.AttachWorkspace(Enabled.Files("Workspace").LinuxFiles ?? throw new UnauthorizedAccessException());
     }
 
+    internal JsonArray ListContainers(AgentSkill.Turn enabled, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var containers = new JsonArray();
+        if (!enabled.CanActivateSkills) return containers;
+        if (enabled.AvailableFiles(AgentAssetStorage.SkillId) is { FileAssets: not null } assets)
+        {
+            if (assets.OwnFiles) containers.AddNode(LibraryDiscovery.Container("session", "Session files", new()));
+            if (enabled.AvailableFiles("Workspace")?.LinuxFiles is not null)
+                containers.AddNode(LibraryDiscovery.Container("workspace", "Linux workspace", new()));
+        }
+        if (enabled.HasManagedFiles("PresetEditing"))
+            containers.AddNode(LibraryDiscovery.Container("preset", "Preset files", new()));
+        if (enabled.HasManagedFiles(BuiltInSkillIds.PluginDev))
+            containers.AddNode(LibraryDiscovery.Container("pluginDraft", "Plugin draft files", new()));
+        return containers;
+    }
+
     internal bool IsWorkspace(string url) => session?.WorkspaceHandle(url) == true;
 
     internal async Task<string> ReadEmbeddingText(JsonObject args, CancellationToken token)

@@ -11,16 +11,16 @@
 ## Library
 
 ```ts
-const volume = await api.Storage.getContainer("plugin")
+const volume = await api.Storage.getContainerAssetURL("plugin", {})
 const file = await api.ContainerFS.getFile(volume, "settings.library")
 const asset = await api.ContainerFS.open(file, ["read"])
 try {
     await using db = await api.Library.read(asset)
-    return await db.get("settings", "flag")
+    return (await Selector.where(Selector.key().eq("flag")).select(db.tables.settings).result())[0]
 } finally { await api.ContainerFS.close(asset) }
 ```
 
-以相同的套件身分及簽署憑證更新後，首次呼叫 `api.Storage.getContainer("plugin", scope)` 時會遷移舊 `db` API 的資料。透過 `api.ContainerFS` 開啟 `data.library`。`entries` 儲存區保留原有的鍵，每筆資料含有 `content`、`revision` 和 `updatedAt`。新 Library 可編輯。宿主會驗證遷移結果，並保留舊資料庫以供還原。
+以相同的套件身分及簽署憑證更新後，首次呼叫 `api.Storage.getContainerAssetURL("plugin", {scope:scope})` 時會遷移舊 `db` API 的資料。透過 `api.ContainerFS` 開啟 `data.library`。`entries` 儲存區保留原有的鍵，每筆資料含有 `content`、`revision` 和 `updatedAt`。新 Library 可編輯。宿主會驗證遷移結果，並保留舊資料庫以供還原。
 
 <a id="topic-3"></a>
 
@@ -30,19 +30,20 @@ try {
 
 | API | 參數與結果 |
 | --- | --- |
-| `await db.get("state", key)` | `{key,value,revision}` |
-| `await edit.put("state", {revision,value}, key); await edit.finish()` | `value: object` · ≤ 32,768 |
+| `await selected.result()` | `[{key,value,revision}]` |
+| `await Transform.set(Selector.value(), {revision,value}).apply(selected)` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | 儲存新值後，向本包 Hook 傳送 `{name:"state.changed",key,scope,value,previous,revision}`。寫入相同值沿用原修訂。 |
-| `skills[].stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
-| `skills[].cards` | 允許指定角色引用本外掛宣告的卡片。卡片繫結的狀態透過目前作用域讀取。 |
+| `metadata/root.stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
+| `cards` | 允許指定角色引用本外掛宣告的卡片。卡片繫結的狀態透過目前作用域讀取。 |
 
 宣告瞭 `onChange` 的條目會在寫入 SQLite 前為通知預留佇列位置。佇列滿時，`finish()` 回傳錯誤，值和修訂編號保留。呼叫方可稍後用目前修訂編號重試。
 
 ```js
-const url = await api.Storage.getLibrary("state", "room")
-await using edit = await api.Library.transform(url)
-const {revision} = await edit.get("state", "station")
-await edit.put("state", {revision, value: {line: "Ready"}}, "station")
+const url = await api.Storage.getLibraryAssetURL("state", {scope:"room"})
+await using edit = await api.Library.modify(url)
+const selected = Selector.where(Selector.key().eq("station")).select(edit.tables.state)
+const [{revision}] = await selected.result()
+await Transform.set(Selector.value(), {revision, value: {line: "Ready"}}).apply(selected)
 await edit.finish()
 ```
 
@@ -52,17 +53,25 @@ await edit.finish()
 
 ### 卡片本地化
 
-在 `cards[].labels` 中宣告要翻譯的文案。每張卡片可宣告 1–48 個文案鍵。鍵以英文字母開頭，最多 48 個字元，可包含英文字母、數字和下劃線。每條文案最多 240 個字元。
+在 `cards/<id>.labels` 中宣告要翻譯的文案。每張卡片可宣告 1–48 個文案鍵。鍵以英文字母開頭，最多 48 個字元，可包含英文字母、數字和下劃線。每條文案最多 240 個字元。
+
+`cards/station`
 
 ```json
 {
-  "cards": [{
+    "desc": "Display station status.", "showable": true,
     "id": "station",
     "title": "Station status",
     "state": "station",
     "labels": { "current": "Latest report" },
     "program": "root = Col([Title($title, \"md\"), Text($labels.current), Text($line)])"
-  }],
+}
+```
+
+`manifest.i18n`
+
+```json
+{
   "i18n": {
     "locales": {
       "zh-Hans": {
@@ -80,4 +89,4 @@ await edit.finish()
 
 宣告 `labels` 的卡片自動獲得 `$labels`、`$title` 和 `$locale`，因此繫結卡片的狀態需要避開這三個鍵。開啟卡片或切換介面語言時，宿主按[清單本地化規則](runtime.md#topic-6)重新解析文案，沿用已儲存的狀態以及同一份簽名程式。使用者輸入、報告內容等狀態欄位仍以原文顯示。[工具軌跡卡片](skills-settings.md#topic-3)也可使用此宣告。
 
-處理器需要生成隨語言變化的內容時，可使用 SDK 的 `defineI18n`。例如，工具可以在回傳值中附加譯文，再由結果卡片透過 `$data` 引用。每次回呼應按當次語言計算文字。需要隨介面語言即時變化的獨立欄位標籤應放在 `cards[].labels` 中。
+處理器需要生成隨語言變化的內容時，可使用 SDK 的 `defineI18n`。例如，工具可以在回傳值中附加譯文，再由結果卡片透過 `$data` 引用。每次回呼應按當次語言計算文字。需要隨介面語言即時變化的獨立欄位標籤應放在 `cards/<id>.labels` 中。

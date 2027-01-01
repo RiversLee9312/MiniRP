@@ -40,28 +40,42 @@ const timeout = setTimeout(() => {
 }, 30_000);
 let inputError;
 child.stdin.on('error', error => { inputError = error; });
-let greeting = false, status = false;
-try {
+// QMP also sends asynchronous events. Only a successful response to the
+// outstanding command may advance the handshake.
+async function probeMachine() {
+    let expected = 'greeting';
+    function send(execute, id) {
+        expected = id;
+        child.stdin.write(JSON.stringify({ execute, id }) + '\n');
+    }
     for await (const line of lines) {
         const message = JSON.parse(line);
-        if (message.QMP) {
-            greeting = true;
-            child.stdin.write(JSON.stringify({ execute: 'qmp_capabilities', id: 'capabilities' }) + '\n');
-        } else if (message.id === 'capabilities') {
-            assert.ok(message.return);
-            child.stdin.write(JSON.stringify({ execute: 'query-status', id: 'status' }) + '\n');
-        } else if (message.id === 'status') {
+        if (message.event) continue;
+        if (message.error) throw new Error(message.error.desc);
+        if (expected === 'greeting') {
+            assert.ok(message.QMP, 'Missing QMP greeting');
+            send('qmp_capabilities', 'capabilities');
+            continue;
+        }
+        assert.equal(message.id, expected, 'Unexpected QMP response');
+        assert.ok(message.return, 'Missing QMP result');
+        if (expected === 'capabilities') send('query-status', 'status');
+        else if (expected === 'status') {
             assert.equal(message.return.running, false);
-            status = true;
-            child.stdin.write(JSON.stringify({ execute: 'quit' }) + '\n');
-        } else if (message.error) throw new Error(message.error.desc);
+            send('quit', 'quit');
+        }
     }
+    // QEMU can exit before it flushes the quit response.
+    return expected === 'quit';
+}
+try {
+    const verified = await probeMachine();
     const { code, signal, error } = await completion;
     if (error) throw error;
     assert.ok(!timedOut, 'QEMU QMP probe timed out.');
     assert.equal(code, 0, signal ? `QEMU terminated by ${signal}.` : 'QEMU exited unsuccessfully.');
     if (inputError) throw inputError;
-    assert.ok(greeting && status);
+    assert.ok(verified, 'QMP closed before the machine status was verified');
     console.log('QEMU ARM64 virt, TCG, QMP, VirtIO block, 9p and isolated user network: PASS');
 } finally {
     clearTimeout(timeout);

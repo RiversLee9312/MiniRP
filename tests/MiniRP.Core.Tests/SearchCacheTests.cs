@@ -646,10 +646,10 @@ public sealed class SearchCacheTests
             using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(resource));
             var scoped = new LibraryProjectionFixture.Invocation(bridge, SearchCache.Library);
             await scoped.Start("readonly", "pages");
-            var record = await scoped.Call("get", new() { ["store"] = "pages", ["key"] = WebUrl.Parse(page)!.ToJson() });
+            var record = await scoped.ReadOne("pages", WebUrl.Parse(page)!.ToJson());
             Assert.AreEqual(text, record!.GetString("content"));
-            var visible = await scoped.Call("scan", new() { ["store"] = "pages", ["options"] = new JsonObject() });
-            Assert.HasCount(1, visible!.AsArray());
+            var visible = await scoped.Select("pages");
+            Assert.HasCount(1, visible);
             await scoped.Finish();
 
             var found = await bridge.Ripgrep(SearchCache.Library, new JsonObject { ["pattern"] = "Public cached page body." }, false, default);

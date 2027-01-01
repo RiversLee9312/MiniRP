@@ -187,13 +187,13 @@ class PluginProjectResourcesDeviceTest {
                 "Create a file in the selected plugin project." -> when (step) {
                     0 -> tools("activateSkill", "names" to JSONArray().put("PluginDev").put("Assets").put("Workspace"))
                     1 -> lang("""
-                        const container = await api.Storage.getContainer("pluginDraft");
+                        const container = await api.Storage.getContainerAssetURL("pluginDraft", {});
                         const fs = api.ContainerFS;
                         const manifestUrl = await fs.open(await fs.getFile(container, "manifest.library"), ["read"]);
                         let identity;
                         try {
                             await using db = await api.Library.read(manifestUrl);
-                            const manifest = await db.get("manifest", "root");
+                            const [manifest] = await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result();
                             identity = { id: manifest.id, packageName: manifest.packageName, name: manifest.name };
                         } finally { await fs.close(manifestUrl); }
                         const file = await fs.getFile(container, "isolated-a.txt", { create: true, mime: "text/plain" });
@@ -220,13 +220,13 @@ class PluginProjectResourcesDeviceTest {
                 "Inspect the other plugin project." -> when (step) {
                     0 -> tools("activateSkill", "names" to JSONArray().put("PluginDev").put("Assets"))
                     1 -> lang("""
-                        const container = await api.Storage.getContainer("pluginDraft");
+                        const container = await api.Storage.getContainerAssetURL("pluginDraft", {});
                         const fs = api.ContainerFS;
                         const manifestUrl = await fs.open(await fs.getFile(container, "manifest.library"), ["read"]);
                         let identity;
                         try {
                             await using db = await api.Library.read(manifestUrl);
-                            const manifest = await db.get("manifest", "root");
+                            const [manifest] = await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result();
                             identity = { id: manifest.id, packageName: manifest.packageName, name: manifest.name };
                         } finally { await fs.close(manifestUrl); }
                         const entries = await fs.entries(container);
@@ -250,7 +250,7 @@ class PluginProjectResourcesDeviceTest {
                 "Confirm the selected project files." -> when (step) {
                     0 -> tools("activateSkill", "names" to JSONArray().put("PluginDev").put("Assets"))
                     1 -> lang("""
-                        const container = await api.Storage.getContainer("pluginDraft");
+                        const container = await api.Storage.getContainerAssetURL("pluginDraft", {});
                         const entries = await api.ContainerFS.entries(container);
                         return { container, entries: entries.map(item => item.path) };
                     """.trimIndent())
@@ -279,7 +279,7 @@ class PluginProjectResourcesDeviceTest {
             return when (step) {
                 0 -> tools("activateSkill", "names" to JSONArray().put("Assets").put("Workspace").put("Curl").put("Search"))
                 1 -> lang("""
-                    const root = await api.Storage.getContainer("workspace");
+                    const root = await api.Storage.getContainerAssetURL("workspace", {});
                     const file = await api.ContainerFS.getFile(root, "parent.txt", {create:true,mime:"text/plain"});
                     const url = await api.ContainerFS.open(file, ["read", "write"]);
                     try { await api.Assets.write(url, new Blob(["Parent Asset bytes"])); }

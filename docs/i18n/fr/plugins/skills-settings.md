@@ -14,34 +14,38 @@
 return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 ```
 
-Passez l’URL fournie par `api.Skills.list()` dans le tableau `names` de l’outil du modèle. Les gestionnaires d’extension utilisent l’`api` reçue pour leur appel et ouvrent les Skills autorisés directement avec `api.Skills.open(url)`. Dans les deux contextes, `api.Skills.inspect(url)` renvoie les Actions et les Hooks autorisés par nom. Les Actions décrivent les paramètres et résultats. Les Hooks décrivent le type d’état et l’URL d’abonnement. Lisez le champ Hook du Stub lié avec `current()`, `next()` ou un adaptateur Flow. La documentation partagée contient les membres que l’appelant peut lire.
+Passez l’URL fournie par `api.Skills.list()` dans le tableau `names` de l’outil du modèle. Les gestionnaires d’extension utilisent l’`api` reçue pour leur appel et ouvrent les Skills autorisés directement avec `api.Skills.open(url)`. Dans les deux contextes, `api.Skills.inspect(url)` renvoie les Actions et les Hooks autorisés par nom. Les Actions décrivent les paramètres et résultats. Les Hooks décrivent le type d’état et l’URL d’abonnement. Lisez le champ Hook du client de Skill lié avec `current()`, `next()` ou un adaptateur Flow. La documentation partagée contient les membres que l’appelant peut lire.
 
-Une propriété directe non ambiguë comme `api.Ripgrep` référence le même Stub que `await api.Skills.open("Ripgrep")` ou la SkillURL. Pour un Skill doté d’un service, `api.Actions.stub(service)` renvoie ce même Stub. Utilisez la SkillURL complète en cas de noms courts identiques.
+Ouvrez le Skill avec `await api.Skills.open(nameOrURL)`. En cas d’homonymie, utilisez la SkillURL complète. Les Hooks sont des champs en lecture seule du client.
 
-Le champ de réflexion `kind` indique comment appeler un membre. Les Action RPC ordinaires renvoient une Promise, les Action de flux un AsyncIterable, et les membres déclarés StateFlow ou SharedFlow respectent leur contrat Flow respectif. Une Action standard peut aussi renvoyer un Flow : son type de résultat enregistre `format: "action-flow"` et `resultFlow`, et les scripts reçoivent un StateFlow ou SharedFlow lié à l’exécution courante ; un AsyncIterable ordinaire n’est pas un Flow. Une Action standard peut aussi utiliser le contrat Task unifié : `Task<Controller>` ou `ValueTask<Controller, State>` ; toutes les tâches fournissent `task.controller.cancel()`, et seules les tâches avec état fournissent `task.watch()` et `task.readHistory({cursor?,limit?})`. `kind` est un type de tâche enregistré et ouvert. Les seules opérations publiques d’Outbox sont `api.Outbox.listTasks()` et `api.Outbox.getTask({id})` : `listTasks()` renvoie le `Task[]` complet, y compris les tâches enregistrées par des extensions, et `getTask({id})` renvoie la même référence Task appelable sans intégrer d’état ni de tableau d’historique. Les `items` de l’historique et le `SharedFlow` exposent le même type State. Les State génériques sont `ShellOutput`, `ExecOutput` et `SubagentOutput`. `Workspace.startShell()` renvoie `ValueTask<ShellController,ShellOutput>` et n’expose plus de `StateFlow` ; les anciennes `Communications.outboxStatus`/`cancelCall` et `watchRun`/`cancelRun` de `Subagents` ne sont plus publics. Les fonctions auxiliaires locales du SDK comme `Actions.stub` sont synchrones. Le SDK déclare comme facultatives les capacités dépendant du rôle, de l’activation, du fournisseur ou des autorisations. Vérifiez-les avec `Skills.open`, `Skills.inspect` ou la présence du membre avant l’appel.
+Le champ de réflexion `kind` indique comment appeler un membre. Les Action RPC ordinaires renvoient une Promise, les Action de flux un AsyncIterable, et les membres déclarés StateFlow ou SharedFlow respectent leur contrat Flow respectif. Une Action standard peut aussi renvoyer un Flow : son type de résultat enregistre `format: "action-flow"` et `resultFlow`, et les scripts reçoivent un StateFlow ou SharedFlow lié à l’exécution courante ; un AsyncIterable ordinaire n’est pas un Flow. Une Action standard peut aussi utiliser le contrat Task unifié : `Task<Controller>` ou `ValueTask<Controller, State>` ; toutes les tâches fournissent `task.controller.cancel()`, et seules les tâches avec état fournissent `task.watch()` et `task.readHistory({cursor?,limit?})`. `kind` est un type de tâche enregistré et ouvert. Les seules opérations publiques d’Outbox sont `api.Outbox.listTasks()` et `api.Outbox.getTask({id})` : `listTasks()` renvoie le `Task[]` complet, y compris les tâches enregistrées par des extensions, et `getTask({id})` renvoie la même référence Task appelable sans intégrer d’état ni de tableau d’historique. Les `items` de l’historique et le `SharedFlow` exposent le même type State. Les State génériques sont `ShellOutput`, `ExecOutput` et `SubagentOutput`. `Workspace.startShell()` renvoie `ValueTask<ShellController,ShellOutput>` et n’expose plus de `StateFlow` ; les anciennes `Communications.outboxStatus`/`cancelCall` et `watchRun`/`cancelRun` de `Subagents` ne sont plus publics. Les fonctions auxiliaires locales du SDK comme `Hooks.source` sont synchrones. Le SDK déclare comme facultatives les capacités dépendant du rôle, de l’activation, du fournisseur ou des autorisations. Vérifiez-les avec `Skills.open`, `Skills.inspect` ou la présence du membre avant l’appel.
 
 Harness et les extensions intégrées passent par le Skill propriétaire pour enregistrer et lier les Actions et les Hooks publics. La découverte, la documentation, la liaison, l’exécution et les abonnements utilisent le même contrat enregistré. Les raccourcis de l’hôte utilisent la même liaison autorisée. Voir [Extensions et Skills](foundations.md).
 
 <a id="skill-description"></a>
 
-La `description` des Skills activés par défaut figure dans les instructions système dès la première requête au modèle. Les Skills visibles encore inactifs fournissent un résumé. Utilisez l’outil distinct `activateSkill` pour les activer à partir de la requête suivante.
+La `summary` des Skills activés par défaut figure dans les instructions système dès la première requête au modèle. Les Skills visibles encore inactifs fournissent un résumé. Utilisez l’outil distinct `activateSkill` pour les activer à partir de la requête suivante.
 
-Indiquez en une phrase dans `description` quand utiliser le Skill. Ajoutez au besoin une courte liste de points.
+Indiquez en une phrase dans `summary` quand utiliser le Skill. Ajoutez au besoin une courte liste de points.
 
 - La séquence d’appels principale, avec la première Action et l’étape suivante.
 - Le comportement qui prête le plus à confusion, par exemple le moment où une demande acceptée se termine.
 - Les contraintes qui affectent son utilisation, comme la portée, les effets de bord et les droits. Réservez `important` aux rappels critiques.
 
-Indiquez l’AssetURL de la Library publique de documentation dans `documentation`. L’hôte le fournit avec le Skill actif. Documentez chaque Action, Hook et propriété locale dans `actions/<actionName>`, `hooks/<fieldName>` et `properties/<propertyName>` avec `description`, `usage` facultatif et `examples` ; placez le guide dans `documentation/root`. Décrivez les membres dans le JSDoc TypeScript. À la publication, l’empaqueteur remplit les champs de contrat depuis le service TypeScript et refuse tout enregistrement absent, superflu ou divergent.
+Chaque Skill possède sa propre Library publique en lecture seule dans le paquet. `manifest.skills` contient uniquement les AssetURL de ces bibliothèques. Chaque Library comprend six tables.
+
+Précisez le nom et les droits dans `metadata/root`. Les contrats vont dans `actions` et `hooks`, les types locaux et externes dans `exportedTypes` et `importedTypes`, les cartes dans `cards`. Le champ `guide` peut référencer une autre Library avec `{library,table}`.
+
+`metadata/root`
 
 ```json
 {
   "name": "Reports",
-  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
+  "version": 1,
+  "title": "Shift reports",
+  "summary": "Record a shift handoff with report.",
   "important": "Keep credentials out of reports.",
-  "access": {"agents":["chat"]},
-  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
-  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
+  "access": {"agents":["chat"]}
 }
 ```
 
@@ -51,7 +55,7 @@ Dans le Code Mode de l’agent, appelez `activateSkill` avec `{"names":[{"type":
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("actions", "report")
+return (await Selector.where(Selector.key().eq("report")).select(db.tables.actions).result())[0]
 ```
 
 
@@ -61,17 +65,11 @@ return await db.get("actions", "report")
 
 ## Présentation des traces d’outils
 
-Complétez la déclaration `skills[].display.<method>` avec `presentation` pour afficher des cartes OpenUI en lecture seule dans les traces sur Android et WebUI. `arguments` et `result` désignent les cartes d’arguments et de résultat ; une seule suffit. Dans la liste `cards` au premier niveau du même manifeste signé, ces valeurs désignent le champ `id`. Vous pouvez les déclarer séparément des cartes de réponse ordinaire. Omettez `state` sur les cartes de trace.
+Dans `actions/report`, utilisez `"presentation":{"arguments":"report-input","result":"report-output"}` pour référencer les cartes en lecture seule de la table `cards` du même Skill. Un seul champ suffit.
 
-Par exemple, l’outil `report` déclare `"presentation": {"arguments":"report-input", "result":"report-output"}`. Déclarez les cartes correspondantes dans le même manifeste.
-
-```json
-{
-  "cards": [
-    {"id":"report-input", "title":"上报的状态", "program":"root = Col([Title($title, \"md\"), Text($data.line)])"},
-    {"id":"report-output", "title":"已保存的状态", "program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}
-  ]
-}
+```jsonl
+{"key":"report-input","value":{"id":"report-input","title":"Report","desc":"Show the submitted line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.line)])"}}
+{"key":"report-output","value":{"id":"report-output","title":"Saved","desc":"Show the saved line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}}
 ```
 
 - `$data` contient les arguments ou le résultat de cet appel. Après analyse JSON, la valeur est transmise comme objet, tableau, nombre, booléen, chaîne ou `null`. Un outil renvoyant du texte simple fournit une chaîne. Dans l’exemple, les arguments contiennent `line` et le résultat `value.line`.
@@ -89,7 +87,7 @@ Testez depuis une vraie conversation. Déployez la trace, vérifiez les argument
 
 ## Réglages
 
-[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainerAssetURL("plugin", {})` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 

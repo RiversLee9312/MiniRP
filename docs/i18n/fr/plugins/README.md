@@ -6,7 +6,7 @@
 [简体中文](../../../plugins/README.md) · [繁體中文](../../zh-TW/plugins/README.md) · [English](../../en/plugins/README.md) · [日本語](../../ja/plugins/README.md) · [한국어](../../ko/plugins/README.md) · [Español](../../es/plugins/README.md) · **Français** · [Deutsch](../../de/plugins/README.md)
 <!-- /doc-languages -->
 
-[Extensions et Skills](foundations.md) explique comment déclarer et trouver un service et en définir les accès. Consultez les [Libraries et fichiers des conteneurs](library.md) pour le stockage, les droits, les transactions et les index.
+[Extensions et Skills](foundations.md) explique comment déclarer et trouver un Skill et en définir les accès. Consultez les [Libraries et fichiers des conteneurs](library.md) pour le stockage, les droits, les transactions et les index.
 
 Chaque Action, Hook ou événement public passe par un Skill, même entre plugins. Les gestionnaires locaux restent privés. L’hôte vérifie les droits du Skill à la découverte, à l’appel et à la livraison des événements.
 
@@ -16,7 +16,7 @@ Pour relier agents, états et cartes, consultez l’[exemple d’intégration co
 
 ## Skills intégrés
 
-Le [répertoire des Skills intégrés](host-skills.md) présente la fonction, les permissions et la Library de chaque API. Dans l’application, ouvrez le sujet `skills` de `api.Storage.getLibrary("manual")`.
+Le [répertoire des Skills intégrés](host-skills.md) présente la fonction, les permissions et la Library de chaque API. Dans l’application, ouvrez le sujet `skills` de `api.Storage.getLibraryAssetURL("manual", {})`.
 
 <a id="topic-2"></a>
 

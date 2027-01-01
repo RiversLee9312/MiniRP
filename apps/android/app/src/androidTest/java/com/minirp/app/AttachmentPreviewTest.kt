@@ -244,7 +244,10 @@ class AttachmentPreviewTest {
             val strip = compose.onNodeWithTag("composer-attachments")
             val tile = compose.onNodeWithTag("draft-file", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val area = strip.fetchSemanticsNode().boundsInRoot
-            assertTrue(tile.top > area.top && tile.bottom < area.bottom)
+            val field = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot
+            val gap = with(compose.density) { 8.dp.toPx() }
+            assertTrue(tile.top > area.top && tile.bottom <= area.bottom)
+            assertTrue("The draft attachment needs a gap above the input field", field.top - tile.bottom >= gap - 1)
             strip.captureBottomBar("attachment-draft")
             compose.onNodeWithText("Reference.png").performTouchInput { click() }
             compose.waitUntil(8_000) { compose.onNodeWithContentDescription("Reference.png").isDisplayed() }
@@ -622,6 +625,8 @@ class AttachmentPreviewTest {
                 source.outputStream().use { input.copyTo(it) }
             }
             openSavedFile(id, "Clip.mp4", "video/mp4")
+            val video = compose.onNodeWithTag("attachment-video")
+            compose.waitUntil(8_000) { video.isDisplayed() }
             fun findPlayer(view: View): PlayerView? {
                 if (view is PlayerView) return view
                 if (view is ViewGroup) for (index in 0 until view.childCount) {
@@ -629,7 +634,7 @@ class AttachmentPreviewTest {
                 }
                 return null
             }
-            val root = (compose.onNodeWithTag("attachment-video").fetchSemanticsNode().root as ViewRootForTest).view
+            val root = (video.fetchSemanticsNode().root as ViewRootForTest).view
             val player = compose.runOnIdle {
                 val view = checkNotNull(findPlayer(root.rootView))
                 assertTrue(view.videoSurfaceView is TextureView)

@@ -13,6 +13,40 @@ internal static class LibrarySource
     private static readonly JsonSerializerOptions Text = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false };
 
+    internal static void Verify(string source, string output)
+    {
+        var scratch = Directory.CreateTempSubdirectory();
+        try
+        {
+            var rebuilt = Path.Combine(scratch.FullName, "rebuilt.library");
+            Compile(source, rebuilt);
+            var expected = File.ReadAllBytes(output);
+            var sourceName = Path.GetFileName(source);
+            if (!expected.AsSpan().SequenceEqual(File.ReadAllBytes(rebuilt)))
+                throw new InvalidDataException($"Library rebuild failed: {sourceName}");
+
+            var originalExport = Path.Combine(scratch.FullName, "original");
+            var roundTripExport = Path.Combine(scratch.FullName, "round-trip");
+            var exported = Path.Combine(originalExport, "source.jsonl");
+            var roundTrip = Path.Combine(scratch.FullName, "round-trip.library");
+            Export(output, exported);
+            Compile(exported, roundTrip);
+            if (expected.AsSpan().SequenceEqual(File.ReadAllBytes(roundTrip))) return;
+
+            // Canonical export sorts stores and records. Recompiling in that order
+            // can change SQLite's page layout while preserving every record.
+            Export(roundTrip, Path.Combine(roundTripExport, "source.jsonl"));
+            static string[] Files(string directory) => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+                .Select(path => Path.GetRelativePath(directory, path)).Order(StringComparer.Ordinal).ToArray();
+            var files = Files(originalExport);
+            if (!files.SequenceEqual(Files(roundTripExport), StringComparer.Ordinal) || files.Any(path =>
+                    !File.ReadAllBytes(Path.Combine(originalExport, path)).AsSpan()
+                        .SequenceEqual(File.ReadAllBytes(Path.Combine(roundTripExport, path)))))
+                throw new InvalidDataException($"Library round trip failed: {sourceName}");
+        }
+        finally { scratch.Delete(recursive: true); }
+    }
+
     private static string Markdown(string source, string file)
     {
         if (file.Length is < 4 or > 12 || !file.EndsWith(".md", StringComparison.Ordinal) ||

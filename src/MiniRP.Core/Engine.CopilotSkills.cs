@@ -55,7 +55,9 @@ public sealed partial class Engine
                 (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, world.RoomGate, Read, token,
                     historyStart: ensemble is null ? null : id => CanRead(id) ? 0 :
                         throw new UnauthorizedAccessException("Chat access changed."), defaultChat: () => ensemble is null ? Room : Scene,
-                    roomPath: world.ChatRoot, audience: audience, member: ensemble?.PlayerId ?? "", workspace: world), TrackPostAudience);
+                    roomPath: world.ChatRoot, audience: audience, member: ensemble?.PlayerId ?? "", workspace: world), TrackPostAudience,
+                dataLibraryDirectory: token => Run(token,
+                    () => ChatDataLibrary.Describe(false, world.ChatRoot, ensemble is null || CanRead(Scene)), acting: false));
         }
 
         private void TrackPostAudience(string name, JsonObject args)

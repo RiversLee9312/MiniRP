@@ -299,6 +299,8 @@ class PresetImportDeviceTest {
                         it.optString("content").contains("You are PresetAgent") &&
                         it.optString("content").contains("offer to import a setting or character card") &&
                         it.optString("content").contains("Reply immediately without calling tools or reading files") })
+                    assertTrue(history.any { it.optString("role") == "system" &&
+                        it.optString("content").contains("SillyTavern, RisuAI, Talemate, or other roleplaying apps") })
                     json("content" to Welcome)
                 }
             }
@@ -391,7 +393,7 @@ class PresetImportDeviceTest {
     }
 
     companion object {
-        private const val Welcome = "Share a setting document or a SillyTavern character card and I can import it. What would you like to create?"
+        private const val Welcome = "I can help import presets, setting documents, or character cards from SillyTavern, RisuAI, Talemate, or other roleplaying apps. Just attach the exported files here. What would you like to create?"
         private const val ImportSetting = "Import this setting document."
         private const val ImportCard = "Import this character card and check the public lore."
         private const val Setting = "Keep the harbor lights blue after sunset."

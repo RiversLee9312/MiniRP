@@ -344,8 +344,8 @@ android {
         manifestPlaceholders["prootProbeEnabled"] = (prootProbeRuntime != null).toString()
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "1.6.3"
+        versionCode = 38
+        versionName = "1.6.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val symbolSource = JsonSlurper().parse(file("../../../assets/branding/material-symbols-source.json")) as Map<*, *>
         testInstrumentationRunnerArguments["materialSymbols"] = (symbolSource["icons"] as List<*>).joinToString(",")

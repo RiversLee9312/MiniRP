@@ -144,22 +144,23 @@ public sealed class UnifiedSearchTests
         Assert.IsFalse(request.GetString("body").Contains("SearchFull", StringComparison.Ordinal));
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new()
         {
-            ["code"] = """
+            ["code"] = $$"""
                 let searchDenied = false;
                 try { await api.Skills.open("Search"); } catch { searchDenied = true; }
-                const oldUrl = await api.Storage.getLibrary("research");
-                const newUrl = await api.Storage.getLibrary("searchCache");
+                const oldUrl = parseURL({{JsonValues.Serialize(SearchCache.LegacyLibrary)}}, "asset");
+                const newUrl = await api.Storage.getLibraryAssetURL("searchCache", {context:"room"});
                 let writeDenied = false;
                 try {
-                    await using edit = await api.Library.transform(newUrl);
-                    await edit.put("queries", [], "cached query");
+                    await using edit = await api.Library.modify(newUrl);
+                    await Transform.insert([], "cached query").apply(edit.tables["queries"]);
                     await edit.finish();
                 } catch { writeDenied = true; }
                 await using oldRead = await api.Library.read(oldUrl);
                 await using newRead = await api.Library.read(newUrl);
-                const oldResults = await oldRead.get("queries", "cached query");
-                const newResults = await newRead.get("queries", "cached query");
-                const oldPage = await oldRead.get("pages", parseURL("https://fixture.invalid/cached", "web"));
+                const [oldResults] = await Selector.where(Selector.key().eq("cached query")).select(oldRead.tables.queries).result();
+                const [newResults] = await Selector.where(Selector.key().eq("cached query")).select(newRead.tables.queries).result();
+                const address = parseURL("https://fixture.invalid/cached", "web");
+                const [oldPage] = await Selector.where(Selector.key().eq(address)).select(oldRead.tables.pages).result();
                 return { searchDenied, writeDenied, old: oldResults.length, fresh: newResults.length,
                     page: oldPage.content, assetUrl: newResults[0].assetUrl.href };
                 """

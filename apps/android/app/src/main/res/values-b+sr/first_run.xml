@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Добро дошли у MiniRP</string>
-    <string name="setup_welcome_detail">Повежите услугу вештачке интелигенције и изаберите модел који ће MiniRP користити за разговоре и подешавање шаблона.</string>
+    <string name="setup_welcome_detail">Повежите услугу вештачке интелигенције и изаберите моделе. Затим можете да започнете разговор или направите предложак.</string>
     <string name="setup_begin">Почни</string>
     <string name="setup_download_notice">MiniRP је бесплатна непрофитна апликација отвореног кода. Преузмите је са званичне странице издања. Чувајте се превара ако сте је набавили другде или платили.</string>
     <string name="setup_official_download">Званично преузимање</string>
     <string name="setup_connect_provider">Повежи услугу вештачке интелигенције</string>
-    <string name="setup_provider_detail">Добављач је услуга која покреће модел. Изаберите њен шаблон да попуните податке за повезивање. Ако је потребан API кључ, набавите га на сајту добављача.</string>
+    <string name="setup_provider_detail">Додирните „Додај добављача“ и изаберите своју услугу вештачке интелигенције. MiniRP ће попунити API адресу. Ако услуга захтева API кључ, копирајте га са веб-сајта добављача.</string>
     <string name="setup_per_request_warning">Избегавајте традиционалне RP API-је који се наплаћују по захтеву. Једна радња може покренути више захтева и брзо потрошити квоту.</string>
     <string name="setup_unsure">Не знам</string>
     <string name="setup_choose_model">Изабери модел</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Настави</string>
     <string name="setup_media_title">Описи слика и звука</string>
     <string name="setup_media_detail">Необавезно. Изаберите засебне моделе за опис слика и звука ако их модел за разговор не може обрадити.</string>
-    <string name="setup_effort_title">Колико модел треба да размишља?</string>
-    <string name="setup_effort_detail">Ниво размишљања одређује колико ће времена вештачка интелигенција посветити задатку пре одговора. За сложену причу или додатак почните највишим нивоом. За брз разговор пробајте нижи. Виши нивои могу трајати дуже и трошити више квоте. Ниво промените у Подешавања → Модели.</string>
+    <string name="setup_effort_title">Подесите ниво размишљања</string>
+    <string name="setup_effort_detail">Виши нивои дају моделу више времена за размишљање. Одговори могу дуже да трају или да потроше већи део квоте. Ако нисте сигурни, почните од подразумеваног нивоа. Можете га променити у „Подешавања → Модели и добављачи → Модели“.</string>
     <string name="setup_help_title">Помоћ при подешавању MiniRP-а</string>
     <string name="setup_help_detail">Копирајте упит у %1$s и пратите предложене кораке.</string>
     <string name="setup_assistants_china">DeepSeek или Qwen</string>

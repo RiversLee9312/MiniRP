@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createNavigationRequest } from "./navigationRequest.js";
 import { send } from "./api.js";
 import { surfaceFrameMotion } from "./CopilotWindow.jsx";
 import { closeSurface } from "./useCopilotNavigation.js";
@@ -9,7 +10,7 @@ export function useConversationNavigation({ workspace, sending, connected, local
   const [creatingPreset, setCreatingPreset] = useState(false);
   const [presetOpening, setPresetOpening] = useState(null);
   const [opening, setOpening] = useState(null);
-  const pending = useRef(null);
+  const [chatRequest] = useState(() => createNavigationRequest(setOpening));
   const [presenceUpdating, setPresenceUpdating] = useState(false);
   const seenOpened = useRef(0);
   const setupPending = config.setup_status === "draft" && !workspace.presetUpgrade;
@@ -23,6 +24,13 @@ export function useConversationNavigation({ workspace, sending, connected, local
 
   const homePresetAnchor = useRef(null);
   const homePresetMotion = useRef(null);
+  const [editorRequest] = useState(() => createNavigationRequest(setPresetOpening, () => {
+    homePresetAnchor.current = null;
+  }));
+  useLayoutEffect(() => () => {
+    chatRequest.dispose();
+    editorRequest.dispose();
+  }, [chatRequest, editorRequest]);
   useLayoutEffect(() => {
     if (role !== "preset" || !homePresetAnchor.current) return;
     const animation = surfaceFrameMotion(workspacePane.current, homePresetAnchor.current, true);
@@ -48,19 +56,12 @@ export function useConversationNavigation({ workspace, sending, connected, local
   useLayoutEffect(() => {
     if (!presetOpening) return;
     if (workspace.presetRequest === presetOpening.request) {
-      setPresetOpening(null);
+      editorRequest.complete(presetOpening);
     } else if (!connected || workspace.navigationFailure === presetOpening.request ||
         preset !== presetOpening.preset || chat !== presetOpening.chat) {
-      homePresetAnchor.current = null;
-      setPresetOpening(null);
+      editorRequest.cancel(presetOpening);
     }
-  }, [presetOpening, connected, preset, chat, workspace.presetRequest, workspace.navigationFailure]);
-  const cancelOpening = useCallback(() => {
-    pending.current?.controller.abort();
-    pending.current = null;
-    setOpening(null);
-  }, []);
-  useLayoutEffect(() => () => pending.current?.controller.abort(), []);
+  }, [editorRequest, presetOpening, connected, preset, chat, workspace.presetRequest, workspace.navigationFailure]);
   const chatVersion = workspace.history.chat?.version;
   const ensembleVersion = workspace.history.ensemble?.version;
   const version = opening?.scene ? ensembleVersion : chatVersion;
@@ -71,7 +72,7 @@ export function useConversationNavigation({ workspace, sending, connected, local
     if (!opening) return;
     if (!connected || role !== "chat" || workspace.navigationFailure === opening.request ||
         (workspace.presetUpgrade && preset === opening.preset)) {
-      cancelOpening();
+      chatRequest.cancel(opening);
       return;
     }
     if (!ready || workspace.roomLoading) return;
@@ -79,40 +80,33 @@ export function useConversationNavigation({ workspace, sending, connected, local
     // snapshot and the first layout (including Transcript's scroll restoration).
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
-        if (pending.current !== opening) return;
-        pending.current = null;
-        setOpening(null);
+        chatRequest.complete(opening);
       });
     });
     return () => cancelAnimationFrame(frame);
   }, [opening, ready, version, connected, role, preset, workspace.navigationFailure, workspace.presetUpgrade,
-    workspace.roomLoading, cancelOpening]);
+    workspace.roomLoading, chatRequest]);
   const navigate = useCallback(async (target, { restore = false, sceneOnly = false } = {}) => {
-    cancelOpening();
     setRole("chat");
-    if (!target.chat) return send("home", { preset: target.preset, locale });
-    const controller = new AbortController();
+    if (!target.chat) {
+      chatRequest.cancel();
+      return send("home", { preset: target.preset, locale });
+    }
     const request = crypto.randomUUID();
     const scene = sceneOnly || Boolean(target.conversation);
-    const next = { ...target, controller, request, scene, version: scene ? ensembleVersion : chatVersion };
-    pending.current = next;
-    setOpening(next);
-    try {
+    const next = { ...target, request, scene, version: scene ? ensembleVersion : chatVersion };
+    return chatRequest.start(next, async signal => {
       if (!sceneOnly) {
-        const result = await send("select_chat", { preset: target.preset, id: target.chat, restore, locale, request }, controller.signal);
-        if (!target.conversation || pending.current !== next) return result;
+        const result = await send("select_chat", { preset: target.preset, id: target.chat, restore, locale, request }, signal);
+        if (!target.conversation || chatRequest.current !== next) return result;
       }
-      return await send("select_ensemble_chat", { ...target, locale, request }, controller.signal);
-    } catch (error) {
-      if (pending.current !== next) return;
-      cancelOpening();
-      throw error;
-    }
-  }, [locale, cancelOpening, chatVersion, ensembleVersion]);
+      return await send("select_ensemble_chat", { ...target, locale, request }, signal);
+    });
+  }, [locale, chatRequest, chatVersion, ensembleVersion]);
   const select = (op, args = {}) => run(async () => {
     if (op === "select_chat" && args.id)
       return navigate({ preset: args.preset, chat: args.id, conversation: "" });
-    cancelOpening();
+    chatRequest.cancel();
     setRole("chat");
     return send(op, { locale, ...args });
   });
@@ -129,21 +123,12 @@ export function useConversationNavigation({ workspace, sending, connected, local
   }
   const roomPreset = config.chat_mode === "ensemble";
   const startConversation = () => run(async () => {
-    if (navigationBusy || pending.current?.creating) return;
-    cancelOpening();
+    if (navigationBusy || chatRequest.current?.creating) return;
     setRole("chat");
-    const controller = new AbortController();
     const request = crypto.randomUUID();
-    const next = { preset, chat, conversation: "", controller, request, creating: true, version: chatVersion };
-    pending.current = next;
-    setOpening(next);
-    try {
-      return await send(roomPreset ? "select_chat" : "start_chat", { preset, locale, request }, controller.signal);
-    } catch (error) {
-      if (pending.current !== next) return;
-      cancelOpening();
-      throw error;
-    }
+    const next = { preset, chat, conversation: "", request, creating: true, version: chatVersion };
+    return chatRequest.start(next, signal =>
+      send(roomPreset ? "select_chat" : "start_chat", { preset, locale, request }, signal));
   });
   function createPreset() {
     if (navigationBusy) return;
@@ -155,19 +140,10 @@ export function useConversationNavigation({ workspace, sending, connected, local
     });
   }
   function requestPresetEditor(request, anchor) {
-    if (presetOpening) return;
+    if (editorRequest.current) return;
     homePresetAnchor.current = anchor;
-    const attempt = { preset, chat, request };
-    setPresetOpening(attempt);
-    return run(async () => {
-      try {
-        return await send("open_preset", context({ locale, request }));
-      } catch (error) {
-        homePresetAnchor.current = null;
-        setPresetOpening(current => current === attempt ? null : current);
-        throw error;
-      }
-    });
+    return run(() => editorRequest.start({ preset, chat, request }, signal =>
+      send("open_preset", context({ locale, request }), signal)));
   }
   const openPreset = () => requestPresetEditor(crypto.randomUUID(), null);
   function openHomePreset(event, request) {

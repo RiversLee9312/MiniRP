@@ -20,7 +20,7 @@ public sealed class PluginAssetLibraryTests
         var root = NewRoot();
         using var signer = Certificate();
         var archive = Pack(root, "editable-library", signer, """
-            {"id":"editable-library","packageName":"test.editable_library","name":"Editable","apiVersion":2,"entry":"index.js",
+            {"id":"editable-library","packageName":"test.editablelibrary","name":"Editable","apiVersion":2,"entry":"index.js",
              "assets":[{"id":"notes","type":"file","path":"notes.library","mimeType":"application/vnd.sqlite3","accessibility":"public","writable":true}],
              "libraries":[{"asset":"notes","title":"Notes","access":{"read":["env","chat"],"write":["env"]},
                            "entries":[{"asset":"notes","title":"Rules"}]}]}
@@ -36,7 +36,7 @@ public sealed class PluginAssetLibraryTests
         runtime.Load();
         var owner = runtime.Install(archive, inspect: false);
         var scope = new JsonObject { ["preset"] = WorkspaceIds.New() };
-        const string url = "minirp://assets/test.editable_library/notes";
+        const string url = "minirp://assets/test.editablelibrary/notes";
         using var grants = new MemoryDb(":memory:");
         AgentAssets For(string role) => new(runtime, grants, Path.Combine(root, "attachments"), () => scope, role: role);
         var editor = For("env");
@@ -160,10 +160,10 @@ public sealed class PluginAssetLibraryTests
         });
         runtime.Load();
         var owner = Pack(root, "watch-owner", signer, """
-            {"id":"watch-owner","packageName":"test.watch_owner","name":"Asset owner","apiVersion":2,"entry":"index.js",
+            {"id":"watch-owner","packageName":"test.watchowner","name":"Asset owner","apiVersion":2,"entry":"index.js",
              "actions":{},
              "assets":[{"id":"notes","type":"file","path":"notes.txt","mimeType":"text/plain","accessibility":"protected",
-                        "writable":true,"listenable":true,"changeEvent":"minirp://actions/test.watch_owner/events/changed"}]}
+                        "writable":true,"listenable":true,"changeEvent":"minirp://hooks/test.watchowner/changed"}]}
             """, "globalThis.handlers = {};", directory =>
             {
                 ExportHook(directory, "changed", assetChange: true);
@@ -177,11 +177,11 @@ public sealed class PluginAssetLibraryTests
         foreach (var (id, certificate, scope) in new[]
                  { ("peer", signer, PluginScope.Include(preset)), ("excluded", signer, PluginScope.Include(excluded)), ("stranger", stranger, PluginScope.Global) })
         {
-            var listener = PackService(root, id, certificate,
+            var listener = PackSkill(root, id, certificate,
                 "update(input: {name: string; url: AssetURL; source: HookURL; sender: string; reason: string; assets: {asset: AssetURL}; size?: number}): Promise<void>",
                 "update", $$$$"""
-                {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Asset watcher","groupId":"{{{{(id == "stranger" ? "test.stranger" : "test.watch_owner")}}}}","apiVersion":2,"entry":"index.js","permissions":["model"],
-                 "actions":{"subscriptions":{"minirp://actions/test.watch_owner/events/changed":{"service":"minirp://actions/test.{{{{id}}}}/fixture","method":"update"}}},
+                {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Asset watcher","groupId":"{{{{(id == "stranger" ? "test.stranger" : "test.watchowner")}}}}","apiVersion":2,"entry":"index.js","permissions":["model"],
+                 "actions":{"subscriptions":{"minirp://hooks/test.watchowner/changed":{"skill":"minirp://skills/test.{{{{id}}}}/Receiver","method":"update"}}},
                  "skills":[{"name":"Receiver","description":"Read asset change updates.","access":{"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = {
@@ -195,7 +195,7 @@ public sealed class PluginAssetLibraryTests
                 """);
             runtime.Install(listener, inspect: false, initialScope: scope);
         }
-        const string url = "minirp://assets/test.watch_owner/notes";
+        const string url = "minirp://assets/test.watchowner/notes";
         var environment = new JsonObject { ["preset"] = preset };
         Task<JsonObject> Edit(string text) => runtime.EditAgentAsset(url, installed.PackageName, installed.Signer, environment,
             "ripgrep", new() { ["edits"] = new JsonArray(new JsonObject { ["find"] = text, ["replace"] = "after" }) }, deadline.Token);
@@ -227,7 +227,7 @@ public sealed class PluginAssetLibraryTests
         var root = NewRoot();
         using var signer = Certificate();
         var archive = Pack(root, "world-library", signer, """
-            {"id":"world-library","packageName":"test.world_library","name":"Library fixture","apiVersion":2,"entry":"index.js",
+            {"id":"world-library","packageName":"test.worldlibrary","name":"Library fixture","apiVersion":2,"entry":"index.js",
              "assets":[{"id":"field-guide","type":"file","path":"guide.txt","mimeType":"text/plain","accessibility":"public"}],
              "libraries":[{"asset":"field-guide","title":"Field guide",
                            "entries":[{"asset":"field-guide","title":"Landmarks"}]}]}
@@ -245,7 +245,7 @@ public sealed class PluginAssetLibraryTests
         var to = new AgentAssets(runtime, toDb, directory, () => scope);
         var unrelatedScope = new JsonObject { ["preset"] = WorkspaceIds.New() };
         var unrelated = new AgentAssets(runtime, unrelatedDb, directory, () => unrelatedScope);
-        const string url = "minirp://assets/test.world_library/field-guide";
+        const string url = "minirp://assets/test.worldlibrary/field-guide";
         runtime.SetScope(installed.Id, PluginScope.Include(scope.GetString("preset")));
         var discovered = from.PluginLibraryCatalog();
         using (var catalog = discovered.Open())
@@ -305,7 +305,7 @@ public sealed class PluginAssetLibraryTests
         var root = NewRoot();
         using var signer = Certificate();
         var archive = Pack(root, "restricted-library", signer, """
-            {"id":"restricted-library","packageName":"test.restricted_library","name":"Restricted","apiVersion":2,"entry":"index.js",
+            {"id":"restricted-library","packageName":"test.restrictedlibrary","name":"Restricted","apiVersion":2,"entry":"index.js",
              "assets":[{"id":"handbook","type":"file","path":"guide.txt","mimeType":"text/plain","accessibility":"public","writable":true}],
              "libraries":[{"asset":"handbook","title":"Handbook","access":{"read":["env","chat"],"write":["env"]},
                            "entries":[{"asset":"handbook","title":"Rules"}]}]}
@@ -320,7 +320,7 @@ public sealed class PluginAssetLibraryTests
         var envAssets = new AgentAssets(runtime, db, directory, () => scope, role: "env");
         var chatAssets = new AgentAssets(runtime, db, directory, () => scope, role: "chat");
         var searchAssets = new AgentAssets(runtime, db, directory, () => scope, role: "search");
-        const string url = "minirp://assets/test.restricted_library/handbook";
+        const string url = "minirp://assets/test.restrictedlibrary/handbook";
         JsonObject? Entry(AgentAssets assets)
         {
             var resource = assets.PluginLibraryCatalog();
@@ -349,10 +349,10 @@ public sealed class PluginAssetLibraryTests
         var root = NewRoot();
         using var signer = Certificate();
         var archive = Pack(root, "agent-watch", signer, """
-            {"id":"agent-watch","packageName":"test.agent_watch","name":"Watch fixture","apiVersion":2,"entry":"index.js",
+            {"id":"agent-watch","packageName":"test.agentwatch","name":"Watch fixture","apiVersion":2,"entry":"index.js",
              "actions":{},
              "assets":[{"id":"journal","type":"file","path":"journal.txt","mimeType":"text/plain","accessibility":"protected",
-                        "writable":true,"listenable":true,"changeEvent":"minirp://actions/test.agent_watch/events/changed"},
+                        "writable":true,"listenable":true,"changeEvent":"minirp://hooks/test.agentwatch/changed"},
                        {"id":"other","type":"file","path":"journal.txt","mimeType":"text/plain"}]}
             """, "globalThis.handlers = {};", directory =>
         {
@@ -365,8 +365,8 @@ public sealed class PluginAssetLibraryTests
         var owner = runtime.Install(archive, inspect: false);
         var preset = WorkspaceIds.New();
         var scope = new JsonObject { ["preset"] = preset };
-        const string url = "minirp://assets/test.agent_watch/journal";
-        const string otherUrl = "minirp://assets/test.agent_watch/other";
+        const string url = "minirp://assets/test.agentwatch/journal";
+        const string otherUrl = "minirp://assets/test.agentwatch/other";
         using var db = new MemoryDb(Path.Combine(root, "grants.sqlite"));
         var assets = new AgentAssets(runtime, db, Path.Combine(root, "attachments"), () => scope);
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => assets.WatchFlow(url));
@@ -383,7 +383,7 @@ public sealed class PluginAssetLibraryTests
         Assert.IsTrue(reader.Read(out var change));
         var value = flow.Project!(change);
         Assert.AreEqual(url, AssetUrlValue.Read(value!["url"]));
-        Assert.AreEqual("minirp://hooks/test.agent_watch/changed", SkillUrlValue.Read(value["source"], "hook"));
+        Assert.AreEqual("minirp://hooks/test.agentwatch/changed", SkillUrlValue.Read(value["source"], "hook"));
         using var newReader = flow.Topic.Open("shared", () => { }, flow.Authorize, flow.Matches);
         Assert.IsFalse(newReader.Read(out _));
         await Edit("first change", "new value", preset);

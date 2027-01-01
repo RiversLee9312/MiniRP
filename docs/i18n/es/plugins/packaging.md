@@ -55,7 +55,7 @@ const dev = await api.Skills.open("PluginDev")
 return await dev.pluginDebug({})
 ```
 
-Esa llamada firma, valida y carga el borrador. Una carga correcta solo demuestra que la entrada se puede cargar; invoca el servicio para comprobar el comportamiento. Para probar un controlador interno, indica la URL Hook del borrador como `handler` y pasa en `event` los campos que necesita. El evento predeterminado es `actions.invoke`. `result` contiene el resultado de la invocación directa. Para probar un servicio, llama a su Stub desde un plugin autorizado o activa el Skill como agente con un rol compatible y llámalo en Code Mode. Consulta [desarrollar en un proyecto de complemento del escenario](getting-started.md#topic-2).
+Esa llamada firma, valida y carga el borrador. Una carga correcta solo demuestra que la entrada se puede cargar; invoca el Skill para comprobar el comportamiento. Para probar un controlador interno, indica la URL Hook del borrador como `handler` y pasa en `event` los campos que necesita. El evento predeterminado es `actions.invoke`. `result` contiene el resultado de la invocación directa. Para probar un Skill, llama a su cliente de Skill desde un plugin autorizado o activa el Skill como agente con un rol compatible y llámalo en Code Mode. Consulta [desarrollar en un proyecto de complemento del escenario](getting-started.md#topic-2).
 
 El parámetro opcional `handler` de una invocación de depuración es una HookURL de un controlador declarado en el mismo paquete. Usa `parseURL("minirp://hooks/<owner>/<handler>", "hook")` con el nombre de paquete y el ID reales, o reutiliza el objeto HookURL correspondiente ya obtenido. El host establece `event.url` del evento de depuración como objeto HookURL.
 
@@ -91,7 +91,7 @@ El anfitrión comunica los fallos mediante `plugin_error`, con el identificador 
 
 ## Actualizar complementos antiguos
 
-El empaquetador escribe siempre `skillContractVersion: 3` en el manifiesto firmado; los tiempos de ejecución y lectores de paquetes normales rechazan versiones anteriores antes de leer la guía antigua o ejecutar JavaScript. El archivo firmado original y la identidad del firmante no cambian. Para obtener un borrador v3 editable a partir de un paquete firmado antiguo auténtico, usa el comando explícito de migración sin conexión mientras el plugin antiguo permanece desactivado:
+El empaquetador escribe siempre `skillContractVersion: 5` en el manifiesto firmado; los tiempos de ejecución y lectores de paquetes normales rechazan versiones anteriores antes de leer la guía antigua o ejecutar JavaScript. El archivo firmado original y la identidad del firmante no cambian. Para obtener un borrador v5 editable a partir de un paquete firmado antiguo auténtico, usa el comando explícito de migración sin conexión mientras el plugin antiguo permanece desactivado:
 
 ```sh
 dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]

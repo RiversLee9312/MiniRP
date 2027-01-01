@@ -37,19 +37,24 @@ public sealed class PluginCommandTests
                             throw new Error("Invalid Skill projection " + item.name);
                         names.add(item.name);
                         await using db = await api.Library.read(item.documentation);
-                        const doc = await db.get("documentation", "root");
-                        if (doc.name !== item.name) throw new Error("Wrong guide " + item.name);
+                        const [doc] = await Selector.where(Selector.key().eq("root")).select(db.tables.metadata).result();
+                        if (doc.name !== item.name || !Number.isInteger(doc.version) || doc.version < 1 ||
+                            !doc.title || !doc.summary || !doc.access || "service" in doc)
+                            throw new Error("Wrong metadata " + item.name);
                         const declared = new Set();
-                        for await (const row of db.store("actions").iterate()) declared.add("a:" + row.primaryKey);
-                        for await (const row of db.store("hooks").iterate()) declared.add("h:" + row.primaryKey);
-                        for await (const row of db.store("properties").iterate()) declared.add("p:" + row.primaryKey);
+                        const keys = {key: Selector.key()};
+                        for (const row of await Selector.all().select(db.tables.actions).result(keys)) declared.add("a:" + row.key);
+                        for (const row of await Selector.all().select(db.tables.hooks).result(keys)) declared.add("h:" + row.key);
+                        const clientId = "minirp.api." + item.name + "." + item.name;
+                        const [client] = await Selector.where(Selector.key().eq(clientId)).select(db.tables.exportedTypes).result();
+                        for (const key of Object.keys(client?.fields ?? {})) declared.add("p:" + key);
                         for (const key of Object.keys(skill))
                             if (!declared.has("a:" + key) && !declared.has("h:" + key) && !declared.has("p:" + key))
                                 throw new Error("Missing documentation " + item.name + "." + key);
-                        if (item.name === "Sessions" && (declared.has("a:send") || skill.send))
+                        if (item.name === "Sessions" && (declared.has("a:send") || client.methods.send || skill.send))
                             throw new Error("Write capability leaked into read-only projection");
                     }
-                    for (const name of ["Harness","Sessions","Ripgrep","FFmpeg","FFprobe","Library","ContainerFS"])
+                    for (const name of ["Harness","Sessions","Ripgrep","FFmpeg","FFprobe","Library","ContainerFS","CodeMode"])
                         if (!names.has(name)) throw new Error("Missing Skill " + name);
                     return api.Text.encode("verified");
                 }};
@@ -155,11 +160,20 @@ public sealed class PluginCommandTests
                         }
                     }
                     await using guide = await api.Library.read(media.documentation);
-                    const spec = await guide.get("actions", "run");
-                    const root = await guide.get("documentation", "root");
-                    if (!spec.signature.includes("NativeCommand") || !spec.description.includes("FFmpeg") ||
-                        !root.types.NativeCommand.includes("readAssets")) fail("missing FFmpeg contract");
+                    const [spec] = await Selector.where(Selector.key().eq("run")).select(guide.tables.actions).result();
+                    const [root] = await Selector.where(Selector.key().eq("root")).select(guide.tables.metadata).result();
+                    const commandId = "minirp.api.CodeMode.NativeCommand";
+                    const [imported] = await Selector.where(Selector.key().eq(commandId)).select(guide.tables.importedTypes).result();
+                    if (root.name !== "FFmpeg" || spec.arguments[0].type !== commandId || !spec.desc.includes("FFmpeg") ||
+                        imported?.id !== commandId || !spec.example.plugin) fail("missing FFmpeg contract");
                     await guide.finish();
+                    const types = skills.find(s => s.name === "CodeMode");
+                    await using declarations = await api.Library.read(types.documentation);
+                    const [command] = await Selector.where(Selector.key().eq(imported.id)).select(declarations.tables.exportedTypes).result();
+                    if (command?.id !== commandId || command.fields.readAssets.type !== "minirp.api.Assets.AssetURL[]" ||
+                        !command.fields.readAssets.optional)
+                        fail("missing command input type");
+                    await declarations.finish();
                     const url = "{{{origin}}}/data";
                     for (const args of [["https://other.invalid"], [url,url], ["-L",url], ["--config","-",url],
                         ["--header","Host: other.invalid",url], ["--data-binary","@local",url], ["-o","local",url]]) {
@@ -172,7 +186,7 @@ public sealed class PluginCommandTests
                     const text = await api.Text.decode((await api.Assets.read(response.assetUrl)).bytes);
                     await api.ContainerFS.close(response.assetUrl);
                     if (!{{{(includeMedia ? "true" : "false")}}}) return api.Text.encode(text);
-                    const file = await api.ContainerFS.getFile(await api.Storage.getContainer("plugin"),"sample.wav",{create:true});
+                    const file = await api.ContainerFS.getFile(await api.Storage.getContainerAssetURL("plugin", {}),"sample.wav",{create:true});
                     const audio = await api.ContainerFS.open(file,["read","write"]);
                     const result = await api.FFmpeg.run({args:["-v","error","-f","lavfi","-i","sine=duration=0.1","-f","wav",audio.href],writeAssets:[audio]});
                     if (result.exitCode || result.writtenAssets[0]?.href !== audio.href) fail(result.stderr);

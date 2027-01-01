@@ -62,7 +62,7 @@ static void Build(string root, bool verify)
             if (file.EndsWith(".jsonl", StringComparison.Ordinal))
             {
                 path = Path.ChangeExtension(path, "library");
-                if (verify) Verify(file, path);
+                if (verify) LibrarySource.Verify(file, path);
                 else LibrarySource.Compile(file, path);
                 count++;
             }
@@ -104,23 +104,4 @@ static FileStream Acquire(string path)
         try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException) when (attempt < 300) { Thread.Sleep(100); }
     }
-}
-
-static void Verify(string source, string output)
-{
-    var scratch = Directory.CreateTempSubdirectory();
-    try
-    {
-        var rebuilt = Path.Combine(scratch.FullName, "rebuilt.library");
-        var exported = Path.Combine(scratch.FullName, "exported.jsonl");
-        var roundTrip = Path.Combine(scratch.FullName, "round-trip.library");
-        LibrarySource.Compile(source, rebuilt);
-        LibrarySource.Export(output, exported);
-        LibrarySource.Compile(exported, roundTrip);
-        var expected = File.ReadAllBytes(output);
-        if (!expected.AsSpan().SequenceEqual(File.ReadAllBytes(rebuilt)) ||
-            !expected.AsSpan().SequenceEqual(File.ReadAllBytes(roundTrip)))
-            throw new InvalidDataException($"Library rebuild or round trip failed: {Path.GetFileName(source)}");
-    }
-    finally { scratch.Delete(recursive: true); }
 }

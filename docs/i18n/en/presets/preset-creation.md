@@ -1,10 +1,10 @@
 # Create a preset with the user
 
-The `PresetEditing` Skill's documentation Library (`documentation/root`, available via `api.Skills.inspect("PresetEditing")`) points here for mode selection, editing and examples. Read this page at `topics/preset-creation` in the manual Library: `await using manual = await api.Library.read(await api.Storage.getLibrary("manual"))`, then `(await manual.get("topics", "preset-creation")).text`. The `schema` topic documents plugin manifests.
+The `PresetEditing` Skill's documentation Library (`metadata/root`, available via `api.Skills.inspect("PresetEditing")`) points here for mode selection, editing and examples. Read this page at `knowledge/preset-creation` in the manual Library: `await using manual = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))`, then `(await Selector.where(Selector.key().eq("preset-creation")).select(manual.tables.knowledge).result())[0].content`. The `schema` topic documents plugin manifests.
 
 ## Interview
 
-A blank setup starts with one friendly question in the user's language about what they want to experience. Offer to import a setting document or character card, including from SillyTavern. Wait for their reply. This greeting needs no tools.
+A blank setup starts with one friendly question in the user's language about what they want to experience. In the first greeting, offer to import and adapt presets, setting documents, or character cards exported from SillyTavern, RisuAI, Talemate, or other roleplaying apps, and invite the user to attach the files in the conversation. Wait for their reply. This greeting needs no tools.
 
 Use supplied material and earlier decisions. If the user asks you to create and finish immediately, honor the choices and discretion they give you. Otherwise ask one question per reply about missing choices. Explain the consequences in everyday language and handle technical details yourself.
 
@@ -35,35 +35,35 @@ Keep the cards fast and token-efficient. Let a plugin read authoritative state, 
 
 ## Writing and knowledge
 
-Keep prompts short. Put canon, histories, locations and long rules in the `entries` store of the Library at `await api.Storage.getLibrary("knowledge")`. Use lowercase UUID keys and records with `title`, `category` and `body`. Reuse existing keys and consistent categories in the user's language. Locate specific passages with `api.Ripgrep.search`. Tell characters when to look up relevant facts. Preset knowledge is a seed: a new room creates its own independent snapshot, EnvAgent keeps updating that room's Library, and editing the preset seed does not change existing rooms.
+Keep prompts short. Put canon, histories, locations and long rules in the `entries` store of the Library at `await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"})`. Use lowercase UUID keys and records with `title`, `category` and `body`. Reuse existing keys and consistent categories in the user's language. Locate specific passages with `api.Ripgrep.search`. Tell characters when to look up relevant facts. Preset knowledge is a seed: a new room creates its own independent snapshot, EnvAgent keeps updating that room's Library, and editing the preset seed does not change existing rooms.
 
 When authorized to observe the current preset’s knowledge Library, use `api.Library.watch(url)` with `Communications.subscribeFlow({flow})` to receive committed changes and resume delivery when the same session reopens.
 
-For voice and dialogue examples, use `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))`, then read `(await db.get("topics", "roleplay-dialogue")).text`. Apply the [natural roleplay dialogue guide](roleplay-dialogue.md) to character and GM instructions, opening greetings, and any guidance that shapes dialogue or narration. Give each speaker concrete voice cues and, where helpful, short examples in the player's language. Review the prompts for stock phrasing, needless recaps, and characters who sound alike. Keep the user's chosen tone and preserve the voice of imported material.
+For voice and dialogue examples, use `await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))`, then read `(await Selector.where(Selector.key().eq("roleplay-dialogue")).select(db.tables.knowledge).result())[0].content`. Apply the [natural roleplay dialogue guide](roleplay-dialogue.md) to character and GM instructions, opening greetings, and any guidance that shapes dialogue or narration. Give each speaker concrete voice cues and, where helpful, short examples in the player's language. Review the prompts for stock phrasing, needless recaps, and characters who sound alike. Keep the user's chosen tone and preserve the voice of imported material.
 
 ## Edit and complete
 
-When the `Library` Skill is already active, start directly with `exec`. The preset is a container listing only `preset.library`, `templates/<role>.library` and `catalog.library`. These are host-managed real SQLite Libraries: in `preset.library` the `preset` store and in template files the `template` store keep the working version, while a host-only `runnable` store keeps the last validated runnable version; the catalog file is read-only. Each file has a single record keyed by `"root"`. Reopen files on every edit and commit with standard `api.Library.transform(url)`. A file handle, open transaction or database must never outlive its exec. Do not rewrite raw bytes or change Library schema. File handle access, the host-selected Library role, store and field rules and the record schema are checked together; identity fields, root deletion and schema changes are not allowed.
+When the `Library` Skill is already active, start directly with `exec`. The preset is a container listing only `preset.library`, `templates/<role>.library` and `catalog.library`. These are host-managed real SQLite Libraries: in `preset.library` the `preset` store and in template files the `template` store keep the working version, while a host-only `runnable` store keeps the last validated runnable version; the catalog file is read-only. Each file has a single record keyed by `"root"`. Reopen files on every edit and commit with standard `api.Library.modify(url)`. A file handle, open transaction or database must never outlive its exec. Do not rewrite raw bytes or change Library schema. File handle access, the host-selected Library role, store and field rules and the record schema are checked together; identity fields, root deletion and schema changes are not allowed.
 
 Copy this helper and the appropriate example into the same `exec`. It reads the existing record inside the write scope, applies only your changes, commits with `finish()` and reads the saved record back. Omit `change` to inspect an existing record when needed. The function can be reused in later calls after a successful `exec`.
 
 ```js
 async function editPresetFile(path, store, change) {
-  const dir = await api.Storage.getContainer("preset")
+  const dir = await api.Storage.getContainerAssetURL("preset", {})
   const fs = api.ContainerFS
   const url = await fs.open(await fs.getFile(dir, path), change ? ["read", "write"] : ["read"])
   try {
     let diagnostic
     if (change) {
-      await using db = await api.Library.transform(url)
-      const doc = await db.get(store, "root")
+      await using db = await api.Library.modify(url)
+      const doc = (await Selector.where(Selector.key().eq("root")).select(db.tables[store]).result())[0]
       change(doc)
-      await db.put(store, doc, "root")
+      await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq("root")).select(db.tables[store]))
       await db.finish()
       diagnostic = db.diagnostic
     }
     await using saved = await api.Library.read(url)
-    const record = await saved.get(store, "root")
+    const record = (await Selector.where(Selector.key().eq("root")).select(saved.tables[store]).result())[0]
     await saved.finish()
     return {record, diagnostic: diagnostic ?? saved.diagnostic ?? null}
   } finally { await fs.close(url) }
@@ -123,6 +123,7 @@ For a custom character or GM, edit `templates/chat.library` with store `"templat
 
 ## Templates and player settings
 
+- Use an `AgentTemplate` to create an Agent. Its SDK type identifier is `minirp.api.CodeMode.AgentTemplate`. The template Library stores the record at `template/root`.
 - `catalog.library` (store `catalog`, access `["read"]`) has a read-only `catalog` store (key `"root"`) that lists templates and backgrounds; the host generates it, so do not write to it.
 - `templates/<role>.library` (store `template`) holds the working `name` and `instructions`. The host manages `role`, `url` and identity fields; preserve unrelated fields. Editing creates a preset-owned copy and updates `agentTemplates[role]`. Validated commits take effect in the next turn; when validation fails, `db.diagnostic` reports the unpublished diagnostic and you can repair the same record. Reopen the preset after a template edit. Existing sessions reload at a safe boundary. Chat instructions accept `{date}`.
 - Roles without an override use a built-in template URL (`minirp://assets/minirp.base/agent-<role>`). Built-in templates remain public `application/vnd.sqlite3` template Libraries (`template/root`) readable through the public template API, such as `agent-temporary` for subagents. The first read of a legacy `.json` preset creates `preset.library` while preserving the original JSON; legacy Library or embedded template migration keeps original-byte backups beside the original file, and an existing `templates/<role>.library` is never overwritten. Keep the backups.

@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,27 +101,32 @@ internal fun ConversationDrawer(
         LaunchedEffect(workLocked) {
             if (workLocked) deletion = null
         }
-        Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        ) {
-            if (presetsFirst || upgrading) {
-                Text(stringResource(R.string.choose_preset), Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    style = MaterialTheme.typography.titleMedium)
-            } else TextButton(onClick = { choosingPreset = !choosingPreset }, modifier = Modifier.weight(1f).testTag("library-presets")) {
-                Text(
-                    if (picking || preset.isBlank()) stringResource(R.string.choose_preset)
-                    else if (preset == state.preset)
-                        state.presetName.ifBlank { presetName.ifBlank { preset } }
-                    else presetName.ifBlank { preset },
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                DisclosureChevron(picking)
-            }
-        }
+        ConversationTopBar(
+            title = {
+                if (presetsFirst || upgrading) {
+                    Text(stringResource(R.string.choose_preset), Modifier.semantics { heading() },
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else {
+                    val title = when {
+                        picking || preset.isBlank() -> stringResource(R.string.choose_preset)
+                        preset == state.preset -> state.presetName.ifBlank { presetName.ifBlank { preset } }
+                        else -> presetName.ifBlank { preset }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().testTag("library-presets")
+                            .clickable(role = Role.Button) { choosingPreset = !choosingPreset }
+                            .heightIn(min = 48.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        DisclosureChevron(picking)
+                    }
+                }
+            },
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            ink = LocalContentColor.current,
+        )
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
         val enabled = state.ready && !state.busy && !state.preparing && !state.archiveBusy && !workLocked
         DrawerLibrary(

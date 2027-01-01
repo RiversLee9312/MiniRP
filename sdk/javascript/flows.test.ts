@@ -41,7 +41,7 @@ interface Queue {
 }
 
 export async function taskStub(api: MiniRPApi) {
-    const queue = api.Actions.stub<Queue>(parseURL("minirp://actions/test.example/queue", "action"))
+    const queue = await api.Skills.open<Queue>(parseURL("minirp://skills/test.example/Queue", "skill"))
     const {task} = await queue.start()
     const first = await task.readHistory({limit: 1})
     first.items[0]?.progress.toFixed()
@@ -93,14 +93,14 @@ export async function workspace(api: MiniRPApi) {
     await sessions.waitCommand({request: queued.request})
     await sessions.cancelCommand({request: queued.request})
     // @ts-expect-error only the host can select a workspace
-    await workspace.shell({ command: "pwd", container: await api.Storage.getContainer("workspace") })
+    await workspace.shell({ command: "pwd", container: await api.Storage.getContainerAssetURL("workspace", {}) })
     // @ts-expect-error no positional overload
-    await workspace.shell(await api.Storage.getContainer("workspace"), "pwd")
+    await workspace.shell(await api.Storage.getContainerAssetURL("workspace", {}), "pwd")
     // @ts-expect-error the result uses camelCase fields
     result.exit_code
 }
 export async function variants(api: MiniRPApi) {
-    const preview = api.Actions.stub<Preview>(parseURL("minirp://actions/test.example/preview", "action"))
+    const preview = await api.Skills.open<Preview>(parseURL("minirp://skills/test.example/Preview", "skill"))
     const result = await preview.render({ image: new Blob(["ok"]) })
     if (result.kind === "text") result.value.toUpperCase()
     else await result.value.arrayBuffer()
@@ -110,9 +110,9 @@ export async function variants(api: MiniRPApi) {
     await preview.render({})
 }
 export async function test(api: MiniRPApi) {
-    const service = parseURL("minirp://actions/test.example/player", "action")
-    const writer = api.Hooks.source<Player>(service)
-    const client = api.Actions.stub<Player>(service)
+    const skill = parseURL("minirp://skills/test.example/Player", "skill")
+    const writer = api.Hooks.source<Player>(skill)
+    const client = await api.Skills.open<Player>(skill)
     await writer.progress.emit(42)
     const position: number | undefined = await client.progress.current()
     const state = api.Hooks.stateFlow(client.state)

@@ -19,16 +19,16 @@ public sealed class FlowOverflowPluginTests
             port = new(item => Assert.IsTrue(Script(port!, scripts, item)));
             await using var runtime = new PluginRuntime(root.FullName, port, _ => { }, (_, _, _, _, _) => throw new AssertFailedException());
             runtime.Load();
-            runtime.Install(PackService(root.FullName, "source", signer,
+            runtime.Install(PackSkill(root.FullName, "source", signer,
                 "readBurst(input: {count: number}): Promise<string>; readonly position: HookField<number>", "readBurst", """
                 {"name":"Publisher","id":"source","packageName":"test.source","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{}},
                  "skills":[{"name":"Notices","description":"Publish numbers.","access":{"agents":["chat"],"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = { async readBurst(event, api) {
-                    const url = parseURL("minirp://actions/test.source/fixture", "action");
+                    const url = parseURL("minirp://skills/test.source/Notices", "skill");
                     const output = api.Hooks.source(url);
-                    const client = api.Actions.stub(url);
+                    const client = (await api.Skills.open(url));
                     const shared = api.Hooks.sharedFlow(client.position);
                     const iterator = shared[Symbol.asyncIterator]();
                     const first = iterator.next();
@@ -99,14 +99,14 @@ public sealed class FlowOverflowPluginTests
             port = new(item => Assert.IsTrue(Script(port!, scripts, item)));
             await using var runtime = new PluginRuntime(root.FullName, port, _ => { }, (_, _, _, _, _) => throw new AssertFailedException());
             runtime.Load();
-            runtime.Install(PackService(root.FullName, "source", signer,
+            runtime.Install(PackSkill(root.FullName, "source", signer,
                 "burst(input: {count: number}): Promise<void>; readonly position: HookField<number>", "burst", """
                 {"name":"Publisher","id":"source","packageName":"test.source","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{}},
                  "skills":[{"name":"Notices","description":"Publish numbers.","access":{"agents":["chat"],"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = { async burst(event, api) {
-                    const output = api.Hooks.source(parseURL("minirp://actions/test.source/fixture", "action"));
+                    const output = api.Hooks.source(parseURL("minirp://skills/test.source/Notices", "skill"));
                     for (let i = 0; i < event.arguments.count; i++) await output.position.emit(i);
                 }};
                 """), false);
@@ -117,7 +117,7 @@ public sealed class FlowOverflowPluginTests
                 ["minirp://skills/test.source/Notices"]);
             var reply = await CodeMode.Run(port, """
                 const info = await api.Skills.inspect({type:'skill',href:'minirp://skills/test.source/Notices'});
-                const client = api.Actions.stub(info.service);
+                const client = await api.Skills.open(info.url);
                 const iterator = api.Hooks.sharedFlow(client.position)[Symbol.asyncIterator]();
                 const first = iterator.next();
                 await client.burst({count:70});
@@ -173,7 +173,7 @@ public sealed class FlowOverflowPluginTests
                 return new JsonObject();
             });
             runtime.Load();
-            var publisher = runtime.Install(PackService(root.FullName, "source", signer,
+            var publisher = runtime.Install(PackSkill(root.FullName, "source", signer,
                 "ping(): Promise<void>; readonly myHook: HookField<number>", "ping", """
                 {"name":"Publisher","id":"source","packageName":"test.source","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"send":"send"}},
@@ -184,7 +184,7 @@ public sealed class FlowOverflowPluginTests
                 let next = 0;
                 globalThis.handlers = { async ping() {}, async send(_, api) {
                     const value = next + 1;
-                    const output = api.Hooks.source(parseURL("minirp://actions/test.source/fixture", "action"));
+                    const output = api.Hooks.source(parseURL("minirp://skills/test.source/Notices", "skill"));
                     try {
                         await output.myHook.emit(value);
                         next = value;
@@ -194,11 +194,11 @@ public sealed class FlowOverflowPluginTests
                     }
                 }};
                 """), false);
-            var sink = runtime.Install(PackService(root.FullName, "sink", signer,
+            var sink = runtime.Install(PackSkill(root.FullName, "sink", signer,
                 "note(input: {value: number}): Promise<void>", "note", """
                 {"name":"Receiver","id":"sink","packageName":"test.sink","apiVersion":2,"entry":"index.js","permissions":["model"],
                  "actions":{"handlers":{"status":"status"},"subscriptions":{
-                    "minirp://hooks/test.source/my-hook":{"service":"minirp://actions/test.sink/fixture","method":"note"}}},
+                    "minirp://hooks/test.source/my-hook":{"skill":"minirp://skills/test.sink/Receive","method":"note"}}},
                  "skills":[{"name":"Receive","description":"Receive numbers.","access":{"plugins":["same-signer"]}}],
                  "assets":[{"id":"status","type":"dynamic","mimeType":"text/plain","accessibility":"public",
                     "handler":"minirp://hooks/test.sink/status"}]}

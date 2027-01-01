@@ -2,6 +2,7 @@ import { LoadingStatus } from "./LoadingStatus.jsx";
 import { createContext, useContext, useEffect, useState } from "react";
 import { request } from "./api.js";
 import { detailsPath, formatDetails } from "./conversation-details.js";
+import { dateFormatter } from "./date-format.js";
 import { IconButton, Modal, Surface } from "./ui.jsx";
 import "./conversation-details.css";
 
@@ -57,8 +58,8 @@ function DetailsContent({ target, data, t, locale }) {
   const { tokens, total, rows } = formatted;
   const stamp = target.sentAt > 0 && new Date(target.sentAt);
   return <div className="usage-report">
-    {stamp && Number.isFinite(stamp.valueOf()) && <time dateTime={stamp.toISOString()}>
-      {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(stamp)}
+    {stamp && Number.isFinite(stamp.valueOf()) && <time dateTime={stamp.toISOString()} dir="auto">
+      {dateFormatter(locale, "stamp").format(stamp)}
     </time>}
     {tokens.length > 0 ? <section className="usage-tokens">
       <div className="usage-total"><h3>{t("details_tokens")}</h3>{total && <strong>{total}</strong>}</div>

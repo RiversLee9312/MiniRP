@@ -82,7 +82,7 @@ internal sealed partial class SubagentCoordinator
             if (identity.PresetRoot && caller.Get(RunReceiptKey(run)) is not null) return identity;
             if (identity.PresetRoot)
             {
-                var store = StoreFor(preset, identity.Database, identity.PresetRoot, false);
+                var store = StoreFor(preset, identity.Database, identity.PresetRoot);
                 if (TryFindLegacyWorkerByRun(store, run, out _, out _)) return identity;
             }
             throw Unavailable();
@@ -113,7 +113,7 @@ internal sealed partial class SubagentCoordinator
         var receipt = ReadRunReceipt(caller, run);
         if (receipt is { Status: not "running" }) return receipt;
         var identity = CallerIdentityFor(caller, preset);
-        var store = StoreFor(preset, identity.Database, identity.PresetRoot, false);
+        var store = StoreFor(preset, identity.Database, identity.PresetRoot);
         if (TryFindLegacyWorkerByRun(store, run, out var legacyId, out var legacyState))
         {
             if (!HasLegacyTerminalStatus(legacyState!)) return null;
@@ -184,7 +184,7 @@ internal sealed partial class SubagentCoordinator
             var located = AgentOutbox.Find(caller, run);
             if (located is not null && IsLegacyRunRecord(located))
                 throw new UnauthorizedAccessException("Legacy plugin workers are read-only history.");
-            var store = StoreFor(preset, identity.Database, identity.PresetRoot, false);
+            var store = StoreFor(preset, identity.Database, identity.PresetRoot);
             if (TryFindLegacyWorkerByRun(store, run, out _, out _))
                 throw new UnauthorizedAccessException("Legacy plugin workers are read-only history.");
             using var db = new MemoryDb(WritableDatabase(caller, preset, identity));

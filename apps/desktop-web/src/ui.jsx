@@ -113,7 +113,7 @@ export function Select({ children, ...props }) {
   const customizable = typeof CSS !== "undefined" && CSS.supports("appearance", "base-select");
   if (!customizable) return <SelectPopover {...props}>{children}</SelectPopover>;
   const options = Children.map(children, (option) => isValidElement(option) && option.type === "option"
-    ? cloneElement(option, {}, <span className="select-label" dir="auto">{option.props.children}</span>)
+    ? cloneElement(option, {}, <span className="select-label" dir="auto" lang={option.props.lang}>{option.props.children}</span>)
     : option);
   return <select {...props}>
     <button type="button"><selectedcontent /></button>
@@ -188,7 +188,11 @@ function SelectPopover({ children, value, onChange, disabled, className = "", ..
       : event.key === "ArrowUp" ? items[(current + items.length - 1) % items.length]
         : event.key === "Home" ? items[0] : event.key === "End" ? items.at(-1)
           : event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey
-            ? following.find((item) => item.textContent.trim().toLocaleLowerCase().startsWith(event.key.toLocaleLowerCase())) : null;
+            ? following.find((item) => {
+              const label = item.querySelector(".select-label");
+              const locale = label.lang || document.documentElement.lang || undefined;
+              return label.textContent.trim().toLocaleLowerCase(locale).startsWith(event.key.toLocaleLowerCase(locale));
+            }) : null;
     if (next) { event.preventDefault(); next.focus(); }
   }
 
@@ -199,15 +203,15 @@ function SelectPopover({ children, value, onChange, disabled, className = "", ..
       onKeyDown={(event) => {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); show(event.key === "ArrowUp"); }
       }}>
-      <span className="select-label" dir="auto">{selected?.children}</span><Icon name="expand_more" />
+      <span className="select-label" dir="auto" lang={selected?.lang}>{selected?.children}</span><Icon name="expand_more" />
     </button>
     <div ref={list} id={id} className="select-popover" popover="auto" role="listbox" tabIndex={-1}
       aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]}
       onToggle={(event) => setOpen(event.currentTarget.matches(":popover-open"))} onKeyDown={navigate}>
-      {options.map((option) => <button type="button" role="option" key={option.value} dir="auto" tabIndex={-1}
+      {options.map((option) => <button type="button" role="option" key={option.value} tabIndex={-1}
         disabled={option.disabled} aria-selected={option.value === selected?.value}
         onClick={() => { close(); if (option.value !== selected?.value) onChange?.({ target: { value: option.value } }); }}>
-        <Icon name="check" /><span>{option.children}</span>
+        <Icon name="check" /><span className="select-label" dir="auto" lang={option.lang}>{option.children}</span>
       </button>)}
     </div>
   </>;

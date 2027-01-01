@@ -14,34 +14,38 @@
 return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 ```
 
-モデルツールの `names` 配列には `api.Skills.list()` の URL を指定します。プラグインのハンドラーは呼び出し時に渡された `api` を使い、許可された Skill を直接 `api.Skills.open(url)` で開きます。どちらの環境でも `api.Skills.inspect(url)` はアクセス可能な Action と Hook を名前ごとに返します。Action は引数と結果、Hook は状態の型と購読 URL を記述します。Hook を読むには、バインド済み Stub のフィールドに対して `current()` や `next()` または Flow アダプターを使います。共有文書には呼び出し元が読めるメンバーが含まれます。
+モデルツールの `names` 配列には `api.Skills.list()` の URL を指定します。プラグインのハンドラーは呼び出し時に渡された `api` を使い、許可された Skill を直接 `api.Skills.open(url)` で開きます。どちらの環境でも `api.Skills.inspect(url)` はアクセス可能な Action と Hook を名前ごとに返します。Action は引数と結果、Hook は状態の型と購読 URL を記述します。Hook を読むには、バインド済み Skill クライアント のフィールドに対して `current()` や `next()` または Flow アダプターを使います。共有文書には呼び出し元が読めるメンバーが含まれます。
 
-名前が一意の直接プロパティ（例：`api.Ripgrep`）は、`await api.Skills.open("Ripgrep")` や SkillURL から開いた場合と同じ Stub を参照します。サービスを持つ Skill では `api.Actions.stub(service)` も同じ Stub を返します。短い名前が重複する場合は完全な SkillURL を使います。
+`await api.Skills.open(nameOrURL)` で Skill を開きます。同名の Skill がある場合は完全な SkillURL を指定します。Hook はクライアントの読み取り専用フィールドです。
 
-反射の `kind` はメンバーの呼び出し形式を示します。通常の RPC Action は Promise、ストリーミング Action は AsyncIterable を返し、StateFlow または SharedFlow と宣言されたメンバーはそれぞれの Flow 契約に従います。標準 Action も Flow を返せます。結果型には `format: "action-flow"` と `resultFlow` が記録され、スクリプトは現在の実行に紐づく StateFlow または SharedFlow を受け取ります。通常の AsyncIterable は Flow ではありません。標準 Action は統一 Task 契約 `Task<Controller>` または `ValueTask<Controller, State>` も使え、すべてのタスクが `task.controller.cancel()` を提供し、状態を持つタスクだけが `task.watch()` と `task.readHistory({cursor?,limit?})` を提供します。`kind` は登録された開かれたタスク種別です。Outbox の公開操作は `api.Outbox.listTasks()` と `api.Outbox.getTask({id})` だけです。`listTasks()` は拡張登録されたタスクを含む完全な `Task[]` を返し、`getTask({id})` は状態や履歴配列を内包しない同じ呼び出し可能 Task 参照を返します。履歴の `items` と `SharedFlow` は同じ State 型を公開します。ジェネリック State は `ShellOutput`、`ExecOutput`、`SubagentOutput` です。`Workspace.startShell()` は `ValueTask<ShellController,ShellOutput>` を返し、`StateFlow` を公開しなくなりました。旧 `Communications.outboxStatus`/`cancelCall` と `Subagents` の `watchRun`/`cancelRun` も公開されません。`Actions.stub` などのローカル SDK ヘルパーは同期メンバーです。役割、アクティベーション、プロバイダー、権限に依存する機能は SDK で任意項目として宣言されます。使用前に `Skills.open`、`Skills.inspect` またはメンバーの有無で確認してください。
+反射の `kind` はメンバーの呼び出し形式を示します。通常の RPC Action は Promise、ストリーミング Action は AsyncIterable を返し、StateFlow または SharedFlow と宣言されたメンバーはそれぞれの Flow 契約に従います。標準 Action も Flow を返せます。結果型には `format: "action-flow"` と `resultFlow` が記録され、スクリプトは現在の実行に紐づく StateFlow または SharedFlow を受け取ります。通常の AsyncIterable は Flow ではありません。標準 Action は統一 Task 契約 `Task<Controller>` または `ValueTask<Controller, State>` も使え、すべてのタスクが `task.controller.cancel()` を提供し、状態を持つタスクだけが `task.watch()` と `task.readHistory({cursor?,limit?})` を提供します。`kind` は登録された開かれたタスク種別です。Outbox の公開操作は `api.Outbox.listTasks()` と `api.Outbox.getTask({id})` だけです。`listTasks()` は拡張登録されたタスクを含む完全な `Task[]` を返し、`getTask({id})` は状態や履歴配列を内包しない同じ呼び出し可能 Task 参照を返します。履歴の `items` と `SharedFlow` は同じ State 型を公開します。ジェネリック State は `ShellOutput`、`ExecOutput`、`SubagentOutput` です。`Workspace.startShell()` は `ValueTask<ShellController,ShellOutput>` を返し、`StateFlow` を公開しなくなりました。旧 `Communications.outboxStatus`/`cancelCall` と `Subagents` の `watchRun`/`cancelRun` も公開されません。`Hooks.source` などのローカル SDK ヘルパーは同期メンバーです。役割、アクティベーション、プロバイダー、権限に依存する機能は SDK で任意項目として宣言されます。使用前に `Skills.open`、`Skills.inspect` またはメンバーの有無で確認してください。
 
 Harness と組み込みプラグインも、公開 Action と Hook を所有する Skill で登録してバインドします。検出、文書、バインド、実行、購読では同じ登録済みの契約を使います。ホストのショートカットも同じ認可済みバインドを使います。[プラグインと Skill](foundations.md)を参照してください。
 
 <a id="skill-description"></a>
 
-既定で有効な Skill の `description` は、最初のモデルリクエストからシステムプロンプトに含まれます。有効化されていない Skill も、利用可能なら概要が表示されます。個別のツール `activateSkill` で有効にすると、次のモデルリクエストから呼び出せます。
+既定で有効な Skill の `summary` は、最初のモデルリクエストからシステムプロンプトに含まれます。有効化されていない Skill も、利用可能なら概要が表示されます。個別のツール `activateSkill` で有効にすると、次のモデルリクエストから呼び出せます。
 
-`description` の一文で、Skill をいつ使うか説明します。補足が必要なら、次の項目を短い箇条書きにします。
+`summary` の一文で、Skill をいつ使うか説明します。補足が必要なら、次の項目を短い箇条書きにします。
 
 - 最初の Action とその次の手順を含む、主な呼び出しの流れ。
 - リクエストの受理と処理の完了の違いなど、誤解しやすい挙動。
 - スコープ、副作用、権限など、操作に影響する制約。必ず守る事項は `important` で強調できます。
 
-公開ドキュメント Library の AssetURL を `documentation` に指定します。ホストは有効な Skill とともに参照先を提示します。Action、Hook、ローカルプロパティはそれぞれ `actions/<actionName>`、`hooks/<fieldName>`、`properties/<propertyName>` に `description`、任意の `usage`、`examples` を添えて記載し、ガイドは `documentation/root` に置きます。メンバーの説明は TypeScript の JSDoc に書きます。公開時にパッケージャーが TypeScript サービスから契約フィールドを補完し、欠落、余分、不一致のレコードを拒否します。
+各 Skill に対して、同じパッケージ内に公開の読み取り専用 Library を 1 つ用意します。`manifest.skills` にはその AssetURL だけを列挙します。各 Library には 6 個のテーブルが必要です。
+
+名前とアクセス権は `metadata/root`、呼び出し契約は `actions` と `hooks`、型の定義と参照は `exportedTypes` と `importedTypes`、カードは `cards` に格納します。`guide` に `{library,table}` を指定すると、別の Library の記事を参照できます。
+
+`metadata/root`
 
 ```json
 {
   "name": "Reports",
-  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
+  "version": 1,
+  "title": "Shift reports",
+  "summary": "Record a shift handoff with report.",
   "important": "Keep credentials out of reports.",
-  "access": {"agents":["chat"]},
-  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
-  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
+  "access": {"agents":["chat"]}
 }
 ```
 
@@ -51,7 +55,7 @@ Agent の Code Mode では、`{"names":[{"type":"skill","href":"minirp://skills/
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("actions", "report")
+return (await Selector.where(Selector.key().eq("report")).select(db.tables.actions).result())[0]
 ```
 
 
@@ -61,17 +65,11 @@ return await db.get("actions", "report")
 
 ## ツールトレースの表示
 
-`skills[].display.<method>` に `presentation` を追加すると Android と WebUI のツールトレースに読み取り専用 OpenUI カードを表示できます。`arguments` と `result` は引数と結果のカードをそれぞれ指定し、一方だけでも構いません。値は同じ署名マニフェストの最上位 `cards` にある `id` です。返信用とは別のカードを宣言できます。トレース用カードには `state` を指定しません。
+`actions/report` の `"presentation":{"arguments":"report-input","result":"report-output"}` から、同じ Skill Library の `cards` にある読み取り専用カードを参照します。片方のフィールドだけでも指定できます。
 
-たとえば `report` ツールで `"presentation": {"arguments":"report-input", "result":"report-output"}` を宣言し、同じマニフェストに対応するカードを宣言します。
-
-```json
-{
-  "cards": [
-    {"id":"report-input", "title":"上报的状态", "program":"root = Col([Title($title, \"md\"), Text($data.line)])"},
-    {"id":"report-output", "title":"已保存的状态", "program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}
-  ]
-}
+```jsonl
+{"key":"report-input","value":{"id":"report-input","title":"Report","desc":"Show the submitted line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.line)])"}}
+{"key":"report-output","value":{"id":"report-output","title":"Saved","desc":"Show the saved line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}}
 ```
 
 - `$data` は今回の引数または結果です。JSON として解析したオブジェクト、配列、数値、真偽値、文字列、`null` を渡します。テキスト結果は文字列になります。例では引数に `line`、結果に `value.line` が含まれます。
@@ -89,7 +87,7 @@ return await db.get("actions", "report")
 
 ## 設定
 
-[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainerAssetURL("plugin", {})` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 

@@ -19,7 +19,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
     internal static string ValidateGroup(JsonObject manifest, bool signed)
     {
         if (!signed) throw new InvalidDataException("A plugin group requires a verified signer.");
-        return PackageIdentifier(manifest.GetString("groupId"));
+        return GroupIdentifier(manifest.GetString("groupId"));
     }
 
     internal void CheckGroup(IEnumerable<PluginPackage> installed)
@@ -48,7 +48,10 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
     internal string Generation { get; init; } = JsonValues.NewId();
     internal bool Enabled { get; init; } = true;
     internal string[] DeniedPermissions { get; init; } = [];
-    internal PluginManifestLocalization? Localization { get; } = PluginManifestLocalization.Read(Manifest);
+    internal PluginTypePin[] SkillTypeImports { get; init; } = [];
+    internal IReadOnlyDictionary<string, PluginTypeExport> SkillTypeExports { get; init; } =
+        new Dictionary<string, PluginTypeExport>(StringComparer.Ordinal);
+    internal PluginManifestLocalization? Localization { get; } = PluginManifestLocalization.Read(Manifest, BuiltIn);
     internal IReadOnlyDictionary<string, int> RoomLoadingProgress { get; } = ReadRoomLoadingProgress(Manifest);
     internal JsonObject LocalizedManifest(string? locale) => Localization?.Project(Manifest, locale) ?? Manifest;
     internal string LocalizedName(string? locale) => Localization?.Text(Manifest, "name", locale) ?? Name;
@@ -75,7 +78,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
 
     internal const string ManifestFile = "manifest.library";
     internal const int ManifestLimit = 2 * 1024 * 1024;
-    internal const int SkillContractVersion = 3;
+    internal const int SkillContractVersion = 5;
 
     internal static JsonObject ReadManifest(Stream input, long length)
     {
@@ -105,8 +108,10 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             JsonNode.Parse(input) as JsonObject ?? throw new InvalidDataException("Expected a legacy plugin manifest.");
         var id = Identifier(manifest.GetString("id"));
         if (id is "base" or "licenses") throw new InvalidDataException("This plugin identifier is reserved.");
-        return new(id, PackageIdentifier(manifest.GetString("packageName")), signer,
-            entry.FullName == "manifest.json" || UsesLegacySkillContract(manifest),
+        var package = manifest.GetString("packageName");
+        var legacyName = !PluginPackageName.IsValid(package) && UsesReverseDomainIdentifier(package);
+        if (!legacyName) PackageIdentifier(package);
+        return new(id, package, signer, legacyName || entry.FullName == "manifest.json" || UsesLegacySkillContract(manifest),
             manifest.GetString("presetId"), manifest.GetString("name"), manifest.GetString("version"));
     }
 
@@ -120,9 +125,16 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             name.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '_'));
 
     public static PluginPackage Read(Stream stream, string archivePath = "",
-        Func<byte[], byte[], string>? platformVerifier = null)
+        Func<byte[], byte[], string>? platformVerifier = null, CancellationToken ct = default) =>
+        ReadWithTypeScopes(stream, out _, archivePath, platformVerifier, ct: ct);
+
+    internal static PluginPackage ReadWithTypeScopes(Stream stream, out IReadOnlyDictionary<string, SkillTypeScope> scopes,
+        string archivePath = "", Func<byte[], byte[], string>? platformVerifier = null,
+        SkillTypeDependencies.Budget? budget = null, CancellationToken ct = default)
     {
-        using var archive = OpenArchive(stream);
+        ct.ThrowIfCancellationRequested();
+        budget ??= new();
+        using var archive = OpenArchive(stream, budget);
         if (archive.Entries.Any(e => e.FullName.Equals("manifest.json", StringComparison.OrdinalIgnoreCase)) ||
             archive.GetEntry(ManifestFile) is not { } entryFile)
             throw new InvalidDataException("Legacy plugin disabled. Ask PresetAgent to migrate it to manifest.library.");
@@ -133,8 +145,8 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             throw new InvalidDataException("Legacy plugin disabled. Ask PresetAgent to upgrade the plugin to the standard Skill contract.");
         if (manifest.GetInt32("skillContractVersion") != SkillContractVersion)
             throw new InvalidDataException("This plugin requires a different Skill contract version.");
+        PackageIdentifier(manifest.GetString("packageName"));
         manifest = PluginManifestEncoding.Decode(manifest);
-        PluginSkillExports.ValidateDeclarations(manifest);
         var id = Identifier(manifest.GetString("id"));
         if (id is "base" or "licenses") throw new InvalidDataException("This plugin identifier is reserved.");
         var name = manifest.GetString("name").Trim();
@@ -143,15 +155,39 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             throw new InvalidDataException("A plugin name and supported apiVersion are required.");
         var signed = version == 2;
         if (manifest.ContainsKey("tools"))
-            throw new InvalidDataException("Expose a TypeScript service through a documented Skill.");
-        if (signed) PackageIdentifier(manifest.GetString("packageName"));
+            throw new InvalidDataException("Expose Actions through a Skill Library.");
         if (manifest.ContainsKey("groupId")) ValidateGroup(manifest, signed);
         if (manifest.ContainsKey("presetId")) WorkspaceIds.Require(manifest.GetString("presetId"));
         var entry = manifest.GetString("entry");
         var isModule = signed && entry.EndsWith(".mjs", StringComparison.Ordinal);
-        if (!SafePath(entry) || !isModule && !entry.EndsWith(".js", StringComparison.Ordinal))
+        if (!SafePath(entry) || SkillTypeDependencies.IsReservedPath(entry) || !isModule && !entry.EndsWith(".js", StringComparison.Ordinal))
             throw new InvalidDataException("Plugin entry must be a .js script or a .mjs module inside the archive.");
         var assets = signed ? ReadAssets(manifest, hashes!.ContainsKey) : new(StringComparer.Ordinal);
+        var typeDependencies = new SkillTypeDependencies(manifest.GetString("packageName"), certificate,
+            manifest.ContainsKey("groupId") ? manifest.GetString("groupId") : null,
+            archive.Entries.Select(file => file.FullName), path =>
+            {
+                var proof = archive.GetEntry(path)!;
+                return (proof.Open(), proof.Length);
+            }, platformVerifier, budget, ct);
+        scopes = SkillLibraries.Load(manifest, assets, path =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = archive.GetEntry(path) ?? throw new InvalidDataException("Missing Skill or Knowledge Library.");
+            using var input = file.Open();
+            var data = new byte[checked((int)file.Length)];
+            input.ReadExactly(data);
+            return data;
+        }, typeDependencies: typeDependencies);
+        var typeImports = typeDependencies.Complete();
+        var typeLibraries = manifest.GetArray("skills").Select(skill =>
+        {
+            var (_, asset) = PluginRuntime.ParseAssetUrl(skill.GetString("documentation"));
+            return (Name: skill.GetString("name"), Version: skill.GetInt32("version"), Path: assets[asset].Path);
+        }).ToArray();
+        var typeDigest = SkillTypeDependencies.ContractDigest(typeLibraries.Select(library => library.Path), hashes!);
+        var typeExports = typeLibraries.ToDictionary(library => library.Name,
+            library => new PluginTypeExport(library.Version, typeDigest), StringComparer.Ordinal);
         PluginRuntime.ValidateLibraries(manifest, signed, assets);
         AgentTemplate.ValidateDeclarations(manifest, signed, assets);
         foreach (var node in manifest.GetArray("agentTemplates"))
@@ -167,16 +203,6 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         PluginRuntime.ValidateToolPresentations(manifest, signed);
 
         ValidateHooks(manifest, manifest.GetObject("hooks"), signed);
-        var skillDescriptions = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
-        foreach (var reference in SkillDocumentation.ReferencesV3(manifest, includeDescriptions: false))
-        {
-            var entryFileDocs = archive.GetEntry(reference.Path) ?? throw new InvalidDataException("Missing Skill documentation.");
-            if (entryFileDocs.Length > MaxPackageBytes) throw new InvalidDataException("Skill documentation is too large.");
-            using var input = entryFileDocs.Open();
-            var bytes = new byte[entryFileDocs.Length];
-            input.ReadExactly(bytes);
-            skillDescriptions.Add(reference.Path, SkillDocumentation.ValidateV3(bytes, reference));
-        }
         ValidateAttachments(manifest, assets, signed);
         ValidateAccess(manifest);
         var pages = ReadSettings(archive, manifest, assets, signed);
@@ -189,17 +215,28 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         var modules = isModule ? ReadModules(archive, entry) : null;
         return new(id, name, isModule ? "" : ReadEntry(archive, entry, MaxScriptBytes), manifest, Pages: pages,
             Signer: certificate, ArchivePath: archivePath, Hashes: hashes, Assets: assets, Modules: modules)
-            { SkillDescriptions = skillDescriptions };
+        {
+            SkillTypeImports = typeImports,
+            SkillTypeExports = typeExports
+        };
     }
 
-    private static ZipArchive OpenArchive(Stream stream)
+    private static ZipArchive OpenArchive(Stream stream, SkillTypeDependencies.Budget? budget = null)
     {
         if (stream.Length > MaxPackageBytes) throw new InvalidDataException("Plugin package is too large.");
         var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
         try
         {
-            if (archive.Entries.Count is 0 or > 256 || archive.Entries.Sum(item => item.Length) > MaxPackageBytes)
+            if (archive.Entries.Count is 0 or > 256)
                 throw new InvalidDataException("Plugin archive exceeds its limits.");
+            long length = 0;
+            foreach (var entry in archive.Entries)
+            {
+                if (entry.Length < 0 || entry.Length > MaxPackageBytes - length)
+                    throw new InvalidDataException("Plugin archive exceeds its limits.");
+                length += entry.Length;
+            }
+            budget?.AddBytes(length);
             if (archive.Entries.Any(entry => !SafePath(entry.FullName.TrimEnd('/')) || (entry.ExternalAttributes & 0xF0000000) == 0xA0000000) ||
                 archive.Entries.Select(entry => entry.FullName.TrimEnd('/')).Distinct(StringComparer.OrdinalIgnoreCase).Count() != archive.Entries.Count)
                 throw new InvalidDataException("Plugin archive contains duplicate entries.");
@@ -336,17 +373,14 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             if (listenable)
             {
                 var address = PluginActions.Parse(changeEvent);
-                if (!PluginActions.DeclaresEvent(manifest, address) || !changeSources.Add(address.Id))
-                    throw new InvalidDataException("A listenable Asset needs a unique event source declared by its own plugin.");
-                var hook = PluginSkillExports.HookSpec(manifest, address.Id)!;
-                if (!JsonNode.DeepEquals(PluginRpc.HookData(hook), PluginRpc.AssetChangedEventSchema))
-                    throw new InvalidDataException("A listenable Asset must export a HookField<AssetChangedEvent>.");
+                if (address.Package != manifest.GetString("packageName") || !changeSources.Add(address.Id))
+                    throw new InvalidDataException("A listenable Asset needs a unique local Hook.");
             }
             if (access is not ("private" or "protected" or "public") || !MimeType(mime) ||
                 !assets.TryAdd(id, new(id, kind, mime, access, path, handler, asset.GetBoolean("writable"), variants, changeEvent)))
                 throw new InvalidDataException("Assets need unique IDs, a MIME type and valid accessibility.");
             if (kind == "dynamic" && path.Length == 0) PluginActions.BindRequired(manifest, handler);
-            else if (kind != "file" || handler.Length > 0 || !SafePath(path) || !exists(path))
+            else if (kind != "file" || handler.Length > 0 || !SafePath(path) || SkillTypeDependencies.IsReservedPath(path) || !exists(path))
                 throw new InvalidDataException("An asset must reference a signed archive file or a dynamic handler.");
         }
         foreach (var asset in assets.Values)
@@ -404,13 +438,20 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
 
     internal static string PackageIdentifier(string value, bool allowReserved = false)
     {
-        if (value.Length > 150 || !allowReserved && PluginUrls.IsReservedPackage(value) ||
-            value.Split('.') is { Length: < 2 } || value.Split('.').Any(segment =>
-                segment.Length is 0 or > 48 || !char.IsAsciiLetterLower(segment[0]) ||
-                segment.Any(c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '_')))
-            throw new InvalidDataException("A reverse-DNS packageName is required.");
+        if (!PluginPackageName.IsValid(value))
+            throw new InvalidDataException("packageName requires 1 to 150 lowercase ASCII letters, digits or dots and cannot begin or end with a dot.");
+        if (!allowReserved && (value is "base" or "minirp" or "minichat" || PluginUrls.IsReservedPackage(value)))
+            throw new InvalidDataException("This plugin packageName is reserved.");
         return value;
     }
+
+    internal static string GroupIdentifier(string value) => UsesReverseDomainIdentifier(value)
+        ? value : throw new InvalidDataException("A reverse-domain groupId is required.");
+
+    private static bool UsesReverseDomainIdentifier(string value) => value.Length <= 150 &&
+        !PluginUrls.IsReservedPackage(value) && value.Split('.') is { Length: >= 2 } segments && segments.All(segment =>
+            segment.Length is > 0 and <= 48 && char.IsAsciiLetterLower(segment[0]) &&
+            segment.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_'));
 
     internal static bool SafePath(string path) => path.Length is > 0 and <= 240 && path.Split('/').All(segment =>
         segment is not ("" or "." or "..") && segment.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_'));
@@ -447,7 +488,8 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         foreach (var file in archive.Entries)
         {
             var path = file.FullName;
-            if (!(path.EndsWith(".js", StringComparison.Ordinal) || path.EndsWith(".mjs", StringComparison.Ordinal))) continue;
+            if (SkillTypeDependencies.IsReservedPath(path) ||
+                !(path.EndsWith(".js", StringComparison.Ordinal) || path.EndsWith(".mjs", StringComparison.Ordinal))) continue;
             modules.Add(path, ReadText(file, remaining, out var size));
             remaining -= size;
         }

@@ -1,16 +1,15 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Icon, IconButton } from "./ui.jsx";
 
-export function ToolbarActions({ actions, groups, label, buttonRef }) {
+export function ToolbarActions({ actions, groups, label, buttonRef, limit = 4 }) {
   const overflow = groups.some(group => group.length);
-  const limit = 4;
   const slots = actions.length + Number(overflow) <= limit ? actions.length : limit - 1;
   const prioritized = [...actions.filter(action => action.primary), ...actions.filter(action => !action.primary)];
   const visible = new Set(prioritized.slice(0, slots));
   const direct = actions.filter(action => visible.has(action));
   const relocated = actions.filter(action => !visible.has(action));
   return <>
-    {direct.map(action => <Fragment key={action.label}>
+    {direct.map(action => <Fragment key={action.key ?? action.label}>
       {action.button?.() ?? <IconButton icon={action.icon} label={action.label} className={action.className}
         disabled={action.disabled} onClick={action.select} />}
     </Fragment>)}

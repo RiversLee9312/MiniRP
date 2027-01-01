@@ -66,7 +66,7 @@ public sealed class PluginAssetFlowTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        var archive = PackService(root, "report", signer,
+        var archive = PackSkill(root, "report", signer,
             "notesUrl(): Promise<AssetURL[]>", "open", """
             {"id":"report","packageName":"example.report","name":"Report","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"open":"open"}},
@@ -74,7 +74,7 @@ public sealed class PluginAssetFlowTests
              "skills":[{"name":"Notes","description":"Read notes.","access":{"agents":["chat"]},"assetResults":["notesUrl"]}]}
             """, """
             globalThis.handlers = { async open(_, {Assets: assets, Storage, ContainerFS: fs}) {
-                const file = await fs.getFile(await Storage.getContainer("plugin"), "report", {create:true});
+                const file = await fs.getFile(await Storage.getContainerAssetURL("plugin", {}), "report", {create:true});
                 const url = await fs.open(file, ["read", "write", "ownership"]);
                 await assets.write(url, new Uint8Array([111, 107]));
                 return [assets.url('notes'), url, url];
@@ -144,7 +144,7 @@ public sealed class PluginAssetFlowTests
         var root = NewRoot();
         using var signer = Certificate();
         const string url = "minirp://assets/minirp.attachments/shared";
-        var archive = PackService(root, "asset-probe", signer,
+        var archive = PackSkill(root, "asset-probe", signer,
             "echo(args: {input?: {url:AssetURL}}): Promise<AssetURL>", "echo", """
             {"id":"asset-probe","packageName":"test.assetprobe","name":"Asset fixture","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"echo":"echo"}},
@@ -199,8 +199,8 @@ public sealed class PluginAssetFlowTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        const string action = "minirp://actions/test.routecheck/hooks/execute";
-        var archive = PackService(root, "route-check", signer,
+        const string action = "minirp://hooks/test.routecheck/execute";
+        var archive = PackSkill(root, "route-check", signer,
             "execute(input: {message?: AssetURL}): Promise<string>", "execute", """
             {"id":"route-check","packageName":"test.routecheck","name":"Route check","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"execute":"execute"}},
@@ -208,7 +208,7 @@ public sealed class PluginAssetFlowTests
             """, PluginLibraryProbe.Source + """
             globalThis.handlers = {
                 async execute(event, api) {
-                    if (event.name === "actions.call" && event.arguments?.message) {
+                    if (event.name === "skills.call" && event.arguments?.message) {
                         const data = await api.Assets.read(event.arguments.message);
                         const content = await api.Text.decode(data.bytes);
                         await fixtureRecord(api, {scope: "preset", key: "action-message", content: `${(await api.Harness.getCaller()).name}/${content}`});
@@ -219,11 +219,11 @@ public sealed class PluginAssetFlowTests
             """);
         var caller = Pack(root, "route-caller", signer, """
             {"id":"route-caller","packageName":"test.routecaller","name":"Route caller","apiVersion":2,"entry":"index.js",
-             "actions":{"handlers":{"send":"send"}},"hooks":{"plugin.command":"minirp://actions/test.routecaller/hooks/send"},
+             "actions":{"handlers":{"send":"send"}},"hooks":{"plugin.command":"minirp://hooks/test.routecaller/send"},
              "assets":[{"id":"message","type":"file","path":"message.txt","mimeType":"text/plain","accessibility":"public"}]}
             """, """
             globalThis.handlers = { async send(_, api) {
-                return await api.Actions.stub(parseURL("minirp://actions/test.routecheck/fixture", "action")).execute({message: api.Assets.url("message")});
+                return await (await api.Skills.open(parseURL("minirp://skills/test.routecheck/Routing", "skill"))).execute({message: api.Assets.url("message")});
             } };
             """, folder => File.WriteAllText(Path.Combine(folder, "message.txt"), "shared asset"));
         await using var engine = new Engine(root);
@@ -276,7 +276,7 @@ public sealed class PluginAssetFlowTests
         ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "minirp://skills/test.routecheck/Routing" });
         ReplyTool(engine, await NextModel(engine, scripts), "execute", new());
         var allowed = await NextModel(engine, scripts);
-        Assert.AreEqual("actions.call", Result(allowed).GetString("content"));
+        Assert.AreEqual("skills.call", Result(allowed).GetString("content"));
         Reply(engine, allowed, "Routing verified.");
         await Until(engine, "completed", scripts);
     }
@@ -292,15 +292,15 @@ public sealed class PluginAssetFlowTests
         var source = Pack(root, "publisher", signer, """
             {"id":"publisher","packageName":"test.publisher","name":"Publisher","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"announce":"announce","generate":"generate"}},
-             "hooks":{"plugin.command":"minirp://actions/test.publisher/hooks/announce"},
+             "hooks":{"plugin.command":"minirp://hooks/test.publisher/announce"},
              "assets":[
                 {"id":"secret","type":"file","path":"large.bin","mimeType":"application/octet-stream","accessibility":"private"},
                 {"id":"shared","type":"file","path":"large.bin","mimeType":"application/octet-stream","accessibility":"protected"},
-                {"id":"generated","type":"dynamic","handler":"minirp://actions/test.publisher/hooks/generate","mimeType":"application/octet-stream","accessibility":"public"}]}
+                {"id":"generated","type":"dynamic","handler":"minirp://hooks/test.publisher/generate","mimeType":"application/octet-stream","accessibility":"public"}]}
             """, """
             globalThis.handlers = {
               async announce(_, api) {
-                await api.Hooks.source(parseURL("minirp://actions/test.publisher/notices", "action")).ready.emit({
+                await api.Hooks.source(parseURL("minirp://skills/test.publisher/Notices", "skill")).ready.emit({
                   assets:{secret:api.Assets.url("secret"),shared:api.Assets.url("shared"),generated:api.Assets.url("generated")}});
               },
               generate() {
@@ -321,10 +321,10 @@ public sealed class PluginAssetFlowTests
         await Install(source);
         foreach (var (id, certificate) in new[] { ("peer", signer), ("stranger", stranger) })
         {
-            var receiver = PackService(root, id, certificate,
+            var receiver = PackSkill(root, id, certificate,
                 "consume(input: {assets: {secret: AssetURL; shared: AssetURL; generated: AssetURL}}): Promise<void>", "consume", $$$$"""
                 {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Receiver","groupId":"{{{{(id == "stranger" ? "test.stranger" : "test.publisher")}}}}","apiVersion":2,"entry":"index.js",
-                 "actions":{"subscriptions":{"minirp://actions/test.publisher/events/ready":{"service":"minirp://actions/test.{{{{id}}}}/fixture","method":"consume"}}},
+                 "actions":{"subscriptions":{"minirp://hooks/test.publisher/ready":{"skill":"minirp://skills/test.{{{{id}}}}/Receiver","method":"consume"}}},
                  "skills":[{"name":"Receiver","description":"Consume shared asset updates.","access":{"plugins":["same-signer"]}}]}
                 """, PluginLibraryProbe.Source + """
                 globalThis.handlers = {
@@ -349,7 +349,7 @@ public sealed class PluginAssetFlowTests
                       }
                     }
                     const fs = api.ContainerFS;
-                    const root = await api.Storage.getContainer("plugin");
+                    const root = await api.Storage.getContainerAssetURL("plugin", {});
                     const file = await fs.getFile(root, "fixture-stream.txt", {create:true,mime:"text/plain"});
                     const target = await fs.open(file, ["read","write"]);
                     try {

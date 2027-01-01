@@ -59,14 +59,14 @@ public sealed class RoomAgentFlowTests
             var request = await NextModel(engine, scripts);
             ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
                 async function edit(path, store, change) {
-                    const dir = await api.Storage.getContainer("preset");
+                    const dir = await api.Storage.getContainerAssetURL("preset", {});
                     const fs = api.ContainerFS;
                     const asset = await fs.open(await fs.getFile(dir, path), ["read", "write"]);
                     try {
-                        await using db = await api.Library.transform(asset);
-                        const doc = await db.get(store, "root");
+                        await using db = await api.Library.modify(asset);
+                        const [doc] = await Selector.where(Selector.key().eq("root")).select(db.tables[store]).result();
                         change(doc);
-                        await db.put(store, doc, "root");
+                        await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq("root")).select(db.tables[store]));
                         await db.finish();
                         return db.diagnostic ?? null;
                     } finally { await fs.close(asset); }

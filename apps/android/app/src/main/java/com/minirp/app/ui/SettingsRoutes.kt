@@ -8,6 +8,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
@@ -211,11 +213,10 @@ internal fun SettingsPage(
 ) {
     PageScaffold(
         topBar = {
-            TopAppBar(
-                windowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            AppTopBar(
                 title = {
-                    Text(title, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        style = if (largeSettingsText()) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+                    Text(title, Modifier.semantics { heading() }, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        style = if (largeSettingsText()) MaterialTheme.typography.titleMedium else LocalTextStyle.current)
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

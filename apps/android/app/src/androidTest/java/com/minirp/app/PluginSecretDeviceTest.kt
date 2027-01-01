@@ -109,7 +109,7 @@ class PluginSecretDeviceTest {
         val data = directory.resolve("secrets.preferences_pb")
         val preferences = Preferences(PreferenceDataStoreFactory.create(scope = scope) { data })
         suspend fun CoreClient.probe(id: String) {
-            val bytes = readAsset("minirp://assets/test.secret_probe/$id", 4096)
+            val bytes = readAsset("minirp://assets/test.secretprobe/$id", 4096)
             assertEquals("secret-storage-ok", bytes.toString(Charsets.UTF_8))
         }
         suspend fun CoreClient.configureProbe() {

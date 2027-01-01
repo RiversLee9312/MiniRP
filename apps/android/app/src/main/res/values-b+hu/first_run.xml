@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Üdvözli a MiniRP</string>
-    <string name="setup_welcome_detail">Csatlakoztass egy MI-szolgáltatást, majd válaszd ki a MiniRP beszélgetéseihez és a sablonok beállításához használt modellt.</string>
+    <string name="setup_welcome_detail">Csatlakoztass egy mesterségesintelligencia-szolgáltatást, és válaszd ki a modelleket. Ezután csevegést indíthatsz vagy sablont hozhatsz létre.</string>
     <string name="setup_begin">Első lépések</string>
     <string name="setup_download_notice">A MiniRP ingyenes, nonprofit, nyílt forráskódú alkalmazás. Töltsd le a hivatalos kiadási oldalról. Ha máshonnan szerezted be vagy fizettél érte, vigyázz a csalásokkal.</string>
     <string name="setup_official_download">Hivatalos letöltés</string>
     <string name="setup_connect_provider">MI-szolgáltatás csatlakoztatása</string>
-    <string name="setup_provider_detail">A szolgáltató futtatja a modellt. Válaszd ki a sablonját a kapcsolati adatok megadásához. Ha API-kulcsra van szükség, szerezd be a szolgáltató webhelyéről.</string>
+    <string name="setup_provider_detail">Koppints a „Szolgáltató hozzáadása” gombra, és válaszd ki a mesterségesintelligencia-szolgáltatást. A MiniRP kitölti az API-címet. Ha a szolgáltatáshoz API-kulcs kell, másold ki a szolgáltató webhelyéről.</string>
     <string name="setup_per_request_warning">Kerüld a hagyományos, kérésenként számlázó RP API-kat. Egyetlen művelet több kérést is indíthat, és gyorsan felhasználhatja a keretedet.</string>
     <string name="setup_unsure">Nem tudom</string>
     <string name="setup_choose_model">Modell kiválasztása</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Folytatás</string>
     <string name="setup_media_title">Kép- és hangleírások</string>
     <string name="setup_media_detail">Opcionális. Válassz külön modelleket a képekhez és hangokhoz, ha a csevegőmodell nem tudja feldolgozni őket.</string>
-    <string name="setup_effort_title">Mennyit gondolkodjon a modell?</string>
-    <string name="setup_effort_detail">A gondolkodási szint határozza meg, mennyi időt szán az MI a válasz előkészítésére. Összetett történethez vagy bővítményhez kezdd a legmagasabbal. Gyors beszélgetéshez próbálj alacsonyabbat. A magasabb szintek több időt és keretet igényelhetnek. A Beállítások → Modellek alatt bármikor módosíthatod.</string>
+    <string name="setup_effort_title">Állítsd be a gondolkodási szintet</string>
+    <string name="setup_effort_detail">Magasabb szinten a modellnek több ideje van gondolkodni. A válaszok tovább tarthatnak, vagy több fogyhat a keretedből. Ha bizonytalan vagy, kezdd az alapértelmezett szinttel. Módosítani a „Beállítások → Modellek és szolgáltatók → Modellek” útvonalon tudod.</string>
     <string name="setup_help_title">Segítség a MiniRP beállításához</string>
     <string name="setup_help_detail">Másold ezt a kérést a(z) %1$s felületére, majd kövesd a javasolt lépéseket.</string>
     <string name="setup_assistants_china">DeepSeek vagy Qwen</string>

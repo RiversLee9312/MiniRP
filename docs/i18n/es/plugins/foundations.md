@@ -1,6 +1,13 @@
 # Plugins y Skills
 
-Cada capacidad pública usa el modelo estándar de Skill. Los nombres de Skill usan PascalCase. Actions, Hooks y sus parámetros usan camelCase. Ante cualquier duda, consulta `api.Skills.list()` y después `inspect(url)` tras la activación. Abre un servicio invocable con `open(url)`. Los agentes pasan la SkillURL de la lista a la herramienta del modelo `activateSkill`. Los plugins consultan directamente los Skills autorizados. Assets está activo de forma predeterminada para agentes autorizados.
+Cada capacidad pública usa el modelo estándar de Skill. Los nombres de Skill usan PascalCase. Actions, Hooks y sus parámetros usan camelCase. Ante cualquier duda, consulta `api.Skills.list()` y después `inspect(url)` tras la activación. Abre un Skill invocable con `open(url)`. Los agentes pasan la SkillURL de la lista a la herramienta del modelo `activateSkill`. Los plugins consultan directamente los Skills autorizados. Assets está activo de forma predeterminada para agentes autorizados.
+
+## Nombres públicos
+
+- El nombre de paquete de un plugin contiene de 1 a 150 letras ASCII minúsculas, dígitos o puntos. Empieza y termina con una letra o un dígito. Son válidos `example.reports2`, `7tools` y `example..reports`. El host reserva `base`, `minirp`, `minichat` y los espacios de nombres bajo los dos últimos con un punto.
+- Los Skills, los tipos declarados e importados y sus alias locales usan PascalCase (`[A-Z][A-Za-z0-9]*`), como `RoomReports` y `SavedLine2`. Las Actions, los Hooks, los métodos, los parámetros y los campos usan camelCase (`[a-z][A-Za-z0-9]*`), como `readReport`, `onReport` y `roomId`. Tras la primera letra solo se admiten letras ASCII y dígitos. `room_reports`, `Saved_Line` y `room-id` son inválidos.
+- En `api.Library`, `Library` es el nombre de un Skill. `Selector` denomina a un tipo y su constructor. `constructor`, `[Symbol.asyncIterator]` y las firmas de índice de TypeScript son elementos del lenguaje.
+- El host todavía puede identificar paquetes firmados con un nombre anterior. Para publicar un paquete cuyo nombre anterior contiene un guion bajo, usa un nombre nuevo que cumpla las reglas. El nombre del paquete forma parte de la identidad firmada, por lo que también debes actualizar las URL y las declaraciones de dependencias.
 
 ## Ripgrep: búsqueda y edición
 
@@ -16,7 +23,7 @@ Cada edición usa la entrada original: `{start,end,replace?,expect?}` reemplaza 
 
 ## Empezar con una llamada
 
-Los plugins se desarrollan en TypeScript y se compilan a JavaScript al publicarlos. En Code Mode, los agentes usan PsychoScript para llamar a los Skills que han activado. Ambos tipos de cliente usan el mismo contrato de servicio.
+Los plugins se desarrollan en TypeScript y se compilan a JavaScript al publicarlos. En Code Mode, los agentes usan PsychoScript para llamar a los Skills que han activado. Ambos tipos de cliente usan el mismo contrato de Skill.
 
 Toda función pública se exporta mediante un Skill. Un plugin también puede registrar controladores internos y fuentes de eventos. Otro plugin solo puede invocar o suscribirse tras superar la comprobación de acceso del Skill que exporta la función. Conocer la URL no concede permisos.
 
@@ -26,35 +33,41 @@ Edita el registro `root` del almacén `manifest` en `manifest.library`. Este fra
 
 ```json
 {
-  "actions": {
-    "services": { "reports": { "source": "index.ts", "interface": "Reports" } }
-  },
   "assets": [{
     "id": "guide", "type": "file", "path": "guide.library",
     "accessibility": "public", "mimeType": "application/vnd.sqlite3"
   }],
-  "skills": [{
-    "name": "Reports",
-    "description": "Guarda y actualiza informes.",
-    "important": "Mantén las credenciales fuera de los informes.",
-    "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" },
-    "access": { "plugins": ["protected"] },
-    "service": { "type": "action", "href": "minirp://actions/example.reports/reports" }
-  }]
+  "skills": [{"type": "asset", "href": "minirp://assets/example.reports/guide"}]
 }
 ```
 
-Cada servicio público pertenece a un único Skill. Si solo emite eventos, basta con declarar campos de evento de solo lectura en su interfaz. El campo `access` del Skill fija las reglas de acceso al servicio. La Library de documentación es pública. Mantén fuera de ella la información privada.
+Cada Skill tiene una Library pública de solo lectura en su paquete. `manifest.skills` solo contiene sus AssetURL. La Library tiene seis tablas.
+
+Define el nombre y el acceso en `metadata/root`. Guarda los contratos en `actions` y `hooks`, los tipos propios y externos en `exportedTypes` e `importedTypes` y las tarjetas en `cards`. El campo `guide` puede apuntar a otra Library mediante `{library,table}`.
+
+Declara y referencia los tipos como `package.Skill.Type`. La clave de ambas tablas es el campo `id`, por ejemplo `example.reports.Reports.ShiftReport`. Los alias son locales al código TypeScript.
+
+Para tipos del SDK o del mismo paquete usa `{id}`. Para otros paquetes, `dotnet run --project sdk/MiniRP.Plugin.Tool -- type identify <provider.plugin> <package.Skill.Type>` genera `{id, signer, version, digest}`. Guarda el archivo firmado original en `type-dependencies/<package>.plugin`. El empaquetador y el runtime verifican la firma, `metadata.version` y el resumen de las dependencias de tipos firmadas antes de generar la validación RPC para argumentos y resultados de Action y valores de Hook. `dependencies` vincula los paquetes que también se necesitan en tiempo de ejecución.
+
+`metadata/root`
+
+```json
+{
+  "name": "Reports", "version": 1, "title": "Reports", "summary": "Save and refresh reports.",
+  "important": "Keep credentials out of reports.",
+  "access": { "plugins": ["protected"] }
+}
+```
 
 ## Migrar desde una versión anterior
 
-La publicación rechaza los campos antiguos `skills[].exports`, `skills[].tools`, `agents` e `instructions`. Convierte las operaciones en métodos de servicio TypeScript, coloca los roles en `access.agents` y documenta los pasos y parámetros en la Library correspondiente. Llama a cada método por su nombre, como en `(await api.Skills.open({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })).report({line:"Relevo completado"})`. Los nombres se resuelven dentro del Skill actual.
+Registra el código en `globalThis.skills.Reports` y los manejadores locales en `globalThis.handlers`. El propietario publica Hooks con `api.Hooks.source(skillUrl)`.
 
-Al actualizar un paquete firmado e instalado, conserva su ID corto, nombre de paquete y certificado de firma. Los paquetes antiguos permanecen deshabilitados hasta que se actualizan. Tras actualizar, el primer acceso con `api.Storage.getContainer("plugin", scope)` a un ámbito que usaba la API `db` anterior migra los datos de ese ámbito. Abre `data.library` con `api.ContainerFS` y lee o actualiza el almacén `entries` con `api.Library` y las claves originales. Los registros migrados incluyen `content`, `revision` y `updatedAt`. El anfitrión verifica la migración antes de aplicar el cambio y conserva la base anterior para poder revertirlo. El contexto de la llamada determina `session`, `chat`, `room` y `preset`. Puedes seguir abriendo el `state.library` existente por separado.
+Al actualizar un paquete firmado e instalado, conserva su ID corto, nombre de paquete y certificado de firma. Los paquetes antiguos permanecen deshabilitados hasta que se actualizan. Tras actualizar, el primer acceso con `api.Storage.getContainerAssetURL("plugin", {scope:scope})` a un ámbito que usaba la API `db` anterior migra los datos de ese ámbito. Abre `data.library` con `api.ContainerFS` y lee o actualiza el almacén `entries` con `api.Library` y las claves originales. Los registros migrados incluyen `content`, `revision` y `updatedAt`. El anfitrión verifica la migración antes de aplicar el cambio y conserva la base anterior para poder revertirlo. El contexto de la llamada determina `session`, `chat`, `room` y `preset`. Puedes seguir abriendo el `state.library` existente por separado.
 
-Para devolver recursos autorizados, enumera en `assetResults` los métodos que devuelven un AssetURL o un arreglo de AssetURL. El anfitrión comprueba los recursos devueltos y solo habilita los recursos de entrada durante la llamada actual. Para devolver un archivo del almacén del plugin que siga abierto, su identificador de acceso debe tener los permisos `read` y `ownership`. Antes de que termine la llamada, el anfitrión copia el contenido a una instantánea de solo lectura que el agente actual puede leer durante siete días. Los resultados temporales de Media o Network se pueden devolver del mismo modo. Los archivos del contenedor de trabajo o gestionados por el anfitrión no se pueden delegar así.
+`actions/<name>.assetResult` → `true` · `AssetURL` / `AssetURL[]`
 
-Para mostrar tarjetas, usa nombres de métodos como claves de `display` y configura títulos traducidos y referencias `presentation` a tarjetas de solo lectura. `assetResults` y `display` deben apuntar a métodos del contrato de servicio. `stateEntries` y `cards` siguen limitando las proyecciones de estado y las tarjetas disponibles.
+En `actions/report`, usa `"presentation":{"arguments":"report-input","result":"report-output"}` para referenciar tarjetas de solo lectura en `cards` de la misma Library. Basta con uno de los dos campos.
 
 ## Elegir quién puede acceder
 
@@ -67,11 +80,11 @@ Para mostrar tarjetas, usa nombres de métodos como claves de `display` y config
 
 ## Encontrar y usar un Skill desde un plugin
 
-El servicio declara las Actions como métodos que devuelven Promises y los flujos como campos de solo lectura. Importa `HookField` explícitamente desde el SDK. Solo tiene `current()` y `next()`. Los adaptadores Flow del SDK implementan el protocolo estándar de iteración asíncrona.
+Abre la Skill con `await api.Skills.open(nameOrURL)`. Si hay nombres repetidos, usa la SkillURL completa. Los Hooks son campos de solo lectura del cliente.
 
 El anfitrión busca literales de texto en streaming con opciones de mayúsculas, contexto y paginación; las líneas de contexto muy largas requieren memoria. Las búsquedas con expresiones regulares y los reemplazos conservan el límite de tamaño por recurso. La sintaxis es similar a JavaScript, aunque algunos casos límite pueden diferir entre el anfitrión y el entorno local.
 
-Harness y los plugins integrados siguen el mismo contrato. Registra las Actions públicas de C# y los campos de solo lectura `SkillHook<T>` en su Skill propietario. El descubrimiento, la vinculación, la ejecución, la lectura y las suscripciones comprueban los permisos vigentes en ese contrato. Los accesos directos usan el mismo Stub autorizado. Las direcciones internas y los permisos especiales no pueden saltarse el registro ni la autorización.
+Harness y los plugins integrados siguen el mismo contrato. Registra las Actions públicas de C# y los campos de solo lectura `SkillHook<T>` en su Skill propietario. El descubrimiento, la vinculación, la ejecución, la lectura y las suscripciones comprueban los permisos vigentes en ese contrato. Los accesos directos usan el mismo cliente de Skill autorizado. Las direcciones internas y los permisos especiales no pueden saltarse el registro ni la autorización.
 
 ```ts
 import type { HookField } from "@minirp/plugin-sdk"
@@ -84,18 +97,18 @@ interface Reports {
 }
 ```
 
-El plugin emisor implementa `report` en `globalThis.services.reports`. El productor abre un `StateSource<T>` de solo escritura mediante la URL de su servicio. Cada campo solo admite `emit`. La Promise se resuelve cuando el anfitrión acepta el estado, sin esperar a los consumidores.
+Registra el código en `globalThis.skills.Reports` y los manejadores locales en `globalThis.handlers`. El propietario publica Hooks con `api.Hooks.source(skillUrl)`.
 
 ```ts
-const service = {type:"action", href:"minirp://actions/example.reports/reports"} as const
-const output = api.Hooks.source<Reports>(service)
+const skillUrl = {type:"skill",href:"minirp://skills/example.reports/Reports"} as const
+const output = api.Hooks.source<Reports>(skillUrl)
 await output.ready.emit({ line: "Relevo completado" })
 ```
 
-El plugin consumidor obtiene el mismo Stub con `api.Actions.stub<Reports>(service)` o `await api.Skills.open<Reports>(skill.url)`. Usa `async` y `await` para gestionar los resultados y errores de las Actions.
+Abre la Skill con `await api.Skills.open(nameOrURL)`. Si hay nombres repetidos, usa la SkillURL completa. Los Hooks son campos de solo lectura del cliente.
 
 ```ts
-const reports = api.Actions.stub<Reports>(service)
+const reports = await api.Skills.open<Reports>(skillUrl)
 const before = await reports.ready.current()
 const update = reports.ready.next()
 await reports.report({ line: "Relevo completado" })
@@ -143,12 +156,12 @@ Los complementos y Code Mode usan el mismo contrato. Se rechazan los campos obli
 
 ## Suscripciones estáticas
 
-En `actions.subscriptions` del receptor, asigna la URL del campo a una Action declarada en el paquete receptor. La URL del campo y su contrato se encuentran en `hooks/<fieldName>` de la Library de documentación. El campo del ejemplo usa la clave `hooks/ready`. El método `receive(input: {line: string}): Promise<void>` pertenece al servicio receptor `archive`, que requiere su propio Skill, reglas de acceso y documentación. Los valores primitivos y los arreglos se pasan a la Action como `{value: T}`.
+`actions.subscriptions` · `source: HookURL` → `target: {skill: SkillURL, method: string}`
 
 ```json
 [{
   "source": {"type":"hook","href":"minirp://hooks/example.reports/ready"},
-  "target": {"service":{ "type": "action", "href": "minirp://actions/example.reader/archive" },"method":"receive"}
+  "target": {"skill":{"type":"skill","href":"minirp://skills/example.reader/Archive"},"method":"receive"}
 }]
 ```
 
@@ -158,14 +171,14 @@ Los eventos del ciclo de vida del anfitrión también se asignan mediante `actio
 
 ## Leer la documentación cuando haga falta
 
-La Library de documentación usa cuatro almacenes: `documentation/root` contiene una guía no vacía, `actions/<actionName>` los contratos de Action, `hooks/<fieldName>` los contratos de Hook sin prefijo `event:` y `properties/<propertyName>` las propiedades locales. El autor aporta `description`, `usage` opcional y la lista de cadenas `examples`; al publicar, el empaquetador rellena los campos de contrato desde el servicio TypeScript compilado y rechaza registros ausentes, extra, renombrados o que no coincidan. La versión 3 nunca lee el almacén antiguo `methods`.
+Consulta `await api.Skills.inspect("CodeMode")` para los tipos comunes del SDK o pasa el nombre de otra Skill autorizada. Busca la entrada de `exportedTypes` o `importedTypes` por su clave completa `package.Skill.Type`.
 
 ```ts
 await using doc = await api.Library.read(skill.documentation)
-return await doc.get("actions", "report")
+return (await Selector.where(Selector.key().eq("report")).select(doc.tables.actions).result())[0]
 ```
 
-Usa `await using` para cerrar un ámbito de Library. Llama a `api.Library.read(url)` para leer o a `api.Library.transform(url)` para editar. Al salir del ámbito, `await using` llama automáticamente a `finish()` y confirma las modificaciones correctas. Una operación fallida de Library revierte la transacción. Obtén la URL con `api.Storage.getLibrary(kind, scope)` o desde una referencia de documentación. El host vuelve a comprobar el acceso al usarla.
+Usa `await using` para cerrar un ámbito de Library. Llama a `api.Library.read(url)` para leer o a `api.Library.modify(url)` para editar. Al salir del ámbito, `await using` llama automáticamente a `finish()` y confirma las modificaciones correctas. Una operación fallida de Library revierte la transacción. Obtén la URL con `api.Storage.getLibraryAssetURL(kind, scope)` o desde una referencia de documentación. El host vuelve a comprobar el acceso al usarla.
 
 Consulta el [índice de Skills integrados](host-skills.md), [archivos y Libraries](library.md) y [empaquetado y verificación de firmas](packaging.md).
 

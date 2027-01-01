@@ -6,7 +6,7 @@
 [简体中文](../../../plugins/README.md) · [繁體中文](../../zh-TW/plugins/README.md) · [English](../../en/plugins/README.md) · **日本語** · [한국어](../../ko/plugins/README.md) · [Español](../../es/plugins/README.md) · [Français](../../fr/plugins/README.md) · [Deutsch](../../de/plugins/README.md)
 <!-- /doc-languages -->
 
-まず[プラグインと Skill](foundations.md)で、サービスの宣言やアクセスの設定、探索方法を確認します。ストレージ、権限の付与、トランザクション、インデックスは [Library とコンテナーのファイル](library.md)を参照してください。
+まず[プラグインと Skill](foundations.md)で、 Skill の宣言やアクセスの設定、探索方法を確認します。ストレージ、権限の付与、トランザクション、インデックスは [Library とコンテナーのファイル](library.md)を参照してください。
 
 他のプラグインだけが使う場合も、公開する Action、Hook、イベントは必ず Skill からエクスポートします。ローカルに登録したハンドラーは非公開です。ホストは検索、呼び出し、イベント配信のたびに Skill の権限を確認します。
 
@@ -16,7 +16,7 @@
 
 ## 組み込みの Skill
 
-[組み込み Skill 一覧](host-skills.md)では用途、権限、ドキュメント Library を確認できます。アプリ内では `api.Storage.getLibrary("manual")` の `skills` トピックを使います。
+[組み込み Skill 一覧](host-skills.md)では用途、権限、ドキュメント Library を確認できます。アプリ内では `api.Storage.getLibraryAssetURL("manual", {})` の `skills` トピックを使います。
 
 <a id="topic-2"></a>
 

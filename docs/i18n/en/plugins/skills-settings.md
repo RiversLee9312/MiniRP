@@ -14,34 +14,34 @@
 return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 ```
 
-Pass the URL from `api.Skills.list()` in the model tool’s `names` array. Plugin handlers use the `api` supplied for their call and open authorized Skills directly with `api.Skills.open(url)`. In both contexts, `api.Skills.inspect(url)` returns the authorized Action and Hook entries by name. Action entries describe parameters and results, and Hook entries describe the state type and subscription URL. To read a Hook, use the field on the bound Stub with `current()`, `next()` or a Flow adapter. Shared documentation includes only the members the caller may read.
+Pass the URL from `api.Skills.list()` in the model tool’s `names` array. Plugin handlers use the `api` supplied for their call and open authorized Skills directly with `api.Skills.open(url)`. In both contexts, `api.Skills.inspect(url)` returns the authorized Action and Hook entries by name. Action entries describe parameters and results, and Hook entries describe the state type and subscription URL. To read a Hook, use the field on the bound Skill client with `current()`, `next()` or a Flow adapter. Shared documentation includes only the members the caller may read.
 
-An unambiguous direct property such as `api.Ripgrep` refers to the same Stub as `await api.Skills.open("Ripgrep")` or opening its SkillURL. A Skill with a service also returns that Stub from `api.Actions.stub(service)`. Use the full SkillURL when short names conflict.
+Use `await api.Skills.open("Ripgrep")` to open a Skill. Pass a full SkillURL when more than one Skill has the same name.
 
-The reflected `kind` describes how a member is called. Ordinary RPC Actions return a Promise, streaming Actions return an AsyncIterable, and declared StateFlow or SharedFlow members follow their respective Flow contracts. A standard Action can also return a Flow: its result type records `format: "action-flow"` and `resultFlow`, and scripts receive a StateFlow or SharedFlow bound to the current execution; an ordinary AsyncIterable is not a Flow. A standard Action can also use the unified Task contract: `Task<Controller>` or `ValueTask<Controller, State>`; all tasks provide `task.controller.cancel()`, and only stateful tasks provide `task.watch()` and `task.readHistory({cursor?,limit?})`. `kind` is an open registered task type. The public Outbox operations are only `api.Outbox.listTasks()` and `api.Outbox.getTask({id})`: `listTasks()` returns the complete `Task[]` including extension-registered tasks, and `getTask({id})` returns the same callable Task reference without embedding state or history arrays. History `items` and the `SharedFlow` expose the same State type. Generic States are `ShellOutput`, `ExecOutput` and `SubagentOutput`. `Workspace.startShell()` returns `ValueTask<ShellController,ShellOutput>` and no longer exposes a `StateFlow`; the former `Communications.outboxStatus`/`cancelCall` and `Subagents` `watchRun`/`cancelRun` APIs are no longer public. Local SDK helpers such as `Actions.stub` are synchronous. The SDK marks capabilities that depend on role, activation, providers or permissions as optional. Check them through `Skills.open`, `Skills.inspect` or member presence before calling.
+The reflected `kind` describes how a member is called. Ordinary RPC Actions return a Promise, streaming Actions return an AsyncIterable, and declared StateFlow or SharedFlow members follow their respective Flow contracts. A standard Action can also return a Flow: its result type records `format: "action-flow"` and `resultFlow`, and scripts receive a StateFlow or SharedFlow bound to the current execution; an ordinary AsyncIterable is not a Flow. A standard Action can also use the unified Task contract: `Task<Controller>` or `ValueTask<Controller, State>`; all tasks provide `task.controller.cancel()`, and only stateful tasks provide `task.watch()` and `task.readHistory({cursor?,limit?})`. `kind` is an open registered task type. The public Outbox operations are only `api.Outbox.listTasks()` and `api.Outbox.getTask({id})`: `listTasks()` returns the complete `Task[]` including extension-registered tasks, and `getTask({id})` returns the same callable Task reference without embedding state or history arrays. History `items` and the `SharedFlow` expose the same State type. Generic States are `ShellOutput`, `ExecOutput` and `SubagentOutput`. `Workspace.startShell()` returns `ValueTask<ShellController,ShellOutput>` and no longer exposes a `StateFlow`; the former `Communications.outboxStatus`/`cancelCall` and `Subagents` `watchRun`/`cancelRun` APIs are no longer public. Local SDK helpers such as `Hooks.source` are synchronous. The SDK marks capabilities that depend on role, activation, providers or permissions as optional. Check them through `Skills.open`, `Skills.inspect` or member presence before calling.
 
 Harness and built-in plugins use the owning Skill to register and bind public Actions and Hooks. Discovery, documentation, binding, dispatch and subscriptions use the same registered contract. Host shortcuts must use the same authorized binding. See [Plugins and Skills](foundations.md).
 
 <a id="skill-description"></a>
 
-Skills that are active by default contribute their `description` to the system prompt on the first model request. Visible inactive Skills provide a summary. Use the separate `activateSkill` tool to enable them for the next model request.
+Skills that are active by default contribute their `summary` to the system prompt on the first model request. Visible inactive Skills provide a summary. Use the separate `activateSkill` tool to enable them for the next model request.
 
-Use one sentence in `description` to say when the Skill applies. Add a few short bullets when the caller needs them.
+Use one sentence in `summary` to say when the Skill applies. Add a few short bullets when the caller needs them.
 
 - The main call sequence, starting with the first Action and its next step.
 - The behavior most likely to cause confusion, such as when an accepted request completes.
 - Constraints that affect how to use it, such as scope, side effects or permissions. Use `important` for a critical reminder.
 
-Put the public documentation Library?s AssetURL in `documentation`. The host supplies it with the active Skill. Document each Action, Hook and local property under `actions/<actionName>`, `hooks/<fieldName>` and `properties/<propertyName>`, with `description`, optional `usage` and `examples`; add the guide in `documentation/root`. Write member descriptions in TypeScript JSDoc. Publishing fills the contract fields from the TypeScript service and rejects missing, extra or mismatched records.
+List one read-only local Library AssetURL per Skill in the manifest’s `skills` array. Write the following record at `metadata/root` in that Library. Put call contracts in `actions` and `hooks`, types in `exportedTypes` and `importedTypes`, and cards in `cards`. An optional `guide` points to a knowledge table in a separate Library.
 
 ```json
 {
   "name": "Reports",
-  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
+  "version": 1,
+  "title": "Shift reports",
+  "summary": "Record a shift handoff with report.",
   "important": "Keep credentials out of reports.",
-  "access": {"agents":["chat"]},
-  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
-  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
+  "access": {"agents":["chat"]}
 }
 ```
 
@@ -51,7 +51,7 @@ In Agent Code Mode, call `activateSkill` with `{"names":[{"type":"skill","href":
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("actions", "report")
+return (await Selector.where(Selector.key().eq("report")).select(db.tables.actions).result())[0]
 ```
 
 
@@ -61,17 +61,11 @@ return await db.get("actions", "report")
 
 ## Tool trace presentation
 
-Add `presentation` to `skills[].display.<method>` to display read-only OpenUI cards in Android and WebUI tool traces. `arguments` and `result` specify the argument and result cards respectively. Either may be omitted. Their values are `id` from the same signed manifest’s top-level `cards`. Trace cards may be declared separately from reply cards and omit the `state` field.
+Set `"presentation":{"arguments":"report-input","result":"report-output"}` on `actions/report` to show read-only cards for arguments or results in Android and WebUI. Either field may be omitted. Store these two records by `id` in the same Skill Library’s `cards` table.
 
-For example, a `report` tool declares `"presentation": {"arguments":"report-input", "result":"report-output"}`. Declare the corresponding cards in the same manifest.
-
-```json
-{
-  "cards": [
-    {"id":"report-input", "title":"上报的状态", "program":"root = Col([Title($title, \"md\"), Text($data.line)])"},
-    {"id":"report-output", "title":"已保存的状态", "program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}
-  ]
-}
+```jsonl
+{"key":"report-input","value":{"id":"report-input","title":"Report","desc":"Show the submitted line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.line)])"}}
+{"key":"report-output","value":{"id":"report-output","title":"Saved","desc":"Show the saved line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}}
 ```
 
 - `$data` holds this tool call’s arguments or result. After JSON parsing it is passed as an object, array, number, boolean, string or `null`. A tool returning plain text supplies a string. The example arguments include `line` and the result includes `value.line`.
@@ -89,7 +83,7 @@ Test by invoking the tool in a real chat. Expand the trace and check arguments, 
 
 ## Settings
 
-[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainerAssetURL("plugin", {})` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 

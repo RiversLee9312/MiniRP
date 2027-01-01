@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json.Nodes;
 using MiniRP.Core;
 
 try
@@ -63,6 +64,15 @@ try
         case ["verify", var path]:
             PrintIdentity(path);
             break;
+        case ["type", "identify", var archive, var id]:
+        {
+            var pin = PluginArchive.IdentifyType(archive, id);
+            Console.WriteLine(new JsonObject
+            {
+                ["id"] = pin.Id, ["signer"] = pin.Signer, ["version"] = pin.Version, ["digest"] = pin.Digest
+            }.ToJsonString());
+            break;
+        }
         case ["migrate", var archive, var draft] when (draft.Length > 0):
         {
             PrintMigration(PluginLegacyMigration.Migrate(archive, draft));
@@ -74,7 +84,7 @@ try
             break;
         }
         default:
-            Console.Error.WriteLine("Usage: skills generate <output.d.ts> | library import <store> <input.json> <output.library> | library export <store> <input.library> | certificate <output.pfx> | pack <source-dir> <certificate.pfx> <output.plugin> | verify <file.plugin> | migrate <legacy.plugin> <draft-dir> [expected-signer]");
+            Console.Error.WriteLine("Usage: skills generate <output.d.ts> | library import <store> <input.json> <output.library> | library export <store> <input.library> | certificate <output.pfx> | pack <source-dir> <certificate.pfx> <output.plugin> | verify <file.plugin> | type identify <provider.plugin> <id> | migrate <legacy.plugin> <draft-dir> [expected-signer]");
             return 2;
     }
     return 0;

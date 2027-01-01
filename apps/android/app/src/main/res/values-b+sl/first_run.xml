@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Dobrodošli v MiniRP</string>
-    <string name="setup_welcome_detail">Povežite storitev UI in izberite model, ki ga bo MiniRP uporabljal za klepet in nastavitev prednastavitev.</string>
+    <string name="setup_welcome_detail">Povežite storitev umetne inteligence in izberite modele. Nato lahko začnete klepet ali ustvarite prednastavitev.</string>
     <string name="setup_begin">Začni</string>
     <string name="setup_download_notice">MiniRP je brezplačna, neprofitna in odprtokodna aplikacija. Prenesite jo z uradne strani z izdajami. Pazite na prevare, če ste jo dobili drugje ali plačali zanjo.</string>
     <string name="setup_official_download">Uradni prenos</string>
     <string name="setup_connect_provider">Poveži storitev UI</string>
-    <string name="setup_provider_detail">Ponudnik je storitev, ki izvaja model. Izberite njegovo predlogo in vnesite podatke za povezavo. Če potrebujete ključ API, ga pridobite na spletnem mestu ponudnika.</string>
+    <string name="setup_provider_detail">Tapnite »Dodaj ponudnika« in izberite storitev umetne inteligence. MiniRP bo izpolnil naslov API-ja. Če storitev zahteva ključ API, ga kopirajte s spletnega mesta ponudnika.</string>
     <string name="setup_per_request_warning">Izogibajte se tradicionalnim RP API-jem, ki zaračunavajo vsako zahtevo. Eno dejanje lahko sproži več zahtev in hitro porabi kvoto.</string>
     <string name="setup_unsure">Ne vem</string>
     <string name="setup_choose_model">Izberi model</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Nadaljuj</string>
     <string name="setup_media_title">Opisi slik in zvoka</string>
     <string name="setup_media_detail">Neobvezno. Izberite ločene modele za opis slik in zvoka, če jih model klepeta ne zna obdelati.</string>
-    <string name="setup_effort_title">Koliko naj model razmišlja?</string>
-    <string name="setup_effort_detail">Raven razmišljanja določa, koliko časa UI nameni premisleku pred odgovorom. Pri zahtevni zgodbi ali vtičniku začnite z najvišjo ravnjo, za hiter klepet pa poskusite z nižjo. Višja raven lahko zahteva več časa in porabi več kvote. Spremenite jo v Nastavitve → Modeli.</string>
+    <string name="setup_effort_title">Nastavite raven razmišljanja</string>
+    <string name="setup_effort_detail">Višje ravni modelu dajo več časa za razmislek. Odgovori lahko trajajo dlje ali porabijo več razpoložljive kvote. Če niste prepričani, začnite s privzeto ravnjo. Spremenite jo lahko v »Nastavitve → Modeli in ponudniki → Modeli«.</string>
     <string name="setup_help_title">Pomoč pri nastavitvi MiniRP</string>
     <string name="setup_help_detail">Kopirajte ta poziv v %1$s in sledite predlaganim korakom.</string>
     <string name="setup_assistants_china">DeepSeek ali Qwen</string>

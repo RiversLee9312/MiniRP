@@ -29,7 +29,7 @@ internal sealed partial class PluginRuntime
                 if (!PluginRpc.AllowsAgent(binding.Access, agent, package, HarnessExecution.AgentGroup)) continue;
                 var declaration = binding.Skill;
                 var skillName = binding.Name;
-                var guide = package.BuiltIn ? BaseGuides.Value[binding.Service] : null;
+                var guide = package.BuiltIn ? BaseGuides.Value[skillName] : null;
                 var assetSkill = guide?.Context == "assets";
                 var researchSkill = guide?.Context == "search";
                 if (assetSkill && assets is null) continue;
@@ -40,6 +40,7 @@ internal sealed partial class PluginRuntime
                 var pluginStreams = new List<SkillStreamAction>();
                 foreach (var (method, spec) in binding.Methods)
                 {
+                    if (!PluginSkillExports.Available(spec, "codemode")) continue;
                     if (assetSkill && (provider is null || attach is null)) continue;
                     var returnsAsset = binding.ReturnsAsset(method);
                     if (returnsAsset && assets is null) continue;
@@ -50,7 +51,7 @@ internal sealed partial class PluginRuntime
                     var definition = new JsonObject { ["type"] = "function", ["function"] = function };
                     if (function.GetString("kind") == "stream")
                         pluginStreams.Add(new(method, definition, (args, token) =>
-                            StreamService(package, binding.Service, method, args, SessionContext(), null, agent, workspace, assets, token)));
+                            StreamSkill(package, skillName, method, args, SessionContext(), null, agent, workspace, assets, token)));
                     else functions.AddNode(definition);
                 }
                 var origin = new JsonObject { ["kind"] = "plugin", ["package"] = package.PackageName,
@@ -86,33 +87,35 @@ internal sealed partial class PluginRuntime
                         return new(true, id);
                     }
                     Task<JsonNode?> InvokeMethod(string method, JsonObject args, CancellationToken ct) =>
-                        CallService(package, binding.Service, method, args, SessionContext(), null, agent, ct, workspace, assets);
+                        CallSkill(package, skillName, method, args, SessionContext(), null, agent, ct, workspace, assets);
+                    AssetContent OpenReference(string url, Func<string, bool> activeSkill)
+                    {
+                        RequireAccess();
+                        var context = (JsonObject)environment.DeepClone();
+                        context["_library_role"] = agent;
+                        return OpenAgentAsset(url, package.PackageName, package.Signer, context, activeSkill: activeSkill);
+                    }
+                    var hooks = binding.DescribeHooks(package, "codemode").ToArray();
                     yield return new AgentSkill(key, Text("description"), functions, InvokeMethod,
                         Important: Text("important"), DisplayName: Text("title", skillName))
                     {
                         Visible = Visible,
                         Symbol = skillName,
-                        PublicUrl = PluginSkillExports.Url(package, skillName),
-                        ActionUrl = binding.ServiceUrl,
+                        PublicUrl = key,
                         ResourceOwner = package.StorageKey,
                         StateLibrary = entries.Count == 0 ? null : StateReference(package, environment, entries, locale, RequireAccess),
                         ShowCard = cards.Count == 0 ? null : Display,
                         CardIds = cards.Count == 0 ? null : cards,
-                        Flow = url => AgentFlow(package, environment.GetString("preset"), agent,
-                            binding.ServiceUrl, url, assets),
-                        HookReferences = binding.DescribeHooks(package).ToArray(),
+                        Flow = url => AgentFlow(package, environment.GetString("preset"), agent, skillName, url, assets),
+                        HookReferences = hooks,
                         Streams = pluginStreams.ToArray(),
-                        HookUrls = PluginSkillExports.HookUrls(package.PackageName, binding.Contract),
+                        HookUrls = new SkillReflection.Members([], hooks).HookBindings(),
                         Documentation = declaration.GetString("documentation"),
                         DocumentationMemberOwner = binding.Name,
-                        OpenDocumentation = activeSkill =>
-                        {
-                            RequireAccess();
-                            var context = (JsonObject)environment.DeepClone();
-                            context["_library_role"] = agent;
-                            return OpenAgentAsset(declaration.GetString("documentation"),
-                                package.PackageName, package.Signer, context, activeSkill: activeSkill);
-                        },
+                        OpenDocumentation = activeSkill => OpenReference(binding.Documentation, activeSkill),
+                        GuideLibrary = binding.GuideLibrary,
+                        OpenPluginGuide = binding.GuideLibrary is { } library
+                            ? activeSkill => OpenReference(library, activeSkill) : null,
                         Behavior = static _ => SkillBehavior.Data,
                         PluginToolSource = _ => origin,
                         PresentTool = labels.Count > 0 ? Presentation : null
@@ -137,14 +140,13 @@ internal sealed partial class PluginRuntime
                 if (canDevelop) instructions += "\n" + PluginProjectAssets.Instructions;
                 yield return new AgentSkill(key, Text("description"), functions,
                     (name, args, ct) =>
-                        CallService(package, binding.Service, name, args, SessionContext(), null,
+                        CallSkill(package, skillName, name, args, SessionContext(), null,
                         agent, ct, workspace, assets, projection),
-                    Required: researchSkill || assetSkill, Instructions: instructions,
+                    Required: researchSkill || assetSkill, Instructions: instructions, Important: Text("important"),
                     DisplayName: researchSkill ? "" : Text("title"))
                 {
                     Visible = Visible,
                     PublicUrl = PluginSkillExports.Url(package, key),
-                    ActionUrl = binding.ServiceUrl,
                     HookReferences = guide.HookReferences,
                     PreviewDefinition = canDevelop ? guide.Methods["preview"] : null,
                     OpenCatalog = canDevelop ? () => CatalogReference(package, environment) : null,

@@ -9,7 +9,7 @@ value class AssetUrl private constructor(val href: String) {
     internal fun toJson(): JSONObject = JSONObject().put("type", type).put("href", href)
 
     companion object {
-        private val owner = Regex("[a-z][a-z0-9_]{0,47}(\\.[a-z][a-z0-9_]{0,47})+")
+        private val owner = Regex("[a-z0-9](?:[a-z0-9.]*[a-z0-9])?")
         private val id = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,239}")
 
         fun parse(href: String): AssetUrl? {

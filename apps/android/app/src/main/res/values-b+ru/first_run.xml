@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Добро пожаловать в MiniRP</string>
-    <string name="setup_welcome_detail">Подключите сервис ИИ, затем выберите модель для чатов и настройки сценариев в MiniRP.</string>
+    <string name="setup_welcome_detail">Подключите сервис ИИ и выберите модели. Затем вы сможете начать чат или создать пресет.</string>
     <string name="setup_begin">Начать</string>
     <string name="setup_download_notice">MiniRP — бесплатное некоммерческое приложение с открытым исходным кодом. Скачайте его на официальной странице выпусков. Если вы получили его в другом месте или заплатили за него, остерегайтесь мошенничества.</string>
     <string name="setup_official_download">Официальная загрузка</string>
     <string name="setup_connect_provider">Подключить сервис ИИ</string>
-    <string name="setup_provider_detail">Провайдер — это сервис, который запускает модель. Выберите его шаблон, чтобы заполнить данные подключения. Если нужен ключ API, получите его на сайте провайдера.</string>
+    <string name="setup_provider_detail">Нажмите «Добавить провайдера» и выберите сервис ИИ. MiniRP заполнит адрес API. Если сервис запрашивает ключ API, скопируйте его с сайта провайдера.</string>
     <string name="setup_per_request_warning">Избегайте традиционных RP API с оплатой за каждый запрос. Одно действие может вызвать несколько запросов и быстро исчерпать квоту.</string>
     <string name="setup_unsure">Не знаю</string>
     <string name="setup_choose_model">Выбрать модель</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Продолжить</string>
     <string name="setup_media_title">Описание изображений и аудио</string>
     <string name="setup_media_detail">Необязательно. Выберите отдельные модели для описания изображений и аудио, если модель чата не может их обработать.</string>
-    <string name="setup_effort_title">Сколько модель должна размышлять?</string>
-    <string name="setup_effort_detail">Этот уровень определяет, сколько времени ИИ думает перед ответом. Для сложной истории или плагина начните с максимального уровня. Для быстрого чата попробуйте более низкий. Высокие уровни могут занимать больше времени и расходовать больше квоты. Уровень можно изменить в разделе «Настройки → Модели».</string>
+    <string name="setup_effort_title">Настройте уровень рассуждений</string>
+    <string name="setup_effort_detail">На более высоких уровнях у модели больше времени на размышление. Ответы могут занимать больше времени или расходовать больше квоты. Если сомневаетесь, начните с уровня по умолчанию. Изменить его можно в разделе «Настройки → Модели и провайдеры → Модели».</string>
     <string name="setup_help_title">Помощь с настройкой MiniRP</string>
     <string name="setup_help_detail">Скопируйте этот запрос в %1$s и выполните предложенные шаги.</string>
     <string name="setup_assistants_china">DeepSeek или Qwen</string>

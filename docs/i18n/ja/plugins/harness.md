@@ -16,7 +16,7 @@
 
 キューへの追加はリクエストの受け付けのみを示します。実行前にホストが呼び出し元と対象の両方のプリセットへのアクセス権を再確認します。どちらかの権限が取り消されるとリクエストは無効になります。権限の復元後に再送してください。
 
-プラグインの `api.Sessions` には許可されたメソッドのみが表示され、呼び出し時に権限を再確認します。許可されたビューは `api.Storage.getLibrary("sessions", scope)` で読み取れます。
+プラグインの `api.Sessions` には許可されたメソッドのみが表示され、呼び出し時に権限を再確認します。許可されたビューは `api.Storage.getLibraryAssetURL("sessions", scope)` で読み取れます。
 
 すべての関数は Promise を返します。省略可能な対象 ID は既定で `environment` を参照し、必要なコンテキストがないと拒否されます。読み取り API は `offset`（0 起点）と `limit`（既定 30、範囲 1～100）を使います。メッセージの構造は `{role,agent,text}` です。ユーザー、アシスタント、システムのメッセージだけを返し、ページングは `offset` と `limit` だけで制御します。本文は切り詰めません。
 
@@ -46,7 +46,7 @@ Preset、Room、Chat は標準の小文字 UUID（例：`7844467a-14ae-48eb-8ef7
 
 ### 群像劇のルームを進行させる
 
-群像劇の Room のストーリーイベントでは `api.Sessions.send` で EnvAgent に進行を指示します。EnvAgent はグループとメンバーを確認し、グループの作成、メンバーの置換、物語から外れたグループのアーカイブを行えます。プラグインは発生した出来事と変更したいグループを説明し、`api.Storage.getLibrary("sessions", {view: "chats"})` で結果を確認します。アーカイブは Room のセーブに残り、活動一覧と通常のチャット読み取りは現在有効なグループを使用します。
+群像劇の Room のストーリーイベントでは `api.Sessions.send` で EnvAgent に進行を指示します。EnvAgent はグループとメンバーを確認し、グループの作成、メンバーの置換、物語から外れたグループのアーカイブを行えます。プラグインは発生した出来事と変更したいグループを説明し、`api.Storage.getLibraryAssetURL("sessions", {view: "chats"})` で結果を確認します。アーカイブは Room のセーブに残り、活動一覧と通常のチャット読み取りは現在有効なグループを使用します。
 
 ```js
 async function closeStation(event, api) {
@@ -67,15 +67,15 @@ async function closeStation(event, api) {
 
 日付は Room ごとに保存します。イベントで次の日付を指定するときは現在の日付を読んでから更新し、`world.changed` の `calendar` と `request` で反映を確認できます。
 
-`api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` で権限とスコープに制限されたページを開き、`api.Library.read` で `records` を読みます。ビューは `presets`、`rooms`、`chats`、`room`、`chat`、`worldDate`、`session` です。一覧は `getAll()`、単一項目は `get("value")` を使います。1 ページは最大 100 件です。変更できるのは `name` または日付 `date` のみで、ホストは実行前に再検証し、古いページを拒否します。書き込み権限のみの場合は `writeOnly: true` で既存値を読まずに書き込みます。
+`api.Storage.getLibraryAssetURL("sessions", {view, ...target, offset, limit})` で権限とスコープに制限されたページを開き、`api.Library.read` で `records` を読みます。ビューは `presets`、`rooms`、`chats`、`room`、`chat`、`worldDate`、`session` です。一覧は `Selector.all().select(db.tables.records).result()` で取得します。単一項目は `Selector.where(Selector.key().eq("value")).select(db.tables.records).result()` が返す配列の先頭にあります。1 ページは最大 100 件です。変更できるのは `name` または日付 `date` のみで、ホストは実行前に再検証し、古いページを拒否します。書き込み権限のみの場合は `writeOnly: true` で既存値を読まずに書き込みます。
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
-  await using edit = await api.Library.transform(url)
-  const clock = await edit.get("records", "value")
+  const url = await api.Storage.getLibraryAssetURL("sessions", { view: "worldDate" })
+  await using edit = await api.Library.modify(url)
+  const clock = (await Selector.where(Selector.key().eq("value")).select(edit.tables.records).result())[0]
   if (clock.mode === "plugin" && clock.date !== nextDate) {
-    await edit.put("records", {...clock, date: nextDate}, "value")
+    await Transform.set(Selector.value(), {...clock, date: nextDate}).apply(Selector.where(Selector.key().eq("value")).select(edit.tables.records))
     await edit.finish()
   }
 }

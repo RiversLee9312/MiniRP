@@ -45,11 +45,13 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         "knowledge" => CanAccessKnowledge(true),
         _ => false
     };
+    internal string? KnowledgeLibraryContext => CanAccessKnowledge(false) ? CurrentRoom() is null ? "preset" : "room" : null;
     private bool CanReadResearch(string url) => url == SearchCache.Library
         ? CanUseLibrary("searchCache") || CanUseLibrary("research")
         : CanUseLibrary("research");
     private bool CanObserveResearch => CanUseLibrary("searchCache") || CanUseLibrary("research");
-    internal string ManualLibrary() => LibraryRole == "preset" ? PluginDevelopmentDocs.Library : throw MissingGrant();
+    internal bool CanReadManual => LibraryRole == "preset";
+    internal string ManualLibrary() => CanReadManual ? PluginDevelopmentDocs.Library : throw MissingGrant();
     internal AgentLibraryBridge.Resource PluginLibraryCatalog()
     {
         var preset = environment().GetString("preset");
@@ -199,10 +201,12 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             db.Write(ResearchGrants + url, "1", internalWrite: true);
     }
 
-    internal string ResearchLibrary() => CanUseLibrary("research") && CurrentResearch() is not null
-        ? ResearchAssets.Library : throw MissingGrant();
-    internal string SearchCacheLibrary() => (CanUseLibrary("searchCache") || CanUseLibrary("research")) && CurrentResearch() is not null
+    internal string SearchCacheLibrary() => CanReadResearch(SearchCache.Library) && CurrentResearch() is not null
         ? SearchCache.Library : throw MissingGrant();
+
+    internal string? SearchCacheLibraryContext => CanReadResearch(SearchCache.Library)
+        ? Research?.Turn.LibraryContext ?? (presetResearch is not null ? "preset" : CurrentRoom() is not null ? "room" : null)
+        : null;
 
     internal string StoreFile(JsonObject file)
     {
@@ -374,7 +378,15 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             : Knowledge?.CanReference(url) == true;
     }
 
-    internal PluginRuntime.AssetContent Open(string url, JsonObject options)
+    internal PluginRuntime.AssetContent Open(string url, JsonObject options) => Open(url, options, forLibrary: false);
+
+    internal PluginRuntime.AssetContent Open(string url, JsonObject options, bool forLibrary)
+    {
+        var asset = ResolveAsset(url, options);
+        return forLibrary ? asset : LibraryAssetAccess.Protect(asset);
+    }
+
+    private PluginRuntime.AssetContent ResolveAsset(string url, JsonObject options)
     {
         if (AgentLibraryBridge.IsLocator(url))
             throw new UnauthorizedAccessException("This Library projection exposes records. Use the Library Skill to read them.");
@@ -406,7 +418,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             return Knowledge!.Open(url);
         }
         if (AgentAssetStorage.IsUrl(url))
-            return storage.Find(url) is not null ? storage.Open(url) :
+            return storage.Find(url) is not null ? storage.Open(url) with { AccessBinding = OwnedLibraryBinding() } :
                 runtime.OpenAttachmentAsset(ReceivedFile(url) ?? throw MissingGrant()) with { Writable = false };
         if (ResearchAssets.IsUrl(url))
         {
@@ -436,6 +448,8 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     internal FlowSession.Binding WatchFlow(string url, bool library = false) => PluginProjectAssets.IsHandle(url)
         ? (Project ?? throw MissingGrant()).WatchFlow(url, library)
         : runtime.AgentAssetFlow(url, environment().GetString("preset"), () => Load()[url] as JsonObject ?? throw MissingGrant(), library);
+
+    private LibraryAccessBinding? OwnedLibraryBinding() => LibraryAccessBinding.Available("session", environment().GetString("session"));
 
     internal Task<JsonObject> Edit(string method, string url, JsonObject args, CancellationToken ct)
     {
@@ -545,6 +559,8 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             }
             return ObserveResearch(new([], Check, ReadOnlyPath: cache.FilePath, DirectWrite: false,
                 Policy: SearchCache.Policy, Role: role,
+                AccessBinding: presetResearch is not null ? LibraryAccessBinding.Available("preset", preset) :
+                    LibraryAccessBinding.Available("room", room),
                 Diagnostic: () => "This cache Library is read-only."));
         }
         if (url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal) && !ResearchAssets.IsLibraryUrl(url))
@@ -593,21 +609,21 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
                     ObservationPath: presetKnowledge.LibraryPath,
                     PublishesChanges: true,
                     Policy: MiniRP.Core.KnowledgeLibrary.PresetPolicy, Role: knowledgeRole,
-                    PresetObservation: PresetLibraryView.Knowledge);
+                    PresetObservation: PresetLibraryView.Knowledge, AccessBinding: new("preset", knowledgePreset));
             }
         }
         if (PluginProjectAssets.IsHandle(url))
             return await (Project ?? throw MissingGrant()).OpenLibrary(url, ct);
-        var source = Open(url, new());
+        var source = Open(url, new(), forLibrary: true);
         if (AgentAssetStorage.IsUrl(url) && source.Writable && storage.Find(url) is not null)
-            return storage.Library(url);
+            return storage.Library(url) with { AccessBinding = source.AccessBinding };
         var sourcePreset = environment().GetString("preset");
         return new([], write =>
         {
             if (write) throw new UnauthorizedAccessException("This library is read-only.");
             if (environment().GetString("preset") != sourcePreset || Open(url, new()).Generation != source.Generation)
                 throw MissingGrant();
-        }, ConnectAsync: token => LibraryDb.ReadSnapshot(directory, source, token));
+        }, ConnectAsync: token => LibraryDb.ReadSnapshot(directory, source, token), AccessBinding: source.AccessBinding);
     }
 
     private ResearchAssets RequireResearchWrite(string url) =>

@@ -13,8 +13,14 @@ public static class BundledLocale
         var script = parts[scriptIndex];
         return parts[0] switch
         {
+            "bo" => script == "tibt",
+            "km" => script == "khmr",
+            "lo" => script == "laoo",
+            "my" => script == "mymr",
+            "ne" => script == "deva",
             "pa" => script == "guru",
             "sr" => script == "cyrl",
+            "ug" => script == "arab",
             "zh" => script is "hans" or "hant",
             _ => true
         };

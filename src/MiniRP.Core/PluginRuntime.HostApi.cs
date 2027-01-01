@@ -42,12 +42,15 @@ internal sealed partial class PluginRuntime
         var ctx = invocation.Environment;
         RequireScope(package, ctx.GetString("preset"));
         if (method == "storage.listLibraries") return DiscoverLibraries(package, ctx);
-        if (method == "storage.sessions") return LibraryReference(invocation, "sessions", args);
-        if (method == "storage.state") return LibraryReference(invocation, "state", args);
+        if (method == "storage.listContainers") return DiscoverContainers(invocation, ct);
+        if (method == "storage.getLibraryAssetURL")
+            return LibraryReference(invocation, args.GetString("kind"), LibraryDiscovery.RequireScope(args));
+        if (method == "storage.getContainerAssetURL")
+            return GetContainerAssetURL(invocation, session, args.GetString("kind"), LibraryDiscovery.RequireScope(args), ct);
         if (method == "library.embed")
         {
             if (!package.Has("model")) throw new UnauthorizedAccessException("Embedding requires model access.");
-            return await Embed(await LibraryEmbedding.ReadText(args, url => ResolveAsset(url, new()), ct), ct);
+            return await Embed(await LibraryEmbedding.ReadText(args, url => ResolveRawAsset(url, new()), ct), ct);
         }
         if (method == "skills.list") return DiscoverSkills(invocation);
         if (method == "skills.inspect") return InspectSkill(invocation, SkillUrl.ReadTarget(args["url"]));
@@ -57,17 +60,13 @@ internal sealed partial class PluginRuntime
             var request = WorkspaceIds.Require(args.GetString("request"));
             return method == "harness.waitCommand" ? await WaitCommand(invocation, request, ct) : CancelCommand(invocation, request, ct);
         }
-        if (method is "Ripgrep.search" or "Ripgrep.replace" or "storage.plugin" or "assets.grant" or "assets.revoke" ||
+        if (method is "Ripgrep.search" or "Ripgrep.replace" or "assets.grant" or "assets.revoke" ||
             method.StartsWith("containerFS.", StringComparison.Ordinal) || method.StartsWith("library.", StringComparison.Ordinal) ||
             method.StartsWith("assets.write", StringComparison.Ordinal))
         {
             if (!package.Signed && !package.BuiltIn) throw new UnauthorizedAccessException("A signed plugin is required.");
             if (method is "Ripgrep.search" or "Ripgrep.replace")
-                return await session.Ripgrep(args, method == "Ripgrep.replace", url => ResolveAsset(url, new()), ct, RecheckAsset);
-            if (method == "storage.plugin" && args.GetString("scope") is { Length: > 0 } scope)
-                return StateContainer(session, package, ctx, scope, ct);
-            if (method == "storage.plugin")
-                return StorageContainer(session, invocation, ctx, ct);
+                return await session.Ripgrep(args, method == "Ripgrep.replace", url => ResolveRawAsset(url, new()), ct, RecheckAsset);
             if (method.StartsWith("library.", StringComparison.Ordinal)) AgentLibraryBridge.RequireGuestScope(method["library.".Length..], args);
             if (method.StartsWith("library.", StringComparison.Ordinal) &&
                 args.GetString("url") is { } reference && reference.StartsWith(LibraryReferencePrefix, StringComparison.Ordinal))
@@ -78,15 +77,14 @@ internal sealed partial class PluginRuntime
             return await session.Call(method, args, ct);
         }
         if (preview && !(method.StartsWith("assets.", StringComparison.Ordinal) ||
-            method.StartsWith("actions.", StringComparison.Ordinal) || method.StartsWith("hooks.", StringComparison.Ordinal) || method.StartsWith("text.", StringComparison.Ordinal) ||
+            method == "skills.publishOutput" || method.StartsWith("hooks.", StringComparison.Ordinal) || method.StartsWith("text.", StringComparison.Ordinal) ||
             method.StartsWith("codecs.", StringComparison.Ordinal) || method is "ffmpeg.run" or "ffprobe.run"))
             throw new UnauthorizedAccessException("The preview runs with isolated settings, storage, actions and assets.");
-        if (method == "storage.workspace" || method.StartsWith("workspace.", StringComparison.Ordinal))
+        if (method.StartsWith("workspace.", StringComparison.Ordinal))
         {
             Require(package, "workspace.execute");
             if (ActiveWorkspace(invocation) is not { } workspace)
                 throw new UnauthorizedAccessException("No Linux workspace is available to this invocation.");
-            if (method == "storage.workspace") return session.AttachWorkspace(workspace);
             if (method == "workspace.startShell") return await workspace.StartPluginShell(args, ct);
             return await workspace.ShellAction(method["workspace.".Length..]).Execute(args, ct);
         }
@@ -97,22 +95,22 @@ internal sealed partial class PluginRuntime
             var dot = method.IndexOf('.');
             var contract = HostSkills.Value.GetObject(method[..dot]).GetObject("methods").GetObject(method[(dot + 1)..]);
             ToolArguments.Validate(args, contract.GetObject("parameters"));
-            var result = await handler(new HostActions(invocation, readers, ResolveAsset), args, ct);
+            var result = await handler(new HostActions(invocation, readers, ResolveRawAsset), args, ct);
             ToolArguments.ValidateResult(result, contract.GetObject("returns"));
             return result;
         }
         if (method == "text.encode") return AssetCodecs.EncodeText(args);
         if (method == "text.decode") return AssetCodecs.DecodeText(args);
-        if (method == "text.read") return await codecs.ReadText(ResolveAsset(args.GetString("url"), new()), args, ct);
+        if (method == "text.read") return await codecs.ReadText(ResolveRawAsset(args.GetString("url"), new()), args, ct);
         if (method.StartsWith("codecs.", StringComparison.Ordinal))
         {
-            var (info, output) = await codecs.Media(method[7..], ResolveAsset(args.GetString("url"), new()), args, ct);
+            var (info, output) = await codecs.Media(method[7..], ResolveRawAsset(args.GetString("url"), new()), args, ct);
             if (output is null) return PublicResult(info);
             var opened = readers.Open(output);
             foreach (var (key, value) in PublicResult(info)) opened[key] = JsonValues.Clone(value);
             return opened;
         }
-        if (method == "actions.publishOutput")
+        if (method == "skills.publishOutput")
         {
             if (invocation.Output is not { } output)
                 throw new UnauthorizedAccessException("Publishing output requires a Skill Action with an active Agent session.");
@@ -122,7 +120,7 @@ internal sealed partial class PluginRuntime
         }
         if (method == "hooks.source")
             return WhileCurrent(package, ctx.GetString("preset"), () => PublishSkillHook(package, args, ctx));
-        if (method is "assets.openRead" or "assets.open") return readers.Open(ResolveAsset(args.GetString("url"), args.GetObject("options")));
+        if (method is "assets.openRead" or "assets.open") return readers.Open(ResolveRawAsset(args.GetString("url"), args.GetObject("options")));
         if (method == "assets.describe") return Describe(args.GetString("url"), ResolveAsset(args.GetString("url"), new()));
         if (method == "assets.notifyChanged")
             return WhileCurrent(package, ctx.GetString("preset"), () => NotifyAssetChanged(package, args.GetString("url"), ctx));
@@ -139,7 +137,7 @@ internal sealed partial class PluginRuntime
             var tool = method[..method.IndexOf('.')];
             if (tool == "curl") Require(package, "http");
             var commands = new AgentAssetCommand(port, Path.GetDirectoryName(mediaFiles)!,
-                url => ResolveAsset(url, new()), session.PrepareWrite, session.Capture);
+                url => ResolveRawAsset(url, new()), session.PrepareWrite, session.Capture);
             return await commands.InvokePlugin(package, tool, args, ct);
         }
         if (method is "picker.media" or "picker.file")
@@ -155,6 +153,7 @@ internal sealed partial class PluginRuntime
             var id = args.GetString("id");
             if (!grantedFiles.Contains(id)) throw new UnauthorizedAccessException("This attachment was not granted to the handler.");
             var path = Path.Combine(files, Workspace.Safe(id));
+            LibraryDb.RequireRawAccess(path);
             return readers.Open(new("application/octet-stream", new FileInfo(path).Length, token => PluginAssetStore.ReadFile(path, token)));
         }
         if (ResolveHostOperation(method) is ("harness", var action))
@@ -180,6 +179,12 @@ internal sealed partial class PluginRuntime
                 : MessageAttachments.IsAttachmentUrl(url)
                     ? throw new UnauthorizedAccessException("This workspace Asset was not supplied to the handler.")
                     : assets.OpenAsset(url, package, options, ctx));
+
+        AssetContent ResolveRawAsset(string url, JsonObject options)
+        {
+            var asset = ResolveAsset(url, options);
+            return StorageSession.Owns(url) ? asset : LibraryAssetAccess.Protect(asset);
+        }
     }
 
     private async Task<JsonNode?> InvokeSessionAction(PluginPackage package, JsonObject ctx, string op, JsonObject args,
@@ -198,6 +203,47 @@ internal sealed partial class PluginRuntime
     }
 
     private static readonly string[] DatabaseScopes = ["session", "chat", "room", "preset"];
+
+    private JsonArray DiscoverContainers(Invocation invocation, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var containers = new JsonArray();
+        var package = invocation.Package;
+        if (!(package.Signed || package.BuiltIn)) return containers;
+        containers.AddNode(LibraryDiscovery.Container("plugin", "Plugin files", new()));
+        var environment = invocation.Environment;
+        var declaredScopes = DeclaredStateScopes(package).ToHashSet(StringComparer.Ordinal);
+        foreach (var scope in DatabaseScopes)
+        {
+            if (DatabaseScope(environment, scope).Length == 0) continue;
+            if (!declaredScopes.Contains(scope) && !File.Exists(ScopedDatabase("data", package.StorageKey, environment, scope))) continue;
+            containers.AddNode(LibraryDiscovery.Container("plugin", ScopeTitle(scope) + " plugin files", new() { ["scope"] = scope }));
+        }
+        if (!preview && package.Has("workspace.execute") && ActiveWorkspace(invocation) is not null)
+            containers.AddNode(LibraryDiscovery.Container("workspace", "Linux workspace", new()));
+        return containers;
+    }
+
+    private string GetContainerAssetURL(Invocation invocation, StorageSession session, string kind, JsonObject scope, CancellationToken ct)
+    {
+        var package = invocation.Package;
+        if (!(package.Signed || package.BuiltIn))
+            throw new UnauthorizedAccessException("Containers are unavailable in this invocation.");
+        if (kind == "workspace")
+        {
+            LibraryDiscovery.RequireFixedScope(scope);
+            if (preview) throw new UnauthorizedAccessException("The preview runs without a Linux workspace.");
+            Require(package, "workspace.execute");
+            return session.AttachWorkspace(ActiveWorkspace(invocation) ??
+                throw new UnauthorizedAccessException("No Linux workspace is available to this invocation."));
+        }
+        if (kind != "plugin") throw new ArgumentException("Unknown container kind.");
+        if (scope.Count == 0) return StorageContainer(session, invocation, invocation.Environment, ct);
+        var selected = scope.GetString("scope");
+        if (scope.Count != 1 || !DatabaseScopes.Contains(selected, StringComparer.Ordinal))
+            throw new ArgumentException("Choose a plugin scope from Storage.listContainers().");
+        return StateContainer(session, package, invocation.Environment, selected, ct);
+    }
 
     private static string DatabaseScope(JsonObject environment, string scope) =>
         DatabaseScopes.Contains(scope, StringComparer.Ordinal) ? environment.GetString(scope) : "";

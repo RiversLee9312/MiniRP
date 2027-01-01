@@ -180,7 +180,7 @@ public sealed class PluginStateAndScopeTests
         await Tool(CodeMode.Name, new() { ["code"] = """
             const info = await api.Skills.inspect({type:'skill',href:'minirp://skills/example.minichat.roomstatus/Status'});
             await using db = await api.Library.read(info.stateLibrary);
-            const state = await db.get("state", "station");
+            const [state] = await Selector.where(Selector.key().eq("station")).select(db.tables.state).result();
             if (state.key !== "station" || Object.hasOwn(state, "db_key")) throw new Error("Invalid state record");
             await db.finish();
             return await api.OpenUI.show({skill:info.url,id:"station"});
@@ -196,8 +196,8 @@ public sealed class PluginStateAndScopeTests
             """ });
         await Tool(CodeMode.Name, new() { ["code"] = """
             const info=await api.Skills.inspect({type:'skill',href:'minirp://skills/example.minichat.roomstatus/Status'});
-            await using db = await api.Library.transform(info.stateLibrary);
-            await db.put("state", {line:"Forged"}, "station");
+            await using db = await api.Library.modify(info.stateLibrary);
+            await Transform.set(Selector.value(), {line:"Forged"}).apply(Selector.where(Selector.key().eq("station")).select(db.tables["state"]));
             await db.finish();
             """ });
         var denied = await NextModel(engine, scripts);
@@ -228,10 +228,10 @@ public sealed class PluginStateAndScopeTests
             const id = {{JsonValues.Serialize(JsonValue.Create(notificationId))}};
             const info=await api.Skills.inspect({type:'skill',href:'minirp://skills/example.minichat.roomstatus/Status'});
             await using state = await api.Library.read(info.stateLibrary);
-            const station = await state.get("state", "station");
-            const flows = await api.Storage.getLibrary("flows");
+            const [station] = await Selector.where(Selector.key().eq("station")).select(state.tables.state).result();
+            const flows = await api.Storage.getLibraryAssetURL("flows", {});
             await using db = await api.Library.read(flows);
-            const original = await db.get("values", id);
+            const [original] = await Selector.where(Selector.key().eq(id)).select(db.tables.values).result();
             return { station, original };
             """ });
         var read = await NextModel(engine, scripts);
@@ -329,7 +329,7 @@ public sealed class PluginStateAndScopeTests
         var plugin = Pack(root, "scope-probe", certificate, """
             {"id":"scope-probe","packageName":"test.scopes","name":"Scopes","apiVersion":2,"entry":"index.js",
              "permissions":["harness.read"],"actions":{"handlers":{"run":"run"}},
-             "hooks":{"plugin.command":"minirp://actions/test.scopes/hooks/run"}}
+             "hooks":{"plugin.command":"minirp://hooks/test.scopes/run"}}
             """, PluginLibraryProbe.Source + """
             globalThis.handlers = {
               async run(event, api) {
@@ -421,10 +421,56 @@ public sealed class PluginStateAndScopeTests
         var archive = Pack(root, "calendar", signer, """
             {"id":"calendar","packageName":"test.calendar","name":"Calendar","apiVersion":2,"entry":"index.js",
              "permissions":["harness.read","harness.write"],"actions":{"handlers":{"advance":"advance"}},
-             "hooks":{"plugin.command":"minirp://actions/test.calendar/hooks/advance"}}
+             "stateEntries":[{"key":"calendar","scope":"preset","description":"Calendar settings.","initial":{}}],
+             "hooks":{"plugin.command":"minirp://hooks/test.calendar/advance"}}
             """, PluginLibraryProbe.Source + """
             globalThis.handlers = {
               async advance(_, api) {
+                const { libraries, queries } = await api.Storage.listLibraries();
+                const state = libraries.find(item => item.kind === "state" && item.scope.scope === "preset");
+                if (!state || state.title === state.kind || !(await api.Storage.getLibraryAssetURL(state.kind, state.scope)).href)
+                    throw new Error("Invalid state discovery");
+                if (!queries.some(item => item.kind === "sessions" && item.modes.includes("read") &&
+                    item.modes.includes("modify") && item.scopeSchema.properties.view.enum.includes("worldDate")) ||
+                    !queries.some(item => item.kind === "sessions" && item.modes.join() === "modify" &&
+                    item.scopeSchema.properties.writeOnly.const === true))
+                    throw new Error("Missing scoped sessions queries");
+                const containers = await api.Storage.listContainers();
+                const plugin = containers.find(item => item.kind === "plugin" && Object.keys(item.scope).length === 0);
+                if (!plugin || (await api.Storage.getContainerAssetURL(plugin.kind, plugin.scope)).type !== "container" ||
+                    !containers.some(item => item.kind === "plugin" && item.scope.scope === "preset") ||
+                    containers.some(item => item.kind === "workspace"))
+                    throw new Error("Invalid plugin containers");
+                for (const attempt of [
+                    () => api.Storage.getLibraryAssetURL("state"),
+                    () => api.Storage.getLibraryAssetURL("state", "preset"),
+                    () => api.Storage.getLibraryAssetURL("sessions", null),
+                    () => api.Storage.getContainerAssetURL("plugin", null),
+                    () => api.Storage.getContainerAssetURL("plugin", "preset")
+                ]) {
+                    let rejectedScope = false;
+                    try { await attempt(); } catch { rejectedScope = true; }
+                    if (!rejectedScope) throw new Error("Accepted an invalid plugin storage scope");
+                }
+                for (const value of [null, true, 1.5, [], {}]) {
+                    for (const [kind, scope] of [
+                        ["state", {scope:value}],
+                        ["sessions", {view:value}],
+                        ["sessions", {view:"rooms", extra:value}],
+                        ["sessions", {view:"rooms", offset:value}],
+                        ["sessions", {view:"rooms", writeOnly:value, extra:true}],
+                        ["knowledge", {context:"room"}]
+                    ]) {
+                        let rejectedScope = false;
+                        try { await api.Storage.getLibraryAssetURL(kind, scope); }
+                        catch { rejectedScope = true; }
+                        if (!rejectedScope) throw new Error("Accepted malformed library scope " + JSON.stringify(scope));
+                    }
+                    let rejectedContainer = false;
+                    try { await api.Storage.getContainerAssetURL("plugin", {scope:value}); }
+                    catch { rejectedContainer = true; }
+                    if (!rejectedContainer) throw new Error("Accepted malformed container scope");
+                }
                 const { mode, date } = await sessionView(api, "worldDate");
                 let rejected = false;
                 try { await sessionView(api, "worldDate", {}, { mode: "real" }); }
@@ -464,7 +510,7 @@ public sealed class PluginStateAndScopeTests
         using var signer = Certificate();
         const string id = "permission-fixture";
         const string manifest = """
-            {"id":"permission-fixture","packageName":"test.permission_fixture","name":"Permission fixture",
+            {"id":"permission-fixture","packageName":"test.permissionfixture","name":"Permission fixture",
              "apiVersion":2,"entry":"index.js","permissions":["http","harness.read"],"network":["https://fixture.invalid"]}
             """;
         var archive = Pack(root, id, signer, manifest, "globalThis.handlers = {};");
@@ -499,7 +545,7 @@ public sealed class PluginStateAndScopeTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        var archive = PackService(root, "switchable", signer,
+        var archive = PackSkill(root, "switchable", signer,
             "ping(): Promise<string>", "ping", """
             {"id":"switchable","packageName":"test.switchable","name":"Switchable","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"ping":"ping"}},

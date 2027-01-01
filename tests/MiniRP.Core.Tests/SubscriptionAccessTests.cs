@@ -38,7 +38,7 @@ public sealed class SubscriptionAccessTests
                 return new JsonObject();
             });
             runtime.Load();
-            var publisher = runtime.Install(PackService(directory.FullName, "source", signer,
+            var publisher = runtime.Install(PackSkill(directory.FullName, "source", signer,
                 "ping(): Promise<void>; readonly myHook: HookField<{name: string}>", "ping", """
                 {"id":"source","packageName":"test.source","groupId":"test.team","name":"Publisher","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"send":"send"}},
@@ -47,16 +47,16 @@ public sealed class SubscriptionAccessTests
                             "handler":"minirp://hooks/test.source/send"}]}
                 """, """
                 globalThis.handlers = {ping(){}, async send(_,api) {
-                    await api.Hooks.source(parseURL("minirp://actions/test.source/fixture", "action")).myHook.emit({name:"alert"});
+                    await api.Hooks.source(parseURL("minirp://skills/test.source/Notices", "skill")).myHook.emit({name:"alert"});
                     return api.Text.encode("sent");
                 }};
                 """), false);
-            var archive = PackService(directory.FullName, "observer", signer,
+            var archive = PackSkill(directory.FullName, "observer", signer,
                 "observe(input: {name: string}): Promise<void>", "observe", """
                 {"id":"observer","packageName":"test.observer","groupId":"test.team","name":"Observer","apiVersion":2,"entry":"index.js","permissions":["model"],
                  "actions":{"subscriptions":{"minirp://hooks/minirp.app/chat-loaded":{
-                    "service":"minirp://actions/test.observer/fixture","method":"observe"},"minirp://hooks/test.source/my-hook":{
-                    "service":"minirp://actions/test.observer/fixture","method":"observe"}}},
+                    "skill":"minirp://skills/test.observer/Listener","method":"observe"},"minirp://hooks/test.source/my-hook":{
+                    "skill":"minirp://skills/test.observer/Listener","method":"observe"}}},
                  "skills":[{"name":"Listener","description":"Observe chat selection.","access":{"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = {async observe(event, api) {

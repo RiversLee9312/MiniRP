@@ -206,7 +206,7 @@ public sealed class MemoryDbOptimizationTests
                 await scope.Start("readonly", "notes");
                 allowed = false;
                 await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
-                    scope.Call("get", new() { ["store"] = "notes", ["key"] = "note" }));
+                    scope.ReadOne("notes", "note"));
             }
 
             // Disposing the owner must release every cached handle before a

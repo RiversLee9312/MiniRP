@@ -1,4 +1,4 @@
-// Both scripting hosts query their existing authorization context before binding a service.
+// Both scripting hosts query their existing authorization context before binding a Skill.
 const createSkillClient = (() => {
     const freeze = Object.freeze;
     const values = Object.values;

@@ -1,21 +1,18 @@
 import { english, loaders, names } from "virtual:minirp-languages";
-import { formatMessage, isolateBranchName, matchLocale } from "./locale-format.js";
+import { formatMessage, isolateBranchName, isRightToLeft, matchLocale } from "./locale-format.js";
+
+export { isRightToLeft } from "./locale-format.js";
 
 const messages = { en: english };
 export async function loadLanguage(locale) {
   if (!messages[locale]) messages[locale] = (await loaders[locale]()).default;
 }
 export const locales = ["en", ...Object.keys(loaders)].sort((a, b) => a.localeCompare(b));
-const rightToLeft = new Set(["ar", "fa", "he", "ur"]);
 export const resolveLocale = (requested = []) => matchLocale(requested, locales);
 
 export function setDocumentLocale(locale) {
   document.documentElement.lang = locale;
   document.documentElement.dir = isRightToLeft(locale) ? "rtl" : "ltr";
-}
-
-export function isRightToLeft(locale) {
-  return rightToLeft.has(locale.split("-")[0]);
 }
 
 export function translator(locale) {

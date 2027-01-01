@@ -6,7 +6,7 @@
 [简体中文](../../../plugins/README.md) · **繁體中文** · [English](../../en/plugins/README.md) · [日本語](../../ja/plugins/README.md) · [한국어](../../ko/plugins/README.md) · [Español](../../es/plugins/README.md) · [Français](../../fr/plugins/README.md) · [Deutsch](../../de/plugins/README.md)
 <!-- /doc-languages -->
 
-從[外掛與 Skill](foundations.md)開始，宣告外掛服務、設定存取規則並探索 Skill。請參閱 [Library 與容器檔案](library.md)以瞭解儲存、授權、交易和索引。
+從[外掛與 Skill](foundations.md)開始，宣告外掛 Skill 、設定存取規則並探索 Skill。請參閱 [Library 與容器檔案](library.md)以瞭解儲存、授權、交易和索引。
 
 所有公開的 Action、Hook 和事件都必須由 Skill 匯出，即使使用者只有其他外掛。註冊的本機處理函式預設為私有。探索、呼叫或傳送事件時，宿主都會檢查 Skill 的存取權限。
 
@@ -16,7 +16,7 @@
 
 ## 內建 Skill
 
-[內建 Skill 索引](host-skills.md)列出每項 API 的用途、權限和文件 Library。在應用程式中可以從 `api.Storage.getLibrary("manual")` 的 `skills` 主題進入。
+[內建 Skill 索引](host-skills.md)列出每項 API 的用途、權限和文件 Library。在應用程式中可以從 `api.Storage.getLibraryAssetURL("manual", {})` 的 `skills` 主題進入。
 
 <a id="topic-2"></a>
 

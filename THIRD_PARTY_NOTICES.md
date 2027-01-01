@@ -124,6 +124,10 @@ The Android external-open action also uses the [Material Symbols Rounded open_in
 
 Desktop WebUI typography uses the Google Fonts subsets of [Google Sans Flex](https://github.com/googlefonts/googlesans-flex), licensed under SIL Open Font License 1.1. The WebUI bundles the Google Sans Flex and Material Symbols Rounded notices in its `licenses` directory.
 
+## Noto Serif Tibetan
+
+Desktop WebUI bundles the Tibetan subset of [Noto Serif Tibetan](https://github.com/notofonts/tibetan) from Google Fonts under the SIL Open Font License 1.1. The notice is distributed as `licenses/Noto-Serif-Tibetan.txt`.
+
 ## Turndown
 
 Turndown 7.2.2: [MIT](https://github.com/mixmark-io/turndown/blob/v7.2.2/LICENSE). The original JavaScript and license are included under Android assets and the desktop browser assets.

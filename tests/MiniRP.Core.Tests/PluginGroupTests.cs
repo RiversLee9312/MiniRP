@@ -57,7 +57,12 @@ public sealed class PluginGroupTests
             File.Copy(conflicting, copy);
             runtime.Load();
             Assert.AreEqual(3, errors.Count(item => item.GetString("kind") == "plugin_error"));
-            Assert.IsFalse(runtime.List().Any(item => item.GetString("id") is "peer" or "owner" or "intruder"));
+            foreach (var id in new[] { "peer", "owner", "intruder" })
+            {
+                Assert.IsTrue(Descriptor(id).GetBoolean("compatibilityDisabled"));
+                Assert.IsFalse(Descriptor(id).GetBoolean("enabled"));
+                Assert.ThrowsExactly<ArgumentException>(() => runtime.SetEnabled(id, true, new()));
+            }
             Assert.AreEqual("test.other", Descriptor("outside").GetString("groupId"));
             File.Delete(copy);
             runtime.Load();
@@ -88,7 +93,14 @@ public sealed class PluginGroupTests
                 var copy = Path.Combine(root.FullName, "plugins", id + ".plugin");
                 File.Copy(Pack(id, foreign), copy);
                 runtime.Load();
-                Assert.IsFalse(runtime.List().Any(item => item.GetString("packageName") == "test.same"));
+                var blocked = runtime.List().Where(item => item.GetString("packageName") == "test.same").ToArray();
+                Assert.HasCount(2, blocked);
+                foreach (var item in blocked)
+                {
+                    Assert.IsTrue(item.GetBoolean("compatibilityDisabled"));
+                    Assert.IsFalse(item.GetBoolean("enabled"));
+                    Assert.ThrowsExactly<ArgumentException>(() => runtime.SetEnabled(item.GetString("id"), true, new()));
+                }
                 File.Delete(copy);
                 runtime.Load();
                 Assert.AreEqual(owner.Signer, runtime.List().Single(item => item.GetString("packageName") == "test.same").GetString("signer"));
@@ -194,8 +206,8 @@ public sealed class PluginGroupTests
         {
             var source = operation.Split('.')[0] switch
             {
-                "development" => "plugin-dev", "subagents" => "subagents",
-                "search" => "search", "assetView" => "assets", _ => null
+                "development" => "PluginDev", "subagents" => "Subagents",
+                "search" => "Search", "assetView" => "Assets", _ => null
             };
             PluginRuntime.RequireHostSkill(trusted, operation, source);
             if (source is not null)
@@ -232,26 +244,30 @@ public sealed class PluginGroupTests
             using var bytes = new MemoryStream();
             await foreach (var chunk in reference.Chunks(default)) bytes.Write(chunk);
             using var db = LibraryDb.ReadImage(bytes.ToArray());
-            db.BeginSkillReferenceV3();
-            var contract = db.Get("actions", method)!.AsObject();
+            db.BeginSkillReference();
+            var declaration = db.Get("actions", method)!.AsObject();
             db.Commit();
-            return contract;
+            Assert.AreEqual(method, declaration.GetString("name"));
+            Assert.IsFalse(string.IsNullOrWhiteSpace(declaration.GetString("desc")));
+            Assert.IsNotNull(declaration["arguments"]);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(declaration.GetObject("result").GetString("type")));
+            var skill = PluginRuntime.InspectHostSkill(host, group, source);
+            Assert.IsFalse(skill.ContainsKey("service"));
+            return skill.GetObject("actions").GetObject(method).GetObject("argTypes");
         }
 
-        foreach (var (source, group, name) in new[] { ("plugin-dev", "development", "pluginPublish"),
-                     ("subagents", "subagents", "subagentList") })
+        foreach (var (source, group, name) in new[] { ("PluginDev", "development", "pluginPublish"),
+                     ("Subagents", "subagents", "subagentList") })
         {
-            var method = await Contract(source, group, name);
-            var schema = method.GetObject("parameters");
+            var schema = await Contract(source, group, name);
             ToolArguments.Validate(new(), schema);
             Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new() { ["action"] = "spoof" }, schema));
         }
-        var search = (await Contract("search", "search", "search")).GetObject("parameters");
+        var search = await Contract("Search", "search", "search");
         ToolArguments.Validate(new() { ["query"] = "test", ["limit"] = 2 }, search);
         Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new() { ["query"] = "test", ["limit"] = "many" }, search));
         Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new(), search));
-        var fetch = await Contract("search", "search", "fetch");
-        var request = fetch.GetObject("parameters");
+        var request = await Contract("Search", "search", "fetch");
         ToolArguments.Validate(new() { ["url"] = WebUrl.Parse("https://example.org/")!.ToJson() }, request);
         Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new() { ["url"] = WebUrl.Parse("https://example.org/")!.ToJson(),
             ["backend"] = "browser-search" }, request));
@@ -259,31 +275,32 @@ public sealed class PluginGroupTests
     }
 
     [TestMethod]
-    public void ExportBindsTheDeclaredLocalServiceEvenWhenNamesDiffer()
+    public void ExportBindsOnlyTheExactLocalSkillAndRefusesUnrelatedContracts()
     {
         var package = Package("test.catalog", null);
         var skill = new JsonObject
         {
-            ["name"] = "Reports", ["service"] = "minirp://actions/test.catalog/reader",
+            ["name"] = "Reports",
             ["assetResults"] = new JsonArray("download")
         };
         package.Manifest["skills"] = new JsonArray(skill);
         package.Manifest["actions"] = new JsonObject
         {
-            ["services"] = new JsonObject
+            ["contracts"] = new JsonObject
             {
-                ["reader"] = new JsonObject { ["methods"] = new JsonObject { ["download"] = new JsonObject() } },
-                ["Reports"] = new JsonObject { ["methods"] = new JsonObject { ["unrelated"] = new JsonObject() } }
+                ["Reports"] = new JsonObject { ["methods"] = new JsonObject { ["download"] = new JsonObject() } },
+                ["Reader"] = new JsonObject { ["methods"] = new JsonObject { ["unrelated"] = new JsonObject() } }
             }
         };
         var binding = PluginSkillExports.Bindings(package).Single();
-        Assert.AreEqual("reader", binding.Service);
+        Assert.AreEqual("Reports", binding.Name);
+        Assert.AreEqual("minirp://skills/test.catalog/Reports", PluginSkillExports.Url(package, binding.Name));
         Assert.IsTrue(binding.Methods.ContainsKey("download") && binding.ReturnsAsset("download"));
         Assert.IsFalse(binding.Methods.ContainsKey("unrelated"));
-        Assert.AreSame(skill, PluginSkillExports.Service(package, binding.Service));
-        foreach (var address in new[] { "test.foreign/reader", "test.catalog/missing" })
+        Assert.AreSame(skill, PluginSkillExports.Find(package, binding.Name));
+        foreach (var address in new[] { "minirp://skills/test.foreign/Reader", "Missing", "reports" })
         {
-            skill["service"] = "minirp://actions/" + address;
+            skill["name"] = address;
             Assert.ThrowsExactly<InvalidDataException>(() => PluginSkillExports.Bindings(package).Single());
         }
     }
@@ -294,10 +311,14 @@ public sealed class PluginGroupTests
         var caller = Package("test.contract", null);
         foreach (var (operation, skill, action) in new[]
         {
-            ("library.begin", AgentLibrary.Name, "read"), ("library.nearest", AgentLibrary.Name, "read"),
-            ("library.commit", AgentLibrary.Name, "read"), ("library.put", AgentLibrary.Name, "transform"),
+            ("skills.call", "skills", "open"), ("skills.streamNext", "skills", "open"), ("skills.streamClose", "skills", "open"),
+            ("skills.publishOutput", "skills", "publishOutput"),
+            ("library.begin", AgentLibrary.Name, "read"),
+            ("library.commit", AgentLibrary.Name, "read"), ("library.select", AgentLibrary.Name, "read"),
+            ("library.apply", AgentLibrary.Name, "modify"), ("library.schemaEdit", AgentLibrary.Name, "modify"),
             ("containerFS.directory", "containerFS", "getDirectory"),
-            ("assets.openRead", "assets", "openRead"), ("assets.writeAbort", "assets", "openWrite"), ("storage.sessions", "storage", "getLibrary")
+            ("assets.openRead", "assets", "openRead"), ("assets.writeAbort", "assets", "openWrite"),
+            ("storage.getLibraryAssetURL", "storage", "getLibraryAssetURL"), ("storage.listContainers", "storage", "listContainers")
         })
         {
             Assert.AreEqual((skill, action), PluginRuntime.ResolveHostOperation(operation));
@@ -306,7 +327,11 @@ public sealed class PluginGroupTests
                 PluginRuntime.RequireHostSkill(caller with { Signer = "" }, operation));
         }
         foreach (var unknown in new[] { "library.", "library.transaction", "library.embed.extra", "Library.openDB", "library.openDB.raw",
-            "library.unknown", "library.Commit", "assets.writeAll", "containerFS.directory.move" })
+            "library.get", "library.scan", "library.count", "library.nearest",
+            "library.put", "library.add", "library.delete", "library.clear", "library.upgrade",
+            "library.createStore", "library.deleteStore", "library.createIndex", "library.deleteIndex",
+            "library.unknown", "library.Commit", "assets.writeAll", "containerFS.directory.move",
+            "actions.stub", "actions.call", "actions.streamNext", "actions.streamClose", "actions.publishOutput" })
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => PluginRuntime.RequireHostSkill(caller, unknown));
     }
 
@@ -332,7 +357,7 @@ public sealed class PluginGroupTests
                 using var bytes = new MemoryStream();
                 await foreach (var chunk in PluginRuntime.HostSkillReference(caller, url).Chunks(default)) bytes.Write(chunk);
                 using var db = LibraryDb.ReadImage(bytes.ToArray());
-                db.BeginSkillReferenceV3();
+                db.BeginSkillReference();
                 foreach (var row in db.Scan("actions", new())) documented.Add(row.GetString("key"));
                 foreach (var row in db.Scan("hooks", new())) documented.Add(row.GetString("key"));
                 db.Commit();
@@ -368,10 +393,10 @@ public sealed class PluginGroupTests
             using var bytes = new MemoryStream();
             await foreach (var chunk in reference.Chunks(default)) bytes.Write(chunk);
             using var db = LibraryDb.ReadImage(bytes.ToArray());
-            db.BeginSkillReferenceV3();
+            db.BeginSkillReference();
             Assert.AreEqual(permission, db.Get("actions", "embed") is JsonObject);
             Assert.AreEqual("read", db.Get("actions", "read").GetString("name"));
-            Assert.AreEqual("transform", db.Get("actions", "transform").GetString("name"));
+            Assert.AreEqual("modify", db.Get("actions", "modify").GetString("name"));
             Assert.IsNull(db.Get("actions", "openDB"));
             db.Commit();
         }
@@ -543,7 +568,7 @@ public sealed class PluginGroupTests
             void Install()
             {
                 using var signer = ExtensionTestFixtures.Certificate();
-                runtime.Install(ExtensionTestFixtures.PackService(root.FullName, WorkspaceIds.New(), signer,
+            runtime.Install(ExtensionTestFixtures.PackSkill(root.FullName, WorkspaceIds.New(), signer,
                     "echo(): Promise<string>", "echo", """
                     {"id":"example","packageName":"test.example","name":"Example","apiVersion":2,"entry":"index.js",
                      "actions":{"handlers":{"echo":"echo"}},
@@ -607,6 +632,35 @@ public sealed class PluginGroupTests
             SkillUrl.Write(PluginSkillExports.Url(other, "RoomStatus"))) }, default);
         Assert.IsTrue(both.IsActive(PluginSkillExports.Url(other, "RoomStatus")));
         Assert.IsFalse(both.IsActive(PluginSkillExports.Url(first, "RoomStatus")));
+    }
+
+    [TestMethod]
+    public void PluginPackageNamesMatchTheGrammarAcrossPublicUrls()
+    {
+        foreach (var package in new[] { "a", "7", "123.tools", "example..reports2", new string('a', 150) })
+        {
+            Assert.AreEqual(package, PluginPackage.PackageIdentifier(package));
+            Assert.AreEqual(package, SkillUrl.Parse($"minirp://skills/{package}/Report2").Package);
+            Assert.AreEqual(package, PluginActions.Parse($"minirp://hooks/{package}/report-ready").Package);
+            var asset = $"minirp://assets/{package}/report";
+            Assert.AreEqual(asset, AssetUrl.Parse(asset)?.Href);
+            Assert.AreEqual(package, PluginRuntime.ParseAssetUrl(asset).Package);
+        }
+
+        foreach (var package in new[] { "", ".", ".report", "report.", "Report", "rep_ort", "rep-ort", "réport", "report\n", new string('a', 151) })
+        {
+            Assert.ThrowsExactly<InvalidDataException>(() => PluginPackage.PackageIdentifier(package), package);
+            Assert.ThrowsExactly<ArgumentException>(() => SkillUrl.Parse($"minirp://skills/{package}/Report"), package);
+            Assert.ThrowsExactly<InvalidDataException>(() => PluginActions.Parse($"minirp://hooks/{package}/report"), package);
+            Assert.IsNull(AssetUrl.Parse($"minirp://assets/{package}/report"), package);
+            Assert.ThrowsExactly<ArgumentException>(() => PluginRuntime.ParseAssetUrl($"minirp://assets/{package}/report"), package);
+        }
+
+        foreach (var package in new[] { "base", "minirp", "minichat", "minirp.base", "minichat.legacy" })
+        {
+            Assert.ThrowsExactly<InvalidDataException>(() => PluginPackage.PackageIdentifier(package), package);
+            Assert.AreEqual(package, PluginPackage.PackageIdentifier(package, allowReserved: true));
+        }
     }
 
     [TestMethod]

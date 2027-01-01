@@ -453,11 +453,11 @@ class PresetRecoveryTest {
                                 const fs = api.ContainerFS;
                                 const url = await fs.open(await fs.getFile(container, "manifest.library"), ["read", "write"]);
                                 try {
-                                    await using edit = await api.Library.transform(url);
-                                    const manifest = await edit.get("manifest", "root");
+                                    await using edit = await api.Library.modify(url);
+                                    const [manifest] = await Selector.where(Selector.key().eq("root")).select(edit.tables.manifest).result();
                                     const before = { id: manifest.id, packageName: manifest.packageName };
                                     manifest.name = "Upgrade fixture repaired";
-                                    await edit.put("manifest", manifest, "root");
+                                    await Transform.set(Selector.value(),manifest).apply(Selector.where(Selector.key().eq("root")).select(edit.tables.manifest));
                                     await edit.finish();
                                     return { container, before };
                                 } finally { await fs.close(url); }

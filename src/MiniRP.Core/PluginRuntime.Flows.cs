@@ -51,8 +51,8 @@ internal sealed partial class PluginRuntime
             Authorize();
             return new(Topic(invocation.Package, preset, address.Url), _ => Authorize(), _ => Authorize());
         }
-        var owner = catalog.Current.FirstOrDefault(p => p.PackageName == address.Package);
-        if (preview || owner is null || PluginSkillExports.Hook(owner, address) is not { } skill ||
+        var owner = invocation.SkillPackages.FirstOrDefault(p => p.PackageName == address.Package);
+        if (preview || owner is null || PluginSkillExports.Hook(owner, address, "plugin") is not { } skill ||
             !PluginRpc.AllowsPlugin(skill.GetObject("access"), invocation.Package, owner))
             throw new UnauthorizedAccessException("Flow unavailable.");
         return new(Topic(owner, preset, address.Url), asset =>
@@ -72,11 +72,11 @@ internal sealed partial class PluginRuntime
             return assets.ResolveAssetDeclaration(url, invocation.Package, invocation.Environment.GetString("preset"));
         }, durable: false, library: true);
 
-    private FlowSession.Binding AgentFlow(PluginPackage owner, string preset, string agent, string serviceUrl, string url,
+    private FlowSession.Binding AgentFlow(PluginPackage owner, string preset, string agent, string skillName, string url,
         AgentAssets? assets)
     {
-        if (preview || PluginSkillExports.Hook(owner, PluginActions.Parse(url)) is not { } skill ||
-            skill.GetString("service") != serviceUrl || !PluginRpc.AllowsAgent(skill.GetObject("access"), agent, owner, HarnessExecution.AgentGroup))
+        if (preview || PluginSkillExports.Hook(owner, PluginActions.Parse(url), "codemode") is not { } skill ||
+            skill.GetString("name") != skillName || !PluginRpc.AllowsAgent(skill.GetObject("access"), agent, owner, HarnessExecution.AgentGroup))
             throw new UnauthorizedAccessException("Flow unavailable.");
         return new(Topic(owner, preset, url), asset =>
         {
@@ -100,15 +100,18 @@ internal sealed partial class PluginRuntime
         ToolArguments.ValidateResult(data, PluginRpc.HookData(spec));
         var topic = Topic(owner, preset, address.Url);
         var deliveries = new List<Invocation>();
-        foreach (var target in catalog.Current)
+        if (PluginSkillExports.Available(spec, "plugin"))
         {
-            if (!Available(target, preset) ||
-                target != owner && !PluginRpc.AllowsPlugin(skill.GetObject("access"), target, owner) ||
-                asset is not null && !PluginAssetStore.CanReadAsset(owner, asset, target)) continue;
+            foreach (var target in catalog.Current)
+            {
+                if (!Available(target, preset) ||
+                    target != owner && !PluginRpc.AllowsPlugin(skill.GetObject("access"), target, owner) ||
+                    asset is not null && !PluginAssetStore.CanReadAsset(owner, asset, target)) continue;
 
-            if (Subscription(target, address.Url) is { } listener &&
-                PrepareListener(target, listener, data, environment, owner) is { } delivery)
-                deliveries.Add(delivery);
+                if (Subscription(target, address.Url) is { } listener &&
+                    PrepareListener(target, listener, data, environment, owner) is { } delivery)
+                    deliveries.Add(delivery);
+            }
         }
 
         var count = 0;
@@ -179,10 +182,7 @@ internal sealed partial class PluginRuntime
     private Invocation? PrepareListener(PluginPackage target, JsonObject listener, JsonNode? data, JsonObject environment,
         PluginPackage? owner = null, bool installation = false)
     {
-        var service = PluginRpc.Parse(listener.GetString("service")).Service;
-        var method = listener.GetString("method");
-        var parameters = target.Manifest.GetObject("actions").GetObject("services").GetObject(service)
-            .GetObject("methods").GetObject(method).GetObject("parameters");
+        var (skill, method, parameters) = PluginActions.Listener(target.Manifest, listener);
         var input = data as JsonObject ?? new JsonObject { ["value"] = data?.DeepClone() };
         try
         {
@@ -202,10 +202,10 @@ internal sealed partial class PluginRuntime
         }
         var context = (JsonObject)environment.DeepClone();
         context["_hook_depth"] = context.GetInt32("_hook_depth") + 1;
-        var evt = new JsonObject { ["name"] = "actions.call", ["arguments"] = input.DeepClone() };
+        var evt = new JsonObject { ["name"] = "skills.call", ["arguments"] = input.DeepClone() };
         // Never wait on another plugin's queue or observe its return value.
         return new(target, method, evt, context, Installation: installation,
-            AssetOwner: owner, RpcService: service, HookDelivery: true,
+            AssetOwner: owner, RpcSkill: skill, HookDelivery: true,
             Upstream: owner is not null && HarnessExecution.Current is { Kind: "plugin" } publisher &&
                 publisher.Subject == PrincipalAccess.Plugin(owner).Subject ? publisher : null);
     }

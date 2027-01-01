@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Ti diamo il benvenuto in MiniRP</string>
-    <string name="setup_welcome_detail">Collega un servizio IA e scegli il modello che MiniRP userà per le chat e per configurare le preimpostazioni.</string>
+    <string name="setup_welcome_detail">Collega un servizio di IA e scegli i tuoi modelli. Poi potrai avviare una chat o creare un preset.</string>
     <string name="setup_begin">Inizia</string>
     <string name="setup_download_notice">MiniRP è un’app gratuita, open source e senza scopo di lucro. Scaricala dalla pagina ufficiale dei rilasci. Se l’hai trovata altrove o hai dovuto pagare, fai attenzione alle truffe.</string>
     <string name="setup_official_download">Download ufficiale</string>
     <string name="setup_connect_provider">Collega un servizio IA</string>
-    <string name="setup_provider_detail">Il fornitore è il servizio che esegue il modello. Scegli il suo modello di configurazione per inserire i dati di connessione. Se serve una chiave API, richiedila sul sito del fornitore.</string>
+    <string name="setup_provider_detail">Tocca «Aggiungi provider» e scegli il servizio di IA. MiniRP compilerà l’indirizzo dell’API. Se il servizio chiede una chiave API, copiala dal sito del provider.</string>
     <string name="setup_per_request_warning">Evita le API RP tradizionali con addebito per richiesta. Una sola azione può generare più richieste ed esaurire rapidamente la quota.</string>
     <string name="setup_unsure">Non lo so</string>
     <string name="setup_choose_model">Scegli un modello</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Continua</string>
     <string name="setup_media_title">Descrizioni di immagini e audio</string>
     <string name="setup_media_detail">Facoltativo. Scegli modelli separati per descrivere immagini e audio se il modello di chat non riesce a leggerli.</string>
-    <string name="setup_effort_title">Quanto deve ragionare?</string>
-    <string name="setup_effort_detail">Il livello di ragionamento determina il tempo di riflessione dell’IA prima della risposta. Per una storia complessa o un plugin, parti dal livello più alto. Per una chat veloce, prova un livello inferiore. I livelli alti possono richiedere più tempo e quota. Puoi cambiarlo in Impostazioni → Modelli.</string>
+    <string name="setup_effort_title">Imposta il livello di ragionamento</string>
+    <string name="setup_effort_detail">I livelli più alti danno al modello più tempo per ragionare. Le risposte potrebbero richiedere più tempo o consumare più quota. Se hai dubbi, inizia dal livello predefinito. Puoi modificarlo in «Impostazioni → Modelli e provider → Modelli».</string>
     <string name="setup_help_title">Aiuto per configurare MiniRP</string>
     <string name="setup_help_detail">Copia queste istruzioni in %1$s, poi segui i passaggi che ti propone.</string>
     <string name="setup_assistants_china">DeepSeek o Qwen</string>

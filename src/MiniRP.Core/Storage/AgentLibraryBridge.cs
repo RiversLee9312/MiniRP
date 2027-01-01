@@ -17,11 +17,12 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
         Func<string?>? Diagnostic = null,
         Func<LibraryDb>? Connect = null, Revision? File = null, Func<LibraryDb, bool, CancellationToken, Task>? PublishProjection = null,
         Func<CancellationToken, Task<LibraryDb>>? ConnectAsync = null,
-        JsonObject? LocatorScope = null, string? LockPath = null, JsonObject? QuerySchema = null,
+        JsonObject? LocatorScope = null, string? LockPath = null,
         string? ObservationPath = null, bool PublishesChanges = false, FlowOrigin? DurableChanges = null,
         RoomLibrarySource? RoomObservation = null, Action<LibraryDb>? ConfigureWritable = null,
         PresetLibraryView? PresetObservation = null, Func<(string Epoch, Action Validate)>? PrepareWatch = null,
-        LibraryPolicy? Policy = null, string? Role = null)
+        LibraryPolicy? Policy = null, string? Role = null, Action<LibraryAccessContext>? WatchAccess = null,
+        LibraryAccessBinding? AccessBinding = null)
     {
         internal LibraryDb Configure(LibraryDb db)
         {
@@ -39,6 +40,7 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
         }
         internal string? ScopePath => LockPath ?? ReadOnlyPath ?? File?.Path;
         internal string? WatchPath => ObservationPath ?? (File is not null ? ScopePath : ReadOnlyPath);
+        internal LibraryAccessBinding? Binding => AccessBinding ?? (RoomObservation is { } room ? new("room", room.Room) : null);
         internal async Task<JsonObject> Ripgrep(JsonObject request, bool replace, CancellationToken ct)
         {
             using var lease = ScopePath is { } path ? await FileLease.Acquire(path, replace, ct) : null;
@@ -157,15 +159,17 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
         internal bool HoldsLease => lease is not null;
         internal bool Conflicts(string path, bool write) => lease?.Conflicts(path, write) == true;
         internal FileLease? ReadPeer(string path) => lease?.ReadPeer(path);
-        private LibraryDb? writer;
-        private string? candidate;
+        // A pending revision owns both the staged file and its database.
+        // Detaching it transfers cleanup to Publish or Abort, exactly once.
+        private sealed record PendingRevision(string Path, LibraryDb Writer);
+        private PendingRevision? pending;
         internal LibraryDb Database = database;
-        internal LibraryDb Current => writer ?? Database;
+        internal LibraryDb Current => pending?.Writer ?? Database;
         internal Resource Resource = resource;
 
         internal async Task BeginWrite(Revision revision, CancellationToken ct)
         {
-            if (Active || candidate is not null) throw new InvalidOperationException("A transaction is already active.");
+            if (Active || pending is not null) throw new InvalidOperationException("A transaction is already active.");
             _ = revision.Length();
             var input = PluginAssetStore.OpenSample(revision.Path, "application/vnd.sqlite3", "source.library");
             var staged = await AssetCodecs.Stage(Path.GetDirectoryName(revision.Path)!, input,
@@ -177,11 +181,11 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
                 var created = new LibraryDb(staged, true);
                 try
                 {
-                    writer = Resource.Configure(created);
+                    var writer = Resource.Configure(created);
                     writer.Invocation = Database.Invocation;
+                    pending = new(staged, writer);
                 }
                 catch { created.Dispose(); throw; }
-                candidate = staged;
             }
             catch
             {
@@ -192,55 +196,49 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
 
         internal async Task Publish(Revision revision, CancellationToken ct)
         {
-            writer!.Dispose();
-            writer = null;
-            var next = revision with { Path = candidate! };
-            // Validate before publishing. Keep the read connection open across
-            // the atomic reference update so a failed reopen cannot lose the edit.
-            var opened = next.Read();
-            LibraryDb replacement;
+            var staged = pending ?? throw new InvalidOperationException("No pending Library revision.");
+            pending = null;
+            var next = revision with { Path = staged.Path };
+            LibraryDb? replacement = null;
             try
             {
-                replacement = Resource.Configure(opened);
+                staged.Writer.Dispose();
+                replacement = next.Read();
+                Resource.Configure(replacement);
+                replacement.Invocation = Database.Invocation;
                 ct.ThrowIfCancellationRequested();
                 Resource.Authorize?.Invoke(true);
                 await revision.Publish(revision.Path, next.Path, ct);
             }
             catch
             {
-                opened.Dispose();
-                if (candidate is { } failed)
-                {
-                    candidate = null;
-                    try { File.Delete(failed); } catch { }
-                }
+                replacement?.Dispose();
+                try { File.Delete(staged.Path); } catch { }
                 throw;
             }
-            candidate = null;
+
+            var previous = Database;
             Resource = Resource with { File = next };
-            replacement.Invocation = Database.Invocation;
-            Database.Dispose();
             Database = replacement;
+            previous.Dispose();
         }
 
         internal void Abort()
         {
+            var staged = pending;
+            pending = null;
             try
             {
-                if (writer is not null) writer.Dispose();
-                else Database.Abort();
+                if (staged is null) Database.Abort();
+                else staged.Writer.Dispose();
             }
             finally
             {
-                writer = null;
                 Database.Invocation?.End();
-                if (candidate is { } path)
-                {
-                    candidate = null;
-                    File.Delete(path);
-                }
+                if (staged is not null) File.Delete(staged.Path);
             }
         }
+
         internal bool Active => Database.Invocation?.IsActive == true;
         internal JsonObject Schema()
         {
@@ -265,6 +263,7 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
         var resource = await resolve(url, ct);
         var path = resource.WatchPath ?? throw new UnauthorizedAccessException("This Library has no observable provider.");
         resource.Authorize?.Invoke(false);
+        var context = LibraryAccessContext.Capture(resource.Binding);
         var prepared = resource.PrepareWatch?.Invoke();
         var durable = resource.DurableChanges;
         if (prepared is { } watch && durable?.RoomLibrary is { } source)
@@ -272,8 +271,15 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
         return LibraryChanges.Watch(url, path, () =>
         {
             resource.Authorize?.Invoke(false);
+            CheckDeclaredAccess();
             prepared?.Validate();
         }) with { Durable = durable };
+
+        void CheckDeclaredAccess()
+        {
+            if (resource.WatchAccess is { } check) check(context);
+            else if ((resource.File?.Path ?? resource.ReadOnlyPath) is { } file) LibraryDb.RequireDeclaredWatch(file, context);
+        }
     }
     private readonly SemaphoreSlim gate = new(1);
 
@@ -315,15 +321,15 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
 
     internal static void RequireGuestScope(string method, JsonObject args)
     {
-        if (method == "open" ? args.GetString("scope") is not ("readonly" or "readwrite") :
+        if (method == "open" ? args.GetString("scope") is not ("readonly" or "readwrite" or "upgrade") :
             !WorkspaceIds.IsValid(args.GetString("scopeId")))
-            throw new UnauthorizedAccessException("Use Library.read or Library.transform to obtain a scope for this execution.");
+            throw new UnauthorizedAccessException("Use Library.read or Library.modify to obtain a scope for this execution.");
     }
 
     internal async Task<JsonNode?> Call(string method, JsonObject args, CancellationToken ct)
     {
-        if (method is "read" or "transform" ||
-            PluginRuntime.ResolveHostOperation("library." + method).Method is not ("read" or "transform"))
+        if (method is "read" or "modify" ||
+            PluginRuntime.ResolveHostOperation("library." + method).Method is not ("read" or "modify"))
             throw new UnauthorizedAccessException("Expected a Library database operation.");
         RequireGuestScope(method, args);
         await gate.WaitAsync(ct);
@@ -335,7 +341,7 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
             {
                 var mode = args.GetString("scope");
                 var resource = await resolve(url, ct);
-                var writing = mode == "readwrite";
+                var writing = mode is "readwrite" or "upgrade";
                 FileLease? lease = null;
                 Connection connection;
                 try
@@ -355,7 +361,7 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
                 catch { lease?.Dispose(); throw; }
                 try
                 {
-                    var schema = connection.Database.DescribeInvocation(mode);
+                    var schema = connection.Database.DescribeInvocation(mode, resource.Binding);
                     if (resource.Diagnostic?.Invoke() is { Length: > 0 } issue) schema["diagnostic"] = issue;
                     if (args.GetBoolean("begin"))
                     {
@@ -364,6 +370,8 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
                         connection.Resource.Authorize?.Invoke(writing);
                         connection.Resource.Validate?.Invoke("begin", begin);
                         await Begin(connection, begin, ct);
+                        schema = connection.Schema();
+                        schema["scopeId"] = connection.Database.InvocationScope;
                         schema["begun"] = true;
                     }
                     connections.Add((url, connection.Database.InvocationScope!), connection);
@@ -389,9 +397,9 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
             var closeAfter = method is ("commit" or "abort") && args.GetBoolean("close");
             try
             {
-                if (method != "close") current.Resource.Authorize?.Invoke(db.IsWriting ||
+                if (method is not ("close" or "abort")) current.Resource.Authorize?.Invoke(db.IsWriting ||
                     (method == "begin" && args.GetString("mode") != "readonly"));
-                current.Resource.Validate?.Invoke(method, args);
+                if (method != "apply") current.Resource.Validate?.Invoke(method == "select" ? "scan" : method, args);
                 switch (method)
                 {
                     case "close":
@@ -400,31 +408,38 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
                     case "begin":
                         await Begin(current, args, ct);
                         return null;
-                    case "upgrade":
+                    case "schemaEdit":
                         current.Resource.Validate?.Invoke("begin", new() { ["mode"] = "versionchange" });
-                        db.Upgrade(args.GetInt32("version"));
-                        current.Changed = true;
-                        return current.Schema();
+                        var schemaEdit = db.EditSchema(args, ct);
+                        current.Changed |= !db.InvocationUpgrading || db.HasPendingChanges;
+                        return schemaEdit;
+                    case "apply":
+                        var changes = db.ApplySelection(args, ct, current.Resource.Validate);
+                        if (changes > 0) current.Changed = true;
+                        return JsonValue.Create(changes);
                     case "abort":
                         current.Abort();
                         return closeAfter ? Finish(null) : null;
                     case "commit":
                         var writing = db.IsWriting;
+                        var publishWrite = writing && (!db.InvocationUpgrading || db.HasPendingChanges);
                         ct.ThrowIfCancellationRequested();
-                        db.Commit(); committed = true;
+                        db.Commit(ct); committed = true;
                         db.Invocation?.End();
                         if (writing && current.Resource.File is { } file)
-                            await current.Publish(file, ct);
-                        else if (writing && current.Resource.PublishProjection is { } publish)
+                        {
+                            if (publishWrite) await current.Publish(file, ct);
+                            else current.Abort();
+                        }
+                        else if (publishWrite && current.Resource.PublishProjection is { } publish)
                             await publish(db, false, ct);
-                        if (writing && current.Changed && !current.Resource.PublishesChanges) LibraryChanges.Publish(current.Resource.WatchPath);
+                        if (publishWrite && current.Changed && !current.Resource.PublishesChanges) LibraryChanges.Publish(current.Resource.WatchPath);
                         var schema = current.Schema();
                         return closeAfter ? Finish(schema) : schema;
+                    case "select":
+                        return db.ReadSelection(args, ct);
                     default:
-                        var result = LibraryDb.Operation(db, method, args, ct);
-                        if (method is "createStore" or "deleteStore" or "createIndex" or "deleteIndex" or "put" or "add" or "delete" or "clear")
-                            current.Changed = true;
-                        return result;
+                        throw new ArgumentException("Unknown Library operation.");
                 }
 
                 JsonObject Finish(JsonNode? result)
@@ -462,11 +477,13 @@ internal sealed class AgentLibraryBridge(Func<string, CancellationToken, Task<Ag
             throw new UnauthorizedAccessException("The requested transaction does not match the Library scope.");
         if (mode != "readonly" && !connection.Resource.DirectWrite)
             throw new UnauthorizedAccessException("This library is read-only.");
+        if (connection.Database.InvocationUpgrading)
+            connection.Resource.Validate?.Invoke("begin", new() { ["mode"] = "versionchange" });
         if (mode != "readonly" && connection.Resource.File is { } revision)
             await connection.BeginWrite(revision, ct);
         var database = connection.Current;
         database.Begin(args.GetArray("stores").Select(node => JsonValues.GetText(node)), mode, allowEmpty: true, ct: ct);
-        database.Invocation?.Start();
+        database.StartInvocation();
     }
 
     public void Dispose()

@@ -15,46 +15,51 @@ public sealed class PluginSettingsLibraryTests
         """.Replace("__ID__", id).Replace("__PACKAGE__", package).Replace("__SETTINGS__", settings);
 
     private const string Script = """
+        function change(db, key, value) {
+            const setting = Selector.where(Selector.key().eq(key)).select(db.tables.settings);
+            return Transform.set(Selector.value(), value).apply(setting);
+        }
         globalThis.handlers = {
           async read(event, api) {
-            const root = await api.Storage.getContainer("plugin");
+            const root = await api.Storage.getContainerAssetURL("plugin", {});
             const file = await api.ContainerFS.getFile(root, "settings.library");
             const asset = await api.ContainerFS.open(file, ["read"]);
             try {
               await using db = await api.Library.read(asset);
               return {
-                flag: await db.get("settings", "flag"),
-                mode: await db.get("settings", "mode"),
-                note: await db.get("settings", "note")
+                flag: (await Selector.where(Selector.key().eq("flag")).select(db.tables.settings).result())[0],
+                mode: (await Selector.where(Selector.key().eq("mode")).select(db.tables.settings).result())[0],
+                note: (await Selector.where(Selector.key().eq("note")).select(db.tables.settings).result())[0]
               };
             } finally { await api.ContainerFS.close(asset); }
           },
           async write(event, api) {
-            const root = await api.Storage.getContainer("plugin");
+            const root = await api.Storage.getContainerAssetURL("plugin", {});
             const file = await api.ContainerFS.getFile(root, "settings.library");
             const asset = await api.ContainerFS.open(file, ["read", "write"]);
             try {
-              await using db = await api.Library.transform(asset);
-              await db.put("settings", true, "flag");
-              await db.put("settings", "b", "mode");
-              await db.put("settings", "from plugin", "note");
+              await using db = await api.Library.modify(asset);
+              await change(db, "flag", true);
+              await change(db, "mode", "b");
+              await change(db, "note", "from plugin");
               await db.finish();
             } finally { await api.ContainerFS.close(asset); }
             return true;
           },
           async invalid(event, api) {
-            const root = await api.Storage.getContainer("plugin");
+            const root = await api.Storage.getContainerAssetURL("plugin", {});
             const file = await api.ContainerFS.getFile(root, "settings.library");
             const asset = await api.ContainerFS.open(file, ["read", "write"]);
             let error = "";
             try {
-              await using db = await api.Library.transform(asset);
-              if (event.kind === "clear") await db.clear("settings");
-              else if (event.kind === "upgrade") await db.upgrade(2);
-              else if (event.kind === "wrong-type") await db.put("settings", "yes", "flag");
-              else if (event.kind === "bad-choice") await db.put("settings", "c", "mode");
-              else if (event.kind === "too-long") await db.put("settings", "x".repeat(16001), "note");
-              else await db.put("settings", true, "hidden");
+              await using db = event.kind === "upgrade"
+                ? await api.Library.upgrade(asset)
+                : await api.Library.modify(asset);
+              if (event.kind === "clear") await Transform.delete().apply(db.tables.settings, {all:true});
+              else if (event.kind === "wrong-type") await change(db, "flag", "yes");
+              else if (event.kind === "bad-choice") await change(db, "mode", "c");
+              else if (event.kind === "too-long") await change(db, "note", "x".repeat(16001));
+              else if (event.kind === "unknown-key") await Transform.insert(true, "hidden").apply(db.tables.settings);
               await db.finish();
             } catch (errorCaught) {
               error = String(errorCaught?.message ?? errorCaught);
@@ -62,7 +67,7 @@ public sealed class PluginSettingsLibraryTests
             return error;
           },
           async raw(event, api) {
-            const root = await api.Storage.getContainer("plugin");
+            const root = await api.Storage.getContainerAssetURL("plugin", {});
             const file = await api.ContainerFS.getFile(root, "settings.library");
             const asset = await api.ContainerFS.open(file, ["read", "write"]);
             let writeError = "";
@@ -84,7 +89,7 @@ public sealed class PluginSettingsLibraryTests
             };
           },
           async ordinary(event, api) {
-            const root = await api.Storage.getContainer("plugin");
+            const root = await api.Storage.getContainerAssetURL("plugin", {});
             const file = await api.ContainerFS.getFile(root, "data.bin", { create: true });
             const asset = await api.ContainerFS.open(file, ["read", "write"]);
             try {

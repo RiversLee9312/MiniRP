@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Witamy w MiniRP</string>
-    <string name="setup_welcome_detail">Połącz usługę AI i wybierz model, którego MiniRP ma używać do rozmów i ustawiania szablonów.</string>
+    <string name="setup_welcome_detail">Połącz usługę AI i wybierz modele. Potem możesz rozpocząć czat lub utworzyć ustawienie wstępne.</string>
     <string name="setup_begin">Rozpocznij</string>
     <string name="setup_download_notice">MiniRP to darmowa aplikacja o otwartym kodzie źródłowym, tworzona bez zysku. Pobierz ją z oficjalnej strony wydań. Jeśli masz ją z innego źródła lub za nią zapłacono, uważaj na oszustwa.</string>
     <string name="setup_official_download">Oficjalne pobieranie</string>
     <string name="setup_connect_provider">Połącz usługę AI</string>
-    <string name="setup_provider_detail">Dostawca to usługa, która uruchamia model. Wybierz jej szablon, aby uzupełnić dane połączenia. Jeśli potrzebny jest klucz API, pobierz go z witryny dostawcy.</string>
+    <string name="setup_provider_detail">Kliknij „Dodaj dostawcę” i wybierz usługę AI. MiniRP uzupełni adres API. Jeśli usługa wymaga klucza API, skopiuj go ze strony dostawcy.</string>
     <string name="setup_per_request_warning">Unikaj tradycyjnych interfejsów RP API rozliczanych za żądanie. Jedna czynność może wywołać wiele żądań i szybko wyczerpać limit.</string>
     <string name="setup_unsure">Nie wiem</string>
     <string name="setup_choose_model">Wybierz model</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Kontynuuj</string>
     <string name="setup_media_title">Opisy obrazów i dźwięku</string>
     <string name="setup_media_detail">Opcjonalne. Wybierz osobne modele do opisu obrazów i dźwięku, jeśli model czatu nie może ich odczytać.</string>
-    <string name="setup_effort_title">Jak długo model ma rozumować?</string>
-    <string name="setup_effort_detail">Poziom rozumowania decyduje, ile czasu AI poświęca przed odpowiedzią. Przy złożonej historii lub wtyczce zacznij od najwyższego poziomu. Gdy chcesz szybko porozmawiać, wypróbuj niższy. Wyższy poziom może potrwać dłużej i zużyć większą część limitu. Zmienisz go w sekcji Ustawienia → Modele.</string>
+    <string name="setup_effort_title">Ustaw poziom rozumowania</string>
+    <string name="setup_effort_detail">Wyższe poziomy dają modelowi więcej czasu na zastanowienie. Odpowiedzi mogą trwać dłużej lub zużywać większą część limitu. W razie wątpliwości zacznij od poziomu domyślnego. Możesz go zmienić w „Ustawienia → Modele i dostawcy → Modele”.</string>
     <string name="setup_help_title">Pomoc w konfiguracji MiniRP</string>
     <string name="setup_help_detail">Skopiuj to polecenie do %1$s, a następnie wykonaj podane kroki.</string>
     <string name="setup_assistants_china">DeepSeek lub Qwen</string>

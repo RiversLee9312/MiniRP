@@ -442,6 +442,11 @@ try {
   assert.equal(await header.evaluate(element => element.offsetTop), headerInPanel);
   assert.ok((await composer.boundingBox()).y >= view.y + view.height - 1);
   const collapse = page.getByRole("button", { name: "Collapse", exact: true });
+  assert.ok(await collapse.evaluate(button => {
+    const { left, top, width, height } = button.getBoundingClientRect();
+    return [8, width / 2, width - 8].every(x => [8, height / 2, height - 8].every(y =>
+      document.elementFromPoint(left + x, top + y)?.closest("button") === button));
+  }));
   assert.equal(await collapse.locator(".disclosure-chevron").evaluate(chevron => getComputedStyle(chevron).rotate), "0deg");
   assert.ok(await collapse.evaluate(async button => {
     const chevron = button.querySelector(".disclosure-chevron");
@@ -456,9 +461,10 @@ try {
   await expand.click();
   await page.getByRole("button", { name: "Pause room", exact: true }).click();
   await page.getByRole("button", { name: "Resume room", exact: true }).waitFor();
-  assert.equal(await choices.nth(0).isDisabled(), true);
-  assert.equal(await draftInput.isDisabled(), true);
-  assert.equal(await page.getByText("Resume the room before sending another message.", { exact: true }).count(), 1);
+  assert.equal(await choices.count(), 0);
+  assert.equal(await draftInput.count(), 0);
+  assert.equal(await page.locator(".composer :is(.attach-button, .send-action)").count(), 0);
+  assert.equal(await page.locator(".composer-paused").getByRole("status").textContent(), "Resume the room before sending another message.");
   await capture("web-room-manually-paused");
   await page.getByRole("button", { name: "Resume room", exact: true }).click();
   await page.getByRole("button", { name: "Pause room", exact: true }).waitFor();

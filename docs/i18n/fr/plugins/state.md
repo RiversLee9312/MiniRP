@@ -11,16 +11,16 @@
 ## Library
 
 ```ts
-const volume = await api.Storage.getContainer("plugin")
+const volume = await api.Storage.getContainerAssetURL("plugin", {})
 const file = await api.ContainerFS.getFile(volume, "settings.library")
 const asset = await api.ContainerFS.open(file, ["read"])
 try {
     await using db = await api.Library.read(asset)
-    return await db.get("settings", "flag")
+    return (await Selector.where(Selector.key().eq("flag")).select(db.tables.settings).result())[0]
 } finally { await api.ContainerFS.close(asset) }
 ```
 
-Après une mise à jour avec la même identité de paquet et le même certificat de signature, `api.Storage.getContainer("plugin", scope)` migre les données de l’ancienne API `db` au premier accès. Ouvrez `data.library` avec `api.ContainerFS`. Le magasin `entries` conserve les clés d’origine et chaque enregistrement contient `content`, `revision` et `updatedAt`. La bibliothèque reste modifiable. L’hôte vérifie la migration et conserve l’ancienne base pour un retour arrière.
+Après une mise à jour avec la même identité de paquet et le même certificat de signature, `api.Storage.getContainerAssetURL("plugin", {scope:scope})` migre les données de l’ancienne API `db` au premier accès. Ouvrez `data.library` avec `api.ContainerFS`. Le magasin `entries` conserve les clés d’origine et chaque enregistrement contient `content`, `revision` et `updatedAt`. La bibliothèque reste modifiable. L’hôte vérifie la migration et conserve l’ancienne base pour un retour arrière.
 
 <a id="topic-3"></a>
 
@@ -30,19 +30,20 @@ Après une mise à jour avec la même identité de paquet et le même certificat
 
 | API | Paramètres et résultat |
 | --- | --- |
-| `await db.get("state", key)` | `{key,value,revision}` |
-| `await edit.put("state", {revision,value}, key); await edit.finish()` | `value: object` · ≤ 32,768 |
+| `await selected.result()` | `[{key,value,revision}]` |
+| `await Transform.set(Selector.value(), {revision,value}).apply(selected)` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | Après enregistrement, envoie `{name:"state.changed",key,scope,value,previous,revision}` au Hook du paquet. Une valeur identique conserve la révision. |
-| `skills[].stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
-| `skills[].cards` | Autorise les rôles indiqués à référencer les cartes déclarées du paquet. L’état lié est lu dans la portée courante. |
+| `metadata/root.stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
+| `cards` | Autorise les rôles indiqués à référencer les cartes déclarées du paquet. L’état lié est lu dans la portée courante. |
 
 Une entrée déclarant `onChange` réserve une place pour la notification avant l’écriture SQLite. Si la file est pleine, `finish()` renvoie une erreur ; valeur et révision restent intactes. L’appelant peut réessayer plus tard avec la révision courante.
 
 ```js
-const url = await api.Storage.getLibrary("state", "room")
-await using edit = await api.Library.transform(url)
-const {revision} = await edit.get("state", "station")
-await edit.put("state", {revision, value: {line: "Ready"}}, "station")
+const url = await api.Storage.getLibraryAssetURL("state", {scope:"room"})
+await using edit = await api.Library.modify(url)
+const selected = Selector.where(Selector.key().eq("station")).select(edit.tables.state)
+const [{revision}] = await selected.result()
+await Transform.set(Selector.value(), {revision, value: {line: "Ready"}}).apply(selected)
 await edit.finish()
 ```
 
@@ -52,17 +53,25 @@ Pour les champs, exemples de programmes, abonnements et déduplication d’évé
 
 ### Localisation des cartes
 
-Déclarez dans `cards[].labels` les textes à traduire. Une carte peut déclarer 1 à 48 clés. Chaque clé commence par une lettre anglaise et contient jusqu’à 48 lettres anglaises, chiffres ou traits de soulignement. Chaque texte est limité à 240 caractères.
+Déclarez dans `cards/<id>.labels` les textes à traduire. Une carte peut déclarer 1 à 48 clés. Chaque clé commence par une lettre anglaise et contient jusqu’à 48 lettres anglaises, chiffres ou traits de soulignement. Chaque texte est limité à 240 caractères.
+
+`cards/station`
 
 ```json
 {
-  "cards": [{
+    "desc": "Display station status.", "showable": true,
     "id": "station",
     "title": "Station status",
     "state": "station",
     "labels": { "current": "Latest report" },
     "program": "root = Col([Title($title, \"md\"), Text($labels.current), Text($line)])"
-  }],
+}
+```
+
+`manifest.i18n`
+
+```json
+{
   "i18n": {
     "locales": {
       "zh-Hans": {
@@ -80,4 +89,4 @@ Déclarez dans `cards[].labels` les textes à traduire. Une carte peut déclarer
 
 Une carte déclarant `labels` reçoit automatiquement `$labels`, `$title` et `$locale`. Évitez ces trois clés dans l’état lié. À l’ouverture ou au changement de langue, l’hôte résout de nouveau les textes selon les [règles de localisation du manifeste](runtime.md#topic-6), avec le même état sauvegardé et le même programme signé. Les saisies utilisateur, rapports et autres champs de données gardent leur texte d’origine. Les [cartes de trace](skills-settings.md#topic-3) peuvent aussi utiliser cette déclaration.
 
-Pour produire du contenu dépendant de la langue dans un gestionnaire, utilisez `defineI18n` du SDK. Par exemple, un outil peut ajouter une traduction à son résultat et la carte l’utiliser avec `$data`. Calculez le texte selon la langue de chaque rappel. Placez dans `cards[].labels` les libellés autonomes qui doivent suivre immédiatement un changement de langue d’interface.
+Pour produire du contenu dépendant de la langue dans un gestionnaire, utilisez `defineI18n` du SDK. Par exemple, un outil peut ajouter une traduction à son résultat et la carte l’utiliser avec `$data`. Calculez le texte selon la langue de chaque rappel. Placez dans `cards/<id>.labels` les libellés autonomes qui doivent suivre immédiatement un changement de langue d’interface.

@@ -8,7 +8,11 @@ internal sealed partial class WorldStateSkill(Workspace world,
 {
     public AgentSkill Create() =>
         new("WorldState", "Inspect and edit the current world state.", new(),
-            (_, _, _) => throw new InvalidOperationException(), Required: true) { DataLibrary = DataLibrary };
+            (_, _, _) => throw new InvalidOperationException(), Required: true)
+        {
+            DataLibrary = DataLibrary,
+            DataLibraryDirectory = _ => [new("world", "World state", new(), Write: true, Watch: true)]
+        };
 
     private JsonObject Inspect(JsonObject state) => new()
     {

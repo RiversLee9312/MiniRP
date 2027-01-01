@@ -56,6 +56,7 @@ internal sealed partial class SearchTurn
     }
 
     internal bool Enabled => workspace.SearchEnabled;
+    internal string LibraryContext => shared is null ? "room" : "preset";
     internal JsonObject State
     {
         get;

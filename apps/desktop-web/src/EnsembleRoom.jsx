@@ -7,6 +7,7 @@ import { DetailsButton } from "./ConversationDetails.jsx";
 import { groupTraceRows } from "./trace-groups.js";
 import { SubagentActivity, SubagentButton } from "./SubagentActivity.jsx";
 import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
+import { graphemes, localizedListFormatter } from "./locale-format.js";
 import { DialogFooter, Icon, IconButton, Modal, Surface, useScrollEdgeFade } from "./ui.jsx";
 import "./EnsembleRoom.css";
 
@@ -19,7 +20,7 @@ export function ThinkingAvatar({ person, id, preset }) {
 }
 
 function truncateName(name) {
-  const glyphs = Array.from(name);
+  const glyphs = graphemes(name);
   return glyphs.length > 18 ? glyphs.slice(0, 17).join("") + "…" : name;
 }
 
@@ -31,7 +32,7 @@ function AvatarStack({ people, avatars, preset }) {
 }
 
 export function RoomThinking({ people, cast = [], avatars = {}, preset, locale, open, showIdle = false, t }) {
-  const formatter = useMemo(() => new Intl.ListFormat(locale, { type: "unit", style: "short" }), [locale]);
+  const formatter = useMemo(() => localizedListFormatter(locale, { type: "unit", style: "short" }), [locale]);
   const order = new Map(cast.map(({ id }, index) => [id, index]));
   const members = Array.from(new Map(people.map(person => [person.participant, person])).values());
   const shown = members.toSorted((a, b) => (order.get(a.participant) ?? cast.length) -

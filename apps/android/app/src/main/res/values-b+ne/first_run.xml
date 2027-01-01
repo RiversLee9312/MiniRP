@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_welcome">MiniRP मा स्वागत छ</string>
+    <string name="setup_welcome_detail">एउटा एआई सेवा जोड्नुहोस् र मोडेलहरू छान्नुहोस्। त्यसपछि कुराकानी सुरु गर्न वा पूर्वसेट बनाउन सक्नुहुन्छ।</string>
+    <string name="setup_begin">सुरु गर्नुहोस्</string>
+    <string name="setup_download_notice">MiniRP निःशुल्क, गैरनाफामूलक र खुला स्रोतको एप हो। आधिकारिक रिलिज पृष्ठबाट डाउनलोड गर्नुहोस्। अन्यत्रबाट लिनुभएको वा एपका लागि पैसा तिर्नुभएको छ भने ठगीबाट सावधान रहनुहोस्।</string>
+    <string name="setup_official_download">आधिकारिक डाउनलोड</string>
+    <string name="setup_connect_provider">एआई सेवा जोड्नुहोस्</string>
+    <string name="setup_provider_detail">«प्रदायक थप्नुहोस्» थिचेर आफ्नो एआई सेवा छान्नुहोस्। MiniRP ले API ठेगाना भरिदिन्छ। सेवाले API कुञ्जी मागेमा प्रदायकको वेबसाइटबाट प्रतिलिपि गर्नुहोस्।</string>
+    <string name="setup_per_request_warning">अनुरोधको सङ्ख्याअनुसार शुल्क लिने परम्परागत भूमिका निर्वाह (RP) API प्रयोग नगर्नुहोस्। एउटा कार्यले धेरै अनुरोध पठाएर तपाईंको कोटा छिट्टै सक्न सक्छ।</string>
+    <string name="setup_unsure">मलाई थाहा छैन</string>
+    <string name="setup_choose_model">मोडेल छान्नुहोस्</string>
+    <string name="setup_model_detail">सुरुका कुराकानीका लागि %1$s बाट एउटा मोडेल छान्नुहोस्।</string>
+    <string name="setup_model_fallback">API ठेगाना र कुञ्जी जाँचेर फेरि प्रयास गर्नुहोस्। प्रदायकले मोडेल सूची नदिएमा यसको वेबसाइटमा भएको मोडेलको ठ्याक्कै ID राख्नुहोस्।</string>
+    <string name="add_model_by_id">ID बाट मोडेल थप्नुहोस्</string>
+    <string name="setup_use_model">यी मोडेलहरू प्रयोग गर्नुहोस्</string>
+    <string name="setup_next">जारी राख्नुहोस्</string>
+    <string name="setup_media_title">तस्बिर र अडियोको वर्णन</string>
+    <string name="setup_media_detail">यो ऐच्छिक हो। कुराकानीको मोडेलले तस्बिर वा अडियो बुझ्न सक्दैन भने तिनको वर्णन गर्न छुट्टाछुट्टै मोडेल छान्नुहोस्।</string>
+    <string name="setup_effort_title">सोच्ने स्तर सेट गर्नुहोस्</string>
+    <string name="setup_effort_detail">उच्च स्तरमा मोडेलले सोच्न बढी समय पाउँछ। जवाफ आउन समय लाग्न वा बढी कोटा खर्च हुन सक्छ। थाहा नभए पूर्वनिर्धारित स्तरबाट सुरु गर्नुहोस्। सेटिङ → मोडेल र प्रदायक → मोडेलहरूमा यसलाई बदल्न सक्नुहुन्छ।</string>
+    <string name="setup_help_title">MiniRP सेट गर्न सहयोग लिनुहोस्</string>
+    <string name="setup_help_detail">यो निर्देशन %1$s मा टाँस्नुहोस् र त्यसले दिएका चरणहरू पालना गर्नुहोस्।</string>
+    <string name="setup_assistants_china">DeepSeek वा Qwen</string>
+    <string name="setup_assistants_global">ChatGPT, Grok वा Claude</string>
+    <string name="setup_unknown_region">अज्ञात</string>
+    <string name="setup_prompt_preview">निर्देशनको पूर्वावलोकन</string>
+    <string name="setup_copy_prompt">निर्देशन प्रतिलिपि गर्नुहोस्</string>
+    <string name="setup_help_web">वेब खोज र पृष्ठ ल्याउने</string>
+    <string name="setup_help_intro">म Android मा MiniRP पहिलो पटक प्रयोग गर्दै छु। कृपया %1$s मा जवाफ दिनुहोस्। मेरो यन्त्रको क्षेत्र %2$s हो। पहिले %3$s मा रहेको MiniRP को आधिकारिक गाइड पढ्नुहोस्। खोल्न सक्नुभएन भने मलाई भन्नुहोस्।</string>
+    <string name="setup_help_tier_prompt">MiniRP का तीन क्षमता तहका लागि मोडेल छान्न सघाउनुहोस्। मुख्य एजेन्ट (कुराकानी, संसार र पूर्वसेट) मा उपकरण भरपर्दो रूपमा चल्ने, निर्देशन पछ्याउने र लामा दृश्य धान्ने सन्दर्भ भएका मोडेललाई प्राथमिकता दिनुहोस्। सहायक एजेन्ट (प्लगइन) मा उपकरण प्रयोग, स्थिर नतिजा र उचित प्रतीक्षा समय हेर्नुहोस्। नियमित काममा छिटो र सस्तो मोडेल रोज्नुहोस्। तस्बिर र अडियो वर्णनका मोडेल छुट्टै र ऐच्छिक छन्। हरेक मोडेलले सम्बन्धित इनपुट र चयनित प्रदायकको प्रोटोकल समर्थन गर्छ कि जाँच्नुहोस्। हरेक सिफारिसमा प्रदायकको हालको सूचीमा भएको सही मोडेल ID, कारण र सम्भव भए एउटा विकल्प दिनुहोस्। उपयुक्त ठाउँमा उही मोडेल पुनः प्रयोग गर्नुहोस्।</string>
+    <string name="setup_help_no_per_request_rp">अनुरोधको सङ्ख्याअनुसार शुल्क लिने परम्परागत भूमिका निर्वाह (RP) API सिफारिस वा कन्फिगर नगर्नुहोस्। MiniRP मा एउटा कार्यले Agent Loop मार्फत उपकरणको नतिजापछिका र सहायक एजेन्टका कलसहित धेरै मोडेल अनुरोध चलाउन सक्छ। हरेक अनुरोधमा शुल्क लागे कोटा छिट्टै सकिन्छ। पहिले प्रदायकका हालका आधिकारिक बिलिङ सर्तहरू जाँच्नुहोस्। एक चरणको कुराकानीमा सस्तो देखिए पनि अनुरोधपिच्छे शुल्क लिने RP API हटाउनुहोस्। बिलिङ पुष्टि गर्न नसके त्यो कुरा भन्नुहोस् र सेवा सेट गर्न सिफारिस नगर्नुहोस्।</string>
+    <string name="setup_professional_description">कुराकानीमा मोडेल छान्ने विकल्प र पात्रको त्रुटि जाँच्ने उपकरण देखाउँछ।</string>
+    <string name="setup_done">सकियो</string>
+</resources>

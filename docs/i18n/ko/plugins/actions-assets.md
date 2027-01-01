@@ -10,13 +10,13 @@
 
 ## Actions & Hooks
 
-공개 결과 필드는 camelCase를 사용합니다. `api.Text.read`의 `nextOffset`이 `null`이 될 때까지 해당 값을 다음 시작 위치로 사용하세요. `api.Pdf.renderPage`는 원본 크기를 `sourceWidth`와 `sourceHeight`로 반환합니다. `api.Actions.publishOutput`은 모든 입력의 전체 텍스트를 `output`으로 반환하며 크기에 따라 Asset으로 바꾸지 않습니다. 크기에 따른 Asset 저장은 `exec`의 모델 투영에서만 수행합니다. Code Mode의 `api.Skills.inspect`는 `displayName`을 반환합니다.
+공개 결과 필드는 camelCase를 사용합니다. `api.Text.read`의 `nextOffset`이 `null`이 될 때까지 해당 값을 다음 시작 위치로 사용하세요. `api.Pdf.renderPage`는 원본 크기를 `sourceWidth`와 `sourceHeight`로 반환합니다. `api.Skills.publishOutput`은 모든 입력의 전체 텍스트를 `output`으로 반환하며 크기에 따라 Asset으로 바꾸지 않습니다. 크기에 따른 Asset 저장은 `exec`의 모델 투영에서만 수행합니다. Code Mode의 `api.Skills.inspect`는 `displayName`을 반환합니다.
 
-플러그인 전용 서비스도 문서가 있는 Skill을 통해 TypeScript 서비스를 공개합니다. Stub에는 Promise를 반환하는 메서드와 읽기 전용 이벤트 소스인 Hook이 있습니다. 로컬 핸들러는 비공개입니다. 호스트는 호출과 이벤트 전달 시마다 권한을 확인합니다.
+이름과 접근 권한은 `metadata/root`에, 호출 계약은 `actions`와 `hooks`에 저장합니다. 타입은 `exportedTypes`와 `importedTypes`에, 카드는 `cards`에 둡니다. `guide`에서 `{library,table}`로 별도 Library를 참조할 수 있습니다.
 
 소유자만 이벤트를 발행할 수 있습니다. 구독자는 `actions.subscriptions`에서 URL을 자체 핸들러에 연결합니다. 알림에는 이름이 지정된 Asset URL을 최대 16개까지 포함할 수 있습니다. 결과와 오류는 메서드의 Promise를 통해 전달됩니다.
 
-서비스의 ActionURL로 Stub을 바인딩한 뒤 읽기 전용 필드에서 Hook을 읽습니다. Hook URL은 구독 대상을 식별합니다. Harness와 내장 플러그인에도 같은 등록 및 바인딩 규칙이 적용됩니다. 소비자는 `actions.subscriptions`에 자체 타입 지정 Action을 연결합니다.
+`await api.Skills.open(nameOrURL)`로 Skill을 엽니다. 이름이 중복되면 전체 SkillURL을 사용합니다. Hook은 클라이언트의 읽기 전용 필드입니다.
 
 ```ts
 import type { HookField } from "@minirp/plugin-sdk"
@@ -25,7 +25,7 @@ interface Reports {
     refresh(): Promise<void>
     readonly ready: HookField<number>
 }
-const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
+const reports = await api.Skills.open<Reports>("Reports")
 await reports.refresh()
 const latest = await reports.ready.current()
 const state = api.Hooks.stateFlow(reports.ready)
@@ -40,7 +40,7 @@ const events = api.Hooks.sharedFlow(reports.ready)
 
 ### 긴 도구 출력
 
-페이지 본문이나 로그를 제목, 종료 코드, 출처 URL과 함께 반환할 수 있습니다. Code Mode는 전체 결과를 받아 필터링하거나 합칠 수 있습니다. `api.Actions.publishOutput`도 전체 텍스트를 `{output}`으로 반환하며 크기에 따라 Asset으로 바꾸지 않습니다. 최종 `exec` 결과가 모델의 예산을 초과하면 미리 보기를 반환합니다. Asset에 접근할 수 있는 세션에는 `api.Ripgrep.search`로 검색할 수 있는 전체 결과의 URL도 반환합니다. 모델에 보이는 결과 미리 보기는 영속 `exec` 출력(exec output)과 다릅니다. 후자는 생성 순서대로 된 JSONL(`log.verbose`, `log.err`, `err`, `result`)이며 세션 데이터베이스에 7일 동안 저장됩니다. 너무 긴 블록이나 세그먼트는 같은 투영에서 짧은 미리 보기와 읽기 전용 Asset URL을 반환합니다. 전체 내용은 기존 읽기 전용 `api.Ripgrep.search` 또는 권한이 있는 `api.Assets.openRead`로 세그먼트별로 읽으며 소유 세션, 커밋된 범위, 권한, 수명을 확인합니다. 자세한 내용은 [Code Mode 가이드](codemode.md)를 참고하세요.
+페이지 본문이나 로그를 제목, 종료 코드, 출처 URL과 함께 반환할 수 있습니다. Code Mode는 전체 결과를 받아 필터링하거나 합칠 수 있습니다. `api.Skills.publishOutput`도 전체 텍스트를 `{output}`으로 반환하며 크기에 따라 Asset으로 바꾸지 않습니다. 최종 `exec` 결과가 모델의 예산을 초과하면 미리 보기를 반환합니다. Asset에 접근할 수 있는 세션에는 `api.Ripgrep.search`로 검색할 수 있는 전체 결과의 URL도 반환합니다. 모델에 보이는 결과 미리 보기는 영속 `exec` 출력(exec output)과 다릅니다. 후자는 생성 순서대로 된 JSONL(`log.verbose`, `log.err`, `err`, `result`)이며 세션 데이터베이스에 7일 동안 저장됩니다. 너무 긴 블록이나 세그먼트는 같은 투영에서 짧은 미리 보기와 읽기 전용 Asset URL을 반환합니다. 전체 내용은 기존 읽기 전용 `api.Ripgrep.search` 또는 권한이 있는 `api.Assets.openRead`로 세그먼트별로 읽으며 소유 세션, 커밋된 범위, 권한, 수명을 확인합니다. 자세한 내용은 [Code Mode 가이드](codemode.md)를 참고하세요.
 
 ```js
 return {
@@ -72,19 +72,12 @@ Asset 선언에서 `listenable: true`를 설정하고 `changeEvent`에 같은 �
 ```json
 {
   "actions": {
-    "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
     "subscriptions": [{
       "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
-      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+      "target": {"skill":{"type":"skill","href":"minirp://skills/com.example.notes/Notes"},"method":"refresh"}
     }]
   },
-  "skills": [{
-    "name": "Notes",
-    "description": "Watch note changes.",
-    "access": {"plugins": ["same-signer"]},
-    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
-    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
-  }],
+  "skills": [{"type":"asset","href":"minirp://assets/com.example.notes/guide"}],
   "assets": [{
     "id": "guide", "type": "file", "path": "guide.library",
     "mimeType": "application/vnd.sqlite3", "accessibility": "public"
@@ -96,15 +89,7 @@ Asset 선언에서 `listenable: true`를 설정하고 `changeEvent`에 같은 �
 }
 ```
 
-```ts
-interface Notes {
-    /** This Asset's committed revision changed. */
-    readonly notesChanged: HookField<AssetChangedEvent>;
-    /** Refresh the local notes view. */
-    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
-        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
-}
-```
+[`hooks/notesChanged` · `actions/refresh`](../../../../examples/stream-assets/plugin/)
 
 쓰기 가능한 Asset의 새 버전이 커밋되면 호스트가 `asset.changed`를 전달합니다. 동적 Asset 소유자는 데이터를 갱신한 뒤 `await api.Assets.notifyChanged(api.Assets.url("summary"))`를 호출할 수 있습니다. 수동 알림은 선언된 동적 Asset만 가능하며 이 이벤트 소스의 이벤트는 호스트가 생성합니다.
 
@@ -143,7 +128,7 @@ globalThis.handlers = {
 
 Markdown 답변에 허가된 Asset 링크를 넣으면 누를 때 시스템 저장 창이 열립니다. OpenUI의 `Link`도 같은 방식으로 다운로드를 지원하고 `Image`는 PNG, JPEG, GIF, WebP, AVIF 등의 래스터 이미지를 로드합니다. 읽기 범위는 해당 답변 또는 카드로 제한됩니다. 세션에서 만든 파일과 공유한 파일 버전은 Room 또는 저장 파일과 함께 내보냅니다.
 
-`Search`는 수집한 페이지와 검색 항목에 읽기 전용 관리 검색 캐시 Asset URL을 제공합니다. 본문은 Markdown, 항목은 JSON입니다. 캐시는 현재 Room 또는 프리셋의 `searchCache` 읽기 전용 Library에 저장되며, 호스트가 표준 Library 트랜잭션으로 전체 레코드를 기록합니다. 분기와 저장 파일에는 해당 데이터베이스 스냅샷이 유지됩니다. 예전 `research` 주소와 예전 조사 Asset은 계속 읽을 수 있습니다. 캐시된 리소스는 Room 또는 프리셋 저장 파일과 함께 내보냅니다. 호스트는 본문을 콘텐츠 해시로 저장하고 가져올 때 검증합니다.
+`Search`는 수집한 페이지와 검색 항목에 읽기 전용 관리 검색 캐시 Asset URL을 제공합니다. 본문은 Markdown, 항목은 JSON입니다. 캐시는 현재 Room 또는 프리셋의 `searchCache` 읽기 전용 Library에 저장되며, 호스트가 표준 Library 트랜잭션으로 전체 레코드를 기록합니다. 분기와 저장 파일에는 해당 데이터베이스 스냅샷이 유지됩니다. 캐시된 리소스는 Room 또는 프리셋 저장 파일과 함께 내보냅니다. 호스트는 본문을 콘텐츠 해시로 저장하고 가져올 때 검증합니다.
 
 <a id="topic-7"></a>
 
@@ -158,7 +143,7 @@ Markdown 답변에 허가된 Asset 링크를 넣으면 누를 때 시스템 저�
 ```js
 async function installBackgroundFile(src) {
   const fs = api.ContainerFS
-  const root = await api.Storage.getContainer("pluginDraft")
+  const root = await api.Storage.getContainerAssetURL("pluginDraft", {})
   const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
   const dst = await fs.open(file, ["read","write"])
   try {
@@ -168,11 +153,11 @@ async function installBackgroundFile(src) {
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    await using db = await api.Library.transform(url)
-    const m = await db.get("manifest","root")
+    await using db = await api.Library.modify(url)
+    const m = (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]
     const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
     m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-    await db.put("manifest",m,"root")
+    await Transform.set(Selector.value(), m).apply(Selector.where(Selector.key().eq("root")).select(db.tables.manifest))
     await db.finish()
     return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }
@@ -230,11 +215,11 @@ Picker는 `{files:[{id,name,mime}]}`를 반환하고 사용자가 취소하면 `
 
 ## 지식 라이브러리
 
-서명된 플러그인은 공개 Library와 항목을 선언할 수 있습니다. `access.read`와 `access.write`는 Agent 역할을 허용하며 `"*"`는 전체, 빈 목록은 모두 거부합니다. 읽기 권한을 생략하면 읽을 수 있고 쓰기 권한을 생략하면 읽기 전용입니다. 쓰려면 현재 프리셋에서 플러그인이 활성화되고 Asset에 `"writable": true`가 선언되어야 합니다. `api.Storage.getLibrary("catalog")`에서 허용된 항목을 찾습니다.
+서명된 플러그인은 공개 Library와 항목을 선언할 수 있습니다. `access.read`와 `access.write`는 Agent 역할을 허용하며 `"*"`는 전체, 빈 목록은 모두 거부합니다. 읽기 권한을 생략하면 읽을 수 있고 쓰기 권한을 생략하면 읽기 전용입니다. 쓰려면 현재 프리셋에서 플러그인이 활성화되고 Asset에 `"writable": true`가 선언되어야 합니다. `api.Storage.getLibraryAssetURL("catalog", {})`에서 허용된 항목을 찾습니다.
 
-`getLibrary("catalog")`로 얻는 공개 지식 카탈로그의 `entries` 스토어는 AssetURL 객체를 키로 사용합니다. 각 레코드에는 `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description`, `writable`이 있습니다. 허용된 콘텐츠를 읽거나 검색하거나 편집하려면 항목의 `assetUrl` 객체를 직접 전달하세요. `library` 필드는 항목이 속한 Library의 인덱스 Asset을 가리킵니다.
+`getLibraryAssetURL("catalog", {})`로 얻는 공개 지식 카탈로그의 `entries` 스토어는 AssetURL 객체를 키로 사용합니다. 각 레코드에는 `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description`, `writable`이 있습니다. 허용된 콘텐츠를 읽거나 검색하거나 편집하려면 항목의 `assetUrl` 객체를 직접 전달하세요. `library` 필드는 항목이 속한 Library의 인덱스 Asset을 가리킵니다.
 
-`searchCache`는 검색에 쓰는 Room 또는 프리셋 범위를 유지하며 Agent와 플러그인에는 읽기 전용입니다. `await api.Library.read(await api.Storage.getLibrary("searchCache"))`로 열고, `queries`는 검색어별 전체 결과 레코드를, `pages`는 WebURL별 전체 페이지 레코드를 보관합니다. 각 레코드의 `assetUrl`은 해당 조사 Asset을 가리킵니다. 예전 `research` 주소도 읽기 전용으로 사용할 수 있습니다. 새 검색 결과는 호스트가 표준 Library 트랜잭션으로 기록합니다.
+`searchCache`는 검색에 쓰는 Room 또는 프리셋 범위를 유지하며 권한이 있는 Agent는 읽을 수 있습니다. `await api.Library.read(await api.Storage.getLibraryAssetURL("searchCache", {context:"room"}))`로 열고, `queries`는 검색어별 전체 결과 레코드를, `pages`는 WebURL별 전체 페이지 레코드를 보관합니다. 각 레코드의 `assetUrl`은 해당 조사 Asset을 가리킵니다. 새 검색 결과는 호스트가 표준 Library 트랜잭션으로 기록합니다.
 
 후속 지시는 `api.Communications.sendMessage`의 `to`에 하위 에이전트 ID를 넣어 전달합니다. 채팅 메시지는 현재 허용된 `chatSend`로 보냅니다. `chatSend` 및 `sendMessage`의 선택적 `attachments` 매개변수에는 승인된 `AssetURL[]`를 전달합니다. 예를 들어 `[assetUrl]` 배열의 각 항목은 `{type:"asset",href:...}` 객체이며 수신자에게 읽기 권한을 부여합니다. 본문 `text`는 텍스트로 유지하며 Markdown 링크에는 `assetUrl.href`를 사용합니다.
 

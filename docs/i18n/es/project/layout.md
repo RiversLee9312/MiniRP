@@ -21,7 +21,7 @@
 | `eng` | Comandos de compilación de NativeAOT, escritorio y Android. |
 | `assets/branding` | Imágenes de marca y procedencia de los iconos. |
 
-Al modificar un contrato de Skill integrado, ejecuta `npm run generate --prefix sdk/javascript` desde la raíz del repositorio. Genera los contratos del host y del cliente Agent a partir de TypeScript y actualiza las declaraciones nativas y de servicios integrados del SDK desde el registro de C#. `npm run check --prefix sdk/javascript` y las pruebas de regresión del Core verifican los archivos generados.
+Mantén las declaraciones de tipos en `sdk/javascript/declarations/` y asigna cada tipo a una Skill en `skill-types.mjs`. Tras modificar un contrato integrado, ejecuta `npm run generate --prefix sdk/javascript` en la raíz del repositorio para actualizar `index.d.ts`, los registros por Skill de `skill-types.json` y las proyecciones de C#. Verifica los contratos con `npm run check --prefix sdk/javascript` y las pruebas de regresión de Core.
 
 Los agentes comparten el motor de sesiones y herramientas de HarnessCore. La UI intercambia comandos y eventos JSON por la ABI de C. Los recursos grandes usan un canal binario aparte. El núcleo interpreta las declaraciones de complementos. Android y escritorio aportan V8 y la E/S de plataforma.
 

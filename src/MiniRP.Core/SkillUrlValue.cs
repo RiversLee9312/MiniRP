@@ -5,7 +5,7 @@ namespace MiniRP.Core;
 
 internal static class SkillUrlValue
 {
-    internal static bool IsKind(string kind) => kind is "asset" or "path" or "container" or "skill" or "action" or "hook" or "web";
+    internal static bool IsKind(string kind) => kind is "asset" or "path" or "container" or "skill" or "hook" or "web";
 
     internal static JsonObject Write(string href, string kind)
     {
@@ -23,12 +23,7 @@ internal static class SkillUrlValue
             href.Length is 0 or > 8192 || href.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) || c == '\\'))
             throw Invalid(kind);
         if (kind == "web") return WebUrl.Read(url) is { } web && web.Href == href ? href : throw Invalid(kind);
-        if (kind is "action" or "hook")
-        {
-            if (kind == "hook") return href == PluginActions.Parse(href).Url ? href : throw Invalid(kind);
-            var (owner, service) = PluginRpc.Parse(href);
-            return href == $"minirp://actions/{owner}/{service}" ? href : throw Invalid(kind);
-        }
+        if (kind == "hook") return href == PluginActions.Parse(href).Url ? href : throw Invalid(kind);
         var family = kind switch { "path" => "files", "container" => "containers", _ => throw Invalid(kind) };
         if (!href.StartsWith($"minirp://{family}/", StringComparison.Ordinal)) throw Invalid(kind);
         var parts = PluginUrls.Route(href, family).Split('/');

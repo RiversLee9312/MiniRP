@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { request } from "./api.js";
 import { loadLanguage, resolveLocale, setDocumentLocale, translator } from "./i18n.js";
 
@@ -83,7 +83,7 @@ export function useWorkspacePreferences(run) {
     window.addEventListener("storage", syncPreferences);
     return () => window.removeEventListener("storage", syncPreferences);
   }, [setProfessionalMode]);
-  useEffect(() => setDocumentLocale(locale), [locale]);
+  useLayoutEffect(() => setDocumentLocale(locale), [locale]);
   function savePreferences(value) {
     if (value.locale !== preferences.locale) saveTabLocale(value.locale);
     setPreferences(value);

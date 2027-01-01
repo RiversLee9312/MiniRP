@@ -34,7 +34,7 @@ public sealed class CodeModeOutputTests
             new AgentSkill("Fixture", "Test service",
                 new(Tools.Define("step", "Run a step"), Tools.Define("fail", "Fail a step")),
                 (_, _, _) => Task.FromResult<JsonNode?>(null), Required: true)
-            { ActionUrl = "minirp://actions/test.fixture/service" }
+            { PublicUrl = "minirp://skills/test.fixture/Fixture" }
         ]);
 
         public void Dispose()
@@ -153,7 +153,7 @@ public sealed class CodeModeOutputTests
     }
 
     [TestMethod]
-    public async Task CaughtActionFailureIsNotPrintedAndUncaughtFailureOrCleanupBecomesErr()
+    public async Task CaughtActionFailurePreservesResultAndUncaughtFailureOrCleanupRemainsTerminal()
     {
         using var fixture = new Fixture();
         var turn = Fixture.FixtureTurn();
@@ -171,9 +171,16 @@ public sealed class CodeModeOutputTests
             """, caughtOutput, turn: turn, invoke: Fail);
         Assert.AreEqual("fixture_rejected", caught!.GetValue<string>());
         var caughtBlocks = Blocks(caughtOutput);
-        Assert.AreEqual(1, caughtBlocks.Count);
-        Assert.AreEqual(ExecOutput.ResultKind, caughtBlocks[0].GetString("type"));
-        Assert.AreEqual("fixture_rejected", caughtBlocks[0].GetString("value"));
+        Assert.AreEqual(2, caughtBlocks.Count);
+        Assert.AreEqual(ExecOutput.ErrorKind, caughtBlocks[0].GetString("type"));
+        Assert.AreEqual("caught", caughtBlocks[0].GetString("code"));
+        Assert.IsFalse(caughtOutput.Read(0, 1).Finished);
+        var issue = caughtBlocks[0].GetObject("diagnostic").GetArray("errors").Single();
+        Assert.AreEqual("SkillError", issue.GetString("name"));
+        Assert.AreEqual("fixture_rejected", issue.GetString("message"));
+        Assert.DoesNotContain("fixture failure", caughtBlocks[0].ToJsonString());
+        Assert.AreEqual(ExecOutput.ResultKind, caughtBlocks[1].GetString("type"));
+        Assert.AreEqual("fixture_rejected", caughtBlocks[1].GetString("value"));
 
         var uncaughtOutput = new ExecOutput("uncaught");
         var uncaught = await fixture.Run("""
@@ -187,11 +194,13 @@ public sealed class CodeModeOutputTests
         AssertLog(uncaughtBlocks[0], ExecOutput.LogVerbose, "before");
         Assert.AreEqual(ExecOutput.ErrorKind, uncaughtBlocks[1].GetString("type"));
         Assert.AreEqual("fixture failure", uncaughtBlocks[1].GetString("error"));
+        Assert.AreEqual("fixture_rejected", uncaughtBlocks[1].GetObject("diagnostic").GetString("code"));
+        Assert.AreEqual("SkillError", uncaughtBlocks[1].GetObject("diagnostic").GetArray("errors").Single().GetString("name"));
         Assert.IsFalse(uncaughtBlocks[1].ContainsKey("value"));
 
         var thrownOutput = new ExecOutput("thrown");
         var thrown = await Assert.ThrowsExactlyAsync<ToolFailure>(() =>
-            fixture.Run("console.warn('careful'); throw new Error('boom');", thrownOutput));
+            fixture.Run("console.warn('careful'); try { throw 'handled'; } catch {} throw new Error('boom');", thrownOutput));
         StringAssert.Contains(thrown.Message, "boom");
         var thrownBlocks = Blocks(thrownOutput);
         Assert.AreEqual(2, thrownBlocks.Count);
@@ -199,6 +208,8 @@ public sealed class CodeModeOutputTests
         Assert.AreEqual(ExecOutput.ErrorKind, thrownBlocks[1].GetString("type"));
         StringAssert.Contains(thrownBlocks[1].GetString("error"), "boom");
         Assert.AreEqual("script_error", thrownBlocks[1].GetString("code"));
+        CollectionAssert.AreEqual(new[] { "handled", "boom" },
+            thrownBlocks[1].GetObject("diagnostic").GetArray("errors").Select(e => e.GetString("message")).ToArray());
         Assert.IsTrue(thrownOutput.IsCompleted);
         Assert.IsTrue(outputFinished(thrownOutput));
 
@@ -313,14 +324,15 @@ public sealed class CodeModeOutputTests
         try
         {
             var first = new ExecOutput("hot-1");
-            Assert.AreEqual(1, (await fixture.Run("let n = 1; console.log('first'); return n;", first, database, vm: vm))!.GetValue<int>());
+            Assert.AreEqual(1, (await fixture.Run("let n = 1; console.log('first'); try { throw 'first'; } catch {} return n;", first, database, vm: vm))!.GetValue<int>());
             var second = new ExecOutput("hot-2");
             Assert.AreEqual(2, (await fixture.Run("console.log('second'); return ++n;", second, database, vm: vm))!.GetValue<int>());
             var firstBlocks = Blocks(first);
             var secondBlocks = Blocks(second);
-            Assert.AreEqual(2, firstBlocks.Count);
+            Assert.AreEqual(3, firstBlocks.Count);
             AssertLog(firstBlocks[0], ExecOutput.LogVerbose, "first");
-            Assert.AreEqual(1, firstBlocks[1].GetInt32("value"));
+            Assert.AreEqual("first", firstBlocks[1].GetObject("diagnostic").GetArray("errors").Single().GetString("message"));
+            Assert.AreEqual(1, firstBlocks[2].GetInt32("value"));
             Assert.AreEqual(2, secondBlocks.Count);
             AssertLog(secondBlocks[0], ExecOutput.LogVerbose, "second");
             Assert.AreEqual(2, secondBlocks[1].GetInt32("value"));

@@ -18,70 +18,76 @@
 2. **開啟目前外掛專案的原始碼。** `PluginDev` + `Assets` + `Library`
 
    ```js
-   const container = await api.Storage.getContainer("pluginDraft")
+   const container = await api.Storage.getContainerAssetURL("pluginDraft", {})
    const fs = api.ContainerFS
    const files = await fs.entries(container)
    const url = await fs.open(await fs.getFile(container, "manifest.library"), ["read"])
    try {
      await using db = await api.Library.read(url)
-     return {files, manifest: await db.get("manifest", "root")}
+     return {files, manifest: (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]}
    } finally { await fs.close(url) }
    ```
 
-3. **編寫服務。** 在 `index.ts` 宣告介面，為每個方法寫 JSDoc 並註冊實作。 資訊清單描述的寫法見 [Skill 描述](skills-settings.md#skill-description)。
+3. 在 `globalThis.skills.Reports` 註冊實作，在 `globalThis.handlers` 註冊本地回呼。擁有者透過 `api.Hooks.source(skillUrl)` 發布 Hook。
 
    ```ts
-   interface Reports {
-       /** 移除行首尾空白，拒絕空白報告。 */
-       report(input: {line: string}): Promise<{line: string}>
-   }
-   const reports: Reports = {
-       async report({line}) {
-           line = line.trim()
-           if (!line) throw new Error("請填寫值班狀態")
-           return {line}
+   globalThis.skills = {
+     Reports: {
+       async report({line}: {line: string}) {
+         if (!line.trim()) throw new Error("A report needs text.")
+         return {line: line.trim()}
        }
+     }
    }
-   globalThis.services = {reports}
    ```
 
-4. **編寫文件。** 使用 `api.ContainerFS.getFile(container,"guide.library",{create:true})` 建立檔案。開啟後將 AssetURL 傳給下方交易。只有建立新檔案時才建立倉庫。編輯現有文件時使用 `readwrite` 和 `put`。完成後關閉控制代碼。
+4. 每個 Skill 對應同一套件中的一個公開唯讀 Library。`manifest.skills` 只列出這些 Library 的 AssetURL。每個 Library 都要建立六張表。
 
    ```js
    const file = await fs.getFile(container, "guide.library", {create:true})
-   const url = await fs.open(file, ["read", "write"])
+   const guideUrl = await fs.open(file, ["read","write"])
    try {
-     await using edit = await api.Library.transform(url)
-     if (edit.version === 0) await (await edit.upgrade(1)).createStore("documentation")
-     await edit.put("documentation", {body: "Use report to submit a status line."}, "root")
+     const allow = {status:"allowed"}
+     const access = {read:allow, modify:allow, upgrade:allow, watch:allow}
+     const table = {
+       access:{read:allow, insert:allow, update:allow, remove:allow, removeAll:allow, rows:Selector.all()},
+       fields:{}, indexes:{}
+     }
+     const tables = Object.fromEntries(
+       ["metadata","exportedTypes","importedTypes","actions","hooks","cards"].map(name => [name, table]))
+     await using edit = await api.Library.init(guideUrl, {version:1, access, tables})
+     await Transform.insert({
+       name:"Reports", version:1, title:"Reports", summary:"Validate a shift report.",
+       access:{plugins:["protected"]}
+     }, "root").apply(edit.tables.metadata)
+     await Transform.insert({
+       name:"report", title:"Check report", desc:"Trim the report and reject blank lines.",
+       arguments:[{name:"line",type:"string",optional:false,desc:"The report text."}],
+       result:{type:"{line: string}",desc:"The trimmed report."},
+       availableIn:["plugin"],
+       example:{plugin:'const reports = await api.Skills.open("Reports"); await reports.report({line:"Ready"})'}
+     }, "report").apply(edit.tables.actions)
      await edit.finish()
-   } finally { await fs.close(url) }
+   } finally { await fs.close(guideUrl) }
    ```
 
 5. **宣告匯出與權限。** 將欄位合併到 `manifest/root`，保留身分與進入點，並將 `example.duty` 換成草稿套件名稱。範例允許同一可信群組的外掛呼叫：呼叫方須在簽名清單中宣告相同 `groupId` 並使用相同簽署憑證。要允許 ChatAgent，可在 `access` 加入 `"agents":["chat"]`。
 
    ```json
    {
-     "groupId": "example.duty",
-     "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
-     "assets": [{"id":"guide","type":"file","path":"guide.library",
-                 "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
-     "skills": [{
-       "name":"Reports", "description":"提交值班狀態。",
-       "service":{ "type": "action", "href": "minirp://actions/example.duty/reports" },
-       "documentation":{ "type": "asset", "href": "minirp://assets/example.duty/guide" },
-       "access":{"plugins":["protected"]}
-     }]
+     "assets":[{"id":"guide","type":"file","path":"guide.library",
+                "accessibility":"public","mimeType":"application/vnd.sqlite3"}],
+     "skills":[{"type":"asset","href":"minirp://assets/example.duty/guide"}]
    }
    ```
 
-6. **從已安裝的入口驗證。** 用 `api.ContainerFS.close(url)` 關閉專案控制代碼。呼叫 `await (await api.Skills.open("PluginDev")).pluginDebug({})` 驗證編譯、資訊清單、文件和進入點。使用者明確授權發佈後呼叫 `pluginPublish`；發佈返回安裝描述和 `verification`，`verification.ok:false` 表示安裝後的檢查失敗，可用 `pluginVerify` 對目前安裝版本複測。之後從已授權的外掛呼叫 `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })`，再以有效及空白輸入呼叫傳回 Stub 的 `report`。另外用不同簽署憑證的外掛確認無法探索或呼叫該 Skill。參閱[打包與部署](packaging.md)。
+6. **從已安裝的入口驗證。** 用 `api.ContainerFS.close(url)` 關閉專案控制代碼。呼叫 `await (await api.Skills.open("PluginDev")).pluginDebug({})` 驗證編譯、資訊清單、文件和進入點。使用者明確授權發佈後呼叫 `pluginPublish`；發佈返回安裝描述和 `verification`，`verification.ok:false` 表示安裝後的檢查失敗，可用 `pluginVerify` 對目前安裝版本複測。之後從已授權的外掛呼叫 `api.Skills.open({ type: "skill", href: "minirp://skills/example.duty/Reports" })`，再以有效及空白輸入呼叫傳回 Skill 用戶端 的 `report`。另外用不同簽署憑證的外掛確認無法探索或呼叫該 Skill。參閱[打包與部署](packaging.md)。
 
 <a id="topic-3"></a>
 
 ## 按任務查閱內建文件
 
-`api.Storage.getLibrary("manual")` 的 `skills` 主題包含[匯出與授權](foundations.md)和[內建 Skill 索引](host-skills.md)。`schema` 提供資訊清單 Schema，`sdk-types` 提供 TypeScript 宣告，`sdk` 提供內附的輔助程式。個別方法的簽章與型別在各 Skill 的文件 Library。
+手冊使用 `knowledge` 表，按 `id` 查詢章節。每列包含 `id`、`title`、`summary`、`content`，以及選填的 `order`。 使用 `await api.Skills.inspect("CodeMode")` 查詢 SDK 共用型別，其他型別則指定已獲授權的 Skill 名稱。透過完整的 `package.Skill.Type` 鍵查詢 `exportedTypes` 和 `importedTypes`。
 
 <a id="topic-5"></a>
 
@@ -96,13 +102,15 @@
 
 ### 從範例開始
 
-[最小 TypeScript 範例](../../../../examples/typed-actions/plugin/)包含具型別的服務、Hook 和文件 Library。[串流範例](../../../../examples/stream-assets/plugin/)示範動態資源與靜態訂閱。
+[`Reports`](../../../../examples/typed-actions/plugin/) · [`Resources` / `Updates`](../../../../examples/stream-assets/plugin/)
 
 <a id="topic-4"></a>
 
 ## 多檔案 JavaScript
 
-在 `index.mts` 用 `import {format} from "./format.js"` 匯入 `format.ts`。簽署包包含 `index.mjs` 和已編譯的模組。匯入路徑區分大小寫。服務註冊到 `globalThis.services`，內部 Hook 處理函式註冊到 `globalThis.handlers`。匯出 Hook 時，在服務介面宣告唯讀事件欄位，並設定 Skill 的 `access`。參閱[外掛與 Skill](foundations.md)。
+`index.mts` → `index.mjs` · `import {format} from "./format.js"`
+
+在 `globalThis.skills.Reports` 註冊實作，在 `globalThis.handlers` 註冊本地回呼。擁有者透過 `api.Hooks.source(skillUrl)` 發布 Hook。
 
 <a id="topic-7"></a>
 
@@ -131,11 +139,11 @@ for await (const update of await task.watch()) {
 
 `task.id` 是執行 ID。最初收到的 `SubagentOutput.id` 是用於傳送訊息的工作進程 ID，`SubagentOutput.run` 是執行 ID。也可用 `subagentList` 查找工作進程 ID。
 
-PresetAgent 使用 `api.Storage.getContainer("preset")` 取得預設容器。在唯讀 `catalog.library` 的 `catalog/root` 讀取可用模板，將選取的 URL 存入 `preset.library` 的 `preset/root` 記錄中對應的 `agentTemplates[role]`。`preset.library` 的 `preset` 倉庫和 `templates/<role>.library` 的 `template` 倉庫都是主機管理的真實工作版，使用標準 `api.Library.transform` 提交；編輯模板時主機在目前預設儲存模板副本，驗證通過的提交從下一回合生效，未發布的診斷留在 `db.diagnostic` 供繼續修復。PresetAgent 透過 `Library` 的 `api.Storage.getLibrary("manual")` 閱讀內建文件。`api.Outbox.getTask({id})` 傳回同一工作引用，`api.Outbox.listTasks()` 傳回完整清單；用 `task.watch()` 或 `task.readHistory({cursor?,limit?})` 讀取進度和報告，Inbox 只投遞通知，不是並行工作追蹤。
+PresetAgent 使用 `api.Storage.getContainerAssetURL("preset", {})` 取得預設容器。在唯讀 `catalog.library` 的 `catalog/root` 讀取可用模板，將選取的 URL 存入 `preset.library` 的 `preset/root` 記錄中對應的 `agentTemplates[role]`。`preset.library` 的 `preset` 倉庫和 `templates/<role>.library` 的 `template` 倉庫都是主機管理的真實工作版，使用標準 `api.Library.modify` 提交；編輯模板時主機在目前預設儲存模板副本，驗證通過的提交從下一回合生效，未發布的診斷留在 `db.diagnostic` 供繼續修復。PresetAgent 透過 `Library` 的 `api.Storage.getLibraryAssetURL("manual", {})` 閱讀內建文件。`api.Outbox.getTask({id})` 傳回同一工作引用，`api.Outbox.listTasks()` 傳回完整清單；用 `task.watch()` 或 `task.readHistory({cursor?,limit?})` 讀取進度和報告，Inbox 只投遞通知，不是並行工作追蹤。
 
 以子代理 ID 作為 `to`，透過 `api.Communications.sendMessage` 傳送後續指示。使用目前獲准的 `chatSend` 發布聊天訊息。 `chatSend` 與 `sendMessage` 的選用 `attachments` 參數為已授權的 `AssetURL[]`，例如 `[assetUrl]`，其中每個項目都是 `{type:"asset",href:...}` 物件，並授予收件者讀取權。本文 `text` 仍是文字，需要 Markdown 連結時使用 `assetUrl.href`。
 
-可以直接在已開啟的草稿中新增檔案。用 `const container = await api.Storage.getContainer("pluginDraft")` 取得專案容器，再用 `const file = await api.ContainerFS.getFile(container, path, {create:true})` 取得 PathURL。用 `const url = await api.ContainerFS.open(file, ["read","write"])` 取得 AssetURL，寫入後在 `finally` 中呼叫 `await api.ContainerFS.close(url)` 關閉。若要刪除檔案，請將 PathURL 傳給 `await api.ContainerFS.remove(file)`。
+可以直接在已開啟的草稿中新增檔案。用 `const container = await api.Storage.getContainerAssetURL("pluginDraft", {})` 取得專案容器，再用 `const file = await api.ContainerFS.getFile(container, path, {create:true})` 取得 PathURL。用 `const url = await api.ContainerFS.open(file, ["read","write"])` 取得 AssetURL，寫入後在 `finally` 中呼叫 `await api.ContainerFS.close(url)` 關閉。若要刪除檔案，請將 PathURL 傳給 `await api.ContainerFS.remove(file)`。
 
 PresetAgent 使用預設共用的工作目錄（`/workspace`）和已授權的 Asset，可在目前外掛專案中讀取或建立草稿檔案。它可用宿主 `Curl` 技能將下載內容儲存為 Asset，也可透過 `Search` Skill 的 `search` 和 `openUrl`，使用應用程式設定的搜尋、擷取服務和本機瀏覽器備援。
 

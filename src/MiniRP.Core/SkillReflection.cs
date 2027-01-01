@@ -27,21 +27,7 @@ internal static class SkillReflection
         internal JsonObject HookBindings() => new(Hooks.Select(hook => new KeyValuePair<string, JsonNode?>(
             HookName(hook), hook["url"]?.DeepClone())));
 
-        internal JsonObject Inspect(JsonObject summary, JsonObject? types = null)
-        {
-            var info = SkillReflection.Inspect(summary, Actions, Hooks);
-            var referenced = ReferencedTypes(types);
-            if (referenced.Count > 0) info["types"] = referenced;
-            return info;
-        }
-
-        internal JsonObject ReferencedTypes(JsonObject? types)
-        {
-            if (types is null) return new();
-            var referenced = Actions.SelectMany(action => action.GetArray("typeNames")).Select(item => JsonValues.GetText(item)).ToHashSet(StringComparer.Ordinal);
-            return new(types.Where(pair => referenced.Contains(pair.Key)).Select(pair =>
-                new KeyValuePair<string, JsonNode?>(pair.Key, pair.Value?.DeepClone())));
-        }
+        internal JsonObject Inspect(JsonObject summary) => SkillReflection.Inspect(summary, Actions, Hooks);
     }
 
     private static string HookName(JsonObject hook)

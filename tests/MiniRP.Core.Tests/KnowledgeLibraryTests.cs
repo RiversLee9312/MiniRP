@@ -41,18 +41,19 @@ public sealed class KnowledgeLibraryTests
     private static async Task Write(Workspace world, string role, string id, JsonObject value)
     {
         var resource = await Resource(world, role);
-        var edit = new LibraryProjectionFixture.Invocation(new AgentLibraryBridge((_, _) => Task.FromResult(resource)), Url(world));
+        using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(resource));
+        var edit = new LibraryProjectionFixture.Invocation(bridge, Url(world));
         await edit.Start("readwrite", KnowledgeLibrary.Store);
         await edit.Call("put", new() { ["store"] = KnowledgeLibrary.Store, ["key"] = id, ["value"] = value.DeepClone() });
         await edit.Finish();
     }
 
-    private static async Task<JsonArray> Scan(Workspace world, string role)
+    private static async Task<JsonArray> SelectEntries(Workspace world, string role)
     {
         var resource = await Resource(world, role);
         var read = new LibraryProjectionFixture.Invocation(new AgentLibraryBridge((_, _) => Task.FromResult(resource)), Url(world));
         await read.Start("readonly", KnowledgeLibrary.Store);
-        var rows = (await read.Call("scan", new() { ["store"] = KnowledgeLibrary.Store, ["options"] = new JsonObject() }))!.AsArray();
+        var rows = await read.Select(KnowledgeLibrary.Store, includeKeys: true);
         await read.Finish();
         return rows;
     }
@@ -87,7 +88,7 @@ public sealed class KnowledgeLibraryTests
             {
                 ["title"] = "  Harbor  ", ["category"] = "  Places  ", ["body"] = "  The needle is here.  "
             });
-            var rows = await Scan(world, "env");
+            var rows = await SelectEntries(world, "env");
             Assert.HasCount(1, rows);
             var stored = rows[0]!.GetObject("value");
             Assert.AreEqual("Harbor", stored.GetString("title"));
@@ -110,7 +111,7 @@ public sealed class KnowledgeLibraryTests
                 })
             }, true, default);
             Assert.AreEqual(latest + 1, Latest(world));
-            Assert.AreEqual("The marker is here.", (await Scan(world, "env"))[0]!.GetObject("value").GetString("body"));
+            Assert.AreEqual("The marker is here.", (await SelectEntries(world, "env"))[0]!.GetObject("value").GetString("body"));
 
             var chat = await Resource(world, "chat");
             Assert.IsFalse(chat.DirectWrite);
@@ -150,7 +151,7 @@ public sealed class KnowledgeLibraryTests
             // Missing category gets the former facts default for EnvAgent writes.
             var defaulted = WorkspaceIds.New();
             await Write(world, "env", defaulted, new JsonObject { ["title"] = "Fact", ["body"] = "Established" });
-            var defaultRow = (await Scan(world, "env")).Single(row => row!.GetString("primaryKey") == defaulted)!;
+            var defaultRow = (await SelectEntries(world, "env")).Single(row => row!.GetString("key") == defaulted)!;
             Assert.AreEqual(KnowledgeLibrary.DefaultCategory, defaultRow.GetObject("value").GetString("category"));
         }
         finally { temp.Delete(true); }
@@ -176,7 +177,7 @@ public sealed class KnowledgeLibraryTests
             SeedPreset(world, seedId, "Seed v2");
             var reopenedA = new Workspace(root, seedDefaultPreset: false);
             reopenedA.Select(preset, roomA);
-            Assert.AreEqual("Seed v1", (await Scan(reopenedA, "env")).Single()!.GetObject("value").GetString("body"));
+            Assert.AreEqual("Seed v1", (await SelectEntries(reopenedA, "env")).Single()!.GetObject("value").GetString("body"));
 
             await Write(reopenedA, "env", seedId, new JsonObject
             {
@@ -200,12 +201,12 @@ public sealed class KnowledgeLibraryTests
             SeedPreset(world, seedId, "Seed v3");
             var reopenedB = new Workspace(root, seedDefaultPreset: false);
             reopenedB.Select(preset, roomB);
-            var rowsB = (await Scan(reopenedB, "env")).Select(row => row!.GetObject("value")).ToArray();
+            var rowsB = (await SelectEntries(reopenedB, "env")).Select(row => row!.GetObject("value")).ToArray();
             Assert.AreEqual("Seed v2", rowsB.Single(row => row.GetString("title") == "Seed").GetString("body"));
             Assert.IsTrue(rowsB.Any(row => row.GetString("body") == "Seed new"));
             Assert.IsFalse(rowsB.Any(row => row.GetString("body") == "Only A"));
 
-            var rowsA = (await Scan(reopenedA, "env")).Select(row => row!.GetObject("value")).ToArray();
+            var rowsA = (await SelectEntries(reopenedA, "env")).Select(row => row!.GetObject("value")).ToArray();
             Assert.AreEqual("Room A edit", rowsA.Single(row => row.GetString("title") == "Seed").GetString("body"));
             Assert.IsTrue(rowsA.Any(row => row.GetString("body") == "Only A"));
             Assert.IsFalse(rowsA.Any(row => row.GetString("body") == "Seed new"));
@@ -214,7 +215,7 @@ public sealed class KnowledgeLibraryTests
             {
                 ["title"] = "Seed", ["category"] = "Lore", ["body"] = "Room B untouched"
             });
-            Assert.AreEqual("Seed v2", (await Scan(reopenedB, "env"))
+            Assert.AreEqual("Seed v2", (await SelectEntries(reopenedB, "env"))
                 .Single(row => row!.GetObject("value").GetString("title") == "Seed")!.GetObject("value").GetString("body"));
             Assert.AreNotEqual(KnowledgeLibrary.ReadObservation(KnowledgeLibrary.Location(reopenedA.ChatRoot))!.Epoch,
                 KnowledgeLibrary.ReadObservation(KnowledgeLibrary.Location(reopenedB.ChatRoot))!.Epoch);
@@ -462,7 +463,7 @@ public sealed class KnowledgeLibraryTests
 
             world.Select(other, null);
             await Write(world, "env", WorkspaceIds.New(), new JsonObject { ["title"] = "Other", ["category"] = "Lore", ["body"] = "Available" });
-            Assert.AreEqual("Available", (await Scan(world, "env")).Single()!.GetObject("value").GetString("body"));
+            Assert.AreEqual("Available", (await SelectEntries(world, "env")).Single()!.GetObject("value").GetString("body"));
 
             // Damaged legacy canon fails closed during new-room creation without a Library or backup.
             world.Select(other, null);
@@ -510,8 +511,8 @@ public sealed class KnowledgeLibraryTests
             var fork = ConversationVersions.Fork(world, "checkpoint", [], afterReply: false, seedDraft: false, name: "Branch");
             var branch = new Workspace(root, seedDefaultPreset: false);
             branch.Select(preset, fork.Id);
-            Assert.AreEqual("Before fork", (await Scan(branch, "env"))
-                .Single(row => row!.GetString("primaryKey") == factId)!.GetObject("value").GetString("body"));
+            Assert.AreEqual("Before fork", (await SelectEntries(branch, "env"))
+                .Single(row => row!.GetString("key") == factId)!.GetObject("value").GetString("body"));
             var branchFeed = KnowledgeLibrary.ReadObservation(KnowledgeLibrary.Location(branch.ChatRoot))!;
             Assert.AreNotEqual(sourceEpoch, branchFeed.Epoch);
             Assert.IsEmpty(branchFeed.Events);
@@ -521,10 +522,10 @@ public sealed class KnowledgeLibraryTests
             });
             var source = new Workspace(root, seedDefaultPreset: false);
             source.Select(preset, room);
-            Assert.AreEqual("After fork", (await Scan(source, "env"))
-                .Single(row => row!.GetString("primaryKey") == factId)!.GetObject("value").GetString("body"));
-            Assert.AreEqual("Branch edit", (await Scan(branch, "env"))
-                .Single(row => row!.GetString("primaryKey") == factId)!.GetObject("value").GetString("body"));
+            Assert.AreEqual("After fork", (await SelectEntries(source, "env"))
+                .Single(row => row!.GetString("key") == factId)!.GetObject("value").GetString("body"));
+            Assert.AreEqual("Branch edit", (await SelectEntries(branch, "env"))
+                .Single(row => row!.GetString("key") == factId)!.GetObject("value").GetString("body"));
             Assert.IsTrue(new KnowledgeLibrary(branch).Entries().Any(entry => entry.Body == "Seed checkpoint"));
         }
         finally { temp.Delete(true); }
@@ -620,16 +621,16 @@ public sealed class KnowledgeLibraryTests
             ["code"] = $$$"""
                 const directory = await api.Storage.listLibraries();
                 const knowledge = directory.libraries.find(item => item.kind === "knowledge");
-                if (!knowledge || !knowledge.modes.includes("read") || !knowledge.modes.includes("transform") || !knowledge.modes.includes("watch"))
+                if (!knowledge || !knowledge.modes.includes("read") || !knowledge.modes.includes("modify") || !knowledge.modes.includes("watch"))
                     throw new Error("Knowledge discovery did not advertise read, transform and watch.");
-                const url = await api.Storage.getLibrary("knowledge");
+                const url = await api.Storage.getLibraryAssetURL("knowledge", {context:"room"});
                 await using read = await api.Library.read(url);
-                const seeded = await read.get("entries", "{{{seedId}}}");
+                const [seeded] = await Selector.where(Selector.key().eq("{{{seedId}}}")).select(read.tables.entries).result();
                 if (!seeded || seeded.body !== "Seed body") throw new Error("The room did not snapshot the preset seed.");
-                if (await read.count("entries") !== 1) throw new Error("Unexpected seed count.");
+                if ((await Selector.all().select(read.tables.entries).result()).length !== 1) throw new Error("Unexpected seed count.");
                 await read.finish();
-                await using edit = await api.Library.transform(url);
-                await edit.put("entries", {title:"Room fact", body:"A room fact."}, "{{{factId}}}");
+                await using edit = await api.Library.modify(url);
+                await Transform.insert({title:"Room fact", body:"A room fact."}, "{{{factId}}}").apply(edit.tables["entries"]);
                 await edit.finish();
                 if ((await api.Ripgrep.search({asset:url, pattern:"A room fact."})).total !== 1)
                     throw new Error("Knowledge search failed.");
@@ -715,7 +716,7 @@ public sealed class KnowledgeLibraryTests
             await using var targetPlugins = Runtime(target);
             await new WorkspaceTransfer(target, targetPlugins).Import("save", archive, default);
             target.Select(preset, room);
-            var rows = await Scan(target, "env");
+            var rows = await SelectEntries(target, "env");
             Assert.HasCount(2, rows);
             Assert.IsTrue(rows.Any(row => row!.GetObject("value").GetString("body") == "Archived seed"));
             Assert.IsTrue(rows.Any(row => row!.GetObject("value").GetString("body") == "Archived body"));

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { assetUrl, send } from "./api.js";
+import { graphemes } from "./locale-format.js";
 import { FileChoice, Icon, Modal, SaveBar } from "./ui.jsx";
 import "./chat-avatar.css";
 
@@ -8,7 +9,7 @@ export function ProfileAvatar({ className, name, source, children }) {
   return <span className={className} aria-hidden="true">
     {children ?? (source && failed !== source
       ? <img key={source} alt="" src={source} loading="lazy" decoding="async" draggable={false} onError={() => setFailed(source)} />
-      : Array.from((name || "").trim())[0])}
+      : graphemes((name || "").trim())[0])}
   </span>;
 }
 

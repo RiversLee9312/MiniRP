@@ -17,6 +17,12 @@ public static class JsonValues
     public static string GetString(this JsonNode? node, string key, string fallback = "") => GetText((node as JsonObject)?[key], fallback);
     public static int GetInt32(this JsonNode? node, string key, int fallback = 0) => int.TryParse((node as JsonObject)?[key]?.ToString(), out var value) ? value : fallback;
     public static bool GetBoolean(this JsonNode? node, string key, bool fallback = false) => bool.TryParse((node as JsonObject)?[key]?.ToString(), out var value) ? value : fallback;
+
+    // Contract declarations require a JSON boolean. Never promote a string to an explicit opt-in.
+    public static bool RequireBoolean(this JsonObject item, string key) =>
+        item[key] is JsonValue node && node.TryGetValue<bool>(out var flag) ? flag :
+        throw new InvalidDataException($"Declare '{key}' explicitly as true or false.");
+
     public static JsonArray GetArray(this JsonNode? node, string key) => (node as JsonObject)?[key] as JsonArray ?? new();
     public static JsonObject GetObject(this JsonNode? node, string key) => (node as JsonObject)?[key] as JsonObject ?? new();
     public static JsonNode? Clone(JsonNode? node) => node?.DeepClone();

@@ -9,6 +9,62 @@ function replaceOnce(source, search, replacement) {
     return parts.join(replacement)
 }
 
+// Intercept failures inside the interpreter, before a catch handler receives
+// them. Promise propagation and await keep the same failure wrapper. A finally
+// continuation is the exception: the VM constructs another Throw for it.
+export function errorOutputSource(source) {
+    return replaceOnce(source,
+        'export const traceFailure = (error, trace) => {',
+        `const reported = new WeakSet();
+export const continuedThrow = value => {
+    const continuation = new Throw(value);
+    reported.add(continuation);
+    return continuation;
+};
+export const reportThrow = error => {
+    const sink = globalThis.__minirpThrowSink;
+    if (!sink || reported.has(error)) return;
+    if (!(error instanceof Throw || error instanceof PendingThrow || error instanceof HostFailure)) return;
+    reported.add(error);
+    // Only inspect primitive data slots. Never evaluate a program accessor,
+    // format an object, export a stack or give the observer the thrown value.
+    if (error instanceof HostFailure) return sink("Error", "Host operation failed.");
+    if (error instanceof PendingThrow) return sink(error.type, error.message);
+    const value = error.value;
+    if (value instanceof ErrorObj) {
+        const name = peek(value, "name");
+        const message = peek(value, "message");
+        return sink(typeof name === "string" ? name : "Error", typeof message === "string" ? message : "");
+    }
+    if (value === null || ["string", "number", "boolean", "undefined"].includes(typeof value))
+        return sink("ThrownValue", String(value));
+    sink("ThrownValue", "Non-primitive value.");
+};
+export const traceFailure = (error, trace) => {
+    reportThrow(error);`)
+}
+
+export function asyncErrorOutputSource(source) {
+    return replaceOnce(
+        'import {reportThrow} from "./runtime/errors.js";\n' + source,
+        '        promise.state = completion.ok ? "fulfilled" : "rejected";',
+        `        if (!completion.ok) reportThrow(completion.error);
+        promise.state = completion.ok ? "fulfilled" : "rejected";`)
+}
+
+export function vmErrorOutputSource(source) {
+    source = replaceOnce(
+        'import {continuedThrow} from "./runtime/errors.js";\n' + source,
+        'throw new Throw(frame.regs[fin[offset + 1]]);',
+        'throw continuedThrow(frame.regs[fin[offset + 1]]);')
+    // disposeResources drains the entire stack before propagating its last
+    // failure. Each disposal that failed has already reported its throw.
+    return replaceOnce(source, '        throw new Throw(val);',
+        `        if ((frame.code.flags & CodeFlags.INTERNAL) && frame.code.name === "drain")
+            throw continuedThrow(val);
+        throw new Throw(val);`)
+}
+
 export function consoleOutputSource(source) {
     source = replaceOnce(source,
         `    const push = (prefix, message) => {

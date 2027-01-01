@@ -25,7 +25,7 @@ public sealed class PluginLargePayloadTests
              "actions":{"handlers":{}},"skills":[{"name":"Probe","description":"Large fixture.",
              "access":{"agents":["chat"],"plugins":["same-signer"]}}]}
             """;
-        var target = PackService(root, targetName, targetSigner ?? signer, targetContract, "run", targetManifest,
+        var target = PackSkill(root, targetName, targetSigner ?? signer, targetContract, "run", targetManifest,
             targetJs);
         runtime.Install(target, false);
         var clientManifest = """
@@ -54,8 +54,8 @@ public sealed class PluginLargePayloadTests
                 "globalThis.handlers = { async run(event) { return event.arguments; } };", null, """
                 globalThis.handlers = { async run(_, api) {
                     const text = ("界😀ab-".repeat(150000)) + "TAIL-UNARY";
-                    const service = parseURL("minirp://actions/test.large/fixture", "action");
-                    const result = await api.Actions.stub(service).round({text});
+                    const service = parseURL("minirp://skills/test.large/Probe", "skill");
+                    const result = await (await api.Skills.open(service)).round({text});
                     const ok = typeof result?.text === "string" && !result.assetUrl && result.text === text &&
                         result.text.length === text.length;
                     return api.Text.encode(JSON.stringify({ok, length: result?.text?.length, text: typeof result?.text}));
@@ -76,7 +76,7 @@ public sealed class PluginLargePayloadTests
                 await using var runtime = new PluginRuntime(streamRoot, streamPort, _ => { },
                     (_, _, _, _, _) => throw new AssertFailedException());
                 runtime.Load();
-                var target = PackService(streamRoot, "stream-target", signer,
+                var target = PackSkill(streamRoot, "stream-target", signer,
                     "items(input: {count: number}): globalThis.AsyncIterable<{index: number; text: string}>",
                     "run", """
                     {"id":"stream-target","packageName":"test.streamlarge","name":"Stream target","apiVersion":2,"entry":"index.js",
@@ -93,7 +93,7 @@ public sealed class PluginLargePayloadTests
                         for (let i = 0; i < input.count; i++) yield {index: i, text: parts[i]};
                       }
                     }
-                    globalThis.services = {fixture: new Fixture()};
+                    globalThis.skills = {Probe: new Fixture()};
                     """));
                 runtime.Install(target, false);
                 var client = Pack(streamRoot, "large-client", signer, """
@@ -103,9 +103,9 @@ public sealed class PluginLargePayloadTests
                      "handler":"minirp://hooks/test.largeclient/run"}]}
                     """, """
                     globalThis.handlers = { async run(_, api) {
-                        const service = parseURL("minirp://actions/test.streamlarge/fixture", "action");
+                        const service = parseURL("minirp://skills/test.streamlarge/Probe", "skill");
                         const items = [];
-                        for await (const item of api.Actions.stub(service).items({count: 3})) {
+                        for await (const item of (await api.Skills.open(service)).items({count: 3})) {
                             items.push({index: item.index, length: item.text?.length, head: item.text?.slice(0, 4),
                                 tail: item.text?.slice(-3), type: typeof item.text});
                         }
@@ -147,8 +147,8 @@ public sealed class PluginLargePayloadTests
                     data.fill(0xA5);
                     data[0] = 1; data[65535] = 2; data[65536] = 3;
                     data[data.length - 65536] = 4; data[data.length - 1] = 5;
-                    const service = parseURL("minirp://actions/test.large/fixture", "action");
-                    const result = await api.Actions.stub(service).echo({data});
+                    const service = parseURL("minirp://skills/test.large/Probe", "skill");
+                    const result = await (await api.Skills.open(service)).echo({data});
                     const value = result?.data;
                     const ok = value instanceof Uint8Array && value.length === data.length &&
                         value[0] === 1 && value[65535] === 2 && value[65536] === 3 &&
@@ -178,7 +178,7 @@ public sealed class PluginLargePayloadTests
             await using var runtime = new PluginRuntime(root.FullName, port, _ => { },
                 (_, _, _, _, _) => throw new AssertFailedException());
             runtime.Load();
-            var publisher = runtime.Install(PackService(root.FullName, "source", signer,
+            var publisher = runtime.Install(PackSkill(root.FullName, "source", signer,
                 "ping(): Promise<void>; readonly myHook: HookField<{line: string}>", "ping", """
                 {"name":"Publisher","id":"source","packageName":"test.source","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"send":"send"}},
@@ -188,17 +188,17 @@ public sealed class PluginLargePayloadTests
                 """, """
                 globalThis.handlers = { async ping() {}, async send(_, api) {
                     const expected = "界😀ab-".repeat(150000) + "HOOK-TAIL";
-                    const output = api.Hooks.source(parseURL("minirp://actions/test.source/fixture", "action"));
+                    const output = api.Hooks.source(parseURL("minirp://skills/test.source/Notices", "skill"));
                     await output.myHook.emit({line: expected});
                     return api.Text.encode("sent");
                 }};
                 """), false);
-            var subscriber = runtime.Install(PackService(root.FullName, "sink", signer,
+            var subscriber = runtime.Install(PackSkill(root.FullName, "sink", signer,
                 "note(data: {line: string}): Promise<void>", "note", """
                 {"name":"Receiver","id":"sink","packageName":"test.sink","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"note":"note","status":"status","flow":"flow"},
                   "subscriptions":{"minirp://hooks/test.source/my-hook":{
-                    "service":"minirp://actions/test.sink/fixture","method":"note"}}},
+                    "skill":"minirp://skills/test.sink/Receive","method":"note"}}},
                  "skills":[{"name":"Receive","description":"Receive large lines.","access":{"plugins":["same-signer"]}}],
                  "assets":[
                    {"id":"status","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/test.sink/status"},
@@ -212,7 +212,7 @@ public sealed class PluginLargePayloadTests
                         ok: received === expected, length: received?.length,
                         head: received?.slice(0, 4), tail: received?.slice(-9) })); },
                     async flow(_, api) {
-                        const stub = api.Actions.stub(parseURL("minirp://actions/test.source/fixture", "action"));
+                        const stub = (await api.Skills.open(parseURL("minirp://skills/test.source/Notices", "skill")));
                         const value = await api.Hooks.stateFlow(stub.myHook).current();
                         return api.Text.encode(JSON.stringify({
                             ok: value?.line === expected, length: value?.line?.length,
@@ -254,7 +254,7 @@ public sealed class PluginLargePayloadTests
             using var scripts = new PluginScripts();
             await using var engine = new Engine(root.FullName);
             Configure(engine);
-            var archive = PackService(root.FullName, "large-target", signer,
+            var archive = PackSkill(root.FullName, "large-target", signer,
                 "round(input: {text: string}): Promise<{text: string}>", "run", """
                 {"id":"large-target","packageName":"test.large","name":"Large target","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{}},"skills":[{"name":"Probe","description":"Large fixture.",
@@ -296,7 +296,7 @@ public sealed class PluginLargePayloadTests
             using var scripts = new PluginScripts();
             await using var engine = new Engine(root.FullName);
             Configure(engine);
-            var archive = PackService(root.FullName, "binary-target", signer,
+            var archive = PackSkill(root.FullName, "binary-target", signer,
                 "echo(input: {data: Uint8Array}): Promise<{data: Uint8Array}>", "run", """
                 {"id":"binary-target","packageName":"test.large","name":"Large target","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{}},"skills":[{"name":"Probe","description":"Large fixture.",
@@ -343,7 +343,7 @@ public sealed class PluginLargePayloadTests
         new AgentSkill("Fixture", "Test service",
             new(Tools.Define("get", "Read a fixture.")),
             (_, _, _) => Task.FromResult<JsonNode?>(null), Required: true)
-        { ActionUrl = "minirp://actions/test.fixture/service" }
+        { PublicUrl = "minirp://skills/test.fixture/Fixture" }
     ]);
 
     [TestMethod]
@@ -487,7 +487,7 @@ public sealed class PluginLargePayloadTests
             await using var runtime = new PluginRuntime(root.FullName, port, _ => { },
                 (_, _, _, _, _) => throw new AssertFailedException());
             runtime.Load();
-            var package = runtime.Install(PackService(root.FullName, "cancel-target", signer,
+            var package = runtime.Install(PackSkill(root.FullName, "cancel-target", signer,
                 "echo(input: {text: string}): Promise<string>", "run", """
                 {"id":"cancel-target","packageName":"test.cancel","name":"Cancel target","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{}},"skills":[{"name":"Probe","description":"Cancel fixture.",

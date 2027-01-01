@@ -10,13 +10,13 @@
 
 ## Actions & Hooks
 
-公開結果欄位採用 camelCase。使用 `api.Text.read` 傳回的 `nextOffset` 讀取下一頁，直到值為 `null`。`api.Pdf.renderPage` 以 `sourceWidth` 和 `sourceHeight` 表示原始尺寸。`api.Actions.publishOutput` 對所有輸入在 `output` 傳回完整文字，不按大小改存 Asset；只有 `exec` 向模型投影時才會按大小儲存完整結果並傳回 Asset。Code Mode 的 `api.Skills.inspect` 會傳回 `displayName`。
+公開結果欄位採用 camelCase。使用 `api.Text.read` 傳回的 `nextOffset` 讀取下一頁，直到值為 `null`。`api.Pdf.renderPage` 以 `sourceWidth` 和 `sourceHeight` 表示原始尺寸。`api.Skills.publishOutput` 對所有輸入在 `output` 傳回完整文字，不按大小改存 Asset；只有 `exec` 向模型投影時才會按大小儲存完整結果並傳回 Asset。Code Mode 的 `api.Skills.inspect` 會傳回 `displayName`。
 
-所有 TypeScript 服務都透過有文件的 Skill 公開，包括僅供外掛使用的服務。Stub 同時包含傳回 Promise 的方法和唯讀的 Hook 事件來源。本機處理函式保持私有。宿主會在每次呼叫及傳送事件時檢查權限。
+在 `metadata/root` 宣告名稱與存取權，`actions` 和 `hooks` 記錄呼叫契約，`exportedTypes` 和 `importedTypes` 記錄本地與外部型別，`cards` 儲存卡片。`guide` 可透過 `{library,table}` 指向另一個 Library 的文章。
 
 只有擁有者能發布事件。訂閱者在 `actions.subscriptions` 將 URL 對應至自己的處理函式。每則通知可附上最多 16 個具名的 Asset URL。方法的 Promise 負責傳回結果與錯誤。
 
-以服務的 ActionURL 取得 Stub，再從 Stub 的唯讀欄位讀取 Hook。Hook URL 用於識別訂閱目標。Harness 與內建外掛也遵守同一套註冊和繫結規則。接收方在 `actions.subscriptions` 中繫結自己宣告的具型別 Action。
+用 `await api.Skills.open(nameOrURL)` 開啟 Skill。名稱重複時請使用完整的 SkillURL。Hook 是用戶端的唯讀欄位。
 
 ```ts
 import type { HookField } from "@minirp/plugin-sdk"
@@ -25,7 +25,7 @@ interface Reports {
     refresh(): Promise<void>
     readonly ready: HookField<number>
 }
-const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
+const reports = await api.Skills.open<Reports>("Reports")
 await reports.refresh()
 const latest = await reports.ready.current()
 const state = api.Hooks.stateFlow(reports.ready)
@@ -40,7 +40,7 @@ const events = api.Hooks.sharedFlow(reports.ready)
 
 ### 長工具輸出
 
-可將網頁本文或紀錄和標題、結束碼、來源 URL 一同回傳。Code Mode 指令碼會收到完整結果，可先篩選或合併再回傳。`api.Actions.publishOutput` 同樣直接傳回 `{output}` 完整文字，不按大小改存 Asset。`exec` 的最終結果超出模型預算時會回傳預覽；工作階段可存取 Asset 時，宿主也會儲存完整結果並回傳可用 `api.Ripgrep.search` 查詢的 URL。模型可見的結果預覽不同於持久化的 `exec` 輸出（exec output）：後者是依產生順序排列的 JSONL（`log.verbose`、`log.err`、`err`、`result`），保存在工作階段資料庫中 7 天。超長區塊或區段從同一投影回傳短預覽和唯讀 Asset URL；完整內容可用既有唯讀 `api.Ripgrep.search` 或獲准的 `api.Assets.openRead` 逐段讀取，讀取會檢查所屬工作階段、已提交範圍、權限和壽命。詳見 [Code Mode 指南](codemode.md)。
+可將網頁本文或紀錄和標題、結束碼、來源 URL 一同回傳。Code Mode 指令碼會收到完整結果，可先篩選或合併再回傳。`api.Skills.publishOutput` 同樣直接傳回 `{output}` 完整文字，不按大小改存 Asset。`exec` 的最終結果超出模型預算時會回傳預覽；工作階段可存取 Asset 時，宿主也會儲存完整結果並回傳可用 `api.Ripgrep.search` 查詢的 URL。模型可見的結果預覽不同於持久化的 `exec` 輸出（exec output）：後者是依產生順序排列的 JSONL（`log.verbose`、`log.err`、`err`、`result`），保存在工作階段資料庫中 7 天。超長區塊或區段從同一投影回傳短預覽和唯讀 Asset URL；完整內容可用既有唯讀 `api.Ripgrep.search` 或獲准的 `api.Assets.openRead` 逐段讀取，讀取會檢查所屬工作階段、已提交範圍、權限和壽命。詳見 [Code Mode 指南](codemode.md)。
 
 ```js
 return {
@@ -72,19 +72,12 @@ Asset URL 為 `minirp://assets/<packageName>/<id>`。清單中每項填寫 `id`�
 ```json
 {
   "actions": {
-    "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
     "subscriptions": [{
       "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
-      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+      "target": {"skill":{"type":"skill","href":"minirp://skills/com.example.notes/Notes"},"method":"refresh"}
     }]
   },
-  "skills": [{
-    "name": "Notes",
-    "description": "Watch note changes.",
-    "access": {"plugins": ["same-signer"]},
-    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
-    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
-  }],
+  "skills": [{"type":"asset","href":"minirp://assets/com.example.notes/guide"}],
   "assets": [{
     "id": "guide", "type": "file", "path": "guide.library",
     "mimeType": "application/vnd.sqlite3", "accessibility": "public"
@@ -96,15 +89,7 @@ Asset URL 為 `minirp://assets/<packageName>/<id>`。清單中每項填寫 `id`�
 }
 ```
 
-```ts
-interface Notes {
-    /** This Asset's committed revision changed. */
-    readonly notesChanged: HookField<AssetChangedEvent>;
-    /** Refresh the local notes view. */
-    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
-        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
-}
-```
+[`hooks/notesChanged` · `actions/refresh`](../../../../examples/stream-assets/plugin/)
 
 宿主在可寫 Asset 的新版本提交成功後投遞 `asset.changed`。動態 Asset 的所有者可以在更新資料後呼叫 `await api.Assets.notifyChanged(api.Assets.url("summary"))`。只有宣告的動態 Asset 可手動通知。該事件源由宿主生成事件。
 
@@ -143,7 +128,7 @@ globalThis.handlers = {
 
 智能體可在 Markdown 回答裡連結到已獲授權的 Asset，點選後開啟系統儲存視窗。OpenUI 的 `Link` 支援相同的下載方式，`Image` 可以載入 PNG、JPEG、GIF、WebP、AVIF 等柵格圖片。讀取範圍限定在對應的回覆或卡片。會話自建檔案和已分享的檔案版本隨 Room 或存檔匯出。
 
-`Search` 為擷取頁和搜尋條目提供受管搜尋快取的唯讀 Asset URL。頁正文是 Markdown，條目是 JSON。快取保存在目前 Room 或預設的 `searchCache` 唯讀 Library 中，宿主透過標準 Library 交易寫入完整記錄，分支和存檔保留對應的資料庫快照。歷史 `research` 位址和舊研究 Asset 仍可讀取。快取資源隨 Room 或預設存檔匯出。宿主按內容雜湊儲存正文，並在匯入時驗證。
+`Search` 為擷取頁和搜尋條目提供受管搜尋快取的唯讀 Asset URL。頁正文是 Markdown，條目是 JSON。快取保存在目前 Room 或預設的 `searchCache` 唯讀 Library 中，宿主透過標準 Library 交易寫入完整記錄，分支和存檔保留對應的資料庫快照。快取資源隨 Room 或預設存檔匯出。宿主按內容雜湊儲存正文，並在匯入時驗證。
 
 <a id="topic-7"></a>
 
@@ -158,7 +143,7 @@ globalThis.handlers = {
 ```js
 async function installBackgroundFile(src) {
   const fs = api.ContainerFS
-  const root = await api.Storage.getContainer("pluginDraft")
+  const root = await api.Storage.getContainerAssetURL("pluginDraft", {})
   const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
   const dst = await fs.open(file, ["read","write"])
   try {
@@ -168,11 +153,11 @@ async function installBackgroundFile(src) {
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    await using db = await api.Library.transform(url)
-    const m = await db.get("manifest","root")
+    await using db = await api.Library.modify(url)
+    const m = (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]
     const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
     m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-    await db.put("manifest",m,"root")
+    await Transform.set(Selector.value(), m).apply(Selector.where(Selector.key().eq("root")).select(db.tables.manifest))
     await db.finish()
     return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }
@@ -230,11 +215,11 @@ Picker 返回 `{files:[{id,name,mime}]}`。使用者取消時 `files` 為空。�
 
 ## 知識庫
 
-簽名外掛可宣告公開 Library 與條目。`access.read` 和 `access.write` 按 Agent 角色授權；`"*"` 代表所有角色，空清單拒絕所有角色。省略讀取權限即允許讀取，省略寫入權限即唯讀。寫入還要求外掛在目前預設中啟用，且 Asset 宣告 `"writable": true`。使用 `api.Storage.getLibrary("catalog")` 尋找已授權條目。
+簽名外掛可宣告公開 Library 與條目。`access.read` 和 `access.write` 按 Agent 角色授權；`"*"` 代表所有角色，空清單拒絕所有角色。省略讀取權限即允許讀取，省略寫入權限即唯讀。寫入還要求外掛在目前預設中啟用，且 Asset 宣告 `"writable": true`。使用 `api.Storage.getLibraryAssetURL("catalog", {})` 尋找已授權條目。
 
-公開知識目錄 `getLibrary("catalog")` 的 `entries` 倉庫使用 AssetURL 物件作為鍵，每筆記錄包括 `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description` 和 `writable`。將條目的 `assetUrl` 物件直接用於讀取、搜尋或已授權的編輯；`library` 指向所屬 Library 的索引 Asset。
+公開知識目錄 `getLibraryAssetURL("catalog", {})` 的 `entries` 倉庫使用 AssetURL 物件作為鍵，每筆記錄包括 `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description` 和 `writable`。將條目的 `assetUrl` 物件直接用於讀取、搜尋或已授權的編輯；`library` 指向所屬 Library 的索引 Asset。
 
-`searchCache` 沿用搜尋快取原有的 Room 或預設範圍，對 Agent 和插件唯讀。用 `await api.Library.read(await api.Storage.getLibrary("searchCache"))` 開啟；`queries` 按搜尋詞保存完整結果記錄，`pages` 按 WebURL 保存完整網頁記錄，記錄中的 `assetUrl` 指向對應研究 Asset。舊 `research` 位址仍可唯讀讀取。宿主以標準 Library 交易所寫入新搜尋結果。
+`searchCache` 沿用搜尋快取原有的 Room 或預設範圍，對獲准的 Agent 唯讀。用 `await api.Library.read(await api.Storage.getLibraryAssetURL("searchCache", {context:"room"}))` 開啟；`queries` 按搜尋詞保存完整結果記錄，`pages` 按 WebURL 保存完整網頁記錄，記錄中的 `assetUrl` 指向對應研究 Asset。宿主以標準 Library 交易所寫入新搜尋結果。
 
 以子代理 ID 作為 `to`，透過 `api.Communications.sendMessage` 傳送後續指示。使用目前獲准的 `chatSend` 發布聊天訊息。 `chatSend` 與 `sendMessage` 的選用 `attachments` 參數為已授權的 `AssetURL[]`，例如 `[assetUrl]`，其中每個項目都是 `{type:"asset",href:...}` 物件，並授予收件者讀取權。本文 `text` 仍是文字，需要 Markdown 連結時使用 `assetUrl.href`。
 

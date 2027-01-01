@@ -15,10 +15,7 @@ public sealed record AssetUrl
         if (href.Length > prefix.Length + 150 + 1 + 240 || !href.StartsWith(prefix, StringComparison.Ordinal) ||
             href[prefix.Length..].Split('/') is not [var owner, var id] ||
             id.Length is 0 or > 240 || id[0] == '.' ||
-            !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') ||
-            owner.Length > 150 || owner.Split('.') is { Length: < 2 } || owner.Split('.').Any(segment =>
-                segment.Length is 0 or > 48 || !char.IsAsciiLetterLower(segment[0]) ||
-                segment.Any(c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '_')))
+            !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') || !PluginPackageName.IsValid(owner))
             return null;
         return new(href);
     }

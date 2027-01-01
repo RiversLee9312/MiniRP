@@ -370,11 +370,15 @@ private fun AgentPanelFrame(
     content: @Composable () -> Unit,
 ) {
     val footer = remember { mutableIntStateOf(0) }
+    val hideTopBar = hideConversationToolbarForKeyboard()
+    val bodyInsets = appSafeInsets.only(
+        if (hideTopBar) WindowInsetsSides.Top + WindowInsetsSides.Horizontal else WindowInsetsSides.Horizontal,
+    )
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
-            topBar()
+            if (!hideTopBar) topBar()
             Box(Modifier.fillMaxWidth().weight(1f)
-                .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Horizontal))) {
+                .windowInsetsPadding(bodyInsets)) {
                 CompositionLocalProvider(
                     LocalContentColor provides MaterialTheme.colorScheme.onBackground,
                     LocalConversationFooter provides footer,

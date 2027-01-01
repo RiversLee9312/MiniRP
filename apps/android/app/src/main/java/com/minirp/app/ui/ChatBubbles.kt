@@ -222,15 +222,24 @@ private fun BubblePanel(
         // Resize the surface without re-recording the message list and composer on each frame.
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
             .graphicsLayer { }.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ChatAvatar(model, state.preset, state.chatId, chat.id, chat.avatar, chat.name, size = 32.dp)
-                Spacer(Modifier.width(10.dp))
-                Text(chat.name.ifBlank { stringResource(R.string.new_chat) }, Modifier.weight(1f).semantics { heading() }, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                BubbleJump(history, !following, chat.unread > 0)
-                if (open != null) IconButton({ open(chat.id) }, enabled = active) { Symbol("open_in_full", stringResource(R.string.bubble_open_chat)) }
-                IconButton(close, enabled = active) { Symbol("close", stringResource(R.string.close)) }
-            }
+            ConversationTopBar(
+                title = {
+                    Text(chat.name.ifBlank { stringResource(R.string.new_chat) }, Modifier.semantics { heading() },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
+                navigationIcon = {
+                    ChatAvatar(model, state.preset, state.chatId, chat.id, chat.avatar, chat.name, size = 32.dp)
+                },
+                actions = {
+                    BubbleJump(history, !following, chat.unread > 0)
+                    if (open != null) IconButton({ open(chat.id) }, enabled = active) {
+                        Symbol("open_in_full", stringResource(R.string.bubble_open_chat))
+                    }
+                    IconButton(close, enabled = active) { Symbol("close", stringResource(R.string.close)) }
+                },
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                ink = LocalContentColor.current,
+            )
             if (chats.size > 1) {
                 val tabs = rememberLazyListState(chats.indexOf(chat))
                 LazyRow(state = tabs, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -268,7 +277,7 @@ private fun BubblePanel(
                     alpha = reveal.value
                 }, history)
             if (state.canQuickReply(chat.id)) key(chat.id) { BubbleInput(model, state, chat.id, active) }
-            else if (state.roomPaused) Text(stringResource(R.string.bubble_paused))
+            else if (state.roomPaused) CopilotActivity(state.copilot, Modifier.heightIn(min = 48.dp), paused = true)
         }
     }
 }

@@ -41,7 +41,7 @@ macOS ARM64 的打包工具在内存中读取 PFX。请使用只含目标签名�
 - 在 Android 或桌面 WebUI 打开「设置 → 插件」，选择安装已签名的 `.plugin` 文件。核对确认页上的包名、证书指纹、权限和允许的网络来源，再确认安装。
 - 从插件列表打开详情，可启用或停用第三方插件、调整其预设作用域、导出原始签名包或卸载。内置插件保持启用，没有独立安装包。已启用且适用于当前预设的插件如果声明了运行入口，可在详情中点按「运行」。插件声明的设置和 Markdown 页面也可在详情中打开。
 - `stream-example` → `sizes.library` → `sizes` → `api.environment.chat + "/last-size"`
-- 从旧版包迁移时，使用 `manifest.library`，保留原有包名、短 ID 和签名证书，按[迁移说明](foundations.md)更新 Skill 服务与文档，再重新签名。旧的未签名 DB 与新签名身份分开存储。
+- 从旧版包迁移时，使用 `manifest.library`，保留原有包名、短 ID 和签名证书，按[迁移说明](foundations.md)更新 Skill与文档，再重新签名。旧的未签名 DB 与新签名身份分开存储。
 
 ## 归属预设
 
@@ -56,7 +56,7 @@ const dev = await api.Skills.open("PluginDev")
 return await dev.pluginDebug({})
 ```
 
-该调用签名、校验并加载草稿。加载成功只能证明入口可加载，还要实际调用服务验证业务行为。调试内部处理函数时，传入草稿声明的 Hook URL 作为 `handler`，并在 `event` 中放入该处理器读取的字段。省略事件名时默认为 `actions.invoke`。返回的 `result` 是这次直接调用处理器的结果。验证服务 API 时，在已获授权的插件中打开 Skill 并调用其 Stub，或由角色匹配的 Agent 激活 Skill 后在 Code Mode 中调用。示例见[在预设的插件项目中开发](getting-started.md#在预设的插件项目中开发)。
+该调用签名、校验并加载草稿。加载成功只能证明入口可加载，还要实际调用 Skill 验证业务行为。调试内部处理函数时，传入草稿声明的 Hook URL 作为 `handler`，并在 `event` 中放入该处理器读取的字段。省略事件名时默认为 `actions.invoke`。返回的 `result` 是这次直接调用处理器的结果。验证公开接口时，在已获授权的插件中用 `api.Skills.open` 打开 Skill 并调用 Action，或由角色匹配的 Agent 激活 Skill 后在 Code Mode 中调用。示例见[在预设的插件项目中开发](getting-started.md#在预设的插件项目中开发)。
 
 调试调用的 `handler` 必须是本包已声明处理器的 HookURL。请使用 `parseURL("minirp://hooks/<owner>/<handler>", "hook")`，替换为实际包名和处理器 ID，或使用已取得的同一 HookURL 对象。宿主会把调试事件的 `event.url` 填为 HookURL 对象。
 
@@ -88,13 +88,13 @@ return await dev.pluginDebug({})
 
 ## 升级旧插件
 
-打包器始终在签名清单写入 `skillContractVersion: 3`；普通运行时和包读取在解析旧 guide 或执行 JavaScript 前直接拒绝更低版本。原签名包和签名身份保持不变。若要从可信旧签名包得到可编辑的 v3 草稿，在旧插件保持停用时使用显式离线迁移命令：
+打包器始终在签名清单写入 `skillContractVersion: 5`；普通运行时和包读取在解析旧 guide 或执行 JavaScript 前直接拒绝更低版本。原签名包和签名身份保持不变。若要从可信旧签名包得到可编辑的 v5 草稿，在旧插件保持停用时使用显式离线迁移命令：
 
 ```sh
 dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]
 ```
 
-只有这个显式入口读取旧 guide；它拒绝坏签名、损坏 guide 和已占用目标，且从不执行旧 JavaScript。使用原签名者打包并验证草稿，异签会被拒绝。保留原始签名包与数据。旧订阅若缺少当前契约或可验证授权，需要在会话中用标准 Flow 重新登记；已入箱消息保留。旧插件停用期间，该预设的修复和设置入口仍可用，其他预设不受影响。
+这个离线命令读取旧 guide，并拒绝坏签名、损坏 guide 和已占用目标。迁移过程中不会执行旧 JavaScript。若旧 Skill 引用了第三方类型，从源码重建该 Skill，并补齐提供方签名包及导入锁定信息。使用原签名者打包并验证草稿，保留原始签名包与数据。旧订阅若缺少当前契约或可验证授权，需要在会话中用标准 Flow 重新登记。已入箱消息保留。旧插件停用期间，该预设的修复和设置入口仍可用，其他预设也可继续使用。
 
 旧 `PluginAgent` 工作进程及其记录只保留为只读历史，不能继续消息、恢复、归档或重新创建，旧 `agent-plugin` 模板也不能用于创建子代理。宿主将可识别的旧草稿登记为副本，保留原包名、源码、签名材料和部署记录，原工作进程目录保持不变。PresetAgent 用 `PluginDev.projectList()` 查找标有 `legacy: true` 的项目，再打开草稿修复。
 

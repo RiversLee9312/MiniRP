@@ -8,31 +8,47 @@ internal sealed class PluginLibraryProbe(string root, string package, X509Certif
 {
     internal const string Source = """
         async function sessionView(api, view, options = {}, edit) {
-            const url = await api.Storage.getLibrary("sessions", {view, ...options});
-            await using db = edit ? await api.Library.transform(url) : await api.Library.read(url);
-            const store = db.store("records");
+            const url = await api.Storage.getLibraryAssetURL("sessions", {view, ...options});
+            await using db = edit ? await api.Library.modify(url) : await api.Library.read(url);
+            const records = db.tables.records;
+            const selected = Selector.where(Selector.key().eq("value")).select(records);
             const result = ["presets", "rooms", "chats", "session"].includes(view)
-                ? await store.getAll() : await store.get("value");
-            if (edit) { Object.assign(result, edit); await store.put(result, "value"); }
+                ? await Selector.all().select(records).result() : (await selected.result())[0];
+            if (edit) {
+                Object.assign(result, edit);
+                await Transform.set(Selector.value(), result).apply(selected);
+            }
             await db.finish();
             return result;
         }
         async function fixtureRecord(api, {scope, key, content, expected_revision}) {
             if (api.db || api.settings) throw new Error("Legacy storage API available.");
-            const container = await api.Storage.getContainer("plugin");
+            const container = await api.Storage.getContainerAssetURL("plugin", {});
             const file = await api.ContainerFS.getFile(container, "probe.library", {create:true});
             const url = await api.ContainerFS.open(file, ["read", "write"]);
             try {
-                await using db = await api.Library.transform(url);
-                if (db.version === 0) await (await db.upgrade(1)).createStore("results");
+                const view = await api.Library.read(url);
+                const version = view.schema().version;
+                await view.finish();
+                const allow = {status:"allowed"};
+                await using db = version === 0
+                    ? await api.Library.init(url, {
+                        version:1, access:{read:allow, modify:allow, upgrade:allow, watch:allow},
+                        tables:{results:{access:{read:allow, insert:allow, update:allow, remove:allow,
+                            removeAll:allow, rows:Selector.all()}, fields:{}, indexes:{}}}
+                    })
+                    : await api.Library.modify(url);
                 const address = api.environment[scope] + "/" + key;
-                const prior = await db.get("results", address);
+                const selected = Selector.where(Selector.key().eq(address)).select(db.tables.results);
+                const [prior] = await selected.result();
                 if (content === undefined) return prior ?? {missing:true};
                 const revision = prior?.revision ?? 0;
                 if (expected_revision !== undefined && expected_revision !== revision) throw new Error("Conflict.");
-                const result = await db.put("results", {content, revision: revision + 1}, address);
+                const result = {content, revision: revision + 1};
+                if (prior) await Transform.set(Selector.value(), result).apply(selected);
+                else await Transform.insert(result, address).apply(db.tables.results);
                 await db.finish();
-                return result;
+                return address;
             } finally { await api.ContainerFS.close(url); }
         }
 

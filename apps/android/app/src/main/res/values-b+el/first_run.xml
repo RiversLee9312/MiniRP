@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Καλώς ήρθατε στο MiniRP</string>
-    <string name="setup_welcome_detail">Συνδέστε μια υπηρεσία ΤΝ και επιλέξτε το μοντέλο που θα χρησιμοποιεί το MiniRP για συνομιλίες και ρύθμιση προεπιλογών.</string>
+    <string name="setup_welcome_detail">Συνδέστε μια υπηρεσία AI και επιλέξτε τα μοντέλα σας. Έπειτα μπορείτε να ξεκινήσετε συνομιλία ή να δημιουργήσετε μια προεπιλογή.</string>
     <string name="setup_begin">Έναρξη</string>
     <string name="setup_download_notice">Το MiniRP είναι δωρεάν εφαρμογή ανοικτού κώδικα χωρίς κερδοσκοπικό σκοπό. Κατεβάστε το από την επίσημη σελίδα εκδόσεων. Αν το βρήκατε αλλού ή πληρώσατε γι’ αυτό, προσέχετε τις απάτες.</string>
     <string name="setup_official_download">Επίσημη λήψη</string>
     <string name="setup_connect_provider">Σύνδεση υπηρεσίας ΤΝ</string>
-    <string name="setup_provider_detail">Ο πάροχος εκτελεί το μοντέλο. Επιλέξτε το πρότυπό του για να συμπληρώσετε τα στοιχεία σύνδεσης. Αν χρειάζεται κλειδί API, αποκτήστε το από τον ιστότοπο του παρόχου.</string>
+    <string name="setup_provider_detail">Πατήστε «Προσθήκη παρόχου» και επιλέξτε την υπηρεσία AI. Το MiniRP θα συμπληρώσει τη διεύθυνση API. Αν η υπηρεσία ζητήσει κλειδί API, αντιγράψτε το από τον ιστότοπο του παρόχου.</string>
     <string name="setup_per_request_warning">Αποφύγετε τα παραδοσιακά API RP που χρεώνουν ανά αίτημα. Μία ενέργεια μπορεί να προκαλέσει πολλά αιτήματα και να εξαντλήσει γρήγορα το όριό σας.</string>
     <string name="setup_unsure">Δεν ξέρω</string>
     <string name="setup_choose_model">Επιλογή μοντέλου</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Συνέχεια</string>
     <string name="setup_media_title">Περιγραφές εικόνων και ήχου</string>
     <string name="setup_media_detail">Προαιρετικό. Επιλέξτε ξεχωριστά μοντέλα για εικόνες και ήχο αν το μοντέλο συνομιλίας δεν τα υποστηρίζει.</string>
-    <string name="setup_effort_title">Πόσο να σκεφτεί το μοντέλο;</string>
-    <string name="setup_effort_detail">Το επίπεδο σκέψης καθορίζει πόσο χρόνο αφιερώνει η ΤΝ πριν απαντήσει. Για σύνθετη ιστορία ή πρόσθετο ξεκινήστε από το υψηλότερο επίπεδο. Για γρήγορη συνομιλία δοκιμάστε χαμηλότερο. Τα υψηλότερα επίπεδα μπορεί να κοστίζουν χρόνο και περισσότερο από το όριο χρήσης σας. Αλλάξτε το στις Ρυθμίσεις → Μοντέλα.</string>
+    <string name="setup_effort_title">Ρυθμίστε το επίπεδο σκέψης</string>
+    <string name="setup_effort_detail">Τα υψηλότερα επίπεδα δίνουν στο μοντέλο περισσότερο χρόνο για σκέψη. Οι απαντήσεις μπορεί να καθυστερούν ή να καταναλώνουν μεγαλύτερο μέρος του ορίου χρήσης σας. Αν δεν είστε βέβαιοι, ξεκινήστε με το προεπιλεγμένο επίπεδο. Μπορείτε να το αλλάξετε στο «Ρυθμίσεις → Μοντέλα και πάροχοι → Μοντέλα».</string>
     <string name="setup_help_title">Βοήθεια για τη ρύθμιση του MiniRP</string>
     <string name="setup_help_detail">Αντιγράψτε αυτή την προτροπή στο %1$s και ακολουθήστε τα βήματα που θα προτείνει.</string>
     <string name="setup_assistants_china">DeepSeek ή Qwen</string>

@@ -81,8 +81,8 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     }
 
     internal const string Instructions = """
-        Open the intended draft with PluginDev. Use its returned ContainerURL or api.Storage.getContainer("pluginDraft") with api.ContainerFS.
-        Edit manifest.library with api.Library.transform using store "manifest" and key "root". Call finish() to commit the edit. Edit TypeScript through assets.
+        Open the intended draft with PluginDev. Use its returned ContainerURL or api.Storage.getContainerAssetURL("pluginDraft", {}) with api.ContainerFS.
+        Edit manifest.library with api.Library.modify using store "manifest" and key "root". Call finish() to commit the edit. Edit TypeScript through assets.
         ContainerFS.open returns an AssetURL string. Use try/finally and await api.ContainerFS.close(url) for each open, including reads. Before debugging, previewing, verifying or publishing, close every handle.
         """;
 
@@ -127,10 +127,11 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
         try
         {
             var (path, asset) = Handle(url);
-            return backing.Library(asset, () =>
+            var resource = backing.Library(asset, () =>
             {
                 if (Handle(url) != (path, asset)) throw new UnauthorizedAccessException("The draft file was replaced.");
             }, fileGate, (revision, size) => NotifyChange(path, revision, size));
+            return resource with { AccessBinding = new("preset", preset) };
         }
         finally { fileGate.Release(); }
     }
@@ -145,12 +146,14 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     internal FlowSession.Binding WatchFlow(string url, bool library = false)
     {
         var file = Handle(url);
+        var context = LibraryAccessContext.Capture(new("preset", preset));
         if (library && !file.Path.EndsWith(".library", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected a draft Library file.");
         void RequireAccess()
         {
             if (!HasHandle(url) || Handle(url) != file)
                 throw new UnauthorizedAccessException("The draft file URL is closed or unavailable.");
+            backing.RequireLibraryWatch(file.Asset, context);
         }
         var topic = changes.GetOrAdd(url, _ => new FlowTopic());
         try { RequireAccess(); }

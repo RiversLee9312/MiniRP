@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">ยินดีต้อนรับสู่ MiniRP</string>
-    <string name="setup_welcome_detail">เชื่อมต่อบริการ AI แล้วเลือกโมเดลที่ MiniRP จะใช้ในการแชตและตั้งค่าพรีเซ็ต</string>
+    <string name="setup_welcome_detail">เชื่อมต่อบริการ AI แล้วเลือกโมเดลที่ต้องการ จากนั้นคุณจะเริ่มแชตหรือสร้างพรีเซ็ตได้</string>
     <string name="setup_begin">เริ่มต้น</string>
     <string name="setup_download_notice">MiniRP เป็นแอปโอเพนซอร์สฟรีที่ไม่แสวงหากำไร ดาวน์โหลดจากหน้าเผยแพร่อย่างเป็นทางการ หากได้มาจากที่อื่นหรือถูกเรียกเก็บเงิน โปรดระวังการหลอกลวง</string>
     <string name="setup_official_download">ดาวน์โหลดอย่างเป็นทางการ</string>
     <string name="setup_connect_provider">เชื่อมต่อบริการ AI</string>
-    <string name="setup_provider_detail">ผู้ให้บริการคือบริการที่เรียกใช้โมเดล เลือกเทมเพลตของผู้ให้บริการเพื่อกรอกรายละเอียดการเชื่อมต่อ หากต้องใช้คีย์ API ให้รับจากเว็บไซต์ของผู้ให้บริการ</string>
+    <string name="setup_provider_detail">แตะ “เพิ่มผู้ให้บริการ” แล้วเลือกบริการ AI ที่คุณต้องการใช้ MiniRP จะกรอกที่อยู่ API ให้ หากบริการขอคีย์ API ให้คัดลอกจากเว็บไซต์ของผู้ให้บริการ</string>
     <string name="setup_per_request_warning">หลีกเลี่ยง RP API แบบเดิมที่คิดค่าบริการต่อคำขอ การทำงานครั้งเดียวอาจส่งหลายคำขอและใช้โควตาหมดอย่างรวดเร็ว</string>
     <string name="setup_unsure">ฉันไม่ทราบ</string>
     <string name="setup_choose_model">เลือกโมเดล</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">ดำเนินการต่อ</string>
     <string name="setup_media_title">คำอธิบายภาพและเสียง</string>
     <string name="setup_media_detail">ไม่บังคับ เลือกโมเดลแยกเพื่ออธิบายภาพและเสียงเมื่อโมเดลแชทไม่รองรับ</string>
-    <string name="setup_effort_title">ให้โมเดลคิดนานแค่ไหน</string>
-    <string name="setup_effort_detail">ระดับการคิดกำหนดว่า AI จะใช้เวลาคิดก่อนตอบเท่าไร สำหรับเรื่องซับซ้อนหรือปลั๊กอิน ให้เริ่มที่ระดับสูงสุด สำหรับการแชตสั้น ๆ ลองระดับต่ำกว่า ระดับสูงอาจใช้เวลาและโควตามากขึ้น เปลี่ยนได้ใน การตั้งค่า → โมเดล</string>
+    <string name="setup_effort_title">ตั้งค่าระดับการคิด</string>
+    <string name="setup_effort_detail">ระดับที่สูงขึ้นจะให้โมเดลมีเวลาคิดมากขึ้น การตอบอาจใช้เวลานานขึ้นหรือใช้โควตามากขึ้น หากไม่แน่ใจ ให้เริ่มจากระดับเริ่มต้น เปลี่ยนได้ที่ “การตั้งค่า → โมเดลและผู้ให้บริการ → โมเดล”</string>
     <string name="setup_help_title">ความช่วยเหลือในการตั้งค่า MiniRP</string>
     <string name="setup_help_detail">คัดลอกพรอมต์นี้ไปยัง %1$s แล้วทำตามขั้นตอนที่แนะนำ</string>
     <string name="setup_assistants_china">DeepSeek หรือ Qwen</string>

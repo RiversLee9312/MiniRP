@@ -8,16 +8,18 @@ internal sealed partial class PluginManifestLocalization
 {
     private readonly string defaultLocale;
     private readonly Dictionary<string, Dictionary<string, Translation>> locales;
+    private readonly bool builtIn;
 
     private sealed record Translation(string[] Path, string Text);
 
-    private PluginManifestLocalization(string defaultLocale, Dictionary<string, Dictionary<string, Translation>> locales)
+    private PluginManifestLocalization(string defaultLocale, Dictionary<string, Dictionary<string, Translation>> locales, bool builtIn)
     {
         this.defaultLocale = defaultLocale;
         this.locales = locales;
+        this.builtIn = builtIn;
     }
 
-    public static PluginManifestLocalization? Read(JsonObject manifest)
+    public static PluginManifestLocalization? Read(JsonObject manifest, bool builtIn = false)
     {
         if (!manifest.TryGetPropertyValue("i18n", out var value)) return null;
         if (value is not JsonObject section || section.Any(field => field.Key is not ("defaultLocale" or "locales")) ||
@@ -54,7 +56,7 @@ internal sealed partial class PluginManifestLocalization
             }
             locales.Add(locale, translations);
         }
-        return new(defaultLocale, locales);
+        return new(defaultLocale, locales, builtIn);
     }
 
     public JsonObject Project(JsonObject manifest, string? locale)
@@ -89,7 +91,7 @@ internal sealed partial class PluginManifestLocalization
     private IEnumerable<Dictionary<string, Translation>> Candidates(string? requested)
     {
         IEnumerable<string> requestedTags = [];
-        if (requested is { } language && ValidLocale(language))
+        if (requested is { } language && ValidLocale(language) && (!builtIn || BundledLocale.SupportsRequestedScript(language)))
         {
             requestedTags = Parents(language);
             if (AgentLanguage.PlatformLocaleAlias(language) is { } alias) requestedTags = requestedTags.Append(alias);

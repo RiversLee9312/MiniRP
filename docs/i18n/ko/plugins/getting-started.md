@@ -18,70 +18,76 @@
 2. **현재 플러그인 프로젝트의 소스 열기.** `PluginDev` + `Assets` + `Library`
 
    ```js
-   const container = await api.Storage.getContainer("pluginDraft")
+   const container = await api.Storage.getContainerAssetURL("pluginDraft", {})
    const fs = api.ContainerFS
    const files = await fs.entries(container)
    const url = await fs.open(await fs.getFile(container, "manifest.library"), ["read"])
    try {
      await using db = await api.Library.read(url)
-     return {files, manifest: await db.get("manifest", "root")}
+     return {files, manifest: (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]}
    } finally { await fs.close(url) }
    ```
 
-3. **서비스 작성.** `index.ts`에 인터페이스를 선언하고 각 메서드의 JSDoc을 작성한 뒤 구현을 등록합니다. 매니페스트의 요약은 [Skill 설명 작성법](skills-settings.md#skill-description)을 참고하세요.
+3. 구현은 `globalThis.skills.Reports`에, 로컬 콜백은 `globalThis.handlers`에 등록합니다. 소유자는 `api.Hooks.source(skillUrl)`로 Hook을 발행합니다.
 
    ```ts
-   interface Reports {
-       /** 앞뒤 공백을 제거하고 빈 보고는 거부합니다. */
-       report(input: {line: string}): Promise<{line: string}>
-   }
-   const reports: Reports = {
-       async report({line}) {
-           line = line.trim()
-           if (!line) throw new Error("당번 상태를 입력하세요.")
-           return {line}
+   globalThis.skills = {
+     Reports: {
+       async report({line}: {line: string}) {
+         if (!line.trim()) throw new Error("A report needs text.")
+         return {line: line.trim()}
        }
+     }
    }
-   globalThis.services = {reports}
    ```
 
-4. **문서 작성.** `api.ContainerFS.getFile(container,"guide.library",{create:true})`로 파일을 만든 뒤 파일을 열고 AssetURL을 아래 트랜잭션에 전달합니다. 처음 만드는 경우에만 저장소를 생성합니다. 기존 문서 수정에는 `readwrite`와 `put`을 사용합니다. 사용 후 핸들을 닫습니다.
+4. 각 Skill마다 같은 패키지에 공개 읽기 전용 Library를 하나씩 둡니다. `manifest.skills`에는 해당 AssetURL만 나열합니다. 각 Library에 다음 여섯 테이블을 만듭니다.
 
    ```js
    const file = await fs.getFile(container, "guide.library", {create:true})
-   const url = await fs.open(file, ["read", "write"])
+   const guideUrl = await fs.open(file, ["read","write"])
    try {
-     await using edit = await api.Library.transform(url)
-     if (edit.version === 0) await (await edit.upgrade(1)).createStore("documentation")
-     await edit.put("documentation", {body: "Use report to submit a status line."}, "root")
+     const allow = {status:"allowed"}
+     const access = {read:allow, modify:allow, upgrade:allow, watch:allow}
+     const table = {
+       access:{read:allow, insert:allow, update:allow, remove:allow, removeAll:allow, rows:Selector.all()},
+       fields:{}, indexes:{}
+     }
+     const tables = Object.fromEntries(
+       ["metadata","exportedTypes","importedTypes","actions","hooks","cards"].map(name => [name, table]))
+     await using edit = await api.Library.init(guideUrl, {version:1, access, tables})
+     await Transform.insert({
+       name:"Reports", version:1, title:"Reports", summary:"Validate a shift report.",
+       access:{plugins:["protected"]}
+     }, "root").apply(edit.tables.metadata)
+     await Transform.insert({
+       name:"report", title:"Check report", desc:"Trim the report and reject blank lines.",
+       arguments:[{name:"line",type:"string",optional:false,desc:"The report text."}],
+       result:{type:"{line: string}",desc:"The trimmed report."},
+       availableIn:["plugin"],
+       example:{plugin:'const reports = await api.Skills.open("Reports"); await reports.report({line:"Ready"})'}
+     }, "report").apply(edit.tables.actions)
      await edit.finish()
-   } finally { await fs.close(url) }
+   } finally { await fs.close(guideUrl) }
    ```
 
 5. **내보내기와 권한 선언.** 기존 식별 정보와 진입점을 유지하며 `manifest/root`에 병합하고 `example.duty`를 초안 패키지 이름으로 바꿉니다. 이 예제는 같은 신뢰 그룹을 허용합니다. 호출자는 서명된 매니페스트에 같은 `groupId`를 선언하고 같은 인증서로 서명해야 합니다. ChatAgent를 허용하려면 `access`에 `"agents":["chat"]`을 추가합니다.
 
    ```json
    {
-     "groupId": "example.duty",
-     "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
-     "assets": [{"id":"guide","type":"file","path":"guide.library",
-                 "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
-     "skills": [{
-       "name":"Reports", "description":"당번 상태를 보고합니다.",
-       "service":{ "type": "action", "href": "minirp://actions/example.duty/reports" },
-       "documentation":{ "type": "asset", "href": "minirp://assets/example.duty/guide" },
-       "access":{"plugins":["protected"]}
-     }]
+     "assets":[{"id":"guide","type":"file","path":"guide.library",
+                "accessibility":"public","mimeType":"application/vnd.sqlite3"}],
+     "skills":[{"type":"asset","href":"minirp://assets/example.duty/guide"}]
    }
    ```
 
-6. **설치된 플러그인 확인.** `api.ContainerFS.close(url)`로 프로젝트 핸들을 닫고 `await (await api.Skills.open("PluginDev")).pluginDebug({})`로 컴파일, 매니페스트, 문서와 진입점 로드를 확인합니다. 사용자가 명시적으로 게시를 허용하면 `pluginPublish`를 호출합니다. 게시는 배포 설명과 `verification`을 반환하며, `verification.ok:false`는 설치 후 검사에 실패했다는 뜻이므로 `pluginVerify`로 현재 설치 버전을 다시 검사할 수 있습니다. 그런 다음 허용된 플러그인에서 `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })`를 사용합니다. 반환된 Stub의 `report`에 정상 입력과 공백을 전달합니다. 다른 인증서의 플러그인에서는 Skill을 찾거나 호출할 수 없는지 확인합니다. [패키징 및 배포](packaging.md)를 참고하세요.
+6. **설치된 플러그인 확인.** `api.ContainerFS.close(url)`로 프로젝트 핸들을 닫고 `await (await api.Skills.open("PluginDev")).pluginDebug({})`로 컴파일, 매니페스트, 문서와 진입점 로드를 확인합니다. 사용자가 명시적으로 게시를 허용하면 `pluginPublish`를 호출합니다. 게시는 배포 설명과 `verification`을 반환하며, `verification.ok:false`는 설치 후 검사에 실패했다는 뜻이므로 `pluginVerify`로 현재 설치 버전을 다시 검사할 수 있습니다. 그런 다음 허용된 플러그인에서 `api.Skills.open({ type: "skill", href: "minirp://skills/example.duty/Reports" })`를 사용합니다. 반환된 Stub의 `report`에 정상 입력과 공백을 전달합니다. 다른 인증서의 플러그인에서는 Skill을 찾거나 호출할 수 없는지 확인합니다. [패키징 및 배포](packaging.md)를 참고하세요.
 
 <a id="topic-3"></a>
 
 ## 작업에 맞는 기본 제공 문서 찾기
 
-`api.Storage.getLibrary("manual")`의 `skills` 주제에서 [내보내기와 권한](foundations.md), [기본 제공 Skill 목록](host-skills.md)을 확인합니다. `schema`에는 매니페스트 스키마, `sdk-types`에는 TypeScript 선언, `sdk`에는 내장 헬퍼가 있습니다. 메서드 시그니처와 타입은 각 Skill의 문서 Library에서 읽을 수 있습니다.
+매뉴얼의 `knowledge` 테이블에서 `id`로 장을 찾습니다. 각 행에는 `id`, `title`, `summary`, `content`와 선택 항목인 `order`가 있습니다. SDK 공통 타입은 `await api.Skills.inspect("CodeMode")`로 조회하고, 그 외에는 접근할 수 있는 Skill 이름을 지정합니다. `exportedTypes`와 `importedTypes`는 전체 키인 `package.Skill.Type`으로 조회합니다.
 
 <a id="topic-5"></a>
 
@@ -96,13 +102,15 @@
 
 ### 예제로 시작하기
 
-[최소 TypeScript 예제](../../../../examples/typed-actions/plugin/)에는 타입 지정 서비스, Hook, 문서 Library가 있습니다. [스트림 예제](../../../../examples/stream-assets/plugin/)는 동적 리소스와 정적 구독을 보여 줍니다.
+[`Reports`](../../../../examples/typed-actions/plugin/) · [`Resources` / `Updates`](../../../../examples/stream-assets/plugin/)
 
 <a id="topic-4"></a>
 
 ## 여러 파일로 구성된 JavaScript
 
-`index.mts`에서 `import {format} from "./format.js"`로 `format.ts`를 가져옵니다. 서명 패키지에는 `index.mjs`와 컴파일된 모듈이 들어갑니다. 가져오기 경로는 대소문자를 구분합니다. 서비스를 `globalThis.services`에, 패키지 내부 Hook 핸들러를 `globalThis.handlers`에 등록합니다. Hook을 내보낼 때는 서비스 인터페이스에 읽기 전용 이벤트 필드를 선언하고 Skill의 `access`를 설정합니다. [플러그인과 Skill](foundations.md)을 참고하세요.
+`index.mts` → `index.mjs` · `import {format} from "./format.js"`
+
+구현은 `globalThis.skills.Reports`에, 로컬 콜백은 `globalThis.handlers`에 등록합니다. 소유자는 `api.Hooks.source(skillUrl)`로 Hook을 발행합니다.
 
 <a id="topic-7"></a>
 
@@ -131,11 +139,11 @@ for await (const update of await task.watch()) {
 
 `task.id`는 실행 ID입니다. 처음 받는 `SubagentOutput.id`는 메시지를 보낼 작업자 ID이고, `SubagentOutput.run`은 실행 ID입니다. 작업자 ID는 `subagentList`에서도 확인할 수 있습니다.
 
-PresetAgent는 `api.Storage.getContainer("preset")`로 프리셋 컨테이너를 가져옵니다. 읽기 전용 `catalog.library`의 `catalog/root`에서 템플릿 목록을 읽고, 선택한 URL을 `preset.library`의 `preset/root` 레코드에 있는 `agentTemplates[role]`에 씁니다. `preset.library`의 `preset` 스토어와 `templates/<role>.library`의 `template` 스토어는 호스트가 관리하는 실제 작업 버전이며 표준 `api.Library.transform`으로 커밋합니다. 템플릿을 편집하면 호스트가 현재 프리셋에 사본을 저장하고 검증된 커밋은 다음 턴부터 적용되며, 미게시 진단은 계속 복구할 수 있도록 `db.diagnostic`에 남습니다. PresetAgent는 `Library`의 `api.Storage.getLibrary("manual")`로 기본 제공 문서를 읽습니다. `api.Outbox.getTask({id})`는 같은 작업 참조를 반환하고 `api.Outbox.listTasks()`는 전체 목록을 반환합니다. 진행 상황과 보고서는 `task.watch()` 또는 `task.readHistory({cursor?,limit?})`로 읽습니다. Inbox는 알림만 전달하며 병렬 작업 추적을 하지 않습니다.
+PresetAgent는 `api.Storage.getContainerAssetURL("preset", {})`로 프리셋 컨테이너를 가져옵니다. 읽기 전용 `catalog.library`의 `catalog/root`에서 템플릿 목록을 읽고, 선택한 URL을 `preset.library`의 `preset/root` 레코드에 있는 `agentTemplates[role]`에 씁니다. `preset.library`의 `preset` 스토어와 `templates/<role>.library`의 `template` 스토어는 호스트가 관리하는 실제 작업 버전이며 표준 `api.Library.modify`으로 커밋합니다. 템플릿을 편집하면 호스트가 현재 프리셋에 사본을 저장하고 검증된 커밋은 다음 턴부터 적용되며, 미게시 진단은 계속 복구할 수 있도록 `db.diagnostic`에 남습니다. PresetAgent는 `Library`의 `api.Storage.getLibraryAssetURL("manual", {})`로 기본 제공 문서를 읽습니다. `api.Outbox.getTask({id})`는 같은 작업 참조를 반환하고 `api.Outbox.listTasks()`는 전체 목록을 반환합니다. 진행 상황과 보고서는 `task.watch()` 또는 `task.readHistory({cursor?,limit?})`로 읽습니다. Inbox는 알림만 전달하며 병렬 작업 추적을 하지 않습니다.
 
 후속 지시는 `api.Communications.sendMessage`의 `to`에 하위 에이전트 ID를 넣어 전달합니다. 채팅 메시지는 현재 허용된 `chatSend`로 보냅니다. `chatSend` 및 `sendMessage`의 선택적 `attachments` 매개변수에는 승인된 `AssetURL[]`를 전달합니다. 예를 들어 `[assetUrl]` 배열의 각 항목은 `{type:"asset",href:...}` 객체이며 수신자에게 읽기 권한을 부여합니다. 본문 `text`는 텍스트로 유지하며 Markdown 링크에는 `assetUrl.href`를 사용합니다.
 
-열려 있는 초안에 파일을 직접 만들 수 있습니다. `const container = await api.Storage.getContainer("pluginDraft")`로 컨테이너를 가져오고 `const file = await api.ContainerFS.getFile(container, path, {create:true})`로 PathURL을 가져옵니다. `const url = await api.ContainerFS.open(file, ["read","write"])`로 AssetURL을 얻고 쓰기가 끝나면 `finally`에서 `await api.ContainerFS.close(url)`로 닫습니다. 파일을 삭제하려면 `await api.ContainerFS.remove(file)`에 PathURL을 전달하세요.
+열려 있는 초안에 파일을 직접 만들 수 있습니다. `const container = await api.Storage.getContainerAssetURL("pluginDraft", {})`로 컨테이너를 가져오고 `const file = await api.ContainerFS.getFile(container, path, {create:true})`로 PathURL을 가져옵니다. `const url = await api.ContainerFS.open(file, ["read","write"])`로 AssetURL을 얻고 쓰기가 끝나면 `finally`에서 `await api.ContainerFS.close(url)`로 닫습니다. 파일을 삭제하려면 `await api.ContainerFS.remove(file)`에 PathURL을 전달하세요.
 
 PresetAgent는 프리셋 공용 작업 공간(`/workspace`)과 허가된 Asset을 사용하며 현재 플러그인 프로젝트에서 초안 파일을 읽거나 만들 수 있습니다. 호스트 `Curl` 스킬로 다운로드를 Asset으로 저장하거나 `Search` Skill의 `search`와 `openUrl`로 설정된 검색, 페이지 가져오기 서비스와 로컬 브라우저 대체 경로를 사용할 수 있습니다.
 

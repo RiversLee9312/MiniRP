@@ -6,7 +6,7 @@
 [简体中文](../../../plugins/README.md) · [繁體中文](../../zh-TW/plugins/README.md) · [English](../../en/plugins/README.md) · [日本語](../../ja/plugins/README.md) · **한국어** · [Español](../../es/plugins/README.md) · [Français](../../fr/plugins/README.md) · [Deutsch](../../de/plugins/README.md)
 <!-- /doc-languages -->
 
-[플러그인과 Skill](foundations.md)에서 서비스 선언과 접근 규칙, 검색 방법을 확인하세요. 저장소, 권한 위임, 트랜잭션과 인덱스는 [Library와 컨테이너 파일](library.md)을 참고하세요.
+[플러그인과 Skill](foundations.md)에서 Skill 선언과 접근 규칙, 검색 방법을 확인하세요. 저장소, 권한 위임, 트랜잭션과 인덱스는 [Library와 컨테이너 파일](library.md)을 참고하세요.
 
 다른 플러그인만 사용하는 경우에도 공개하는 모든 Action, Hook, 이벤트는 Skill을 통해 내보내야 합니다. 로컬에 등록한 핸들러는 비공개입니다. 호스트는 검색, 호출, 이벤트 전달 시 Skill 접근 권한을 확인합니다.
 
@@ -16,7 +16,7 @@
 
 ## 내장 Skill
 
-[기본 제공 Skill 목록](host-skills.md)에는 API별 용도, 권한과 문서 Library가 있습니다. 앱에서는 `api.Storage.getLibrary("manual")`의 `skills` 주제로 확인할 수 있습니다.
+[기본 제공 Skill 목록](host-skills.md)에는 API별 용도, 권한과 문서 Library가 있습니다. 앱에서는 `api.Storage.getLibraryAssetURL("manual", {})`의 `skills` 주제로 확인할 수 있습니다.
 
 <a id="topic-2"></a>
 

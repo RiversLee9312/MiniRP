@@ -25,7 +25,7 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 | `api.Curl` | `Curl` | Daten mit cURL auf dem Host übertragen | `http` | [`curl.library`](minirp://assets/minirp.api/curl) |
 | `api.Pdf` | `Pdf` | PDFs lesen und erstellen | Zugriffsregeln der Ressource | [`pdf.library`](minirp://assets/minirp.api/pdf) |
 | `api.Hooks` | `Hooks` | Zustand ausgeben, Hot Streams lesen und Lebenszyklusereignisse abonnieren | Zugriffsregeln der Ressource | [`hooks.library`](minirp://assets/minirp.api/hooks) |
-| `api.Actions` | `Actions` | RPC-Stubs nutzen | Zugriffsregeln der Ressource | [`actions.library`](minirp://assets/minirp.api/actions) |
+| `CodeMode` | `CodeMode` | `SdkModule`, `ScriptGlobals` | — | `api.Skills.inspect("CodeMode")` |
 | `api.Attachments` | `Attachments` | Anhänge des aktuellen Aufrufs lesen | Zugriffsregeln der Ressource | [`attachments.library`](minirp://assets/minirp.api/attachments) |
 | `api.Picker` | `Picker` | Dateien oder Medien auswählen | `picker` | [`picker.library`](minirp://assets/minirp.api/picker) |
 | `api.Secrets` | `Secrets` | Zugangsdaten speichern, autorisieren und nutzen | `secrets` und `http` | [`secrets.library`](minirp://assets/minirp.api/secrets) |
@@ -33,30 +33,30 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 
 ## Methodensignaturen lesen
 
-Unter `actions/<actionName>` findest du Zweck und vollständige Signatur einer Action; lokale schreibgeschützte Eigenschaften stehen unter `properties/<propertyName>`. In Signaturen genannte SDK-Typen stehen in derselben Library im Feld `types` des Datensatzes `root` im Speicher `documentation`. Zum Beispiel listet `types.NativeCommand` die Felder für FFmpeg-Befehle auf.
+Öffne die Dokumentation über `await api.Skills.inspect("CodeMode")` für gemeinsame SDK-Typen oder mit dem Namen eines autorisierten Skills. Suche den Eintrag in `exportedTypes` oder `importedTypes` mit dem vollständigen Schlüssel `package.Skill.Type`.
 
 ```ts
 const info = (await api.Skills.list()).find(s => s.url.href === "minirp://skills/minirp.api/FFprobe")
 if (info) {
     await using doc = await api.Library.read(info.documentation)
-    return await doc.get("actions", "run")
+    return (await Selector.where(Selector.key().eq("run")).select(doc.tables.actions).result())[0]
 }
 ```
 
-Der eingebaute Skill `Hooks` stellt Lebenszyklusereignisse des Hosts über schreibgeschützte Felder wie `onChatLoaded` bereit. Zeige verfügbare Felder mit `api.Skills.inspect("Hooks")` an oder lies `hooks/onChatLoaded` in der Dokumentations-Library. Die `url` des Eintrags entspricht `hooks.onChatLoaded.url` aus der Reflexion als HookURL-Objekt `{type:"hook",href:...}`, und `event` nennt das Host-Ereignis wie `chat.loaded`. Nutze es als `source` eines Eintrags in `actions.subscriptions` für eine Action im Skill deines Pakets, die `Promise<void>` zurückgibt.
+`hooks/onChatLoaded` → `(await api.Skills.inspect("Hooks")).hooks.onChatLoaded.url` → `actions.subscriptions[].source`
 
 Beim Upgrade eines älteren Pakets kann der Packager unterstützte alte Deklarationen im obersten Feld `hooks` umwandeln. Eine beibehaltene Bindung verbindet ein registriertes Lebenszyklusereignis des Hosts mit einem Callback desselben Pakets. Nutzen ein Standardabonnement und ein lokaler Callback dasselbe Ereignis, stellt der Host es dem Standardabonnement zu.
 
-Agents können das Verzeichnis über das Thema `api` in `api.Storage.getLibrary("manual")` nachschlagen und Dokumentationsdatensätze im Code Mode direkt lesen.
+Agents können das Verzeichnis über das Thema `api` in `api.Storage.getLibraryAssetURL("manual", {})` nachschlagen und Dokumentationsdatensätze im Code Mode direkt lesen.
 
 ```js
 await using db = await api.Library.read({type:"asset", href:"minirp://assets/minirp.api/ffprobe"})
-return await db.get("actions", "run")
+return (await Selector.where(Selector.key().eq("run")).select(db.tables.actions).result())[0]
 ```
 
 FFmpeg und cURL laufen ohne Linux-Arbeitsbereich direkt auf dem Host. FFmpeg kann Hardwarebeschleunigung verwenden, sofern Gerät und Format dies unterstützen. Für den Netzwerkzugriff müssen die erlaubten Origins im Manifest stehen.
 
-Geschützte Hostdienste mit `@agentSkill` sind nur während eines Aufrufs des zugehörigen integrierten Skills verfügbar. Der Host prüft die Herkunft des Aufrufs beim Auflisten von Diensten, Öffnen der Dokumentation und Ausführen von Methoden. Die Handler für Entwicklung und Unteragenten verwenden die vom Host geprüfte Aktion und deren Argumente und können keine andere Aktion auswählen.
+Geschützte Host-Skills mit `@agentSkill` sind nur während eines Aufrufs des zugehörigen integrierten Skills verfügbar. Der Host prüft die Herkunft des Aufrufs beim Auflisten von Skills, Öffnen der Dokumentation und Ausführen von Methoden. Die Handler für Entwicklung und Unteragenten verwenden die vom Host geprüfte Aktion und deren Argumente und können keine andere Aktion auswählen.
 
 Debuggen, Veröffentlichen und Prüfen in PluginDev sowie OpenUI.preview verwenden eine HookURL als optionalen `handler`. Sie verweist auf einen im zugewiesenen Projekt deklarierten Handler. Siehe [PluginDev](packaging.md).
 

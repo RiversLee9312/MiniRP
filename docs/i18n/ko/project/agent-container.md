@@ -6,7 +6,7 @@
 [简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · [English](../../en/project/agent-container.md) · [日本語](../../ja/project/agent-container.md) · **한국어** · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Windows, Linux, macOS는 헤드리스 QEMU를 사용하고 Android는 단일 APK의 PRoot를 사용합니다. 네 플랫폼은 Alpine 3.25 ARM64 사용자 공간과 LayerFS 파일 버전을 공유합니다. 각 작업 공간은 영구 디렉터리를 가지며 데스크톱은 VirtIO 9p, Android는 PRoot를 사용합니다. ChatAgent, PresetAgent는 `Workspace`를 활성화할 수 있다. PresetAgent는 프리셋 공용 작업 공간과 허가된 Asset을 사용한다. `workspace.execute`를 선언한 플러그인은 `api.Storage.getContainer("workspace")`로 현재 Linux 컨테이너의 ContainerURL을 얻는다. 호스트 FFmpeg와 cURL은 가상 머신 없이 동작하며 대개 더 빠르다. FFmpeg는 하드웨어 가속도 이용할 수 있다.
+Windows, Linux, macOS는 헤드리스 QEMU를 사용하고 Android는 단일 APK의 PRoot를 사용합니다. 네 플랫폼은 Alpine 3.25 ARM64 사용자 공간과 LayerFS 파일 버전을 공유합니다. 각 작업 공간은 영구 디렉터리를 가지며 데스크톱은 VirtIO 9p, Android는 PRoot를 사용합니다. ChatAgent, PresetAgent는 `Workspace`를 활성화할 수 있다. PresetAgent는 프리셋 공용 작업 공간과 허가된 Asset을 사용한다. `workspace.execute`를 선언한 플러그인은 `api.Storage.getContainerAssetURL("workspace", {})`로 현재 Linux 컨테이너의 ContainerURL을 얻는다. 호스트 FFmpeg와 cURL은 가상 머신 없이 동작하며 대개 더 빠르다. FFmpeg는 하드웨어 가속도 이용할 수 있다.
 
 `Workspace.shell(input)`은 현재 실행 안에서 결과를 기다리며 stdout과 stderr를 합쳐 게스트 출력 한도까지 완전히 전달하고 초과하면 명확히 실패합니다. `Workspace.startShell(input)`은 `ValueTask<ShellController,ShellOutput>`를 반환합니다. Shell 작업은 시작한 세션의 Outbox가 관리하며, 생성한 `exec`가 끝나도 작업을 취소하지 않습니다. `task.watch()`로 `SharedFlow<ShellOutput>`을, `task.readHistory({cursor?,limit?})`로 기록을(인수를 생략하면 기본 기록) 읽고 `task.controller.cancel()`로 취소를 요청합니다. `const outbox = await api.Skills.open("Outbox")` 후 `outbox.listTasks()`와 `outbox.getTask({id})`로 같은 작업 참조를 얻습니다. 종료 상태에는 시작 시 정해져 전체 출력을 기록하는 고유 AssetURL이 있으며 리소스 권한이 적용됩니다. 출력 값은 크기에 따라 Asset으로 바뀌지 않습니다. 기존 `waitShell`, `watchShell`, `cancelShell`은 제거되었고 `startShell`은 더 이상 `StateFlow`를 공개하지 않습니다.
 
@@ -15,7 +15,7 @@ Windows, Linux, macOS는 헤드리스 QEMU를 사용하고 Android는 단일 APK
 - 세션 파일과 Linux 작업 공간 간에 복사 (`Assets`, `container`).
 
 ```js
-const root = await api.Storage.getContainer("workspace");
+const root = await api.Storage.getContainerAssetURL("workspace", {});
 const file = await api.ContainerFS.getFile(root, path, {create:true});
 const output = await api.ContainerFS.open(file, ["write"]);
 try {

@@ -21,7 +21,7 @@
 | `eng` | NativeAOT, 데스크톱, Android 빌드 진입점. |
 | `assets/branding` | 브랜드 이미지와 아이콘 출처. |
 
-유지보수 담당자가 내장 Skill 계약을 수정하면 저장소 루트에서 `npm run generate --prefix sdk/javascript`를 실행합니다. TypeScript에서 호스트 및 Agent 클라이언트 계약을 생성하고 C# 등록 카탈로그에서 SDK의 네이티브 및 내장 서비스 선언을 갱신합니다. `npm run check --prefix sdk/javascript`와 Core 회귀 테스트로 생성 파일을 검증합니다.
+`sdk/javascript/declarations/`에서 타입 선언을 관리하고 `skill-types.mjs`에서 각 타입의 소속 Skill을 지정합니다. 내장 계약을 수정한 뒤 저장소 루트에서 `npm run generate --prefix sdk/javascript`를 실행하면 `index.d.ts`, Skill별로 분류된 `skill-types.json`과 C# 프로젝션이 갱신됩니다. `npm run check --prefix sdk/javascript`와 Core 회귀 테스트로 계약을 검증합니다.
 
 에이전트는 HarnessCore의 세션 및 도구 런타임을 공유한다. UI는 C ABI로 JSON 명령과 이벤트를 교환하고 대용량 리소스는 별도 바이트 채널로 전달한다. 코어가 플러그인 선언을 해석하며 Android와 데스크톱은 V8과 플랫폼 I/O를 제공한다.
 

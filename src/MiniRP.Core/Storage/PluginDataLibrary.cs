@@ -77,9 +77,9 @@ internal sealed partial class StorageSession
     private readonly HashSet<string> legacyDataFiles = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Mount> scopedDataFiles = new(StringComparer.Ordinal);
 
-    internal string MountLegacyData(string path, string? container = null)
+    internal string MountLegacyData(string path, string? container = null, LibraryAccessBinding? accessBinding = null)
     {
-        var legacy = MountLibrary("data.library", path, [], database => database.Commit());
+        var legacy = MountLibrary("data.library", path, [], database => database.Commit(), accessBinding: accessBinding);
         var file = volumes[legacy];
         legacyDataFiles.Add(file.File);
         if (container is null) return legacy;

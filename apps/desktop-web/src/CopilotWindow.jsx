@@ -8,12 +8,13 @@ import { ReadingAnimationSince } from "./MessageBlock.jsx";
 import { DetailsButton } from "./ConversationDetails.jsx";
 import { groupTraceRows } from "./trace-groups.js";
 import { send } from "./api.js";
+import { localizedListFormatter } from "./locale-format.js";
 
 const waitingForHandoff = info => info.waiting_for_characters || info.response_queued;
 const replying = info => info.awaiting_status && info.response_started !== false && !waitingForHandoff(info);
 const showingWork = info => info.working && (!info.awaiting_status || replying(info));
 
-export function CopilotPanel({ info, answer, disabled, paused = false, t }) {
+export function CopilotPanel({ info, answer, disabled, t }) {
   const question = info.question;
   const pending = replying(info) && !info.response_acknowledged;
   const since = useContext(ReadingAnimationSince);
@@ -28,14 +29,13 @@ export function CopilotPanel({ info, answer, disabled, paused = false, t }) {
       <h2 dir="auto" aria-label={question.question}><QuestionLine full={question.question}>{prompt}</QuestionLine></h2>
       <div className="copilot-question">
         {question.options.map(option => <CopilotOption key={option.id} option={option}
-          started={question.reveal_started} disabled={disabled || paused} choose={() => answer(option.id)} />)}
+          started={question.reveal_started} disabled={disabled} choose={() => answer(option.id)} />)}
       </div>
     </CopilotExpandedPanel> : pending ? <LoadingStatus title={t("copilot_replying")} compact showTitle={false} className="copilot-response-placeholder" /> :
       info.status ? <CopilotExpandedPanel key={info.status_id || info.status} title={t("copilot_response")}
         summary={revealed} t={t}>
         <p className="copilot-full-reply" dir="auto">{revealed}</p>
       </CopilotExpandedPanel> : null}
-    {paused && <p className="copilot-paused-hint" role="status">{t("core_error_room_paused")}</p>}
   </section>;
 }
 
@@ -74,8 +74,8 @@ function CopilotExpandedPanel({ title, summary, t, children }) {
   </>;
 }
 
-export function CopilotActivity({ info, t }) {
-  const activity = info.question ? "copilot_waiting" : waitingForHandoff(info) ? "copilot_waiting_for_characters" :
+export function CopilotActivity({ info, t, paused = false }) {
+  const activity = paused ? "core_error_room_paused" : info.question ? "copilot_waiting" : waitingForHandoff(info) ? "copilot_waiting_for_characters" :
     replying(info) ? "copilot_replying" : showingWork(info) ? "running" : "copilot_idle";
   return <div className={activity === "copilot_replying" ? "copilot-activity copilot-status-pending" : "copilot-activity"} role="status">
     <span key={activity} data-busy={["running", "copilot_replying"].includes(activity)}>
@@ -225,7 +225,7 @@ export function CopilotHistoryDialog({ trace, scope, scenes, locale, dark, theme
     return () => observer.disconnect();
   }, [page?.before, loading, failed]);
 
-  const locations = new Intl.ListFormat(locale || undefined);
+  const locations = localizedListFormatter(locale);
   return <Modal title={t(trace ? "copilot_trace" : "copilot_history")} t={t} close={close} wide className="ensemble-trace-modal copilot-history-modal"
     actions={<DetailsButton scope={{ preset, room, agent: "copilot" }} t={t} />}>
     {loading && !page && <LoadingStatus title={t("running")} className="ensemble-trace-loading" />}
@@ -261,7 +261,7 @@ export function CopilotHistoryDialog({ trace, scope, scenes, locale, dark, theme
           </div>;
         }
         const position = item.locations?.length
-          ? t("copilot_location", locations.format(item.locations)) : t("copilot_no_location");
+          ? t("copilot_location", locations.format(item.locations.map(name => `\u2068${name}\u2069`))) : t("copilot_no_location");
         const label = item.name ? t("copilot_showing", item.name) : t("copilot_no_scene");
         const locationOnly = item.kind === "copilot_location";
         const differentPlace = item.locations.length > 0 && !(item.locations.length === 1 && item.locations[0] === item.name);
@@ -300,8 +300,8 @@ export function surfaceFrameMotion(workspace, anchor, opening) {
   return animation;
 }
 
-export function CopilotWindow({ info, open, visible, t }) {
-  const floating = useFloatingButton(open);
+export function CopilotWindow({ info, open, visible, locale, t }) {
+  const floating = useFloatingButton(open, false, locale);
   const windowRef = useRef(null);
   useLayoutEffect(() => {
     if (!visible) return;

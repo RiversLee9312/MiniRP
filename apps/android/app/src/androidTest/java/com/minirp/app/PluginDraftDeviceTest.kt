@@ -61,7 +61,7 @@ class PluginDraftDeviceTest {
                             activate("PluginDev", "Assets")
                         }
                         3 -> run("""
-                            const container = await api.Storage.getContainer("pluginDraft");
+                            const container = await api.Storage.getContainerAssetURL("pluginDraft", {});
                             const fs = api.ContainerFS;
                             const open = async path => fs.open(await fs.getFile(container,path),["read","write"]);
                             return await Promise.all([open('manifest.library'), open('index.ts')]);

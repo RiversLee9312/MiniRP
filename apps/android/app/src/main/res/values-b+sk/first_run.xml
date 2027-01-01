@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Vitajte v MiniRP</string>
-    <string name="setup_welcome_detail">Pripojte službu AI a vyberte model, ktorý bude MiniRP používať na rozhovory a nastavenie predvolieb.</string>
+    <string name="setup_welcome_detail">Pripojte službu AI a vyberte modely. Potom môžete začať četovať alebo vytvoriť predvoľbu.</string>
     <string name="setup_begin">Začať</string>
     <string name="setup_download_notice">MiniRP je bezplatná nezisková aplikácia s otvoreným zdrojovým kódom. Stiahnite si ju z oficiálnej stránky vydaní. Ak ste ju získali inde alebo za ňu zaplatili, dávajte si pozor na podvody.</string>
     <string name="setup_official_download">Oficiálne stiahnutie</string>
     <string name="setup_connect_provider">Pripojiť službu AI</string>
-    <string name="setup_provider_detail">Poskytovateľ je služba, ktorá spúšťa model. Vyberte jej šablónu na vyplnenie údajov o pripojení. Ak potrebujete kľúč API, získajte ho na webe poskytovateľa.</string>
+    <string name="setup_provider_detail">Ťuknite na „Pridať poskytovateľa“ a vyberte službu AI. MiniRP vyplní adresu API. Ak služba vyžaduje kľúč API, skopírujte ho z webu poskytovateľa.</string>
     <string name="setup_per_request_warning">Vyhnite sa tradičným RP API spoplatňovaným za každú požiadavku. Jedna akcia môže odoslať viac požiadaviek a rýchlo vyčerpať kvótu.</string>
     <string name="setup_unsure">Neviem</string>
     <string name="setup_choose_model">Vybrať model</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Pokračovať</string>
     <string name="setup_media_title">Opisy obrázkov a zvuku</string>
     <string name="setup_media_detail">Voliteľné. Vyberte samostatné modely na opis obrázkov a zvuku, ak ich model četu nedokáže spracovať.</string>
-    <string name="setup_effort_title">Ako dlho má model premýšľať?</string>
-    <string name="setup_effort_detail">Úroveň premýšľania určuje, koľko času venuje AI úlohe pred odpoveďou. Pri zložitom príbehu alebo doplnku začnite najvyššou úrovňou. Na rýchly rozhovor skúste nižšiu. Vyššie úrovne môžu zabrať viac času a vyčerpať viac kvóty. Zmeniť ich môžete v časti Nastavenia → Modely.</string>
+    <string name="setup_effort_title">Nastavte úroveň uvažovania</string>
+    <string name="setup_effort_detail">Vyššie úrovne dávajú modelu viac času na premýšľanie. Odpovede môžu trvať dlhšie alebo vyčerpať viac z vášho limitu. Ak si nie ste istí, začnite s predvolenou úrovňou. Môžete ju zmeniť v „Nastavenia → Modely a poskytovatelia → Modely“.</string>
     <string name="setup_help_title">Pomoc s nastavením MiniRP</string>
     <string name="setup_help_detail">Skopírujte túto výzvu do %1$s a riaďte sa navrhnutými krokmi.</string>
     <string name="setup_assistants_china">DeepSeek alebo Qwen</string>

@@ -23,7 +23,7 @@ public sealed class RipgrepPolicyTests
             await opened.Start("readonly", "notes");
             foreach (var method in new[] { "embed", "openDB", "transaction", "getLibrary" })
                 await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => opened.Call(method));
-            Assert.AreEqual("saved", (await opened.Call("get", new() { ["store"] = "notes", ["key"] = "root" })).GetString("label"));
+            Assert.AreEqual("saved", (await opened.ReadOne("notes", "root")).GetString("label"));
             await opened.Finish();
             Assert.AreEqual(2, opens);
         }

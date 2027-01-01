@@ -100,7 +100,7 @@ internal sealed partial class AgentHookJournal(object packageGate, Func<PluginPa
 
     private static bool CanSubscribe(AgentSession session, PluginPackage owner, PluginActions.Address address)
     {
-        var skill = PluginSkillExports.Hook(owner, address);
+        var skill = PluginSkillExports.Hook(owner, address, "codemode");
         if (skill is null || !PluginRpc.AllowsAgent(skill.GetObject("access"), session.Template.Role, owner, session.CreatorGroup())) return false;
         var id = PluginSkillExports.Url(owner, skill.GetString("name"));
         return session.HasHookSkill(AgentSkill.Binding(id, owner.StorageKey));

@@ -2,40 +2,17 @@
 {"store":"manifest","options":{},"indexes":{}}
 {"key":"root","value":{}}
 {"path":["id"],"value":"asset-watch-probe"}
-{"path":["packageName"],"value":"test.asset_watch"}
+{"path":["packageName"],"value":"test.assetwatch"}
 {"path":["name"],"value":"Asset watch fixture"}
 {"path":["apiVersion"],"value":2}
-{"path":["skillContractVersion"],"value":3}
+{"path":["skillContractVersion"],"value":5}
 {"path":["entry"],"value":"index.js"}
 {"path":["actions"],"value":{}}
 {"path":["actions","handlers"],"value":{"update":"update","current":"current","receipt":"receipt","listen":"listen"}}
-{"path":["actions","subscriptions"],"value":[{"source":{"type":"hook","href":"minirp://hooks/test.asset_watch/current-changed"},"target":{"service":{"type":"action","href":"minirp://actions/test.asset_watch/updates"},"method":"listen"}}]}
-{"path":["actions","services"],"value":{}}
-{"path":["actions","services","updates"],"value":{}}
-{"path":["actions","services","updates","source"],"value":"contract.ts"}
-{"path":["actions","services","updates","interface"],"value":"Updates"}
-{"path":["actions","services","updates","hooks"],"value":{}}
-{"path":["actions","services","updates","hooks","currentChanged"],"value":{"data":{"type":"object","properties":{"name":{"type":"string","const":"asset.changed"},"url":{"type":"object","format":"typed-url","kind":"asset"},"source":{"type":"object","format":"typed-url","kind":"hook"},"sender":{"type":"string"},"reason":{"type":"string","enum":["write","invalidate"]},"size":{"type":"number"},"assets":{"type":"object","properties":{"asset":{"type":"object","format":"typed-url","kind":"asset"}},"required":["asset"],"additionalProperties":false}},"required":["name","url","source","sender","reason","assets"],"additionalProperties":false},"signature":"readonly currentChanged: HookField<AssetChangedEvent>;"}}
-{"path":["actions","services","updates","methods"],"value":{}}
-{"path":["actions","services","updates","methods","grant"],"value":{"parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"returns":{"type":"object","format":"typed-url","kind":"asset"},"signature":"grant(): Promise<AssetURL>;"}}
-{"path":["actions","services","updates","methods","listen"],"value":{}}
-{"path":["actions","services","updates","methods","listen","parameters"],"value":{}}
-{"path":["actions","services","updates","methods","listen","parameters","type"],"value":"object"}
-{"path":["actions","services","updates","methods","listen","parameters","properties"],"value":{}}
-{"path":["actions","services","updates","methods","listen","parameters","properties","name"],"value":{"type":"string"}}
-{"path":["actions","services","updates","methods","listen","parameters","properties","url"],"value":{"type":"object","format":"typed-url","kind":"asset"}}
-{"path":["actions","services","updates","methods","listen","parameters","properties","source"],"value":{"type":"object","format":"typed-url","kind":"hook"}}
-{"path":["actions","services","updates","methods","listen","parameters","properties","reason"],"value":{"type":"string"}}
-{"path":["actions","services","updates","methods","listen","parameters","properties","sender"],"value":{"type":"string"}}
-{"path":["actions","services","updates","methods","listen","parameters","properties","size"],"value":{"type":"number"}}
-{"path":["actions","services","updates","methods","listen","parameters","properties","assets"],"value":{"type":"object","properties":{"asset":{"type":"object","format":"typed-url","kind":"asset"}},"required":["asset"],"additionalProperties":false}}
-{"path":["actions","services","updates","methods","listen","parameters","required"],"value":["name","url","source","reason","sender","assets"]}
-{"path":["actions","services","updates","methods","listen","parameters","additionalProperties"],"value":false}
-{"path":["actions","services","updates","methods","listen","returns"],"value":{"type":"null"}}
-{"path":["actions","services","updates","methods","listen","signature"],"value":"listen(event: {name: string; url: AssetURL; source: HookURL; reason: string; sender: string; size?: number; assets: {asset: AssetURL}}): Promise<void>;"}
-{"path":["skills"],"value":[{"name":"Updates","description":"Return the Asset to watch.","documentation":{"type":"asset","href":"minirp://assets/test.asset_watch/guide"},"access":{"agents":["chat"]},"service":{"type":"action","href":"minirp://actions/test.asset_watch/updates"},"assetResults":["grant"]}]}
+{"path":["actions","subscriptions"],"value":[{"source":{"type":"hook","href":"minirp://hooks/test.assetwatch/current-changed"},"target":{"skill":{"type":"skill","href":"minirp://skills/test.assetwatch/Updates"},"method":"listen"}}]}
 {"path":["assets"],"value":[]}
 {"path":["assets",0],"value":{"id":"update","type":"dynamic","handler":{"handler":"update"},"mimeType":"application/json"}}
 {"path":["assets",1],"value":{"id":"receipt","type":"dynamic","handler":{"handler":"receipt"},"mimeType":"application/json"}}
-{"path":["assets",2],"value":{"id":"current","type":"dynamic","handler":{"handler":"current"},"mimeType":"text/plain","listenable":true,"changeEvent":{"type":"hook","href":"minirp://hooks/test.asset_watch/current-changed"}}}
+{"path":["assets",2],"value":{"id":"current","type":"dynamic","handler":{"handler":"current"},"mimeType":"text/plain","listenable":true,"changeEvent":{"type":"hook","href":"minirp://hooks/test.assetwatch/current-changed"}}}
 {"path":["assets",3],"value":{"id":"guide","type":"file","path":"guide.library","accessibility":"public","mimeType":"application/vnd.sqlite3"}}
+{"path":["skills"],"value":[{"type":"asset","href":"minirp://assets/test.assetwatch/guide"}]}

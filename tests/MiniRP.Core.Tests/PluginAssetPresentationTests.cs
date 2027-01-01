@@ -35,7 +35,7 @@ public sealed class PluginAssetPresentationTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        var archive = PackService(root, "report", signer,
+        var archive = PackSkill(root, "report", signer,
             "write(): Promise<{smallComplete:boolean,largeComplete:boolean,emptyComplete:boolean,noAsset:boolean,output:string}>", "write", """
             {"id":"report","packageName":"test.longreport","name":"Report","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"write":"write"}},
@@ -45,9 +45,9 @@ public sealed class PluginAssetPresentationTests
               const boundary = "😀".repeat(8192);
               const smallText = "small report line";
               const largeText = boundary + "\nlegacy line";
-              const small = await api.Actions.publishOutput({text: smallText});
-              const large = await api.Actions.publishOutput({text: largeText});
-              const empty = await api.Actions.publishOutput({text: ""});
+              const small = await api.Skills.publishOutput({text: smallText});
+              const large = await api.Skills.publishOutput({text: largeText});
+              const empty = await api.Skills.publishOutput({text: ""});
               return { smallComplete: small.output === smallText, largeComplete: large.output === largeText,
                 emptyComplete: empty.output === "",
                 noAsset: !("assetUrl" in small) && !("asset_url" in small) && !("assetUrl" in large) && !("asset_url" in large),
@@ -112,7 +112,7 @@ public sealed class PluginAssetPresentationTests
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Make a downloadable file." });
         ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "Assets" });
         ReplyTool(engine, await NextModel(engine, scripts), "exec", new() { ["code"] = """
-            const root=await api.Storage.getContainer("session");
+            const root=await api.Storage.getContainerAssetURL("session", {});
             const rootPath=await api.ContainerFS.getDirectory(root,"");
             if(!rootPath.href.startsWith("minirp://files/") || (await api.ContainerFS.stat(rootPath)).kind!=="directory")
                 throw new Error("Invalid session root");
@@ -194,7 +194,7 @@ public sealed class PluginAssetPresentationTests
         var edited = await NextModel(engine, scripts);
         StringAssert.Contains(edited.GetString("body"), "changes");
         ReplyTool(engine, edited, "exec", new() { ["code"] = """
-            const root=await api.Storage.getContainer("session");
+            const root=await api.Storage.getContainerAssetURL("session", {});
             const files=await api.ContainerFS.entries(root);
             await api.ContainerFS.remove(files.find(x=>x.name==="report.txt").url);
             return true;
@@ -224,8 +224,8 @@ public sealed class PluginAssetPresentationTests
         var plugin = Pack(root, "attachment", certificate, """
                 {"id":"attachment","packageName":"test.attachment","name":"Attachment fixture","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"convert":"convert","preview":"preview"}},
-                 "assets":[{"id":"preview","type":"dynamic","mimeType":"image/png","accessibility":"private","handler":"minirp://actions/test.attachment/hooks/preview"}],
-                 "attachments":[{"id":"text","name":"Converted PDF","mimeTypes":["application/pdf"],"handler":"minirp://actions/test.attachment/hooks/convert","thumbnail":"preview"}]}
+                 "assets":[{"id":"preview","type":"dynamic","mimeType":"image/png","accessibility":"private","handler":"minirp://hooks/test.attachment/preview"}],
+                 "attachments":[{"id":"text","name":"Converted PDF","mimeTypes":["application/pdf"],"handler":"minirp://hooks/test.attachment/convert","thumbnail":"preview"}]}
                 """, """
                 globalThis.handlers = {
                   async convert(event, api) {
@@ -289,8 +289,9 @@ public sealed class PluginAssetPresentationTests
         ReplyDelta(second, new() { ["tool_calls"] = new JsonArray(CodeCall("exec", new() { ["code"] = """
             const {documentation: url} = await api.Skills.inspect("OpenUI");
             await using db = await api.Library.read(url);
-            const doc = await db.get("documentation", "root");
-            return doc.instructions;
+            const [{guide}] = await Selector.where(Selector.key().eq("root")).select(db.tables.metadata).result();
+            await using knowledge = await api.Library.read(guide.library);
+            return ((await Selector.where(Selector.key().eq("overview")).select(knowledge.tables[guide.table]).result())[0]).content;
             """ })) }, done: true);
         second = await NextModel(engine, scripts);
         StringAssert.Contains(second.GetString("body"), "OpenUI test catalog");

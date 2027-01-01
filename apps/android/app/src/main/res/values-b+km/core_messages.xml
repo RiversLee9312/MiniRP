@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">ការជជែកបានផ្លាស់ប្ដូរ។</string>
+    <string name="core_error_choose_chat">ជ្រើសការជជែកមួយជាមុន។</string>
+    <string name="core_error_preset_changed">ការកំណត់ជាមុនបានផ្លាស់ប្ដូរ។</string>
+    <string name="core_error_choose_preset">ជ្រើសការកំណត់ជាមុនមួយជាមុន។</string>
+    <string name="core_error_no_run">គ្មានការដំណើរការដែលរអាក់រអួលសម្រាប់បន្តទេ។</string>
+    <string name="core_error_empty_reply">ម៉ូដែលបានបញ្ចប់ដោយគ្មានចម្លើយដែលអាចមើលឃើញ។</string>
+    <string name="core_error_prompt">ជ្រើសភ្នាក់ងារដែលគាំទ្រ ហើយបញ្ចូលអតិបរមា 16,000 តួអក្សរ។</string>
+    <string name="core_error_empty_message">បញ្ចូលអត្ថបទ ឬឯកសារភ្ជាប់ដែលគាំទ្រក្នុងសារ។</string>
+    <string name="core_error_copilot_unavailable">Copilot មិនអាចប្រើបាន។</string>
+    <string name="core_error_room_paused">បន្តដំណើរការបន្ទប់មុនពេលផ្ញើសារមួយទៀត។</string>
+    <string name="core_error_interaction_unavailable">ចម្លើយអន្តរកម្មលែងអាចប្រើបានទៀតហើយ។</string>
+    <string name="core_error_interaction_size">ទិន្នន័យចម្លើយអន្តរកម្មធំពេក។</string>
+    <string name="core_error_preset_setup">បញ្ចប់ការរៀបចំការកំណត់ជាមុនជាមួយ PresetAgent មុនចាប់ផ្ដើមជជែក។</string>
+    <string name="core_error_attachment_limit">ជ្រើសឯកសារភ្ជាប់រហូតដល់ 20។</string>
+    <string name="core_error_request_expired">សំណើនេះបានផុតកំណត់។</string>
+    <string name="core_error_language">ជ្រើសភាសាបង្ហាញ។</string>
+    <string name="core_error_operation">MiniRP មិនអាចបំពេញសកម្មភាពនេះបានទេ។</string>
+    <string name="provider_authorization_failed">អ្នកផ្ដល់សេវាបានបដិសេធសំណើ។ ពិនិត្យសោ API និងសិទ្ធិប្រើម៉ូដែល។</string>
+    <string name="compaction_failed">មិនអាចបង្រួមប្រវត្តិបានទេ។ ប្រវត្តិដើមត្រូវបានរក្សាទុក។</string>
+</resources>

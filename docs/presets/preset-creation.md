@@ -4,11 +4,11 @@
 **简体中文** · [繁體中文](../i18n/zh-TW/presets/preset-creation.md) · [English](../i18n/en/presets/preset-creation.md) · [日本語](../i18n/ja/presets/preset-creation.md) · [한국어](../i18n/ko/presets/preset-creation.md) · [Español](../i18n/es/presets/preset-creation.md) · [Français](../i18n/fr/presets/preset-creation.md) · [Deutsch](../i18n/de/presets/preset-creation.md)
 <!-- /doc-languages -->
 
-`PresetEditing` Skill 的文档 Library（通过 `api.Skills.inspect("PresetEditing")` 取得，记录为 `documentation/root`）指向本指南。用 `await using manual = await api.Library.read(await api.Storage.getLibrary("manual"))` 打开只读手册，再用 `(await manual.get("topics", "preset-creation")).text` 读取运行时的英文版。插件清单结构见 `schema`。
+`PresetEditing` Skill 的文档 Library（通过 `api.Skills.inspect("PresetEditing")` 取得，记录为 `metadata/root`）指向本指南。用 `await using manual = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))` 打开只读手册，再用 `(await Selector.where(Selector.key().eq("preset-creation")).select(manual.tables.knowledge).result())[0].content` 读取运行时的英文版。插件清单结构见 `schema`。
 
 ## 了解用户的想法
 
-从空白开始时，用用户的语言友好地问一句想体验什么。可以邀请对方导入设定文档或角色卡，包括 SillyTavern 的素材。开场不需要工具，先等用户回答。
+从空白开始时，用用户的语言友好地问一句想体验什么。在首次问候中说明，可以将 SillyTavern、RisuAI、Talemate 等角色扮演应用导出的预设、设定文档或角色卡导入并适配为 MiniRP 预设，并邀请对方在对话中附上文件。开场不需要工具，先等用户回答。
 
 沿用已有素材和决定。用户要求直接完成时，按明确的选择和授权自行处理细节。否则每次只问一个尚未确定的问题，用日常语言解释选择的影响，技术细节由你处理。
 
@@ -37,15 +37,15 @@
 
 ## 写作与知识
 
-持久提示词保持简短。把世界观、历史、地点和长规则写入 `await api.Storage.getLibrary("knowledge")` 对应库的 `entries`。使用小写 UUID 键及 `title`、`category`、`body` 字段。复用已有键，按用户语言统一分类。用 `api.Ripgrep.search` 定位段落，告诉角色需要在何时查资料。预设里的知识是种子：新房间创建时建立自己的独立快照，EnvAgent 在该房间的库中持续更新，修改预设种子不会改动已有房间。
+持久提示词保持简短。把世界观、历史、地点和长规则写入 `await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"})` 对应库的 `entries`。使用小写 UUID 键及 `title`、`category`、`body` 字段。复用已有键，按用户语言统一分类。用 `api.Ripgrep.search` 定位段落，告诉角色需要在何时查资料。预设里的知识是种子：新房间创建时建立自己的独立快照，EnvAgent 在该房间的库中持续更新，修改预设种子不会改动已有房间。
 
 获准观察当前预设的知识库时，也可用 `api.Library.watch(url)` 和 `Communications.subscribeFlow({flow})` 在提交后收到变更通知，并在同一会话重开后继续接收。
 
-用 `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))` 管理读取作用域，再读取 `(await db.get("topics", "roleplay-dialogue")).text`。按[自然对白指南](roleplay-dialogue.md)设计角色、主持人和开场。给出具体语气提示和玩家语言的短例子，检查套话、无意义的复述和雷同声线。保留用户指定的风格及导入素材原有的语气。
+用 `await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))` 管理读取作用域，再读取 `(await Selector.where(Selector.key().eq("roleplay-dialogue")).select(db.tables.knowledge).result())[0].content`。按[自然对白指南](roleplay-dialogue.md)设计角色、主持人和开场。给出具体语气提示和玩家语言的短例子，检查套话、无意义的复述和雷同声线。保留用户指定的风格及导入素材原有的语气。
 
 ## 编辑与完成
 
-如果 `Library` 已激活，直接使用 `exec`。预设是容器，只列出 `preset.library`、`templates/<role>.library` 和 `catalog.library`。它们都是宿主管理的真实 SQLite Library：`preset.library` 的 `preset` 仓库和模板文件的 `template` 仓库保存工作版，宿主私有的 `runnable` 仓库保存最近验证通过的运行版；目录文件只读。每个文件使用一条键为 `"root"` 的记录。每次编辑重新打开文件，用标准 `api.Library.transform(url)` 提交；不要跨调用保留活动事务或句柄，也不要直接改写原始字节或更改库结构。文件句柄、宿主固定的 Library 角色、仓库和字段规则以及记录模式会一起校验权限，不能修改身份字段、删除根记录或更改库结构。
+如果 `Library` 已激活，直接使用 `exec`。预设是容器，只列出 `preset.library`、`templates/<role>.library` 和 `catalog.library`。它们都是宿主管理的真实 SQLite Library：`preset.library` 的 `preset` 仓库和模板文件的 `template` 仓库保存工作版，宿主私有的 `runnable` 仓库保存最近验证通过的运行版；目录文件只读。每个文件使用一条键为 `"root"` 的记录。每次编辑重新打开文件，用标准 `api.Library.modify(url)` 提交；不要跨调用保留活动事务或句柄，也不要直接改写原始字节或更改库结构。文件句柄、宿主固定的 Library 角色、仓库和字段规则以及记录模式会一起校验权限，不能修改身份字段、删除根记录或更改库结构。
 
 将[手册中的 `editPresetFile` 函数](../i18n/en/presets/preset-creation.md#edit-and-complete)和对应示例放在同一次 `exec` 中。函数在写事务内读取现有记录，只写回本次改动，调用 `finish()` 提交后再读回保存值。需要检查现有记录时可省略 `change`。`exec` 成功后，后续调用可以复用此函数。
 
@@ -86,6 +86,7 @@ return {setup: record.setup_status, diagnostic}
 
 ## 模板和玩家设置
 
+- 创建 Agent 使用 `AgentTemplate`，SDK 类型标识为 `minirp.api.CodeMode.AgentTemplate`。源记录放在模板 Library 的 `template/root`。
 - 以 `["read"]` 打开 `catalog.library` 的只读 `catalog` 仓库（键 `"root"`），按角色选取其中的模板和背景 URL；目录由宿主生成，不要写入。
 - `templates/<role>.library` 的 `template` 仓库保存工作版 `name` 和 `instructions`。`role`、`url` 及身份字段由宿主管理，保留其他字段。编辑会生成预设自己的副本并更新 `agentTemplates[role]`。验证通过的提交从下一回合生效；未通过时 `db.diagnostic` 报告未发布诊断，按诊断修复同一记录即可。编辑后重新打开预设，已有会话在安全边界重新加载。聊天指令支持 `{date}`。
 - 未覆盖的角色使用内置模板 URL（`minirp://assets/minirp.base/agent-<role>`）。内置模板仍是公开的 `application/vnd.sqlite3` 模板 Library（`template/root`），可由公开模板 API 读取，例如 `agent-temporary` 可用于子代理。首次读取旧 `.json` 预设会生成 `preset.library` 并保留原 JSON；旧 Library 或内嵌模板资源迁移前会在原文件旁保留原始字节备份，已有 `templates/<role>.library` 不会覆盖。保留备份，不要删除。

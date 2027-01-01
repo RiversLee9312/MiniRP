@@ -418,11 +418,8 @@ internal static partial class AgentOutbox
                 throw new UnauthorizedAccessException("This task is unavailable.");
             if (!Active.TryGetValue((database, taskId), out var active) || active.Owner != owner || active.Session != session)
                 return new ControllerRegistration(database, taskId, owner, session, cancel, attached: false);
-            if (!active.CancelRequested)
-            {
-                (active.Controllers ??= []).Add(cancel);
+            if (active.TryAttach(cancel))
                 return new ControllerRegistration(database, taskId, owner, session, cancel, attached: true);
-            }
         }
         InvokeCancellationController(cancel);
         return new ControllerRegistration(database, taskId, owner, session, cancel, attached: false);
@@ -440,7 +437,7 @@ internal static partial class AgentOutbox
             {
                 if (!Active.TryGetValue((database, taskId), out var active) ||
                     active.Owner != owner || active.Session != session) return;
-                active.Controllers?.Remove(cancel);
+                active.Detach(cancel);
             }
         }
     }

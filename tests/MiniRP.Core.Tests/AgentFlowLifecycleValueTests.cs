@@ -144,10 +144,10 @@ public sealed class AgentFlowLifecycleValueTests
             var env4 = await NextRequest(IsEnvironment);
             ReplyTool(engine, env4, CodeMode.Name, new() { ["code"] = $$"""
                 const id = {{JsonValues.Serialize(JsonValue.Create(notificationId))}};
-                const url = await api.Storage.getLibrary("flows");
+                const url = await api.Storage.getLibraryAssetURL("flows", {});
                 await using db = await api.Library.read(url);
-                const record = await db.get("notifications", id);
-                const value = await db.get("values", id);
+                const [record] = await Selector.where(Selector.key().eq(id)).select(db.tables.notifications).result();
+                const [value] = await Selector.where(Selector.key().eq(id)).select(db.tables.values).result();
                 const inbox = await api.Communications.inboxStatus();
                 return { record, value, subscriptions: inbox.subscriptions };
                 """ });
@@ -175,10 +175,10 @@ public sealed class AgentFlowLifecycleValueTests
             ReplyTool(engine, env6, CodeMode.Name, new() { ["code"] = $$"""
                 await api.Communications.unsubscribeFlow({id: {{JsonValues.Serialize(JsonValue.Create(subscriptionId))}}});
                 const id = {{JsonValues.Serialize(JsonValue.Create(notificationId))}};
-                const url = await api.Storage.getLibrary("flows");
+                const url = await api.Storage.getLibraryAssetURL("flows", {});
                 await using db = await api.Library.read(url);
-                const record = await db.get("notifications", id);
-                const value = await db.get("values", id);
+                const [record] = await Selector.where(Selector.key().eq(id)).select(db.tables.notifications).result();
+                const [value] = await Selector.where(Selector.key().eq(id)).select(db.tables.values).result();
                 return { value: value ?? null, record: record ?? null };
                 """ });
             var env7 = await NextRequest(IsEnvironment);

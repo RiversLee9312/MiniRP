@@ -86,7 +86,8 @@ internal sealed partial class PluginRuntime
                 .Where(item => item.GetString("scope") == scope).ToDictionary(item => item.GetString("key"), StringComparer.Ordinal);
             var legacyPath = ScopedDatabase("data", package.StorageKey, environment, scope);
             var migrated = MigratePluginData(legacyPath, ct);
-            if (entries.Count == 0) return migrated is not null ? session.MountLegacyData(migrated) :
+            var binding = LibraryAccessBinding.Available(scope, DatabaseScope(environment, scope));
+            if (entries.Count == 0) return migrated is not null ? session.MountLegacyData(migrated, accessBinding: binding) :
                 throw new UnauthorizedAccessException("No state entries or legacy data in this scope.");
             EnsureStateLibrary(path);
             using var db = new LibraryDb(path, false);
@@ -103,8 +104,9 @@ internal sealed partial class PluginRuntime
                 writer.Commit();
             }
             var container = session.MountLibrary("state.library", path, entries.Keys.ToHashSet(StringComparer.Ordinal),
-                library => CommitState(package, environment, path, entries, library));
-            return migrated is null ? container : session.MountLegacyData(migrated, container);
+                library => CommitState(package, environment, path, entries, library),
+                accessBinding: binding);
+            return migrated is null ? container : session.MountLegacyData(migrated, container, binding);
         }
     }
 

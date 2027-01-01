@@ -15,7 +15,7 @@
 [터미널 상태 예제](../../../../examples/room-status/plugin/)는 방 안의 당번 상태를 관리합니다. 다음 흐름을 살펴보세요.
 
 1. ChatAgent 또는 EnvAgent가 `minirp://skills/example.minichat.roomstatus/Status`를 활성화해 허용된 상태를 읽고 카드를 표시하며 `report`로 변경 사항을 기록합니다.
-2. 에이전트가 `report`에 새 상태를 짧게 설명해 전달합니다. JavaScript 핸들러가 현재 리비전을 읽고 입력을 검증한 뒤 `Library.transform`를 호출합니다.
+2. 에이전트가 `report`에 새 상태를 짧게 설명해 전달합니다. JavaScript 핸들러가 현재 리비전을 읽고 입력을 검증한 뒤 `Library.modify`를 호출합니다.
 3. 저장에 성공하면 호스트가 `state.changed`를 예약합니다. 핸들러는 이벤트의 이전 값과 현재 값을 비교해 변화를 판단하고 `api.Sessions.send`로 EnvAgent에 세계 진행 여부의 검토를 요청합니다. 이 API는 대기열 접수 결과를 반환합니다.
 4. EnvAgent가 세계 규칙에 따라 실제 변경을 결정합니다. 일반 대화에서 예제의 `minirp://skills/example.minichat.roomstatus/Notifications`를 활성화하고 `notifyStatus`를 호출하면 플러그인이 `api.Sessions.insertSystemMessage`로 ChatAgent에 시스템 메시지를 전달합니다. 군상극에서는 `Communications`의 `api.Communications.chatSend`으로 Chat에 알리거나, `Communications`의 `api.Communications.sendMessage`로 같은 Room의 Agent에게 메시지를 보냅니다. 예제는 Room 범위를 사용하므로 같은 Room의 여러 Chat에서 같은 상태를 읽습니다.
 5. 에이전트가 `api.OpenUI.show({skill: parseURL("minirp://skills/example.minichat.roomstatus/Status", "skill"), id: "station"})`를 호출하면 Android에 OpenUI 카드가 표시됩니다. 기본 상태가 바뀌면 열린 카드도 갱신됩니다. 과거 채팅을 다시 열 때도 플러그인에서 현재 상태를 읽습니다.
@@ -32,27 +32,24 @@
 
 `manifest.library` 최상위의 `stateEntries`에 항목별로 `key`, `scope`, `description`, `initial` 및 선택 사항인 `onChange`를 선언합니다. `initial`는 JSON 객체이며 초깃값을 읽을 때 리비전은 0입니다. 설명에는 이 상태의 의미와 참조 시점을 적고 변경 검증은 업무 핸들러에 구현합니다.
 
-`cards`에 항목별로 `id`, `title`, `program` 및 선택적인 `state`, `labels`를 선언합니다. `state`에는 상태 항목의 `key` 문자열을 지정합니다. OpenUI Lang 프로그램은 `$line`로 해당 값의 `line` 필드를 참조합니다. 예제는 [카드 현지화](state.md#topic-4)로 `$title`와 `$labels.current`를 제공합니다.
+`metadata/root.stateEntries` → `["station"]` · `cards/station`
 
 ```json
 {
-  "stateEntries": [
-    {"key":"station","scope":"room","description":"最新值班状态","initial":{"line":"尚无变化。"}}
-  ],
-  "cards": [
-    {"id":"station","title":"值班状态","state":"station","program":"root = Col([Title(\"值班状态\", \"md\"), Text($line)])\n$line = \"尚无变化。\""}
-  ]
+  "id":"station", "title":"Station status", "state":"station",
+  "showable":true, "desc":"Show the latest station status.",
+  "program":"root = Col([Title($title, \"md\"), Text($line)])"
 }
 ```
 
 렌더러가 지원하는 컴포넌트를 사용합니다. 폼과 버튼은 OpenUI의 대화 계속 작업으로 사용자 선택을 에이전트에 전달하고 에이전트가 업무 도구를 호출합니다. 임시 폼 상태는 렌더러가 관리하고 장기 상태는 플러그인이 확정해 저장합니다.
 
-`skills[].stateEntries`와 `skills[].cards`로 공개 범위를 제한합니다. 활성화 후 Code Mode에서 `api.Skills.inspect`로 읽기 전용 `stateLibrary`와 `cards`를 확인하세요. `state`의 각 레코드에는 `value`, `revision`, `scope`, `description`가 포함됩니다. 상태 변경에는 `skills[].service`의 공개 메서드를 사용하세요.
+`metadata/root.stateEntries`와 `cards`로 공개 범위를 제한합니다. 활성화 후 Code Mode에서 `api.Skills.inspect`로 읽기 전용 `stateLibrary`와 `cards`를 확인하세요. `state`의 각 레코드에는 `value`, `revision`, `scope`, `description`가 포함됩니다. 상태 변경에는 `actions`의 공개 메서드를 사용하세요.
 
 ```ts
 const info = await api.Skills.inspect({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })
 await using db = await api.Library.read(info.stateLibrary)
-return await db.get("state", "station")
+return (await Selector.where(Selector.key().eq("station")).select(db.tables.state).result())[0]
 ```
 
 <a id="topic-4"></a>
@@ -66,7 +63,7 @@ PresetAgent는 현재 플러그인 프로젝트에서 `PluginDev`를 활성화�
 3. `handler`를 실제 식별자를 넣은 `parseURL("minirp://hooks/<owner>/<handler>", "hook")` 등의 같은 패키지 핸들러 HookURL로 설정하고 `event`를 전달하면 초안 콜백을 먼저 실행해 테스트 데이터를 채울 수 있습니다. 일반 세션은 가상 Chat과 Room에 같은 ID를 사용하며 `ensemble: true`는 다른 ID를 사용합니다. 매번 독립된 임시 저장소에서 시작합니다.
 4. 결과에서 컨트롤 레이블을 골라 `steps`로 최대 여섯 단계를 재생합니다. `value`를 생략하면 컨트롤을 클릭하며 직접 값을 설정할 수 있는 네이티브 입력에는 `value`도 전달할 수 있습니다. 단계별로 조작 결과, 렌더링 내용, 상태를 확인합니다. 폼 제출이나 링크 열기는 작업과 인수를 기록하므로 실제 페이로드를 검토할 수 있습니다.
 5. 이미지 입력을 지원하는 모델은 `screenshot: true`를 전달할 수 있습니다. 호스트가 조작 후 카드를 캡처해 PNG를 다음 모델 요청에 이미지로 첨부합니다. 긴 카드는 첫 화면을 캡처하고 결과에 `cropped`가 포함됩니다.
-6. `await api.Storage.getContainer("pluginDraft")`로 현재 플러그인 프로젝트를 찾고 `api.ContainerFS.getFile`로 소스의 PathURL을 얻은 뒤, 필요하면 `api.Ripgrep.search`와 `api.Ripgrep.replace`로 위치를 찾아 수정하고 같은 미리보기를 다시 실행합니다. 게시가 요청되면 독립 실행 가능한 Action 테스트를 `pluginPublish`와 함께 제출합니다. 대상 프리셋의 채팅에서 해당 Skill로 카드를 띄우고 실제 조작을 확인합니다. 역할 및 진입점은 [배포된 플러그인 검증](packaging.md#topic-6)을 참고하세요.
+6. `await api.Storage.getContainerAssetURL("pluginDraft", {})`로 현재 플러그인 프로젝트를 찾고 `api.ContainerFS.getFile`로 소스의 PathURL을 얻은 뒤, 필요하면 `api.Ripgrep.search`와 `api.Ripgrep.replace`로 위치를 찾아 수정하고 같은 미리보기를 다시 실행합니다. 게시가 요청되면 독립 실행 가능한 Action 테스트를 `pluginPublish`와 함께 제출합니다. 대상 프리셋의 채팅에서 해당 Skill로 카드를 띄우고 실제 조작을 확인합니다. 역할 및 진입점은 [배포된 플러그인 검증](packaging.md#topic-6)을 참고하세요.
 
 미리보기는 채팅의 Android WebView와 OpenUI 컴포넌트를 재사용합니다. 오프라인에서 구조화된 결과를 반환하며 원격 이미지와 지도 타일은 실제 사용 시 네트워크로 불러옵니다. 데스크톱 WebUI는 브라우저에서 대화형 미리보기를 엽니다.
 
@@ -74,8 +71,8 @@ PresetAgent는 현재 플러그인 프로젝트에서 `PluginDev`를 활성화�
 
 ## 읽기, 갱신, 구독
 
-- `await api.Storage.getLibrary("state", scope)` → `await api.Library.read(url)` → `await db.get("state", key)` → `{key,value,revision}`
-- [`await edit.put("state", {revision,value}, key); await edit.finish()`](state.md)
+- `await api.Storage.getLibraryAssetURL("state", {scope:scope})` → `await api.Library.read(url)` → `(await Selector.where(Selector.key().eq(key)).select(db.tables.state).result())[0]` → `{key,value,revision}`
+- [`await Transform.set(Selector.value(), {revision,value}).apply(selected)`](state.md)
 - 선택적인 `onChange`에는 자기 패키지의 Hook URL을 지정합니다. 이벤트는 `name:"state.changed"`, `key`, `scope`, `revision`, `value`, `previous`를 포함하며 저장 성공 후 발생합니다. 같은 작업은 멱등하게 처리하고 외부 부수 효과는 처리한 리비전 또는 업무 ID로 중복을 막습니다.
 - `current()`는 최신 상태를 읽으며 첫 발행 전에는 `undefined`입니다. `next()`는 새 값을 기다립니다. `api.Hooks.stateFlow(field)`는 현재 상태와 합쳐진 변경을, `api.Hooks.sharedFlow(field)`는 중복을 포함한 새 이벤트를 전달합니다. 턴 간 알림에는 호스트가 지원하는 Flow를 `api.Communications.subscribeFlow({flow})`에 전달하고, `unsubscribeFlow({id})`에 사용할 `id`를 보관합니다. 같은 세션을 다시 열면 구독이 복원됩니다. 새 알림은 권한과 일시 정지 조건에 따라 에이전트를 깨웁니다.
 - 에이전트는 업무 도구로 쓰기를 요청하고 플러그인이 조건을 검증해 자체 저장소에 저장합니다. 세션 DB 프로젝션은 읽기와 구독에 사용하며 기준 데이터는 플러그인 상태입니다.
@@ -99,7 +96,7 @@ PresetAgent는 현재 플러그인 프로젝트에서 `PluginDev`를 활성화�
 
 ## 유지보수 가능한 연동 만들기
 
-‘인계 확인’, ‘용의자 단서 검증’처럼 의미가 분명한 이벤트 이름을 사용합니다. 이벤트를 일으키는 도구가 입력과 권한을 확인하도록 합니다. EnvAgent만 아는 규칙은 환경 계층에 두고 인물에게는 필요한 결과와 출처를 알립니다. 플러그인 간 이벤트와 콘텐츠 교환에는 `api.Hooks.source<T>(service).ready.emit(value)`와 서명된 Asset을 사용합니다. UI 버튼을 기존 업무 작업에 연결해 선택, 표시, 에이전트 호출이 같은 규칙을 쓰게 합니다.
+‘인계 확인’, ‘용의자 단서 검증’처럼 의미가 분명한 이벤트 이름을 사용합니다. 이벤트를 일으키는 도구가 입력과 권한을 확인하도록 합니다. EnvAgent만 아는 규칙은 환경 계층에 두고 인물에게는 필요한 결과와 출처를 알립니다. 플러그인 간 이벤트와 콘텐츠 교환에는 `api.Hooks.source<T>(skillUrl).ready.emit(value)`와 서명된 Asset을 사용합니다. UI 버튼을 기존 업무 작업에 연결해 선택, 표시, 에이전트 호출이 같은 규칙을 쓰게 합니다.
 
 정상 갱신, 중복 입력, 동시 쓰기, 방 컨텍스트 없음, 같은 Room의 두 Chat에서 같은 이름의 상태 키 사용, 플러그인 범위 철회, 기존 채팅 다시 열기를 테스트합니다. 큐 접수를 실행 완료로 간주하지 말고 실제 상태와 보이는 결과를 확인하세요. 군상극은 한 Room의 두 Chat과 한쪽에만 참여한 인물 한 명 이상으로 경계를 검증합니다.
 

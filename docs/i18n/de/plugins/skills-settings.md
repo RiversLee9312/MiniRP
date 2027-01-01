@@ -14,34 +14,38 @@
 return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 ```
 
-Übergib die URL aus `api.Skills.list()` im Array `names` des Modellwerkzeugs. Plugin-Handler verwenden das beim Aufruf übergebene `api` und öffnen freigegebene Skills direkt mit `api.Skills.open(url)`. In beiden Kontexten gibt `api.Skills.inspect(url)` die berechtigten Actions und Hooks nach Namen zurück. Action-Einträge beschreiben Parameter und Ergebnisse, Hook-Einträge den Zustandstyp und die Abonnement-URL. Zum Lesen verwendest du das Hook-Feld am gebundenen Stub mit `current()`, `next()` oder einem Flow-Adapter. Gemeinsame Dokumentation enthält die Mitglieder, die der Aufrufer lesen darf.
+Übergib die URL aus `api.Skills.list()` im Array `names` des Modellwerkzeugs. Plugin-Handler verwenden das beim Aufruf übergebene `api` und öffnen freigegebene Skills direkt mit `api.Skills.open(url)`. In beiden Kontexten gibt `api.Skills.inspect(url)` die berechtigten Actions und Hooks nach Namen zurück. Action-Einträge beschreiben Parameter und Ergebnisse, Hook-Einträge den Zustandstyp und die Abonnement-URL. Zum Lesen verwendest du das Hook-Feld am gebundenen Skill-Client mit `current()`, `next()` oder einem Flow-Adapter. Gemeinsame Dokumentation enthält die Mitglieder, die der Aufrufer lesen darf.
 
-Eine eindeutige direkte Eigenschaft wie `api.Ripgrep` verweist auf denselben Stub wie `await api.Skills.open("Ripgrep")` oder der SkillURL. Für einen Skill mit Service liefert auch `api.Actions.stub(service)` diesen Stub. Bei Namenskonflikten verwende die vollständige SkillURL.
+Öffne den Skill per `await api.Skills.open(nameOrURL)`. Verwende bei gleichen Namen die vollständige SkillURL. Lies Hooks als schreibgeschützte Felder des Clients.
 
-Das reflektierte Feld `kind` beschreibt den Aufruf eines Members. Gewöhnliche RPC-Action geben ein Promise zurück, Streaming-Action ein AsyncIterable, und als StateFlow oder SharedFlow deklarierte Member folgen dem jeweiligen Flow-Vertrag. Eine Standard-Action kann auch einen Flow zurückgeben: Ihr Ergebnistyp erfasst `format: "action-flow"` und `resultFlow`, und Skripte erhalten einen an die aktuelle Ausführung gebundenen StateFlow oder SharedFlow; ein gewöhnliches AsyncIterable ist kein Flow. Eine Standard-Action kann auch den einheitlichen Task-Vertrag nutzen: `Task<Controller>` oder `ValueTask<Controller, State>`; alle Aufgaben bieten `task.controller.cancel()`, und nur Aufgaben mit Zustand bieten `task.watch()` und `task.readHistory({cursor?,limit?})`. `kind` ist eine offene registrierte Aufgabenart. Öffentliche Outbox-Operationen sind nur `api.Outbox.listTasks()` und `api.Outbox.getTask({id})`: `listTasks()` liefert das vollständige `Task[]` einschließlich über Erweiterungen registrierter Aufgaben, und `getTask({id})` liefert dieselbe aufrufbare Task-Referenz, ohne Zustand oder Historienarrays einzubetten. Historische `items` und der `SharedFlow` liefern denselben State-Typ. Die generischen States sind `ShellOutput`, `ExecOutput` und `SubagentOutput`. `Workspace.startShell()` gibt `ValueTask<ShellController,ShellOutput>` zurück und öffnet keinen `StateFlow` mehr; die früheren `Communications.outboxStatus`/`cancelCall` und `watchRun`/`cancelRun` in `Subagents` sind nicht mehr öffentlich. Lokale SDK-Helfer wie `Actions.stub` sind synchron. Das SDK kennzeichnet von Rolle, Aktivierung, Anbieter oder Berechtigungen abhängige Fähigkeiten als optional. Prüfe sie vor dem Aufruf über `Skills.open`, `Skills.inspect` oder das Vorhandensein des Members.
+Das reflektierte Feld `kind` beschreibt den Aufruf eines Members. Gewöhnliche RPC-Action geben ein Promise zurück, Streaming-Action ein AsyncIterable, und als StateFlow oder SharedFlow deklarierte Member folgen dem jeweiligen Flow-Vertrag. Eine Standard-Action kann auch einen Flow zurückgeben: Ihr Ergebnistyp erfasst `format: "action-flow"` und `resultFlow`, und Skripte erhalten einen an die aktuelle Ausführung gebundenen StateFlow oder SharedFlow; ein gewöhnliches AsyncIterable ist kein Flow. Eine Standard-Action kann auch den einheitlichen Task-Vertrag nutzen: `Task<Controller>` oder `ValueTask<Controller, State>`; alle Aufgaben bieten `task.controller.cancel()`, und nur Aufgaben mit Zustand bieten `task.watch()` und `task.readHistory({cursor?,limit?})`. `kind` ist eine offene registrierte Aufgabenart. Öffentliche Outbox-Operationen sind nur `api.Outbox.listTasks()` und `api.Outbox.getTask({id})`: `listTasks()` liefert das vollständige `Task[]` einschließlich über Erweiterungen registrierter Aufgaben, und `getTask({id})` liefert dieselbe aufrufbare Task-Referenz, ohne Zustand oder Historienarrays einzubetten. Historische `items` und der `SharedFlow` liefern denselben State-Typ. Die generischen States sind `ShellOutput`, `ExecOutput` und `SubagentOutput`. `Workspace.startShell()` gibt `ValueTask<ShellController,ShellOutput>` zurück und öffnet keinen `StateFlow` mehr; die früheren `Communications.outboxStatus`/`cancelCall` und `watchRun`/`cancelRun` in `Subagents` sind nicht mehr öffentlich. Lokale SDK-Helfer wie `Hooks.source` sind synchron. Das SDK kennzeichnet von Rolle, Aktivierung, Anbieter oder Berechtigungen abhängige Fähigkeiten als optional. Prüfe sie vor dem Aufruf über `Skills.open`, `Skills.inspect` oder das Vorhandensein des Members.
 
 Harness und integrierte Plugins registrieren und binden öffentliche Actions und Hooks über deren zuständigen Skill. Erkennung, Dokumentation, Bindung, Ausführung und Abonnements verwenden denselben registrierten Vertrag. Host-Abkürzungen nutzen dieselbe autorisierte Bindung. Siehe [Plugins und Skills](foundations.md).
 
 <a id="skill-description"></a>
 
-Bei standardmäßig aktiven Skills steht die `description` ab der ersten Modellanfrage im System-Prompt. Sichtbare inaktive Skills bieten eine Kurzbeschreibung. Aktiviere sie mit dem separaten Werkzeug `activateSkill` für die nächste Modellanfrage.
+Bei standardmäßig aktiven Skills steht die `summary` ab der ersten Modellanfrage im System-Prompt. Sichtbare inaktive Skills bieten eine Kurzbeschreibung. Aktiviere sie mit dem separaten Werkzeug `activateSkill` für die nächste Modellanfrage.
 
-Erkläre in einem Satz in `description`, wann der Skill zum Einsatz kommt. Ergänze bei Bedarf wenige kurze Stichpunkte.
+Erkläre in einem Satz in `summary`, wann der Skill zum Einsatz kommt. Ergänze bei Bedarf wenige kurze Stichpunkte.
 
 - Die wichtigste Aufrufabfolge mit der ersten Action und dem nächsten Schritt.
 - Das Verhalten, das am ehesten missverstanden wird, etwa wann eine angenommene Anfrage abgeschlossen ist.
 - Einschränkungen, die für die Nutzung entscheidend sind, etwa Geltungsbereich, Seiteneffekte oder Berechtigungen. Nutze `important` für einen besonders wichtigen Hinweis.
 
-Hinterlege die AssetURL der öffentlichen Dokumentations-Library unter `documentation`. Der Host stellt sie mit dem aktiven Skill bereit. Dokumentiere jede Action, jeden Hook und jede lokale Eigenschaft unter `actions/<actionName>`, `hooks/<fieldName>` und `properties/<propertyName>` mit `description`, optional `usage` und `examples`; die Anleitung steht in `documentation/root`. Beschreibe Mitglieder im TypeScript-JSDoc. Bei der Veröffentlichung ergänzt der Packager die Vertragsfelder aus dem TypeScript-Dienst und lehnt fehlende, zusätzliche oder abweichende Einträge ab.
+Jeder Skill hat eine eigene öffentliche, schreibgeschützte Library im Paket. In `manifest.skills` stehen nur ihre AssetURLs. Die Library enthält sechs Tabellen.
+
+Lege Name und Zugriff in `metadata/root` fest. `actions` und `hooks` enthalten die Aufrufverträge, `exportedTypes` und `importedTypes` die eigenen und referenzierten Typen. Die Karten stehen in `cards`. `guide` kann mit `{library,table}` auf eine separate Library verweisen.
+
+`metadata/root`
 
 ```json
 {
   "name": "Reports",
-  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
+  "version": 1,
+  "title": "Shift reports",
+  "summary": "Record a shift handoff with report.",
   "important": "Keep credentials out of reports.",
-  "access": {"agents":["chat"]},
-  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
-  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
+  "access": {"agents":["chat"]}
 }
 ```
 
@@ -51,7 +55,7 @@ Rufe im Code Mode des Agenten `activateSkill` mit `{"names":[{"type":"skill","hr
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("actions", "report")
+return (await Selector.where(Selector.key().eq("report")).select(db.tables.actions).result())[0]
 ```
 
 
@@ -61,17 +65,11 @@ return await db.get("actions", "report")
 
 ## Darstellung von Werkzeugspuren
 
-Ergänze `presentation` in `skills[].display.<method>`, um in Android- und WebUI-Werkzeugspuren schreibgeschützte OpenUI-Karten anzuzeigen. `arguments` und `result` bestimmen die Karten für Argumente und Ergebnis. Eine von beiden genügt. Ihre Werte sind die `id` aus `cards` auf oberster Ebene desselben signierten Manifests. Sie können getrennt von Antwortkarten deklariert werden. Karten für Spuren lassen das Feld `state` aus.
+Verweise in `actions/report` mit `"presentation":{"arguments":"report-input","result":"report-output"}` auf schreibgeschützte Karten in `cards` derselben Skill Library. Eines der beiden Felder genügt.
 
-Ein Werkzeug `report` deklariert beispielsweise `"presentation": {"arguments":"report-input", "result":"report-output"}`. Die zugehörigen Karten werden im selben Manifest deklariert.
-
-```json
-{
-  "cards": [
-    {"id":"report-input", "title":"上报的状态", "program":"root = Col([Title($title, \"md\"), Text($data.line)])"},
-    {"id":"report-output", "title":"已保存的状态", "program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}
-  ]
-}
+```jsonl
+{"key":"report-input","value":{"id":"report-input","title":"Report","desc":"Show the submitted line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.line)])"}}
+{"key":"report-output","value":{"id":"report-output","title":"Saved","desc":"Show the saved line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}}
 ```
 
 - `$data` enthält Argumente oder Ergebnis dieses Werkzeugaufrufs. Nach JSON-Parsing wird ein Objekt, Array, eine Zahl, ein boolescher Wert, eine Zeichenfolge oder `null` übergeben. Bei reinem Textergebnis erhält die Karte eine Zeichenfolge. Im Beispiel enthalten die Argumente `line` und das Ergebnis `value.line`.
@@ -89,7 +87,7 @@ Rufe das Werkzeug in einem echten Chat auf. Klappe die Spur aus und prüfe Argum
 
 ## Einstellungen
 
-[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainerAssetURL("plugin", {})` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 

@@ -11,8 +11,7 @@ public sealed class BuiltInToolCardsTests
     public void EveryHostToolHasLabelsAndReadOnlyTraceCards()
     {
         var source = Path.Combine(TestWorkspace.Root, "src", "MiniRP.Core");
-        using var library = typeof(PluginRuntime).Assembly.GetManifestResourceStream("MiniRP.BasePlugin.manifest.library")!;
-        var manifest = PluginPackage.ReadManifest(library, library.Length);
+        var manifest = BasePluginPresentationTests.ReadBuiltInManifest();
         var delegatedCards = manifest.GetArray("skills").Single(skill => skill.GetString("name") == "Subagents")
             .GetObject("display");
         // SubagentRun supplies typed contracts; published Subagents cards are checked by BasePluginPresentationTests.
@@ -73,8 +72,7 @@ public sealed class BuiltInToolCardsTests
         foreach (var name in new[] { "listTasks", "getTask" })
         {
             var labels = AgentLanguage.ReadLabels("AgentToolNames").GetObject(name).GetObject("names");
-            Assert.AreEqual(50, labels.Count, name);
-            Assert.IsTrue(labels.All(label => !string.IsNullOrWhiteSpace(JsonValues.GetText(label.Value))), name);
+            Assert.IsTrue(labels.Count > 0 && labels.All(label => !string.IsNullOrWhiteSpace(JsonValues.GetText(label.Value))), name);
             var input = name == "getTask"
                 ? new JsonObject { ["id"] = id, ["state"] = "PRIVATE_STATE", ["attachments"] = "PRIVATE_ATTACHMENT" }
                 : new JsonObject();

@@ -15,7 +15,7 @@ When a user says “The gate on the bridge might close,” ChatAgent can stay in
 Start with the [terminal status example](../../../../examples/room-status/plugin/). It maintains a duty status within a room and illustrates the following flow.
 
 1. ChatAgent or EnvAgent activates `minirp://skills/example.minichat.roomstatus/Status` to read authorized state, show cards and call `report` to record changes.
-2. The agent calls `report` with a brief new status. The JavaScript handler reads the current revision, validates the input and invokes `Library.transform`.
+2. The agent calls `report` with a brief new status. The JavaScript handler reads the current revision, validates the input and invokes `Library.modify`.
 3. After the save succeeds, the host schedules `state.changed`. The handler compares the event’s previous and current values and uses `api.Sessions.send` to ask EnvAgent whether to advance the world. This API returns a queue receipt.
 4. EnvAgent decides the actual update under the world rules. In ordinary conversations enable the example plugin’s `minirp://skills/example.minichat.roomstatus/Notifications` and invoke `notifyStatus`. The plugin sends a system message to ChatAgent through `api.Sessions.insertSystemMessage`. In ensembles, use `Communications`’s `api.Communications.chatSend` to notify a chat or `Communications`’ `api.Communications.sendMessage` to contact another Agent in the same Room. The example uses Room scope so multiple Chats in a Room read the same terminal status.
 5. The agent calls `api.OpenUI.show({skill: parseURL("minirp://skills/example.minichat.roomstatus/Status", "skill"), id: "station"})` and Android displays an OpenUI card. Subsequent state changes update the open card. Reopening an old chat reads current state from the plugin.
@@ -32,27 +32,24 @@ The example uses `manifest.library` and its `i18n` to provide Simplified Chinese
 
 In the top-level `manifest.library`, each entry under `stateEntries` declares `key`, `scope`, `description`, `initial` and optional `onChange`. `initial` is a JSON object whose initial revision is 0. The description tells the agent what the state represents and when to consult it. Validate changes in the domain handler.
 
-Each `cards` entry declares `id`, `title`, `program` and optional `state` and `labels`. Set `state` to the state entry’s `key` string. The OpenUI Lang program uses `$line` to reference the `line` field in that entry’s value. The example supplies `$title` and `$labels.current` through [card localization](state.md#topic-4).
+Add `"stateEntries":["station"]` to the Skill’s `metadata/root`, then store this record at `cards/station`. The `state` field references the entry key. OpenUI reads the corresponding field through `$line`.
 
 ```json
 {
-  "stateEntries": [
-    {"key":"station","scope":"room","description":"最新值班状态","initial":{"line":"尚无变化。"}}
-  ],
-  "cards": [
-    {"id":"station","title":"值班状态","state":"station","program":"root = Col([Title(\"值班状态\", \"md\"), Text($line)])\n$line = \"尚无变化。\""}
-  ]
+  "id":"station", "title":"Station status", "state":"station",
+  "showable":true, "desc":"Show the latest station status.",
+  "program":"root = Col([Title($title, \"md\"), Text($line)])"
 }
 ```
 
 Use components supported by the renderer. Forms and buttons can return the user’s selection to the agent through OpenUI’s continue-conversation action. The agent then calls a plugin domain tool. The renderer manages temporary form state. The plugin confirms and persists long-lived state.
 
-`skills[].stateEntries` and `skills[].cards` restrict the entries and cards each Skill can expose. After activation, use `api.Skills.inspect` in Code Mode to discover the read-only `stateLibrary` and `cards`. Each record in `state` includes `value`, `revision`, `scope`, `description`. Update state through the business methods exported by `skills[].service`.
+`metadata/root.stateEntries` and `cards` restrict the entries and cards each Skill can expose. After activation, use `api.Skills.inspect` in Code Mode to discover the read-only `stateLibrary` and `cards`. Each record in `state` includes `value`, `revision`, `scope`, `description`. Update state through the business methods exported by `actions`.
 
 ```ts
 const info = await api.Skills.inspect({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })
 await using db = await api.Library.read(info.stateLibrary)
-return await db.get("state", "station")
+return (await Selector.where(Selector.key().eq("station")).select(db.tables.state).result())[0]
 ```
 
 <a id="topic-4"></a>
@@ -66,7 +63,7 @@ After activating `PluginDev` in the current plugin project, PresetAgent can comp
 3. Pass the package’s handler HookURL, for example `parseURL("minirp://hooks/<owner>/<handler>", "hook")` with the actual identifiers, as `handler` and supply `event` to run a draft callback and seed test data first. Ordinary sessions use the same virtual Chat and Room ID. `ensemble: true` uses different IDs. Each preview starts with independent temporary storage.
 4. Take control labels from the preview and use `steps` to replay up to six steps. Omitting `value` clicks the control. Native inputs that support direct assignment also accept `value`. Check each interaction, rendered output and state. Form submission and link opening record the action and arguments for inspecting the actual payload.
 5. Models with image input can pass `screenshot: true`. The host captures the card after interaction and attaches the PNG to the next model request. For long cards it captures the first screen. The result includes `cropped`.
-6. Locate the current plugin project with `await api.Storage.getContainer("pluginDraft")`, get the source PathURL with `api.ContainerFS.getFile`, and use `api.Ripgrep.search` and `api.Ripgrep.replace` as needed to locate, edit and rerun the same previews. When publishing is requested, submit a standalone Action test with `pluginPublish`. Display the card via the corresponding Skill in a chat under the target preset and observe a real interaction. See [verifying a deployed plugin](packaging.md#topic-6) for test roles and entry points.
+6. Locate the current plugin project with `await api.Storage.getContainerAssetURL("pluginDraft", {})`, get the source PathURL with `api.ContainerFS.getFile`, and use `api.Ripgrep.search` and `api.Ripgrep.replace` as needed to locate, edit and rerun the same previews. When publishing is requested, submit a standalone Action test with `pluginPublish`. Display the card via the corresponding Skill in a chat under the target preset and observe a real interaction. See [verifying a deployed plugin](packaging.md#topic-6) for test roles and entry points.
 
 The preview reuses Android’s chat WebView and OpenUI components. It returns structured results offline. Remote images and map tiles need network access in actual use. The desktop WebUI opens the interactive preview in the browser.
 
@@ -74,8 +71,8 @@ The preview reuses Android’s chat WebView and OpenUI components. It returns st
 
 ## Read, update and subscribe
 
-- `await api.Storage.getLibrary("state", scope)` → `await api.Library.read(url)` → `await db.get("state", key)` → `{key,value,revision}`
-- [`await edit.put("state", {revision,value}, key); await edit.finish()`](state.md)
+- `await api.Storage.getLibraryAssetURL("state", {scope:scope})` → `await api.Library.read(url)` → `(await Selector.where(Selector.key().eq(key)).select(db.tables.state).result())[0]` → `{key,value,revision}`
+- [`await Transform.set(Selector.value(), {revision,value}).apply(selected)`](state.md)
 - Optional `onChange` uses a package-local `{handler}` binding. The event contains `name:"state.changed"`, `key`, `scope`, `revision`, `value` and `previous`. It fires after successful persistence. Keep repeated actions idempotent and deduplicate external side effects by processed revision or domain ID.
 - `current()` reads the latest state, or `undefined` before the first emission. `next()` waits for a new value. `api.Hooks.stateFlow(field)` yields current state and conflated updates. `api.Hooks.sharedFlow(field)` yields new events, including duplicates. For cross-turn delivery, pass a host-backed Flow to `api.Communications.subscribeFlow({flow})` and keep its `id` for `unsubscribeFlow({id})`. Reopening the same session restores the subscription. New Inbox entries request a wake-up subject to pause and permission rules.
 - Agents request writes through plugin domain tools. After validating the conditions, the plugin writes to its own storage. The session DB projection supports reading and subscriptions. Plugin state is authoritative.
@@ -99,7 +96,7 @@ In ensembles `api.environment.room` is the enclosing Room ID, `chat` is the curr
 
 ## Design maintainable integrations
 
-Name events for their domain meaning, such as “handover confirmed” or “lead verified.” The triggering tool validates input and permissions. Keep rules known only to EnvAgent in the environment layer. Tell a character the consequences it needs to know and their source. Exchange cross-plugin events and content through `api.Hooks.source<T>(service).ready.emit(value)` and signed Assets. Bind UI buttons to existing domain operations so selection, presentation and agent calls share the same rules.
+Name events for their domain meaning, such as “handover confirmed” or “lead verified.” The triggering tool validates input and permissions. Keep rules known only to EnvAgent in the environment layer. Tell a character the consequences it needs to know and their source. Exchange cross-plugin events and content through `api.Hooks.source<T>(skillUrl).ready.emit(value)` and signed Assets. Bind UI buttons to existing domain operations so selection, presentation and agent calls share the same rules.
 
 Test at least a normal update, duplicate input, concurrent writes, missing room context, identically named keys in two Chats in one Room, scope revocation and reopening an existing chat. Check actual state and visible outcomes: a queued receipt only confirms delivery to the queue. For ensemble boundaries use two Chats in one Room and at least one character belonging to only one of them.
 

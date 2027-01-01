@@ -2,6 +2,13 @@
 
 모든 공개 기능은 표준 Skill 모델을 사용합니다. Skill 이름은 PascalCase, Action과 Hook 및 매개변수는 camelCase입니다. 기능이 불명확하면 `api.Skills.list()`로 찾고 활성화 후 `inspect(url)`로 현재 계약을 확인한 뒤 `open(url)`으로 호출합니다. 에이전트는 목록의 SkillURL을 모델 도구 `activateSkill`에 전달합니다. 플러그인은 허가된 Skill을 바로 찾을 수 있습니다. Assets는 허가된 에이전트에서 기본 활성화됩니다.
 
+## 공개 이름
+
+- 플러그인 패키지 이름은 ASCII 소문자, 숫자, 점으로 이루어진 1~150자입니다. 처음과 끝에는 소문자나 숫자를 사용합니다. `example.reports2`, `7tools`, `example..reports`를 사용할 수 있습니다. 호스트는 `base`, `minirp`, `minichat`과 뒤의 두 이름으로 시작하는 점 구분 네임스페이스를 예약합니다.
+- Skill, 선언하거나 가져온 타입, 로컬 타입 별칭에는 `RoomReports`, `SavedLine2`처럼 PascalCase (`[A-Z][A-Za-z0-9]*`)를 씁니다. Action, Hook, 메서드, 매개변수, 필드에는 `readReport`, `onReport`, `roomId`처럼 camelCase (`[a-z][A-Za-z0-9]*`)를 씁니다. 첫 글자 뒤에는 ASCII 영문자와 숫자만 허용됩니다. `room_reports`, `Saved_Line`, `room-id`는 허용되지 않습니다.
+- `api.Library`의 `Library`는 Skill 이름입니다. `Selector`는 타입과 생성자 이름입니다. `constructor`, `[Symbol.asyncIterator]`, TypeScript 인덱스 시그니처는 언어 구문입니다.
+- 호스트는 이전 이름으로 서명된 패키지를 식별할 수 있습니다. 기존 이름에 밑줄이 있는 패키지를 게시하려면 규칙에 맞는 새 이름을 사용합니다. 패키지 이름은 서명된 식별자의 일부이므로 URL과 의존성 선언도 함께 갱신합니다.
+
 ## Ripgrep: 검색과 편집
 
 검색 패턴과 `find`의 길이는 1~1,048,576단위입니다. 텍스트는 UTF-16 코드 단위, 바이너리는 바이트 단위입니다.
@@ -16,7 +23,7 @@
 
 ## 호출 한 번에서 시작하기
 
-플러그인은 TypeScript로 개발하고 게시할 때 JavaScript로 컴파일합니다. Agent는 Code Mode에서 PsychoScript로 활성화한 Skill을 호출합니다. 두 방식 모두 같은 서비스 계약을 사용합니다.
+플러그인은 TypeScript로 개발하고 게시할 때 JavaScript로 컴파일합니다. Agent는 Code Mode에서 PsychoScript로 활성화한 Skill을 호출합니다. 두 방식 모두 같은 Skill 계약을 사용합니다.
 
 모든 공개 기능은 Skill을 통해 노출합니다. 플러그인은 내부 핸들러와 이벤트 소스를 등록할 수 있습니다. 다른 플러그인은 해당 기능을 내보낸 Skill의 접근 확인을 통과해야 호출하거나 구독할 수 있습니다. URL을 안다고 접근 권한이 생기지는 않습니다.
 
@@ -26,48 +33,54 @@
 
 ```json
 {
-  "actions": {
-    "services": { "reports": { "source": "index.ts", "interface": "Reports" } }
-  },
   "assets": [{
     "id": "guide", "type": "file", "path": "guide.library",
     "accessibility": "public", "mimeType": "application/vnd.sqlite3"
   }],
-  "skills": [{
-    "name": "Reports",
-    "description": "보고서를 저장하고 갱신합니다.",
-    "important": "보고서에 인증 정보를 쓰지 마세요.",
-    "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" },
-    "access": { "plugins": ["protected"] },
-    "service": { "type": "action", "href": "minirp://actions/example.reports/reports" }
-  }]
+  "skills": [{"type": "asset", "href": "minirp://assets/example.reports/guide"}]
 }
 ```
 
-공개 서비스는 각각 하나의 Skill에 속합니다. 이벤트만 내보내는 서비스는 인터페이스에 읽기 전용 이벤트 필드만 선언하면 됩니다. 서비스 접근 규칙은 Skill의 `access`에 지정합니다. 문서 Library는 공개되므로 비공개 정보는 넣지 마세요.
+각 Skill마다 같은 패키지에 공개 읽기 전용 Library를 하나씩 둡니다. `manifest.skills`에는 해당 AssetURL만 나열합니다. 각 Library에 다음 여섯 테이블을 만듭니다.
+
+이름과 접근 권한은 `metadata/root`에, 호출 계약은 `actions`와 `hooks`에 저장합니다. 타입은 `exportedTypes`와 `importedTypes`에, 카드는 `cards`에 둡니다. `guide`에서 `{library,table}`로 별도 Library를 참조할 수 있습니다.
+
+타입을 선언하고 참조할 때 `package.Skill.Type`를 사용합니다. 두 테이블의 키는 `id` 필드와 같으며, 예는 `example.reports.Reports.ShiftReport`입니다. 별칭은 TypeScript 소스에서만 사용합니다.
+
+SDK와 같은 패키지의 타입은 `{id}`로 가져옵니다. 다른 패키지의 경우 `dotnet run --project sdk/MiniRP.Plugin.Tool -- type identify <provider.plugin> <package.Skill.Type>`로 `{id, signer, version, digest}`을 얻은 뒤 원본 서명 아카이브를 `type-dependencies/<package>.plugin`에 둡니다. 패키저와 런타임은 서명자, `metadata.version`, 서명된 타입 의존성의 다이제스트를 확인하고 Action 인수와 결과 및 Hook 값의 RPC 검증을 생성합니다. 실행할 때도 필요한 패키지는 `dependencies`에 추가합니다.
+
+`metadata/root`
+
+```json
+{
+  "name": "Reports", "version": 1, "title": "Reports", "summary": "Save and refresh reports.",
+  "important": "Keep credentials out of reports.",
+  "access": { "plugins": ["protected"] }
+}
+```
 
 ## 이전 버전에서 이전하기
 
-이전의 `skills[].exports`, `skills[].tools`, `agents`, `instructions` 필드를 사용하면 게시할 수 없습니다. 업무 동작을 TypeScript 서비스 메서드로 옮기고, 역할은 `access.agents`에, 절차와 매개변수 설명은 문서 Library에 넣습니다. `(await api.Skills.open({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })).report({line:"인수인계 완료"})`처럼 메서드를 이름으로 직접 호출합니다. 메서드 이름은 현재 Skill 안에서 해석됩니다.
+구현은 `globalThis.skills.Reports`에, 로컬 콜백은 `globalThis.handlers`에 등록합니다. 소유자는 `api.Hooks.source(skillUrl)`로 Hook을 발행합니다.
 
-설치된 서명 패키지를 업데이트할 때는 기존의 짧은 ID, 패키지 이름, 서명 인증서를 유지합니다. 이전 패키지는 업데이트할 때까지 비활성 상태로 남습니다. 업데이트 뒤 `api.Storage.getContainer("plugin", scope)`으로 이전 `db` API를 사용한 범위에 처음 접근하면 해당 범위의 데이터를 이전합니다. `api.ContainerFS`로 `data.library`를 열고 `api.Library`의 `entries` 저장소를 기존 키로 읽거나 갱신합니다. 이전한 레코드에는 `content`, `revision`, `updatedAt`이 포함됩니다. 호스트는 이전 결과를 검증하고 전환하며, 롤백에 대비해 이전 데이터베이스를 보존합니다. `session`, `chat`, `room`, `preset`은 현재 호출 컨텍스트에서 결정됩니다. 기존 `state.library`도 별도로 열 수 있습니다.
+설치된 서명 패키지를 업데이트할 때는 기존의 짧은 ID, 패키지 이름, 서명 인증서를 유지합니다. 이전 패키지는 업데이트할 때까지 비활성 상태로 남습니다. 업데이트 뒤 `api.Storage.getContainerAssetURL("plugin", {scope:scope})`으로 이전 `db` API를 사용한 범위에 처음 접근하면 해당 범위의 데이터를 이전합니다. `api.ContainerFS`로 `data.library`를 열고 `api.Library`의 `entries` 저장소를 기존 키로 읽거나 갱신합니다. 이전한 레코드에는 `content`, `revision`, `updatedAt`이 포함됩니다. 호스트는 이전 결과를 검증하고 전환하며, 롤백에 대비해 이전 데이터베이스를 보존합니다. `session`, `chat`, `room`, `preset`은 현재 호출 컨텍스트에서 결정됩니다. 기존 `state.library`도 별도로 열 수 있습니다.
 
-권한이 부여된 리소스를 반환하려면 AssetURL 또는 AssetURL 배열을 반환하는 메서드 이름을 `assetResults`에 적습니다. 호스트는 실제로 반환된 리소스를 검증하며, 입력된 리소스는 현재 호출에서만 엽니다. 플러그인 저장소에서 아직 열린 파일을 반환하려면 핸들에 `read`와 `ownership` 권한이 모두 있어야 합니다. 호스트는 호출이 끝나기 전에 파일 내용을 읽기 전용 스냅샷에 복사합니다. 현재 Agent는 7일 동안 이 스냅샷을 읽을 수 있습니다. Media나 Network에서 생성한 임시 출력도 같은 방식으로 반환할 수 있습니다. 작업 컨테이너와 호스트가 관리하는 파일은 이렇게 재위임할 수 없습니다.
+`actions/<name>.assetResult` → `true` · `AssetURL` / `AssetURL[]`
 
-카드를 표시할 때는 `display`에서 메서드 이름을 키로 사용해 번역 제목과 읽기 전용 카드를 참조하는 `presentation`을 설정합니다. `assetResults`와 `display`에서 참조하는 메서드는 서비스 계약에 정의되어 있어야 합니다. 기존 `stateEntries`와 `cards`는 계속해서 상태 투영과 카드의 범위를 제한합니다.
+`actions/report`에서 `"presentation":{"arguments":"report-input","result":"report-output"}`로 같은 Skill Library의 `cards` 테이블에 있는 읽기 전용 카드를 참조합니다. 한 필드만 지정해도 됩니다.
 
 ## 접근할 주체 지정하기
 
 - `access.plugins`는 `private`, `protected`, `public`과 지정된 `{packageName, signer}`를 지원합니다. signer는 64자리 SHA-256 인증서 지문입니다. 이전 `*`는 공개를 뜻합니다. `same-signer`는 양쪽 모두 그룹을 지정하지 않은 경우에만 기존 인증서 일치 규칙을 따르며, 그 외에는 같은 그룹도 필요합니다.
 - `access.visibility`는 추가 제한입니다. `private`는 자신만, `protected`는 같은 신뢰 그룹만 허용합니다. `public`도 역할 또는 플러그인 권한, 프리셋 범위, 리소스 권한을 충족해야 합니다.
 - 플러그인 `groupId`는 역도메인 형식이며 기본값은 패키지 이름입니다. 호스트는 인증서 지문을 확인하고 서명자가 다른 같은 그룹을 거부합니다. 프리셋도 같은 형식의 그룹을 선언할 수 있지만 신뢰는 해당 프리셋으로 제한됩니다. 기본적으로 UUID로 격리되며 복사나 이름 일치로 권한을 얻지 못합니다. `base`는 예약되어 있습니다.
-- 서비스 메서드는 `(input, api)`를 받습니다. `api.Harness.selfUUID`와 `callerUUID`는 현재 주체와 직접 호출자를, `execution`과 `callerExecution`은 각 실행을 구분합니다. `await api.Harness.getCaller()` 또는 `await api.Harness.getExecution(id)`로 현재 또는 직접 상위 실행을 조회합니다. 중첩 호출은 더 위 호출자의 권한을 상속하지 않습니다. UUID는 자격 증명이 아닙니다.
+- Skill 메서드는 `(input, api)`를 받습니다. `api.Harness.selfUUID`와 `callerUUID`는 현재 주체와 직접 호출자를, `execution`과 `callerExecution`은 각 실행을 구분합니다. `await api.Harness.getCaller()` 또는 `await api.Harness.getExecution(id)`로 현재 또는 직접 상위 실행을 조회합니다. 중첩 호출은 더 위 호출자의 권한을 상속하지 않습니다. UUID는 자격 증명이 아닙니다.
 - `access.agents`에 Agent 역할을 나열합니다. 이 필드가 없으면 Agent에 Skill이 보이지 않습니다. 역할이 일치하고 Skill을 활성화한 Agent만 사용할 수 있습니다.
 - 두 그룹을 함께 지정할 수 있습니다. 런타임은 서명, 설치 상태, 프리셋 범위도 확인합니다. AssetURL을 전달할 때도 해당 Asset의 접근 규칙을 충족해야 합니다.
 
 ## 플러그인에서 Skill 찾고 사용하기
 
-서비스는 Action을 Promise를 반환하는 메서드로, 스트림을 읽기 전용 필드로 선언합니다. SDK의 `HookField`을 명시적으로 가져옵니다. 이 인터페이스에는 `current()`와 `next()`만 있습니다. SDK의 Flow 어댑터는 표준 비동기 반복 프로토콜을 구현합니다.
+`await api.Skills.open(nameOrURL)`로 Skill을 엽니다. 이름이 중복되면 전체 SkillURL을 사용합니다. Hook은 클라이언트의 읽기 전용 필드입니다.
 
 호스트는 텍스트 리터럴을 스트리밍 검색하며 대소문자, 문맥 및 페이지 옵션을 지원합니다. 매우 긴 문맥 행은 메모리에 보관합니다. 정규식 검색과 바꾸기는 리소스별 크기 제한을 따릅니다. 정규식은 JavaScript 형식이지만 일부 경계 표현식은 호스트와 로컬 실행 환경에서 다를 수 있습니다.
 
@@ -84,18 +97,18 @@ interface Reports {
 }
 ```
 
-발행 플러그인은 `globalThis.services.reports`에 `report`를 구현합니다. 발행자는 자신의 서비스 URL에서 쓰기 전용 `StateSource<T>`를 가져옵니다. 각 필드에서 호출할 수 있는 메서드는 `emit`뿐입니다. 호스트가 상태를 받으면 소비자를 기다리지 않고 Promise를 완료합니다.
+구현은 `globalThis.skills.Reports`에, 로컬 콜백은 `globalThis.handlers`에 등록합니다. 소유자는 `api.Hooks.source(skillUrl)`로 Hook을 발행합니다.
 
 ```ts
-const service = {type:"action", href:"minirp://actions/example.reports/reports"} as const
-const output = api.Hooks.source<Reports>(service)
+const skillUrl = {type:"skill",href:"minirp://skills/example.reports/Reports"} as const
+const output = api.Hooks.source<Reports>(skillUrl)
 await output.ready.emit({ line: "인수인계 완료" })
 ```
 
-소비 플러그인은 `api.Actions.stub<Reports>(service)` 또는 `await api.Skills.open<Reports>(skill.url)`로 같은 Stub을 가져옵니다. Action 결과와 오류에는 `async`와 `await`를 사용합니다.
+`await api.Skills.open(nameOrURL)`로 Skill을 엽니다. 이름이 중복되면 전체 SkillURL을 사용합니다. Hook은 클라이언트의 읽기 전용 필드입니다.
 
 ```ts
-const reports = api.Actions.stub<Reports>(service)
+const reports = await api.Skills.open<Reports>(skillUrl)
 const before = await reports.ready.current()
 const update = reports.ready.next()
 await reports.report({ line: "인수인계 완료" })
@@ -143,12 +156,12 @@ interface Inspector {
 
 ## 정적 구독
 
-수신 플러그인의 `actions.subscriptions`에서 필드 URL을 해당 패키지에 선언된 Action에 연결합니다. 필드 URL과 계약은 문서 Library의 `hooks/<fieldName>`에서 찾으며 이 예의 필드 키는 `hooks/ready`입니다. 예제의 `receive(input: {line: string}): Promise<void>`는 수신자의 `archive` 서비스에 속합니다. 이 서비스에도 자체 Skill, 접근 규칙, 문서가 필요합니다. 기본형 값과 배열은 `{value: T}`로 Action에 전달합니다.
+`actions.subscriptions` · `source: HookURL` → `target: {skill: SkillURL, method: string}`
 
 ```json
 [{
   "source": {"type":"hook","href":"minirp://hooks/example.reports/ready"},
-  "target": {"service":{ "type": "action", "href": "minirp://actions/example.reader/archive" },"method":"receive"}
+  "target": {"skill":{"type":"skill","href":"minirp://skills/example.reader/Archive"},"method":"receive"}
 }]
 ```
 
@@ -158,14 +171,14 @@ interface Inspector {
 
 ## 필요한 문서 읽기
 
-문서 Library는 네 저장소를 씁니다. `documentation/root`에는 비어 있지 않은 안내를, `actions/<actionName>`에는 Action 계약을, `hooks/<fieldName>`에는 `event:` 접두사가 없는 Hook 계약을, `properties/<propertyName>`에는 로컬 읽기 전용 속성을 둡니다. 작성자는 `description`, 선택적 `usage`, 문자열 배열 `examples`를 제공하며 게시 시 패키저가 컴파일된 TypeScript 서비스에서 계약 필드를 채웁니다. 누락, 추가, 개명 또는 불일치 레코드는 거부됩니다. 버전 3은 이전 `methods` 저장소를 읽지 않습니다.
+SDK 공통 타입은 `await api.Skills.inspect("CodeMode")`로 조회하고, 그 외에는 접근할 수 있는 Skill 이름을 지정합니다. `exportedTypes`와 `importedTypes`는 전체 키인 `package.Skill.Type`으로 조회합니다.
 
 ```ts
 await using doc = await api.Library.read(skill.documentation)
-return await doc.get("actions", "report")
+return (await Selector.where(Selector.key().eq("report")).select(doc.tables.actions).result())[0]
 ```
 
-Library 범위는 `await using`으로 관리합니다. 읽기는 `api.Library.read(url)`, 편집은 `api.Library.transform(url)`을 사용합니다. 범위를 벗어나면 `await using`이 자동으로 `finish()`를 호출하여 성공한 편집을 확정합니다. Library 작업 실패 시 트랜잭션을 롤백합니다. URL은 `api.Storage.getLibrary(kind, scope)` 또는 문서 참조에서 얻습니다. 호스트는 사용할 때마다 권한을 다시 확인합니다.
+Library 범위는 `await using`으로 관리합니다. 읽기는 `api.Library.read(url)`, 편집은 `api.Library.modify(url)`을 사용합니다. 범위를 벗어나면 `await using`이 자동으로 `finish()`를 호출하여 성공한 편집을 확정합니다. Library 작업 실패 시 트랜잭션을 롤백합니다. URL은 `api.Storage.getLibraryAssetURL(kind, scope)` 또는 문서 참조에서 얻습니다. 호스트는 사용할 때마다 권한을 다시 확인합니다.
 
 [기본 제공 Skill 목록](host-skills.md), [파일과 Library](library.md), [패키징과 서명 확인](packaging.md)을 참고하세요.
 

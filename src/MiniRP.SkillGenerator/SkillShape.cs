@@ -1,11 +1,12 @@
 using Microsoft.CodeAnalysis;
 using System.Text.Json.Nodes;
+using MiniRP.Core;
 using static MiniRP.SkillGenerator.SkillGenerator;
 
 namespace MiniRP.SkillGenerator;
 
 // Build schema, reader and writer together, including nested arrays and records.
-internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, Func<string, string> Write)
+internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, Func<string, string> Write, SkillType Type)
 {
     internal string Codec() => $"new({Quote(Schema.ToJsonString())}, static node => {Read("node")}, static value => {Write("value")})";
 
@@ -29,10 +30,10 @@ internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, 
         if (format is "asset" or "path" or "container" or "web" or "skill")
             return new(new() { ["type"] = "object", ["format"] = "typed-url", ["kind"] = format },
                 n => $"new {TypeName(type)}(SkillUrlValue.Read({n}, {Quote(format)}))",
-                v => $"SkillUrlValue.Write({v}.Value, {Quote(format)})");
+                v => $"SkillUrlValue.Write({v}.Value, {Quote(format)})", SkillType.Reference(SkillSdkTypeIds.TypedURL, new SkillType(Quote(format))));
         if (format == "flow-argument")
             return new(new() { ["type"] = "string", ["format"] = format },
-                n => $"new {TypeName(type)}({n}.GetValue<string>())", v => $"JsonValue.Create({v}.Value)!");
+                n => $"new {TypeName(type)}({n}.GetValue<string>())", v => $"JsonValue.Create({v}.Value)!", new("AsyncIterable<unknown>"));
         if (format is not null)
         {
             string Decode(string node)
@@ -51,7 +52,8 @@ internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, 
                 var mime = format == "blob" ? $", [\"type\"] = {value}.Type" : "";
                 return $"new JsonObject {{ [\"$minirpBinary\"] = {Quote(format)}, [\"base64\"] = Convert.ToBase64String({data}){mime} }}";
             }
-            return new(new() { ["type"] = "object", ["format"] = format }, Decode, Encode);
+            return new(new() { ["type"] = "object", ["format"] = format }, Decode, Encode,
+                new(format switch { "bytes" => "Uint8Array", "blob" => "Blob", _ => "ArrayBuffer" }));
         }
         var primitive = type.SpecialType switch
         {
@@ -63,14 +65,15 @@ internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, 
         };
         if (primitive is not null)
             return new(new() { ["type"] = primitive }, n => $"{n}.GetValue<{TypeName(type)}>()",
-                v => $"JsonValue.Create({v})!");
+                v => $"JsonValue.Create({v})!", new(primitive == "integer" ? "number" : primitive));
         if (type is IArrayTypeSymbol { Rank: 1 } array)
         {
             var item = Create(array.ElementType, depth + 1);
             var i = "item" + depth;
             return new(new() { ["type"] = "array", ["items"] = item.Schema },
                 n => $"{n}.AsArray().Select({i} => {item.Read(i + "!")}).ToArray()",
-                v => $"new JsonArray({v}.Select({i} => (JsonNode){item.Write(i)}).ToArray())");
+                v => $"new JsonArray({v}.Select({i} => (JsonNode){item.Write(i)}).ToArray())",
+                new($"Array<{item.Type.Name}>", null, item.Type));
         }
         if (type is not INamedTypeSymbol { IsRecord: true, IsReferenceType: true, Arity: 0 } record)
             throw new InvalidDataException($"Use a sealed positional record, array, bool, int, double or string instead of {type}.");
@@ -85,10 +88,12 @@ internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, 
         var properties = new JsonObject();
         var required = new JsonArray();
         var fields = new List<(string Key, string Property, SkillShape Shape, bool Optional)>();
+        var publicFields = new List<(string, SkillType, bool)>();
         if (tag is not null)
         {
             properties[tag] = new JsonObject { ["type"] = "string", ["const"] = literal };
             required.Add(tag);
+            publicFields.Add((tag, new(Quote(literal!)), false));
         }
         foreach (var parameter in ctors[0].Parameters)
         {
@@ -102,6 +107,7 @@ internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, 
                 TypeArguments: [var argument] } ? argument : parameter.Type;
             var shape = Create(underlying.WithNullableAnnotation(NullableAnnotation.NotAnnotated), depth + 1);
             fields.Add((Quote(name), "@" + parameter.Name, shape, optional));
+            publicFields.Add((name, shape.Type, optional));
             properties[name] = shape.Schema;
             if (!optional) required.Add(name);
         }
@@ -133,7 +139,7 @@ internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, 
             return fields.Any(f => f.Optional) ? $"NativeSkillContract.OmitAbsent({obj})" : obj;
         }
         return new(new() { ["type"] = "object", ["properties"] = properties, ["required"] = required,
-            ["additionalProperties"] = false }, Read, Write);
+            ["additionalProperties"] = false }, Read, Write, SkillType.Record(record, publicFields));
     }
 
     private static SkillShape Union(INamedTypeSymbol record, int depth)
@@ -174,6 +180,7 @@ internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, 
         }
         return new(new() { ["type"] = "object", ["oneOf"] = new JsonArray(branches.Select(b => (JsonNode)b.Shape.Schema).ToArray()) },
             n => "(" + string.Concat(tests.Select(test => test(n))) + "throw new ArgumentException())",
-            v => $"{v} switch {{ {string.Join(", ", writers)}, _ => throw new ArgumentException() }}");
+            v => $"{v} switch {{ {string.Join(", ", writers)}, _ => throw new ArgumentException() }}",
+            SkillType.Union(record, branches.Select(branch => branch.Shape.Type).ToArray()));
     }
 }

@@ -19,7 +19,7 @@ import kotlin.math.abs
 internal fun ComposeTestRule.assertComposerAboveIme(activity: Activity, step: String) {
     val card = onNodeWithTag("composer-card")
     val root = (card.fetchSemanticsNode().root as ViewRootForTest).view
-    val expected = 8 * activity.resources.displayMetrics.density
+    val expected = 16 * activity.resources.displayMetrics.density
     val ime = WindowInsetsCompat.Type.ime()
     val safeDrawing = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or ime
     val safeArea = safeDrawing or WindowInsetsCompat.Type.mandatorySystemGestures()

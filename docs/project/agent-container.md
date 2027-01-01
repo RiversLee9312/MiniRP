@@ -4,7 +4,7 @@
 **简体中文** · [繁體中文](../i18n/zh-TW/project/agent-container.md) · [English](../i18n/en/project/agent-container.md) · [日本語](../i18n/ja/project/agent-container.md) · [한국어](../i18n/ko/project/agent-container.md) · [Español](../i18n/es/project/agent-container.md) · [Français](../i18n/fr/project/agent-container.md) · [Deutsch](../i18n/de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Windows、Linux、macOS 使用本机无界面 QEMU，Android 使用单 APK 内的 PRoot。四端共用 ARM64 Alpine 3.25 用户空间和 LayerFS 文件级版本库。各工作区持久保存一个独立文件目录，桌面通过 VirtIO 9p 映射，Android 由 PRoot 访问。 ChatAgent、PresetAgent 可以激活 `Workspace`。PresetAgent 使用预设共享的工作目录和已授权的 Asset。声明 `workspace.execute` 的插件可通过 `api.Storage.getContainer("workspace")` 取得当前 Linux 工作容器的 ContainerURL。宿主的 FFmpeg 和 cURL 无需启动虚拟机，通常更快，FFmpeg 也有机会使用硬件加速。
+Windows、Linux、macOS 使用本机无界面 QEMU，Android 使用单 APK 内的 PRoot。四端共用 ARM64 Alpine 3.25 用户空间和 LayerFS 文件级版本库。各工作区持久保存一个独立文件目录，桌面通过 VirtIO 9p 映射，Android 由 PRoot 访问。 ChatAgent、PresetAgent 可以激活 `Workspace`。PresetAgent 使用预设共享的工作目录和已授权的 Asset。声明 `workspace.execute` 的插件可通过 `api.Storage.getContainerAssetURL("workspace", {})` 取得当前 Linux 工作容器的 ContainerURL。宿主的 FFmpeg 和 cURL 无需启动虚拟机，通常更快，FFmpeg 也有机会使用硬件加速。
 
 `Workspace.shell(input)` 在本次执行等待结果，stdout 和 stderr 合并并完整交付到 guest 输出上限；超限会明确失败。`Workspace.startShell(input)` 返回 `ValueTask<ShellController,ShellOutput>`。Shell 作业由发起会话的 Outbox 托管，创建它的 `exec` 结束不会取消该作业。用 `task.watch()` 取得 `SharedFlow<ShellOutput>`，用 `task.readHistory({cursor?,limit?})` 读取历史（省略参数读取默认历史），用 `task.controller.cancel()` 请求取消；用 `const outbox = await api.Skills.open("Outbox")` 后可通过 `outbox.listTasks()` 和 `outbox.getTask({id})` 取得同一任务引用。终态继续提供创建时确定、写入完整输出的固有 AssetURL，受资源授权限制；输出值不会按大小改为 Asset。旧的 `waitShell`、`watchShell` 和 `cancelShell` 已移除，`startShell` 不再公开 `StateFlow`。
 
@@ -13,7 +13,7 @@ Windows、Linux、macOS 使用本机无界面 QEMU，Android 使用单 APK 内�
 - 会话文件与 Linux 工作区之间的复制 (`Assets`, `container`).
 
 ```js
-const root = await api.Storage.getContainer("workspace");
+const root = await api.Storage.getContainerAssetURL("workspace", {});
 const file = await api.ContainerFS.getFile(root, path, {create:true});
 const output = await api.ContainerFS.open(file, ["write"]);
 try {

@@ -12,35 +12,35 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 - 用 `await api.Skills.listActive()` 查看已激活项。可见但未激活的 Skill 只提供摘要。
 - 缺少激活时，单独调用模型工具 `activateSkill`，把上面返回的 `url` 原样放入 `names` 数组。下一次模型请求再用 `exec`。第三方 Skill 的标识含包名和 Skill 名，如 `minirp://skills/example.reports/Reports`。
-- 插件在自己的服务方法中使用宿主传入的 `api`。通过 `await api.Skills.list()` 获取授权列表，再用条目的 `url` 调用 `await api.Skills.open(url)`。插件没有激活步骤。宿主在实际调用时复核权限。两端都可用 `inspect(url)` 查询只读成员记录。Action 包含参数和返回类型，Hook 包含状态类型和地址。实际读值时，从已绑定的服务 Stub 上取得只读字段，再调用 `current()`、`next()` 或 Flow 适配器。共用文档库时，宿主只提供当前调用方有权读取的成员记录。
+- 插件在自己的 Skill 方法中使用宿主传入的 `api`。通过 `await api.Skills.list()` 获取授权列表，再用条目的 `url` 调用 `await api.Skills.open(url)`。插件没有激活步骤。宿主在实际调用时复核权限。两端都可用 `inspect(url)` 查询只读成员记录。Action 包含参数和返回类型，Hook 包含状态类型和地址。实际读值时，从已绑定的Skill 客户端 上取得只读字段，再调用 `current()`、`next()` 或 Flow 适配器。共用文档库时，宿主只提供当前调用方有权读取的成员记录。
 - Harness 和内置插件也必须通过所属 Skill 注册并绑定公开 Action 和 Hook。发现、文档、绑定、派发和订阅使用同一份已注册的契约。宿主快捷入口只能指向同一个绑定，禁止用内部地址、手写派发或额外授权绕过它。参见[基础概念](foundations.md#在插件里发现并使用)。
 
-名称唯一的直接属性（例如 `api.Ripgrep`）与 `await api.Skills.open("Ripgrep")` 或通过 SkillURL 打开时指向同一个 Stub。对于具有服务的 Skill，`api.Actions.stub(service)` 也返回该 Stub。短名称重复时使用完整 SkillURL。
+可用 `await api.Skills.open("Ripgrep")` 打开 Skill。若有同名 Skill，请传入完整的 SkillURL。
 
-反射记录的 `kind` 说明成员的实际调用形式。普通 RPC Action 返回 Promise，流式 Action 返回 AsyncIterable，声明为 StateFlow 或 SharedFlow 的成员遵循对应 Flow 契约。标准 Action 也可以返回 Flow：结果类型记录 `format: "action-flow"` 和 `resultFlow`，脚本得到绑定当前执行的 StateFlow 或 SharedFlow，不能把普通 AsyncIterable 当作 Flow。标准 Action 也可使用统一 Task 契约：`Task<Controller>` 或 `ValueTask<Controller, State>`；所有任务提供 `task.controller.cancel()`，只有带状态的任务提供 `task.watch()` 和 `task.readHistory({cursor?,limit?})`。`kind` 是开放的已注册任务类型。公开的 Outbox 操作只有 `api.Outbox.listTasks()` 和 `api.Outbox.getTask({id})`；`listTasks()` 返回完整 `Task[]`（含扩展注册任务），`getTask({id})` 返回同一引用的完整可调用 Task，但不内嵌状态或历史数组。历史 `items` 与 `SharedFlow` 公开同一 State 类型。泛型 State 为 `ShellOutput`、`ExecOutput` 和 `SubagentOutput`。`Workspace.startShell()` 返回 `ValueTask<ShellController,ShellOutput>`，不再公开 `StateFlow`；旧 `Communications.outboxStatus`/`cancelCall` 和 `Subagents` 的 `watchRun`/`cancelRun` 不再公开。`Actions.stub` 等纯本地 SDK 辅助方法是同步成员。SDK 将依赖角色、激活状态、提供商或权限的能力声明为可选项，使用前通过 `Skills.open`、`Skills.inspect` 或成员存在检查确认。
+反射记录的 `kind` 说明成员的实际调用形式。普通 RPC Action 返回 Promise，流式 Action 返回 AsyncIterable，声明为 StateFlow 或 SharedFlow 的成员遵循对应 Flow 契约。标准 Action 也可以返回 Flow：结果类型记录 `format: "action-flow"` 和 `resultFlow`，脚本得到绑定当前执行的 StateFlow 或 SharedFlow，不能把普通 AsyncIterable 当作 Flow。标准 Action 也可使用统一 Task 契约：`Task<Controller>` 或 `ValueTask<Controller, State>`；所有任务提供 `task.controller.cancel()`，只有带状态的任务提供 `task.watch()` 和 `task.readHistory({cursor?,limit?})`。`kind` 是开放的已注册任务类型。公开的 Outbox 操作只有 `api.Outbox.listTasks()` 和 `api.Outbox.getTask({id})`；`listTasks()` 返回完整 `Task[]`（含扩展注册任务），`getTask({id})` 返回同一引用的完整可调用 Task，但不内嵌状态或历史数组。历史 `items` 与 `SharedFlow` 公开同一 State 类型。泛型 State 为 `ShellOutput`、`ExecOutput` 和 `SubagentOutput`。`Workspace.startShell()` 返回 `ValueTask<ShellController,ShellOutput>`，不再公开 `StateFlow`；旧 `Communications.outboxStatus`/`cancelCall` 和 `Subagents` 的 `watchRun`/`cancelRun` 不再公开。`Hooks.source` 等纯本地 SDK 辅助方法是同步成员。SDK 将依赖角色、激活状态、提供商或权限的能力声明为可选项，使用前通过 `Skills.open`、`Skills.inspect` 或成员存在检查确认。
 
 ### 导出与说明
 
 <a id="skill-description"></a>
 
-默认启用的 Skill 从第一次模型请求起就会把 `description` 放进系统提示。
+默认启用的 Skill 从第一次模型请求起就会把 `summary` 放进系统提示。
 
-`description` 用一句话说明何时使用。需要补充时，用短项目符号写清以下内容。
+`summary` 用一句话说明何时使用。需要补充时，用短项目符号写清以下内容。
 
 - 核心调用路径，点明第一个 Action 和下一步。
 - 最容易误解的行为，例如受理回执与实际完成的区别。
 - 会影响操作的关键约束，例如作用域、副作用或权限。可在 `important` 中强调必须记住的事项。
 
-把公开文档 Library 的 AssetURL 填在 `documentation`，宿主会随已启用 Skill 提供入口。在 `actions/<方法名>`、`hooks/<字段名>` 和 `properties/<属性名>` 仓库中说明各 Action、Hook 和本地属性，提供 `description`、可选 `usage` 和示例 `examples`，并在 `documentation/root` 提供使用说明。成员说明写在 TypeScript JSDoc 中。发布时宿主从 TypeScript 服务补齐契约字段，并拒绝缺失、多余或与契约不符的记录。
+清单 `skills` 数组只列出本包的只读 Skill Library AssetURL，每个库对应一个 Skill。在库的 `metadata/root` 中填写下列信息。将调用契约写入 `actions` 和 `hooks`，类型写入 `exportedTypes` 和 `importedTypes`，卡片写入 `cards`。可用 `guide` 指向另一个 Library 的知识表。
 
 ```json
 {
   "name": "Reports",
-  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
+  "version": 1,
+  "title": "Shift reports",
+  "summary": "Record a shift handoff with report.",
   "important": "Keep credentials out of reports.",
-  "access": {"agents":["chat"]},
-  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
-  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
+  "access": {"agents":["chat"]}
 }
 ```
 
@@ -50,25 +50,19 @@ ChatAgent 先调用 `activateSkill`，参数为 `{"names":[{"type":"skill","href
 const reportSkill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(reportSkill)
 await using db = await api.Library.read(url)
-return await db.get("actions", "report")
+return (await Selector.where(Selector.key().eq("report")).select(db.tables.actions).result())[0]
 ```
 
 
-确认签名后，在同一会话的下一次 `exec` 中可复用 `reportSkill`，例如 `return await (await api.Skills.open(reportSkill)).report({line:"已交班"})`。若重启了代码环境，先重新查询。需要检查服务实现时，见[开发示例](getting-started.md)和 [SDK 类型](../../sdk/javascript/index.d.ts)。
+确认签名后，在同一会话的下一次 `exec` 中可复用 `reportSkill`，例如 `return await (await api.Skills.open(reportSkill)).report({line:"已交班"})`。若重启了代码环境，先重新查询。需要检查Skill 实现时，见[开发示例](getting-started.md)和 [SDK 类型](../../sdk/javascript/index.d.ts)。
 
 ## 工具轨迹展示
 
-可给 `skills[].display.report` 增加 `presentation`，在 Android 和 WebUI 的工具轨迹中显示只读 OpenUI 卡片。`arguments` 和 `result` 分别指定参数和结果卡片，可以只填一项。它们的值是同一份签名清单顶层 `cards` 中的 `id`，可以与用于普通回复的卡片分别声明。用于轨迹展示的卡片省略 `state` 字段。
+在 `actions/report` 设置 `"presentation":{"arguments":"report-input","result":"report-output"}`，以便 Android 和 WebUI 用只读卡片显示参数或结果。两个字段可只写一个。把以下两条记录按 `id` 写进同一个 Skill Library 的 `cards` 表。
 
-例如，`report` 工具声明 `"presentation": {"arguments":"report-input", "result":"report-output"}`。在同一清单中声明对应卡片。
-
-```json
-{
-  "cards": [
-    {"id":"report-input", "title":"上报的状态", "program":"root = Col([Title($title, \"md\"), Text($data.line)])"},
-    {"id":"report-output", "title":"已保存的状态", "program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}
-  ]
-}
+```jsonl
+{"key":"report-input","value":{"id":"report-input","title":"Report","desc":"Show the submitted line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.line)])"}}
+{"key":"report-output","value":{"id":"report-output","title":"Saved","desc":"Show the saved line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}}
 ```
 
 - `$data` 是工具轨迹中的本次参数或结果。JSON 解析后按对象、数组、数字、布尔值、字符串或 `null` 传入。返回普通文本的工具收到字符串。示例的参数包含 `line`，结果包含 `value.line`。
@@ -84,7 +78,7 @@ return await db.get("actions", "report")
 
 ## 设置
 
-[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainerAssetURL("plugin", {})` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 ### Secrets API
 

@@ -98,7 +98,7 @@ public sealed class AgentFlowSubscriptionTests
                         break;
                     case 1:
                         arguments = new() { ["code"] = """
-                            const publisher = api.Actions.stub(parseURL("minirp://actions/test.publisher/fixture", "action"));
+                            const publisher = (await api.Skills.open(parseURL("minirp://skills/test.publisher/Notices", "skill")));
                             const inbox = await api.Skills.open("Communications");
                             const state = api.Hooks.stateFlow(publisher.tick);
                             const shared = api.Hooks.sharedFlow(publisher.tick);
@@ -153,7 +153,7 @@ public sealed class AgentFlowSubscriptionTests
                 (_, _, _, _, _) => throw new InvalidOperationException());
             await using var runtime = Runtime();
             runtime.Load();
-            var publisher = runtime.Install(PackService(root.FullName, "publisher", signer,
+            var publisher = runtime.Install(PackSkill(root.FullName, "publisher", signer,
                 "ping(input: {value: number}): Promise<void>; readonly tick: HookField<number>", "ping", """
                 {"name":"Publisher","id":"publisher","packageName":"test.publisher","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"send":"send"}},
@@ -161,7 +161,7 @@ public sealed class AgentFlowSubscriptionTests
                  "assets":[{"id":"send","type":"dynamic","mimeType":"text/plain","accessibility":"public",
                     "handler":"minirp://hooks/test.publisher/send"}]}
                 """, """
-                const output = api => api.Hooks.source(parseURL("minirp://actions/test.publisher/fixture", "action"));
+                const output = api => api.Hooks.source(parseURL("minirp://skills/test.publisher/Notices", "skill"));
                 let number = 1;
                 globalThis.handlers = {
                   async ping(event, api) { await output(api).tick.emit(event.arguments.value); },

@@ -1,15 +1,24 @@
 package com.minirp.app.ui
 
+import android.icu.text.DateFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+import java.time.temporal.WeekFields
+import java.util.Date
+import java.util.Locale
 import org.intellij.markdown.MarkdownTokenTypes
 
 @Composable
@@ -89,22 +98,23 @@ internal fun TranscriptRow(
 private fun TranscriptTimestamp(sentAtMs: Long) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val locale = context.resources.configuration.locales[0]
-    val date = java.time.Instant.ofEpochMilli(sentAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-    val today = java.time.LocalDate.now()
-    val weekStart = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(
-        java.time.temporal.WeekFields.of(locale).firstDayOfWeek))
-    val skeleton = when {
+    val today = LocalDate.now()
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+    val text = remember(sentAtMs, locale, today, is24Hour) { formatTranscriptTimestamp(sentAtMs, locale, today, is24Hour) }
+    Text(text,
+        Modifier.fillMaxWidth().testTag("transcript-time").padding(vertical = 6.dp), textAlign = TextAlign.Center,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+}
+
+internal fun formatTranscriptTimestamp(sentAtMs: Long, locale: Locale, today: LocalDate, is24Hour: Boolean): String {
+    val date = Instant.ofEpochMilli(sentAtMs).atZone(ZoneId.systemDefault()).toLocalDate()
+    val weekStart = today.with(TemporalAdjusters.previousOrSame(WeekFields.of(locale).firstDayOfWeek))
+    val dateFields = when {
         date.year != today.year -> "yMMMd"
         date == today -> ""
         date.isBefore(weekStart) || date.isAfter(today) -> "MMMd"
         else -> "EEEE"
     }
-    val prefix = if (skeleton.isEmpty()) "" else {
-        val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
-        date.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale)) + " "
-    }
-    val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(sentAtMs))
-    Text(prefix + time,
-        Modifier.fillMaxWidth().testTag("transcript-time").padding(vertical = 6.dp), textAlign = TextAlign.Center,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    val timeFields = if (is24Hour) "Hm" else "hm"
+    return DateFormat.getInstanceForSkeleton(dateFields + timeFields, locale).format(Date(sentAtMs))
 }

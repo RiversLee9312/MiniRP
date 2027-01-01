@@ -11,10 +11,10 @@
 
    ```js
    const readTopic = async key => {
-     await using db = await api.Library.read(await api.Storage.getLibrary("manual"))
-     return (await db.get("topics", key)).text
+     await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))
+     return (await Selector.where(Selector.key().eq(key)).select(db.tables.knowledge).result())[0].content
    }
-   const project = await api.Storage.getContainer("pluginDraft")
+   const project = await api.Storage.getContainerAssetURL("pluginDraft", {})
    const fs = api.ContainerFS
    const withDraft = async (path, mode, use, create = false) => {
      const file = await fs.getFile(project, path, {create})
@@ -24,64 +24,71 @@
    }
    const identity = await withDraft("manifest.library", ["read"], async url => {
      await using db = await api.Library.read(url)
-     const {id, packageName, presetId, entry} = await db.get("manifest", "root")
+     const {id, packageName, presetId, entry} = (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]
      return {id, packageName, presetId, entry}
    })
    const sections = (await readTopic("development")).split("\n").filter(s => s.startsWith("#"))
    return {identity, files: (await fs.entries(project)).map(f => f.name), sections}
    ```
 
-3. **写服务。** 在 `index.ts` 声明接口，给每个方法写 JSDoc，并注册实现。 清单描述的写法见 [Skill 描述](skills-settings.md#skill-description)。
+3. **写实现。** 将下面的代码保存到草稿的 `index.ts`。公开实现以 Skill 名注册，函数的第一个参数接收输入对象。
 
    ```ts
-   interface Reports {
-       /** 去掉行首尾空白，拒绝空白报告。 */
-       report(input: {line: string}): Promise<{line: string}>
-   }
-   const reports: Reports = {
-       async report({line}) {
-           line = line.trim()
-           if (!line) throw new Error("请填写值班状态")
-           return {line}
+   globalThis.skills = {
+     Reports: {
+       async report({line}: {line: string}) {
+         if (!line.trim()) throw new Error("A report needs text.")
+         return {line: line.trim()}
        }
+     }
    }
-   globalThis.services = {reports}
    ```
 
-4. **写文档。** 首次创建 `guide.library` 时建立 `documentation` 仓库。编辑现有文档时省略版本和升级参数，保留其他字段，按键更新。
+4. **创建 Skill 库。** 在 `exec` 中运行以下代码。首次建库时建立六个仓库。此处只允许同一可信组的插件调用。
 
    ```js
-   return await withDraft("guide.library", ["read","write"], async url => {
-     await using edit = await api.Library.transform(url)
-     if (edit.version === 0) await (await edit.upgrade(1)).createStore("documentation")
-     await edit.put("documentation", {body:"用 report 提交一行值班状态。"}, "root")
+   const file = await fs.getFile(project, "guide.library", {create:true})
+   const guideUrl = await fs.open(file, ["read","write"])
+   try {
+     const allow = {status:"allowed"}
+     const access = {read:allow, modify:allow, upgrade:allow, watch:allow}
+     const table = {
+       access:{read:allow, insert:allow, update:allow, remove:allow, removeAll:allow, rows:Selector.all()},
+       fields:{}, indexes:{}
+     }
+     const tables = Object.fromEntries(
+       ["metadata","exportedTypes","importedTypes","actions","hooks","cards"].map(name => [name, table]))
+     await using edit = await api.Library.init(guideUrl, {version:1, access, tables})
+     await Transform.insert({
+       name:"Reports", version:1, title:"Reports", summary:"Validate a shift report.",
+       access:{plugins:["protected"]}
+     }, "root").apply(edit.tables.metadata)
+     await Transform.insert({
+       name:"report", title:"Check report", desc:"Trim the report and reject blank lines.",
+       arguments:[{name:"line",type:"string",optional:false,desc:"The report text."}],
+       result:{type:"{line: string}",desc:"The trimmed report."},
+       availableIn:["plugin"],
+       example:{plugin:'const reports = await api.Skills.open("Reports"); await reports.report({line:"Ready"})'}
+     }, "report").apply(edit.tables.actions)
      await edit.finish()
-     return {saved:true}
-   }, true)
+   } finally { await fs.close(guideUrl) }
    ```
 
-5. **声明导出和权限。** 把以下字段合入 `manifest` 仓库的 `root` 记录，保留原来的身份和入口。将示例中的 `example.duty` 换成当前草稿的 `packageName`。例子只允许同一可信组的插件调用。调用方需在签名清单中设置相同的 groupId，并由同一张证书签名。需要允许 ChatAgent 时，在 `access` 中加入 `"agents":["chat"]`。
+5. **声明导出。** 把下面的条目合入 `manifest/root`，保留草稿原有的身份、入口和其他条目。用实际 `packageName` 替换 `example.duty`。
 
    ```json
    {
-     "groupId": "example.duty",
-     "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
-     "assets": [{"id":"guide","type":"file","path":"guide.library",
-                 "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
-     "skills": [{
-       "name":"Reports", "description":"提交值班状态。",
-       "service":{ "type": "action", "href": "minirp://actions/example.duty/reports" },
-       "documentation":{ "type": "asset", "href": "minirp://assets/example.duty/guide" },
-       "access":{"plugins":["protected"]}
-     }]
+     "assets":[{"id":"guide","type":"file","path":"guide.library",
+                "accessibility":"public","mimeType":"application/vnd.sqlite3"}],
+     "skills":[{"type":"asset","href":"minirp://assets/example.duty/guide"}]
    }
    ```
 
-6. **检查和验证。** 确认草稿的所有文件句柄已关闭。调用 `await (await api.Skills.open("PluginDev")).pluginDebug({})` 验证编译、清单、文档和入口加载。用户明确授权发布后调用 `pluginPublish`；发布返回安装描述和 `verification`，`verification.ok:false` 表示安装后的检查失败，可用 `pluginVerify` 对当前安装版本复测。之后从获得授权的插件调用 `const actions = await api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })`，用返回的 `actions.report` 分别提交正常和空白输入。再用另一个受信组的插件确认该 Skill 不可见、调用被拒绝。另测同组不同证书的安装应被拒绝。参见[打包和部署](packaging.md)。
+6. **检查和验证。** 确认草稿的所有文件句柄已关闭。调用 `await (await api.Skills.open("PluginDev")).pluginDebug({})` 验证编译、清单、文档和入口加载。用户明确授权发布后调用 `pluginPublish`；发布返回安装描述和 `verification`，`verification.ok:false` 表示安装后的检查失败，可用 `pluginVerify` 对当前安装版本复测。之后从获得授权的插件调用 `const actions = await api.Skills.open({ type: "skill", href: "minirp://skills/example.duty/Reports" })`，用返回的 `actions.report` 分别提交正常和空白输入。再用另一个受信组的插件确认该 Skill 不可见、调用被拒绝。另测同组不同证书的安装应被拒绝。参见[打包和部署](packaging.md)。
 
 ## 按任务读内置文档
 
-用 `await readTopic("skills")` 查阅[授权与导出](foundations.md)和[内置 Skill 索引](host-skills.md)。`schema` 主题提供清单 Schema，`sdk-types` 提供 TypeScript 声明。具体方法的签名、参数类型和用法保存在相应 Skill 的文档 Library。
+用 `await readTopic("skills")` 查阅[授权与导出](foundations.md)和[内置 Skill 索引](host-skills.md)。`schema` 主题提供清单 Schema。通过各 Skill 的 `exportedTypes` 和 `importedTypes` 查阅类型。具体方法的签名、参数类型和用法保存在相应 Skill 的文档 Library。
 
 ## TypeScript 开发与发布
 
@@ -94,7 +101,7 @@
 
 ## 多文件 JavaScript
 
-在模块入口 `index.mts` 里用 `import {format} from "./format.js"` 引用 `format.ts`。发布后清单入口是 `index.mjs`，两个编译后的文件都在签名包中。导入路径区分大小写。入口负责将服务注册到 `globalThis.services`，将本包内部的 Hook 处理函数注册到 `globalThis.handlers`。对外开放 Hook 时，按[插件与 Skill](foundations.md)在服务接口中声明只读的事件字段，并在 Skill 中配置 `access`。
+模块入口 `index.mts` 可用 `import {format} from "./format.js"` 引用 `format.ts`。发布时生成 `index.mjs` 和编译后的依赖，导入路径区分大小写。用 `globalThis.skills` 注册各 Skill 的实现，用 `globalThis.handlers` 注册本地回调。通过 Skill Library 的 `hooks` 表导出 Hook，并在 `metadata/root` 声明 `access`。
 
 ## 用子代理处理独立任务
 
@@ -121,7 +128,7 @@ for await (const update of await task.watch()) {
 
 `task.id` 是运行 ID。最初收到的 `SubagentOutput.id` 是用于发消息的工作进程 ID，`SubagentOutput.run` 是运行 ID。也可用 `subagentList` 查找工作进程 ID。
 
-PresetAgent 通过 `api.Storage.getContainer("preset")` 获取预设容器。读只读 `catalog.library` 的 `catalog/root` 查看可用模板，把所选 URL 写入 `preset.library` 的 `preset/root` 记录中对应的 `agentTemplates[role]`。`preset.library` 的 `preset` 仓库和 `templates/<role>.library` 的 `template` 仓库都是宿主管理的真实工作版，使用标准 `api.Library.transform` 提交；编辑模板时宿主在当前预设保存模板副本，验证通过的提交从下一回合生效，未发布的诊断留在 `db.diagnostic` 供继续修复。PresetAgent 通过 `Library` 的 `api.Storage.getLibrary("manual")` 阅读内置文档。`api.Outbox.getTask({id})` 返回同一任务引用，`api.Outbox.listTasks()` 返回完整列表；用 `task.watch()` 或 `task.readHistory({cursor?,limit?})` 读取进度和报告，Inbox 只投递通知，不是并行任务跟踪。
+PresetAgent 通过 `api.Storage.getContainerAssetURL("preset", {})` 获取预设容器。读只读 `catalog.library` 的 `catalog/root` 查看可用模板，把所选 URL 写入 `preset.library` 的 `preset/root` 记录中对应的 `agentTemplates[role]`。`preset.library` 的 `preset` 仓库和 `templates/<role>.library` 的 `template` 仓库都是宿主管理的真实工作版，使用标准 `api.Library.modify` 提交；编辑模板时宿主在当前预设保存模板副本，验证通过的提交从下一回合生效，未发布的诊断留在 `db.diagnostic` 供继续修复。PresetAgent 通过 `Library` 的 `api.Storage.getLibraryAssetURL("manual", {})` 阅读内置文档。`api.Outbox.getTask({id})` 返回同一任务引用，`api.Outbox.listTasks()` 返回完整列表；用 `task.watch()` 或 `task.readHistory({cursor?,limit?})` 读取进度和报告，Inbox 只投递通知，不是并行任务跟踪。
 
 使用 `api.Communications.sendMessage` 发送后续指令，`to` 填子代理 ID。用当前获准的 `chatSend` 发布聊天消息。 `chatSend` 和 `sendMessage` 的可选 `attachments` 参数为已授权的 `AssetURL[]`，例如 `[assetUrl]`，其中每项都是 `{type:"asset",href:...}` 对象，并向接收方授予读取权。正文 `text` 仍是文本，需要 Markdown 链接时使用 `assetUrl.href`。
 

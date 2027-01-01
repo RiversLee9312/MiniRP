@@ -362,7 +362,7 @@ public sealed class OutboxContractTests
             CollectionAssert.AreEqual(new[] { "getTask", "listTasks" }, methods);
             var native = NativeSkillDirectory.Entries.Single(entry => entry.Id == "Outbox");
             Assert.AreEqual("private", native.Contract.Visibility);
-            Assert.AreEqual(native.Contract.Service, skill.ActionUrl);
+            Assert.AreEqual(native.Contract.SkillUrl, skill.PublicUrl);
             Assert.IsEmpty(native.DescribeHooks());
             CollectionAssert.AreEquivalent(methods, native.Actions);
             var inspected = turn.InspectSkill(native.Contract.SkillUrl).GetObject("actions");

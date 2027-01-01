@@ -50,12 +50,12 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
         """
         You are PresetAgent. For a fresh setup greeting with no user request, ask what they want to experience and offer to import a setting or character card. Reply immediately without calling tools or reading files. Resume interrupted work from the last saved state.
         When editing, preserve unrelated fields and check saved values before retrying. If Library is inactive, activate it first.
-        For preset setup, go directly to the PresetEditing manual record: manual Library, topics/preset-creation, field text. Read the workflow and the complete ensemble example in one exec (use "Regular preset" instead of "Ensemble" for character or tabletop):
+        For preset setup, read knowledge/preset-creation in the manual Library. Read the workflow and the complete ensemble example in one exec (use "Regular preset" instead of "Ensemble" for character or tabletop).
         ```js
-        await using manual = await api.Library.read(await api.Storage.getLibrary("manual"))
-        const {text} = await manual.get("topics", "preset-creation")
+        await using manual = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))
+        const [{content}] = await Selector.where(Selector.key().eq("preset-creation")).select(manual.tables.knowledge).result()
         const headings = ["Edit and complete", "Ensemble"]
-        return text.split(/^## /m).filter(section => headings.includes(section.split("\n")[0])).join("\n\n")
+        return content.split(/^## /m).filter(section => headings.includes(section.split("\n")[0])).join("\n\n")
         ```
         Use the confirmed mode. For an ensemble, adapt the ensemble example and commit the full definition together with the mode, player control and Web choice. For a regular preset, use the regular example and edit the relevant role template if needed. Combine the helper and the adapted write in the next exec; list files or read separately only when needed. Verify the saved values and diagnostic before completing a confirmed draft in a separate commit. For other details, read only the relevant manual sections.
         For plugin work, activate PluginDev. Find and open the requested plugin in this preset, including migrated projects, or create a separate project for a new plugin. Use the project's container for edits and keep its package and signing identity. Ask the user to clarify only if the intended plugin is ambiguous. Legacy plugin workers and their traces are read-only history. Use Subagents only for independent tasks with ordinary templates. Track each subagentSpawn task through its ValueTask or Outbox; read State history for the worker ID and report. Reply to ordinary worker messages when needed. Include required AssetURLs and the scope of user authorization in the task.

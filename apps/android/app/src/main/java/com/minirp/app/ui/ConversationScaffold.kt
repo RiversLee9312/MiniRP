@@ -81,7 +81,8 @@ internal fun ChatToolbar(
                             enabled = chatSettings?.enabled == true,
                             onClickLabel = stringResource(R.string.chat_settings),
                             onClick = { chatSettings?.select?.invoke() },
-                        ),
+                        ).heightIn(min = if (chatSettings?.enabled == true) 48.dp else 0.dp)
+                            .wrapContentHeight(Alignment.CenterVertically).semantics { heading() },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -127,14 +128,33 @@ internal fun ChatToolbar(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+internal fun AppTopBar(
+    title: @Composable () -> Unit,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+    windowInsets: WindowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+    colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(),
+) {
+    TopAppBar(
+        title = { Box(Modifier.padding(vertical = 4.dp)) { title() } },
+        navigationIcon = navigationIcon,
+        actions = actions,
+        expandedHeight = TopAppBarDefaults.TopAppBarExpandedHeight,
+        windowInsets = windowInsets,
+        colors = colors,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun ConversationTopBar(
     title: @Composable () -> Unit,
-    navigationIcon: @Composable () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
     windowInsets: WindowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+    ink: Color = conversationHeaderInk(),
 ) {
-    val ink = conversationHeaderInk()
-    TopAppBar(
+    AppTopBar(
         windowInsets = windowInsets,
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = Color.Transparent,
@@ -191,8 +211,9 @@ internal fun PageScaffold(
     val footer = sharedFooter ?: ownFooter
     val density = LocalDensity.current
     val traceEdge = remember { mutableStateOf<(() -> Int)?>(null) }
+    val hideTopBar = drawBehindNavigation && hideConversationToolbarForKeyboard()
     Scaffold(
-        topBar = topBar,
+        topBar = { if (!hideTopBar) topBar() },
         snackbarHost = {
             val height = with(LocalDensity.current) { footer.intValue.toDp() }
             val clearance = if (drawBehindNavigation) Modifier.padding(bottom = height)
@@ -269,29 +290,21 @@ internal fun SheetHeading(
     close: () -> Unit,
     titleMaxLines: Int = 2,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = if (onBack == null) 12.dp else 4.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack) {
-                Symbol("arrow_back", stringResource(R.string.back))
-            }
-        }
-        val large = largeSettingsText()
-        val typography = MaterialTheme.typography
-        Text(
-            title,
-            Modifier.weight(1f).padding(start = if (onBack == null) 8.dp else 0.dp).semantics { heading() },
-            style = (if (large) typography.titleMedium else typography.headlineSmall).copy(hyphens = Hyphens.Auto),
-            maxLines = if (large) maxOf(3, titleMaxLines) else titleMaxLines,
-            overflow = TextOverflow.Ellipsis,
-        )
-        actions()
-        if (onBack == null) {
-            IconButton(onClick = close) {
-                Symbol("close", stringResource(R.string.close))
-            }
-        }
-    }
+    ConversationTopBar(
+        title = {
+            val large = largeSettingsText()
+            val style = if (large) MaterialTheme.typography.titleMedium else LocalTextStyle.current
+            Text(title, Modifier.semantics { heading() }, style = style.copy(hyphens = Hyphens.Auto),
+                maxLines = if (large) maxOf(3, titleMaxLines) else titleMaxLines, overflow = TextOverflow.Ellipsis)
+        },
+        navigationIcon = {
+            if (onBack != null) IconButton(onClick = onBack) { Symbol("arrow_back", stringResource(R.string.back)) }
+        },
+        actions = {
+            actions()
+            if (onBack == null) IconButton(onClick = close) { Symbol("close", stringResource(R.string.close)) }
+        },
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        ink = LocalContentColor.current,
+    )
 }

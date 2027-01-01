@@ -18,7 +18,7 @@ public sealed class PluginToolFinishedHookTests
             await using var engine = new Engine(root);
             Configure(engine);
             var expected = string.Concat(Enumerable.Repeat("界😀ab-", 6000)) + "ACTION-MIDDLE-MARKER-😀" + string.Concat(Enumerable.Repeat("界😀cd-", 6000));
-            var report = PackService(root, "report", signer,
+            var report = PackSkill(root, "report", signer,
                 "write(): Promise<string>", "write", """
                 {"id":"report","packageName":"test.report","name":"Report","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"write":"write"}},
@@ -99,13 +99,13 @@ public sealed class PluginToolFinishedHookTests
         string id, bool read)
     {
         var permissions = read ? "\"permissions\":[\"harness.read\"]," : "";
-        return PackService(root, id, signer, "observe(input: {name: string; text?: string}): Promise<void>", "observe",
+        return PackSkill(root, id, signer, "observe(input: {name: string; text?: string}): Promise<void>", "observe",
             $$$$"""
             {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Observer","apiVersion":2,"entry":"index.js",
              {{{{permissions}}}}
              "actions":{"subscriptions":{
                "minirp://hooks/minirp.app/tool-finished":{
-                 "service":"minirp://actions/test.{{{{id}}}}/fixture","method":"observe"}}},
+                 "skill":"minirp://skills/test.{{{{id}}}}/Listener","method":"observe"}}},
              "skills":[{"name":"Listener","description":"Observe finished tools.","access":{"plugins":["same-signer"]}}]}
             """, PluginLibraryProbe.Source + """
             let events = [];

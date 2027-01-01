@@ -1,3 +1,5 @@
+import { localizedNumberFormatter } from "./locale-format.js";
+
 // Scope the query to the transcript being read, even if Copilot subsequently
 // changes scenes. A reply in the camera view belongs to the displayed scene.
 export function conversationScope(scope, ensemble, camera = false) {
@@ -27,12 +29,12 @@ export function detailsPath({ preset, room, agent, owner, run, participant, conv
 const known = value => Number.isSafeInteger(value) && value >= 0;
 
 export function formatDetails(data, locale, reply = false) {
-  const integer = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  const integer = localizedNumberFormatter(locale, { maximumFractionDigits: 0 });
   const count = value => known(value) ? integer.format(value) : null;
   const duration = ms => {
     if (!known(ms)) return null;
     const seconds = ms >= 1000;
-    return new Intl.NumberFormat(locale, {
+    return localizedNumberFormatter(locale, {
       style: "unit", unit: seconds ? "second" : "millisecond", maximumFractionDigits: seconds ? 2 : 0,
     }).format(seconds ? ms / 1000 : ms);
   };
@@ -46,7 +48,7 @@ export function formatDetails(data, locale, reply = false) {
   const used = count(data.context_tokens);
   const capacity = data.context_window > 0 ? count(data.context_window) : null;
   const ratio = used && capacity ? data.context_tokens / data.context_window : null;
-  const percent = ratio === null ? null : new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(ratio);
+  const percent = ratio === null ? null : localizedNumberFormatter(locale, { style: "percent", maximumFractionDigits: 1 }).format(ratio);
   const rows = [
     ["details_model", data.model],
     ["details_messages", !reply && count(data.messages)],

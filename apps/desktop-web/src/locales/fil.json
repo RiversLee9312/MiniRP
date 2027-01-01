@@ -12,7 +12,7 @@
   "compaction_invalid": "Maglagay ng mga wastong porsiyento. Dapat mas mababa ang limitasyon ng pag-compress sa background kaysa sa pangunahing limitasyon.",
   "discard_model_changes": "Itapon ang mga hindi pa naka-save na pagbabago sa modelo?",
   "discard": "Itapon ang mga pagbabago",
-  "plugin_package": "Package",
+  "plugin_package": "Pakete",
   "plugin_fingerprint": "Fingerprint ng lagda",
   "plugin_update_versions": "I-update mula %1$s patungong %2$s",
   "plugin_permissions": "Mga pahintulot",

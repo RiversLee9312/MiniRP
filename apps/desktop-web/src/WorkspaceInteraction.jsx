@@ -3,6 +3,7 @@ import { useState } from "react";
 import { request, upload } from "./api.js";
 import { OpenUi } from "./OpenUi.jsx";
 import { DialogFooter, FileChoice, Modal } from "./ui.jsx";
+import { localizedNumberFormatter } from "./locale-format.js";
 
 export function WorkspaceInteraction({ item, t, run, theme, dark, locale }) {
   const reply = (result) => request("/api/interactions/" + item.id, result);
@@ -19,7 +20,7 @@ export function WorkspaceInteraction({ item, t, run, theme, dark, locale }) {
     };
     const bytes = item.total || 0;
     const progress = item.phase === "downloading" && bytes > 0;
-    const size = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(bytes / 1048576);
+    const size = localizedNumberFormatter(locale, { maximumFractionDigits: 0 }).format(bytes / 1048576);
     const label = offer ? t("browser_runtime_explanation", size) : t("browser_runtime_" + item.phase);
     if (!offer) return <LoadingDialog title={label} t={t} locale={locale} progress={progress ? (item.received || 0) / bytes : null}
       actionLabel={t("cancel")} onAction={() => answer(false)} disabled={responding} />;

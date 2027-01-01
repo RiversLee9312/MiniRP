@@ -1,8 +1,12 @@
 {"format":"minirp.library/1","version":1}
+{"store":"metadata","options":{},"indexes":{}}
+{"key":"root","value":{"name":"Reports","title":"Reports","summary":"Preview or store a formatted report line.","access":{"agents":["chat"],"plugins":["same-signer"]},"guide":{"library":{"type":"asset","href":"minirp://assets/example.typed/handbook"},"table":"knowledge"},"version":1}}
+{"store":"exportedTypes","options":{},"indexes":{}}
+{"key":"example.typed.Reports.Draft","value":{"kind":"alias","type":"{line: string} | {attachment: Blob}","desc":"Supply a single line or an attachment.","id":"example.typed.Reports.Draft"}}
+{"key":"example.typed.Reports.Preview","value":{"kind":"alias","type":"{kind: \"text\", line: string} | {kind: \"file\", bytes: number}","desc":"Preview text or the byte count of a binary attachment.","id":"example.typed.Reports.Preview"}}
+{"store":"importedTypes","options":{},"indexes":{}}
 {"store":"actions","options":{},"indexes":{}}
-{"key":"preview","value":{"description":"Preview one line or a binary attachment without storing it.","usage":"Pass either a line string or an attachment Blob. The receipt reports a text preview or the attachment byte length; no report is stored.","examples":["const preview = await reports.preview({line: \"  draft  \"});","const size = await reports.preview({attachment: blob});"]}}
-{"key":"report","value":{"description":"Store a formatted line in the private reports Library and return the saved line.","usage":"Pass a line string. The trimmed and formatted value is appended to the plugin's private reports Library.","examples":["const saved = await reports.report({line: \"  Hello  \"});"]}}
-{"store":"documentation","options":{},"indexes":{}}
-{"key":"root","value":{"title":"Reports","body":"Call report({line}) to save a line of text. The return value contains the trimmed line.","description":"Preview or store a formatted report line."}}
+{"key":"preview","value":{"name":"preview","title":"Preview report","arguments":[{"name":"draft","type":"example.typed.Reports.Draft","desc":"A line or an attachment to inspect.","optional":false}],"result":{"type":"example.typed.Reports.Preview","desc":"A preview tagged with its kind."},"desc":"Inspect a draft without saving it.","example":{"plugin":"const reports = await api.Skills.open(\"Reports\");\nconst preview = await reports.preview({draft: {line: \"  draft  \"}});","codemode":"const reports = await api.Skills.open(\"Reports\");\nconst preview = await reports.preview({draft: {line: \"  draft  \"}});"}}}
+{"key":"report","value":{"name":"report","title":"Save report","arguments":[{"name":"line","type":"string","desc":"The line to trim and save.","optional":false}],"result":{"type":"{line: string}","desc":"The stored line."},"desc":"Save a formatted line in the private reports Library.","example":{"plugin":"const reports = await api.Skills.open(\"Reports\");\nconst saved = await reports.report({line: \"  Hello  \"});","codemode":"const reports = await api.Skills.open(\"Reports\");\nconst saved = await reports.report({line: \"  Hello  \"});"}}}
 {"store":"hooks","options":{},"indexes":{}}
-{"store":"properties","options":{},"indexes":{}}
+{"store":"cards","options":{},"indexes":{}}

@@ -309,11 +309,11 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   await page.getByRole("button", { name: "Pause room", exact: true }).click();
   await page.getByRole("button", { name: "Resume room", exact: true }).waitFor();
   await bubbles.click();
-  await previews.getByText("Room paused", { exact: true }).waitFor();
+  await previews.getByText("Resume the room before sending another message.", { exact: true }).waitFor();
   if (process.env.MINIRP_VISUAL_CAPTURE)
     await page.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-bubble-host-paused.png"), animations: "disabled" });
-  assert.equal(await quickReply.inputValue(), "Lab, received.");
-  assert.equal(await previews.getByRole("button", { name: "Send", exact: true }).isDisabled(), true);
+  assert.equal(await quickReply.count(), 0);
+  assert.equal(await previews.getByRole("button", { name: "Send", exact: true }).count(), 0);
   await previews.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "Resume room", exact: true }).click();
   await page.getByRole("button", { name: "Pause room", exact: true }).waitFor();

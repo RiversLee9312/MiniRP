@@ -35,7 +35,7 @@ export function buildWorkspaceMenus({
   ];
   const toolbarActions = [
     ensembleRoom && action(roomPaused ? "room_resume" : "room_pause", roomPaused ? "play_arrow" : "pause",
-      () => run(() => send("set_room_paused", context({ paused: !roomPaused }))), { primary: true }),
+      () => run(() => send("set_room_paused", context({ paused: !roomPaused }))), { primary: true, key: "room-pause" }),
     copilotInput && action("copilot_history", "schedule", () => setDialog({ type: "copilotHistory", chat, trace: false }), { primary: true }),
     copilotInput && professionalMode && action("copilot_trace", "visibility",
       () => setDialog({ type: "copilotHistory", chat, trace: true })),

@@ -2,6 +2,13 @@
 
 すべての公開機能は標準の Skill モデルを使います。Skill 名は PascalCase、Action・Hook・引数は camelCase です。利用できる機能が不明な場合は `api.Skills.list()` を実行し、有効化後の契約を `inspect(url)` で確認します。呼び出しには `open(url)` を使います。Agent は一覧の SkillURL をモデル用の `activateSkill` に渡します。プラグインは許可された Skill を直接検索できます。Assets は対象の Agent で既定で有効です。
 
+## 公開名
+
+- プラグインのパッケージ名は、ASCII の小文字、数字、ピリオドを 1～150 文字使用します。先頭と末尾は英小文字か数字にします。有効な例は `example.reports2`、`7tools`、`example..reports` です。ホストは `base`、`minirp`、`minichat` と、後者 2 つで始まるドット区切りの名前空間を予約しています。
+- Skill、宣言した型、インポートした型とそのローカルエイリアスには `RoomReports` や `SavedLine2` のように PascalCase (`[A-Z][A-Za-z0-9]*`) を使います。Action、Hook、メソッド、引数、フィールドには `readReport`、`onReport`、`roomId` のように camelCase (`[a-z][A-Za-z0-9]*`) を使います。先頭の英字以降には ASCII の英字と数字のみ使用できます。`room_reports`、`Saved_Line`、`room-id` は無効です。
+- `api.Library` の `Library` は Skill 名です。`Selector` は型とコンストラクターの名前です。`constructor`、`[Symbol.asyncIterator]`、TypeScript のインデックスシグネチャは言語の構文です。
+- ホストは旧名で署名済みのパッケージも識別できます。旧名にアンダースコアが含まれるパッケージを公開するには、規則に沿った新しい名前が必要です。パッケージ名は署名された ID の一部なので、URL と依存関係の宣言も更新してください。
+
 ## Ripgrep：検索と編集
 
 検索パターンと `find` の長さは 1〜1,048,576 単位です。文字列は UTF-16 コード単位、バイナリはバイト単位です。
@@ -16,7 +23,7 @@
 
 ## 1 回の呼び出しから始める
 
-プラグインは TypeScript で開発し、公開時に JavaScript にコンパイルします。Agent は Code Mode で PsychoScript を使って有効化した Skill を呼び出します。どちらの呼び出し元も同じサービス契約を使います。
+プラグインは TypeScript で開発し、公開時に JavaScript にコンパイルします。Agent は Code Mode で PsychoScript を使って有効化した Skill を呼び出します。どちらの呼び出し元も同じ Skill 契約を使います。
 
 公開する機能はすべて Skill からエクスポートします。プラグインは内部ハンドラーやイベントソースも登録できます。別のプラグインが呼び出しや購読を行うには、エクスポート元の Skill のアクセスチェックを通る必要があります。URL が分かっても権限は得られません。
 
@@ -26,52 +33,58 @@
 
 ```json
 {
-  "actions": {
-    "services": { "reports": { "source": "index.ts", "interface": "Reports" } }
-  },
   "assets": [{
     "id": "guide", "type": "file", "path": "guide.library",
     "accessibility": "public", "mimeType": "application/vnd.sqlite3"
   }],
-  "skills": [{
-    "name": "Reports",
-    "description": "報告を保存し、更新します。",
-    "important": "認証情報を報告に含めないでください。",
-    "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" },
-    "access": { "plugins": ["protected"] },
-    "service": { "type": "action", "href": "minirp://actions/example.reports/reports" }
-  }]
+  "skills": [{"type": "asset", "href": "minirp://assets/example.reports/guide"}]
 }
 ```
 
-各公開サービスは 1 つの Skill に属します。イベントだけを提供するサービスでは、インターフェースに読み取り専用のイベントフィールドだけを宣言します。サービスのアクセス規則は Skill の `access` で指定します。ドキュメント Library は公開リソースです。機密情報は含めないでください。
+各 Skill に対して、同じパッケージ内に公開の読み取り専用 Library を 1 つ用意します。`manifest.skills` にはその AssetURL だけを列挙します。各 Library には 6 個のテーブルが必要です。
+
+名前とアクセス権は `metadata/root`、呼び出し契約は `actions` と `hooks`、型の定義と参照は `exportedTypes` と `importedTypes`、カードは `cards` に格納します。`guide` に `{library,table}` を指定すると、別の Library の記事を参照できます。
+
+型の宣言と参照には `package.Skill.Type` を使います。両テーブルのキーは `id` と同じで、例えば `example.reports.Reports.ShiftReport` です。別名は TypeScript ソース内だけで使います。
+
+SDK や同じパッケージの型には `{id}` を使います。外部パッケージの場合、`dotnet run --project sdk/MiniRP.Plugin.Tool -- type identify <provider.plugin> <package.Skill.Type>` が `{id, signer, version, digest}` を出力します。元の署名済みアーカイブを `type-dependencies/<package>.plugin` に置きます。パッケージの作成時と読み込み時に署名者、`metadata.version`、署名された型依存関係のダイジェストを照合し、Action の引数や戻り値、Hook の値の RPC 検証を生成します。実行時にも使うパッケージは `dependencies` に記述します。
+
+`metadata/root`
+
+```json
+{
+  "name": "Reports", "version": 1, "title": "Reports", "summary": "Save and refresh reports.",
+  "important": "Keep credentials out of reports.",
+  "access": { "plugins": ["protected"] }
+}
+```
 
 ## 旧バージョンから移行する
 
-旧形式の `skills[].exports`、`skills[].tools`、`agents`、`instructions` は公開時に拒否されます。業務処理は TypeScript のサービスメソッドに、ロールは `access.agents` に移し、手順やパラメーターの説明はドキュメント Library に記載します。`(await api.Skills.open({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })).report({line:"引き継ぎ完了"})` のように名前で直接呼び出します。メソッド名は現在の Skill 内で解決します。
+実装は `globalThis.skills.Reports`、ローカルのコールバックは `globalThis.handlers` に登録します。所有者は `api.Hooks.source(skillUrl)` で Hook を発行します。
 
-インストール済みの署名付きパッケージを更新するときは、短い ID、パッケージ名、署名証明書を維持します。古いパッケージは更新まで無効です。更新後、旧 `db` API を使っていたスコープに初めて `api.Storage.getContainer("plugin", scope)` でアクセスすると、そのスコープのデータが移行されます。`api.ContainerFS` で `data.library` を開き、`api.Library` の `entries` ストアを元のキーで読み取り、更新します。移行したレコードには `content`、`revision`、`updatedAt` が含まれます。ホストは移行を検証してから切り替え、復元用に旧データベースを残します。`session`、`chat`、`room`、`preset` は現在の呼び出しコンテキストで決まります。既存の `state.library` も別途開けます。
+インストール済みの署名付きパッケージを更新するときは、短い ID、パッケージ名、署名証明書を維持します。古いパッケージは更新まで無効です。更新後、旧 `db` API を使っていたスコープに初めて `api.Storage.getContainerAssetURL("plugin", {scope:scope})` でアクセスすると、そのスコープのデータが移行されます。`api.ContainerFS` で `data.library` を開き、`api.Library` の `entries` ストアを元のキーで読み取り、更新します。移行したレコードには `content`、`revision`、`updatedAt` が含まれます。ホストは移行を検証してから切り替え、復元用に旧データベースを残します。`session`、`chat`、`room`、`preset` は現在の呼び出しコンテキストで決まります。既存の `state.library` も別途開けます。
 
-認可されたリソースを返す場合、AssetURL または AssetURL の配列を返すメソッド名を `assetResults` に列挙します。ホストは実際に返されたリソースを検証し、入力リソースへのアクセスを現在の呼び出しに限定します。プラグインストレージ内の開いたファイルを返すには、ハンドルに `read` と `ownership` の両方が必要です。ホストは呼び出しの終了前に内容を読み取り専用のスナップショットへコピーします。現在の Agent は 7 日間読み取れます。Media や Network が生成した一時出力も同様に返せます。作業コンテナーとホストが管理するファイルは、この方法で再委譲できません。
+`actions/<name>.assetResult` → `true` · `AssetURL` / `AssetURL[]`
 
-カード表示では、`display` のキーにメソッド名を使い、翻訳済みのタイトルと読み取り専用カードを参照する `presentation` を設定します。`assetResults` と `display` が参照するメソッドは、サービス契約に定義されている必要があります。`stateEntries` と `cards` は引き続き公開する状態の投影とカードを制限します。
+`actions/report` の `"presentation":{"arguments":"report-input","result":"report-output"}` から、同じ Skill Library の `cards` にある読み取り専用カードを参照します。片方のフィールドだけでも指定できます。
 
 ## アクセス範囲を選ぶ
 
 - `access.plugins` は `private`、`protected`、`public`、指定の `{packageName, signer}` を受け付けます。signer は 64 桁の SHA-256 証明書フィンガープリントです。旧 `*` は公開を意味します。`same-signer` は双方がグループ未指定の場合のみ従来の証明書照合を使い、それ以外は同じグループも必要です。
 - `access.visibility` は追加制限です。`private` は自身のみ、`protected` は同じ信頼グループ、`public` でも役割またはプラグインの許可、プリセット範囲、リソース権限が必要です。
 - プラグインの `groupId` は逆ドメイン形式で、既定はパッケージ名です。ホストは証明書フィンガープリントを検証し、異なる署名者の同一グループを拒否します。プリセットも同形式のグループを指定できますが、信頼はそのプリセット内に限られます。既定は UUID で分離され、コピーや名前一致では権限を得ません。`base` は予約済みです。
-- サービスメソッドは `(input, api)` を受け取ります。`api.Harness.selfUUID` と `callerUUID` は現在の主体と直接の呼び出し元、`execution` と `callerExecution` は各実行を識別します。`await api.Harness.getCaller()` または `await api.Harness.getExecution(id)` で現在または直接上流を確認します。入れ子の呼び出しはさらに上流の権限を継承しません。UUID は認証情報ではありません。
+- Skill メソッドは `(input, api)` を受け取ります。`api.Harness.selfUUID` と `callerUUID` は現在の主体と直接の呼び出し元、`execution` と `callerExecution` は各実行を識別します。`await api.Harness.getCaller()` または `await api.Harness.getExecution(id)` で現在または直接上流を確認します。入れ子の呼び出しはさらに上流の権限を継承しません。UUID は認証情報ではありません。
 - `access.agents` に Agent のロールを列挙します。このフィールドがない場合、Agent は Skill を参照できません。一覧にあるロールの Agent が Skill を有効化すると利用できます。
 - 両方を組み合わせられます。ランタイムは署名、インストール状態、プリセットのスコープも確認します。AssetURL を渡す場合は、Asset 自体のアクセス規則も適用されます。
 
 ## プラグインで Skill を見つけて使う
 
-サービスでは Action を Promise を返すメソッドとして、ストリームを読み取り専用フィールドとして宣言します。SDK の `HookField` を明示的にインポートします。メソッドは `current()` と `next()` のみです。SDK の Flow アダプターは標準の非同期反復プロトコルを実装します。
+`await api.Skills.open(nameOrURL)` で Skill を開きます。同名の Skill がある場合は完全な SkillURL を指定します。Hook はクライアントの読み取り専用フィールドです。
 
 ホストは文字列リテラルをストリーム検索し、大文字小文字、前後の文脈、ページ分割に対応します。非常に長い文脈行はメモリに保持されます。正規表現検索と置換にはリソース単位のサイズ制限があります。正規表現は JavaScript 形式ですが、一部の境界的な式はホストとローカルで異なる場合があります。
 
-Harness と組み込みプラグインも同じ契約に従います。公開 C# Action と読み取り専用の `SkillHook<T>` は、所有する Skill に登録します。検出、バインド、実行、読み取り、購読では、登録された契約で現在の呼び出し元の権限を確認します。ショートカットも同じ認可済み Stub を使います。内部アドレスや特権で登録や認可を迂回することは禁止です。
+Harness と組み込みプラグインも同じ契約に従います。公開 C# Action と読み取り専用の `SkillHook<T>` は、所有する Skill に登録します。検出、バインド、実行、読み取り、購読では、登録された契約で現在の呼び出し元の権限を確認します。ショートカットも同じ認可済み Skill クライアント を使います。内部アドレスや特権で登録や認可を迂回することは禁止です。
 
 ```ts
 import type { HookField } from "@minirp/plugin-sdk"
@@ -84,18 +97,18 @@ interface Reports {
 }
 ```
 
-発行側プラグインは `globalThis.services.reports` に `report` を実装します。自分のサービス URL から書き込み専用の `StateSource<T>` を取得します。各フィールドで呼び出せるのは `emit` だけです。ホストが状態を受け取ると Promise が完了し、読み取り側の処理は待ちません。
+実装は `globalThis.skills.Reports`、ローカルのコールバックは `globalThis.handlers` に登録します。所有者は `api.Hooks.source(skillUrl)` で Hook を発行します。
 
 ```ts
-const service = {type:"action", href:"minirp://actions/example.reports/reports"} as const
-const output = api.Hooks.source<Reports>(service)
+const skillUrl = {type:"skill",href:"minirp://skills/example.reports/Reports"} as const
+const output = api.Hooks.source<Reports>(skillUrl)
 await output.ready.emit({ line: "引き継ぎ完了" })
 ```
 
-利用側プラグインは `api.Actions.stub<Reports>(service)` または `await api.Skills.open<Reports>(skill.url)` で同じ Stub を取得します。Action の結果やエラーは `async` と `await` で扱います。
+`await api.Skills.open(nameOrURL)` で Skill を開きます。同名の Skill がある場合は完全な SkillURL を指定します。Hook はクライアントの読み取り専用フィールドです。
 
 ```ts
-const reports = api.Actions.stub<Reports>(service)
+const reports = await api.Skills.open<Reports>(skillUrl)
 const before = await reports.ready.current()
 const update = reports.ready.next()
 await reports.report({ line: "引き継ぎ完了" })
@@ -143,12 +156,12 @@ interface Inspector {
 
 ## 静的な購読
 
-受信側の `actions.subscriptions` で、フィールドの URL をそのパッケージが宣言する Action に対応付けます。フィールドの URL と契約はドキュメント Library の `hooks/<fieldName>` から取得します。この例のキーは `hooks/ready` です。例の `receive(input: {line: string}): Promise<void>` は受信側の `archive` サービスに属します。このサービスにも Skill、アクセス規則、ドキュメントが必要です。プリミティブ値や配列は `{value: T}` として Action に渡します。
+`actions.subscriptions` · `source: HookURL` → `target: {skill: SkillURL, method: string}`
 
 ```json
 [{
   "source": {"type":"hook","href":"minirp://hooks/example.reports/ready"},
-  "target": {"service":{ "type": "action", "href": "minirp://actions/example.reader/archive" },"method":"receive"}
+  "target": {"skill":{"type":"skill","href":"minirp://skills/example.reader/Archive"},"method":"receive"}
 }]
 ```
 
@@ -158,14 +171,14 @@ interface Inspector {
 
 ## 必要なドキュメントを読む
 
-ドキュメント Library は四つのストアを使います。`documentation/root` に空でないガイド、`actions/<actionName>` に Action の契約、`hooks/<fieldName>` に `event:` 接頭辞なしの Hook の契約、`properties/<propertyName>` にローカルの読み取り専用プロパティを置きます。作成者は `description`、任意の `usage`、文字列配列の `examples` を記述し、公開時にパッケージャーがコンパイル済み TypeScript サービスから契約フィールドを補完します。欠落、余分、改名、不一致のレコードは拒否されます。バージョン 3 は旧 `methods` ストアを読みません。
+SDK の共通型は `await api.Skills.inspect("CodeMode")` で、他の型は権限のある Skill 名を指定して調べます。`exportedTypes` と `importedTypes` は完全なキー `package.Skill.Type` で検索します。
 
 ```ts
 await using doc = await api.Library.read(skill.documentation)
-return await doc.get("actions", "report")
+return (await Selector.where(Selector.key().eq("report")).select(doc.tables.actions).result())[0]
 ```
 
-Library のスコープは `await using` で管理します。読み取りに `api.Library.read(url)`、編集に `api.Library.transform(url)` を使います。スコープを抜けると `await using` が自動的に `finish()` を呼び、成功した編集を確定します。Library 操作が失敗した場合はトランザクションを取り消します。URL は `api.Storage.getLibrary(kind, scope)` またはドキュメントの参照から取得し、ホストが使用時に権限を再確認します。
+Library のスコープは `await using` で管理します。読み取りに `api.Library.read(url)`、編集に `api.Library.modify(url)` を使います。スコープを抜けると `await using` が自動的に `finish()` を呼び、成功した編集を確定します。Library 操作が失敗した場合はトランザクションを取り消します。URL は `api.Storage.getLibraryAssetURL(kind, scope)` またはドキュメントの参照から取得し、ホストが使用時に権限を再確認します。
 
 [組み込み Skill 一覧](host-skills.md)、[ファイルと Library](library.md)、[パッケージ化と署名検証](packaging.md)も参照してください。
 

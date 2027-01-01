@@ -9,10 +9,93 @@ public sealed class CodeModeLibraryTests
     [TestMethod]
     public void LibraryTransportRequiresAnExecutionScope()
     {
-        foreach (var method in new[] { "open", "begin", "commit", "abort", "get", "put", "close" })
+        foreach (var method in new[] { "open", "begin", "commit", "abort", "get", "select", "apply", "schemaEdit", "close" })
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => AgentLibraryBridge.RequireGuestScope(method, new()));
         AgentLibraryBridge.RequireGuestScope("open", new() { ["scope"] = "readonly" });
         AgentLibraryBridge.RequireGuestScope("commit", new() { ["scopeId"] = WorkspaceIds.New() });
+    }
+
+    [TestMethod]
+    public async Task DiscoveryAndLookupOnlyExposeCanonicalLibraryNames()
+    {
+        await using var engine = new Engine(ExtensionTestFixtures.NewRoot());
+        using var scripts = new PluginScripts();
+        ExtensionTestFixtures.Configure(engine);
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
+        await ExtensionTestFixtures.Until(engine, "loaded", scripts);
+        engine.Dispatch(new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Inspect the room Libraries." });
+        ExtensionTestFixtures.ReplyTool(engine, await ExtensionTestFixtures.NextModel(engine, scripts), CodeMode.Name, new()
+        {
+            ["code"] = """
+                const {libraries, queries} = await api.Storage.listLibraries();
+                for (const kind of ["facts", "research", "flow", "notifications", "inbox"]) {
+                    if ([...libraries, ...queries].some(item => item.kind === kind)) throw Error("Listed " + kind);
+                    let rejected = false;
+                    try { await api.Storage.getLibraryAssetURL(kind, {}); } catch { rejected = true; }
+                    if (!rejected) throw Error("Accepted " + kind);
+                }
+                for (const kind of ["knowledge", "searchCache", "flows"]) {
+                    const entry = libraries.find(item => item.kind === kind);
+                    if (!entry || entry.title === kind || typeof entry.scope !== "object") throw Error("Invalid entry for " + kind);
+                    if ((await api.Storage.getLibraryAssetURL(kind, entry.scope)).type !== "asset") throw Error("Invalid URL for " + kind);
+                }
+                const containers = await api.Storage.listContainers();
+                const session = containers.find(item => item.kind === "session");
+                if (!session || (await api.Storage.getContainerAssetURL(session.kind, session.scope)).type !== "container")
+                    throw Error("Invalid session container");
+                for (const attempt of [
+                    () => api.Storage.getLibraryAssetURL("history"),
+                    () => api.Storage.getLibraryAssetURL("history", null),
+                    () => api.Storage.getLibraryAssetURL("knowledge", {}),
+                    () => api.Storage.getLibraryAssetURL("knowledge", {context:"preset"}),
+                    () => api.Storage.getLibraryAssetURL("chats", {}),
+                    () => api.Storage.getContainerAssetURL("session"),
+                    () => api.Storage.getContainerAssetURL("session", null)
+                ]) {
+                    let rejected = false;
+                    try { await attempt(); } catch { rejected = true; }
+                    if (!rejected) throw Error("Accepted an invalid scope");
+                }
+                const invalidValues = [null, false, 0, 1.5, "", "room", [], ["room"], {scope:"room"}];
+                const cases = [
+                    ["history", value => value],
+                    ["knowledge", context => ({context, extra:true})],
+                    ["searchCache", context => ({context, extra:true})],
+                    ["chats", extra => ({view:"directory", extra})],
+                    ["chats", current => ({view:"history", current})],
+                    ["chats", chat => ({view:"history", current:true, chat})]
+                ];
+                async function rejectScope(kind, scope, get) {
+                    try { await get(kind, scope); }
+                    catch { return; }
+                    throw Error("Accepted invalid " + kind + " scope " + JSON.stringify(scope));
+                }
+                for (let n = 0; n < invalidValues.length; n++) {
+                    const value = invalidValues[n];
+                    for (const [kind, scope] of cases)
+                        await rejectScope(kind, scope(value), api.Storage.getLibraryAssetURL);
+                    await rejectScope("session", {id:value}, api.Storage.getContainerAssetURL);
+                    await rejectScope("state", value, api.Storage.getLibraryAssetURL);
+                }
+                if ((await api.Storage.getLibraryAssetURL("history", {})).type !== "asset" ||
+                    (await api.Storage.getContainerAssetURL("session", {})).type !== "container")
+                    throw Error("Invalid scope probes affected later authorized lookups");
+                if (libraries.find(item => item.kind === "flows").modes.join() !== "read") throw Error("Unexpected flows modes");
+                const flows = await api.Storage.getLibraryAssetURL("flows", {});
+                let denied = false;
+                try { await using edit = await api.Library.modify(flows); } catch { denied = true; }
+                if (!denied) throw Error("Writable flows");
+                await using view = await api.Library.read(flows);
+                if (((await Selector.all().select(view.tables.values).result()).length) !== 0 || ((await Selector.all().select(view.tables.notifications).result()).length) !== 0)
+                    throw Error("A new session inherited Flow entries");
+                return "canonical-libraries";
+                """
+        });
+        var request = await ExtensionTestFixtures.NextModel(engine, scripts);
+        var history = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
+        Assert.AreEqual("canonical-libraries", history.Last(item => item.GetString("role") == "tool").GetString("content"));
+        ExtensionTestFixtures.Reply(engine, request, "Checked.");
+        await ExtensionTestFixtures.Until(engine, "completed", scripts);
     }
 
     [TestMethod]
@@ -25,28 +108,29 @@ public sealed class CodeModeLibraryTests
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Remember a fixture." });
         var request = await ExtensionTestFixtures.NextModel(engine, scripts);
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
-            const url = await api.Storage.getLibrary("memory");
+            const url = await api.Storage.getLibraryAssetURL("memory", {});
             {
                 const reader = api.Library.watch(url)[Symbol.asyncIterator]();
                 const change = reader.next();
                 {
-                    await using edit = await api.Library.transform(url);
-                    await edit.put("notes", {content:"automatically committed"}, "automatic");
+                    await using edit = await api.Library.modify(url);
+                    await Transform.insert({content:"automatically committed"}, "automatic").apply(edit.tables.notes);
                 }
                 {
                     await using check = await api.Library.read(url);
-                    if ((await check.get("notes", "automatic")).content !== "automatically committed")
+                    if (((await Selector.where(Selector.key().eq("automatic")).select(check.tables.notes).result())[0]).content !== "automatically committed")
                         throw new Error("Disposal did not commit the successful write.");
                 }
-                await using write = await api.Library.transform(url);
-                await write.put("notes", {content:"fixture memory"}, "fixture"); await write.finish();
+                await using write = await api.Library.modify(url);
+                await Transform.insert({content:"fixture memory"}, "fixture").apply(write.tables.notes);
+                await write.finish();
                 const update = await change;
                 await reader.return();
                 if (update.value.url.href !== url.href || update.value.kind !== "invalidate")
                     throw new Error("Wrong Library change source.");
             }
             await using read = await api.Library.read(url);
-            const note = await read.get("notes", "fixture"); await read.finish();
+            const [note] = await Selector.where(Selector.key().eq("fixture")).select(read.tables.notes).result(); await read.finish();
             const found = await api.Ripgrep.search({asset:url, pattern:"fixture memory"});
             return note.content + ":" + found.total;
             """ });
@@ -83,8 +167,8 @@ public sealed class CodeModeLibraryTests
         ExtensionTestFixtures.ReplyTool(engine, request, "activateSkill", new() { ["name"] = "Assets" });
         request = await ExtensionTestFixtures.NextModel(engine, scripts);
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = $$"""
-            await using history = await api.Library.read(await api.Storage.getLibrary("history"));
-            const file = await history.get("attachments", "{{href}}");
+            await using history = await api.Library.read(await api.Storage.getLibraryAssetURL("history", {}));
+            const [file] = await Selector.where(Selector.key().eq("{{href}}")).select(history.tables.attachments).result();
             await using asset = await api.Assets.openRead(file.assetUrl);
             const reader = asset.body.getReader();
             let total = 0, first = 0, last = 0;
@@ -120,7 +204,7 @@ public sealed class CodeModeLibraryTests
             ExtensionTestFixtures.ReplyTool(engine, await ExtensionTestFixtures.NextModel(engine, scripts), CodeMode.Name, new()
             {
                 ["code"] = """
-                    const url = await api.Storage.getLibrary("memory");
+                    const url = await api.Storage.getLibraryAssetURL("memory", {});
                     const flow = api.Library.watch(url);
                     const receipt = await api.Communications.subscribeFlow({flow});
                     if ((await api.Communications.subscribeFlow({flow})).id !== receipt.id) throw Error("Duplicate subscription");
@@ -187,9 +271,9 @@ public sealed class CodeModeLibraryTests
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Inspect knowledge." });
         var request = await ExtensionTestFixtures.NextModel(engine, scripts);
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
-            const url = await api.Storage.getLibrary("knowledge");
+            const url = await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"});
             await using db = await api.Library.read(url);
-            const count = await db.count("entries");
+            const count = (await Selector.all().select(db.tables.entries).result()).length;
             return count;
             """ });
         request = await ExtensionTestFixtures.NextModel(engine, scripts);
@@ -198,14 +282,14 @@ public sealed class CodeModeLibraryTests
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
             const entry = (await api.Storage.listLibraries()).libraries.find(item => item.kind === "knowledge");
             if (!entry?.modes.includes("watch")) throw new Error("Knowledge Library observation was missing from discovery.");
-            const knowledgeUrl = await api.Storage.getLibrary("knowledge");
+            const knowledgeUrl = await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"});
             {
                 const reader = api.Library.watch(knowledgeUrl)[Symbol.asyncIterator]();
                 const changed = reader.next();
-                await using db = await api.Library.transform(knowledgeUrl);
-                await db.put("entries", {category:"Locations", title:"Harbor handbook",
+                await using db = await api.Library.modify(knowledgeUrl);
+                await Transform.insert({category:"Locations", title:"Harbor handbook",
                     body:"A dated sighting on the harbor pier.\n".repeat(150) + "The fixture bell rings at low tide."},
-                    "10aa1111-1111-4111-8111-111111111111");
+                    "10aa1111-1111-4111-8111-111111111111").apply(db.tables.entries);
                 await db.finish();
                 const update = await changed;
                 await reader.return();
@@ -218,9 +302,9 @@ public sealed class CodeModeLibraryTests
         history = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         Assert.AreEqual("true", history.Last(item => item.GetString("role") == "tool").GetString("content"));
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
-            const url = await api.Storage.getLibrary("knowledge");
+            const url = await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"});
             await using db = await api.Library.read(url);
-            const entry = await db.get("entries", "10aa1111-1111-4111-8111-111111111111");
+            const [entry] = await Selector.where(Selector.key().eq("10aa1111-1111-4111-8111-111111111111")).select(db.tables.entries).result();
             if (entry.category !== "Locations" || !entry.body.includes("The fixture bell rings at low tide.")) throw Error("Missing entry");
             await db.finish();
             return (await api.Ripgrep.search({asset:url, pattern:"The fixture bell rings at low tide."})).total;
@@ -242,16 +326,16 @@ public sealed class CodeModeLibraryTests
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Set the subtitle." });
         var request = await ExtensionTestFixtures.NextModel(engine, scripts);
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
-            const container = await api.Storage.getContainer("preset");
+            const container = await api.Storage.getContainerAssetURL("preset", {});
             const file = await api.ContainerFS.getFile(container, "preset.library");
             const asset = await api.ContainerFS.open(file, ["read","write"]);
-            await using db = await api.Library.transform(asset);
-            const doc = await db.get("preset", "root");
+            await using db = await api.Library.modify(asset);
+            const [doc] = await Selector.where(Selector.key().eq("root")).select(db.tables.preset).result();
             doc.subtitle = "A fixture subtitle";
-            await db.put("preset", doc, "root");
+            await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq("root")).select(db.tables.preset));
             await db.finish();
             await using reopened = await api.Library.read(asset);
-            const result = await reopened.get("preset", "root");
+            const [result] = await Selector.where(Selector.key().eq("root")).select(reopened.tables.preset).result();
             await reopened.finish();
             await api.ContainerFS.close(asset);
             return result.subtitle;
@@ -276,13 +360,14 @@ public sealed class CodeModeLibraryTests
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
             const guide = await api.Skills.inspect("PresetEditing");
             await using db = await api.Library.read(guide.documentation);
-            const guideDoc = await db.get("documentation", "root");
-            return guideDoc.instructions;
+            const [{guide:location}] = await Selector.where(Selector.key().eq("root")).select(db.tables.metadata).result();
+            await using knowledge = await api.Library.read(location.library);
+            return ((await Selector.where(Selector.key().eq("overview")).select(knowledge.tables[location.table]).result())[0]).content;
             """ });
         request = await ExtensionTestFixtures.NextModel(engine, scripts);
         var history = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         var result = history.Last(item => item.GetString("role") == "tool").GetString("content");
-        StringAssert.Contains(result, "topics/preset-creation");
+        StringAssert.Contains(result, "knowledge/preset-creation");
         Assert.DoesNotContain("async function editPresetFile", result);
         ExtensionTestFixtures.Reply(engine, request, "Guide checked.");
         await ExtensionTestFixtures.Until(engine, "completed", scripts);
@@ -314,7 +399,7 @@ public sealed class CodeModeLibraryTests
         var request = await ExtensionTestFixtures.NextModel(engine, scripts);
         var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         var prompt = messages.Select(item => item.GetString("content"))
-            .Single(content => content.Contains("topics/preset-creation", StringComparison.Ordinal));
+            .Single(content => content.Contains("knowledge/preset-creation", StringComparison.Ordinal));
         static string[] Examples(string text) => text.Split("```js", StringSplitOptions.None).Skip(1)
             .Select(block => block.Split("```", StringSplitOptions.None)[0].Trim()).ToArray();
 
@@ -434,7 +519,7 @@ public sealed class CodeModeLibraryTests
     }
 
     [TestMethod]
-    public async Task LibraryGetAllKeysReturnsPrimaryKeysForRangesAndCountAndRejectsClosedScopes()
+    public async Task LibrarySelectionProjectsOrderedKeyRangesAndRejectsClosedScopes()
     {
         using var scripts = new PluginScripts();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -455,22 +540,27 @@ public sealed class CodeModeLibraryTests
             LibraryProjectionFixture.Open(() => image, next => image = next)));
         var result = await CodeMode.Run(port, """
             await using db = await api.Library.read("fixture");
-            const store = db.store("records");
-            const order = await db.getAllKeys("records");
-            const limited = await db.getAllKeys("records", undefined, 2);
-            const range = await db.getAllKeys("records", {lower:"b", upper:"c"});
-            const stored = await store.getAllKeys({upper:"b"});
-            const indexed = await store.index("group").getAllKeys({only:2});
-            const indexRange = await store.index("group").getAllKeys(undefined, 3);
-            const none = await db.getAllKeys("records", undefined, 0);
+            const records = db.tables.records;
+            const key = Selector.key();
+            const group = Selector.field("group");
+            const keys = async query => (await query.select(records).result({key})).map(row => row.key);
+            const byKey = Selector.all().orderBy(key);
+            const order = await keys(byKey);
+            const limited = await keys(byKey.limit(2));
+            const range = await keys(byKey.where(key.gte("b")).where(key.lte("c")));
+            const upper = await keys(byKey.where(key.lte("b")));
+            const grouped = await keys(byKey.where(group.eq(2)));
+            const groupRange = await keys(Selector.all().orderBy(group).orderBy(key).limit(3));
+            const none = await keys(byKey.limit(0));
+            const saved = byKey.select(records);
             await db.finish();
             let closed = false;
-            try { await db.getAllKeys("records"); } catch { closed = true; }
+            try { await keys(byKey); } catch { closed = true; }
             let closedZero = false;
-            try { await db.getAllKeys("records", undefined, 0); } catch { closedZero = true; }
+            try { await keys(byKey.limit(0)); } catch { closedZero = true; }
             let gone = false;
-            try { await store.getAllKeys(); } catch { gone = true; }
-            return JSON.stringify([order, limited, range, stored, indexed, indexRange, none, closed, closedZero, gone]);
+            try { await saved.result({key}); } catch { gone = true; }
+            return JSON.stringify([order, limited, range, upper, grouped, groupRange, none, closed, closedZero, gone]);
             """, new(), (_, name, args, _, ct) => name == "tick"
                 ? Task.FromResult<JsonNode?>(null) : bridge.Call(name, args, ct), timeout.Token);
         Assert.AreEqual("[[\"a\",\"b\",\"c\",\"d\"],[\"a\",\"b\"],[\"b\",\"c\"],[\"a\",\"b\"],[\"a\",\"c\"],[\"b\",\"d\",\"a\"],[],true,true,true]",
@@ -478,7 +568,7 @@ public sealed class CodeModeLibraryTests
     }
 
     [TestMethod]
-    public async Task SingleStoreShortcutsSettleBeforeTheNextOperation()
+    public async Task TableTransformsSettleBeforeTheNextOperation()
     {
         using var scripts = new PluginScripts();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -488,26 +578,27 @@ public sealed class CodeModeLibraryTests
         using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(LibraryProjectionFixture.Open(() => image, next => image = next)));
         var result = await CodeMode.Run(port, """
             {
-                await using seed = await api.Library.transform("fixture");
-                await seed.add("notes", "first", "extra"); await seed.finish();
+                await using seed = await api.Library.modify("fixture");
+                await Transform.insert("first", "extra").apply(seed.tables.notes);
+                await seed.finish();
             }
             let rejected = false;
             try {
-                await using duplicate = await api.Library.transform("fixture");
-                await duplicate.add("notes", "duplicate", "extra");
+                await using duplicate = await api.Library.modify("fixture");
+                await Transform.insert("duplicate", "extra").apply(duplicate.tables.notes);
                 await duplicate.finish();
             }
             catch { rejected = true; }
-            await using db = await api.Library.transform("fixture");
-            if (!rejected || await db.get("notes", "extra") !== "first") throw new Error("Duplicate key changed data");
-            await db.delete("notes", "extra");
-            if (await db.count("notes") !== 1) throw new Error("Delete did not commit");
-            await db.clear("notes");
-            await db.put("notes", {value:"last"}, "root");
-            const records = await db.getAll("notes");
-            const key = await db.getKey("notes", "root");
+            await using db = await api.Library.modify("fixture");
+            if (!rejected || (await Selector.where(Selector.key().eq("extra")).select(db.tables.notes).result())[0] !== "first") throw new Error("Duplicate key changed data");
+            await Transform.delete().apply(Selector.where(Selector.key().eq("extra")).select(db.tables.notes));
+            if ((await Selector.all().select(db.tables.notes).result()).length !== 1) throw new Error("Delete did not commit");
+            await Transform.delete().apply(db.tables.notes, {all:true});
+            await Transform.insert({value:"last"}, "root").apply(db.tables.notes);
+            const [saved] = await Selector.where(Selector.key().eq("root")).select(db.tables.notes)
+                .result({key: Selector.key(), value: Selector.value()});
             await db.finish();
-            return key + ":" + records[0].value;
+            return saved.key + ":" + saved.value.value;
             """, new(), (skill, name, args, _, ct) => name == "tick"
                 ? Task.FromResult<JsonNode?>(null) : bridge.Call(name, args, ct), timeout.Token);
         Assert.AreEqual("root:last", result!.GetValue<string>());
@@ -530,43 +621,44 @@ public sealed class CodeModeLibraryTests
         }
 
         var scopeError = await Assert.ThrowsExactlyAsync<ToolFailure>(() => Execute("""
-            const abandoned = await api.Library.transform("fixture");
-            await abandoned.put("notes", {value:"abandoned"}, "root");
+            const abandoned = await api.Library.modify("fixture");
+            await Transform.set(Selector.value(), {value:"abandoned"}).apply(Selector.where(Selector.key().eq("root")).select(abandoned.tables.notes));
             return true;
             """));
         StringAssert.Contains(scopeError.Message, "Release every Library scope");
         Assert.AreEqual("before", LibraryDb.ReadDocument("notes", image).GetString("value"));
         Assert.AreEqual("committed", (await Execute("""
             try {
-                await using discarded = await api.Library.transform("fixture");
-                await discarded.put("notes", {value:"discarded"}, "root");
+                await using discarded = await api.Library.modify("fixture");
+                await Transform.set(Selector.value(), {value:"discarded"}).apply(Selector.where(Selector.key().eq("root")).select(discarded.tables.notes));
                 throw "abandon the edit";
             } catch (error) {
                 if (error !== "abandon the edit") throw error;
             }
             {
-                await using edit = await api.Library.transform("fixture");
-                if ((await edit.get("notes", "root")).value !== "discarded") throw new Error("Missing automatic commit");
-                await edit.put("notes", {value:"committed"}, "root");
+                await using edit = await api.Library.modify("fixture");
+                if (((await Selector.where(Selector.key().eq("root")).select(edit.tables.notes).result())[0]).value !== "discarded") throw new Error("Missing automatic commit");
+                await Transform.set(Selector.value(), {value:"committed"}).apply(Selector.where(Selector.key().eq("root")).select(edit.tables.notes));
                 await edit.finish();
                 await edit.finish();
             }
             await using read = await api.Library.read("fixture");
-            if (read.store("notes").put !== undefined) throw new Error("Read scope exposes writes");
-            return (await read.get("notes", "root")).value;
+            if (read.tables.notes.apply !== undefined) throw new Error("Read scope exposes writes");
+            return ((await Selector.where(Selector.key().eq("root")).select(read.tables.notes).result())[0]).value;
             """))!.GetValue<string>());
         Assert.AreEqual("committed", LibraryDb.ReadDocument("notes", image).GetString("value"));
         Assert.AreEqual("discarded", (await Execute("""
-            const edit = await api.Library.transform("fixture");
-            const write = edit.put("notes", {value:"queued"}, "root");
+            const edit = await api.Library.modify("fixture");
+            const root = Selector.where(Selector.key().eq("root"));
+            const write = Transform.set(Selector.value(), {value:"queued"}).apply(root.select(edit.tables.notes));
             await Promise.all([write, edit.finish()]);
-            const discarded = await api.Library.transform("fixture");
-            const pending = discarded.put("notes", {value:"discarded"}, "root");
+            const discarded = await api.Library.modify("fixture");
+            const pending = Transform.set(Selector.value(), {value:"discarded"}).apply(root.select(discarded.tables.notes));
             await Promise.all([pending, discarded[Symbol.asyncDispose]()]);
             if (discarded.finish !== discarded[Symbol.asyncDispose]) throw new Error("Different terminal methods");
             await discarded.finish();
             await using read = await api.Library.read("fixture");
-            return (await read.get("notes", "root")).value;
+            return ((await Selector.where(Selector.key().eq("root")).select(read.tables.notes).result())[0]).value;
             """))!.GetValue<string>());
         Assert.AreEqual("discarded", LibraryDb.ReadDocument("notes", image).GetString("value"));
     }
@@ -586,21 +678,67 @@ public sealed class CodeModeLibraryTests
 
         var result = await CodeMode.Run(port, """
             const url = "minirp://assets/test.fixture/scope";
-            const edit = await api.Library.transform(url);
-            const version = edit.version + 1;
-            const schema = await edit.upgrade(version);
-            await schema.createStore("topics");
-            const topics = edit.store("topics");
-            await schema.createIndex("topics", "labels", "label");
-            if (!edit.objectStoreNames.includes("topics") || !topics.indexNames.includes("labels") || edit.version !== version)
+            const current = await api.Library.read(url);
+            const schema = current.schema();
+            const version = schema.version + 1;
+            await current.finish();
+            const allowed = {status:"allowed"};
+            const tableAccess = {read:allowed, insert:allowed, update:allowed, remove:allowed, removeAll:allowed, rows:Selector.all()};
+            const label = {type:"string", optional:false, unique:false, constraints:null,
+                access:{read:allowed, insert:allowed, update:allowed}};
+            const edit = await api.Library.upgrade(url);
+            const mutable = edit.mutableSchema();
+            mutable.tables.topics = {access:tableAccess, fields:{label},
+                indexes:{labels:{kind:"key", keyPath:"label", unique:false, multiEntry:false}}};
+            const pending = edit.schema();
+            if (!edit.tables.topics || !pending.tables.topics.indexes.labels || pending.version !== version)
                 throw new Error("Scope metadata did not follow the schema transaction");
-            await edit.put("topics", {label:"one"}, "first");
+            await Transform.insert({label:"one"}, "first").apply(edit.tables.topics);
             await edit.finish();
+
+            const dropThenAdd = await api.Library.upgrade(url);
+            const live = dropThenAdd.mutableSchema();
+            const removed = live.tables.topics;
+            const saved = dropThenAdd.schema().tables.topics;
+            delete live.tables.topics;
+            if (dropThenAdd.tables.topics) throw new Error("The dropped table is still visible");
+            live.tables.topics = saved;
+            let staleRejected = false;
+            try { removed.fields.label.optional = true; } catch { staleRejected = true; }
+            if (!staleRejected || live.tables.topics.fields.label.optional) throw new Error("A stale schema proxy changed a new table");
+            const readEmpty = Selector.all().select(dropThenAdd.tables.topics).result();
+            const insert = Transform.insert({label:"cancelled"}, "second").apply(dropThenAdd.tables.topics);
+            if ((await readEmpty).length !== 0) throw new Error("The draft erased the ordered table drop");
+            delete live.tables.notes;
+            await Promise.all([insert, dropThenAdd.cancel(), dropThenAdd.cancel()]);
+            await dropThenAdd[Symbol.asyncDispose]();
+            await dropThenAdd.finish();
+
+            const unchanged = await api.Library.upgrade(url);
+            await unchanged.finish();
+
+            const duplicates = await api.Library.modify(url);
+            await Transform.insert({label:"one"}, "duplicate").apply(duplicates.tables.topics);
+            await duplicates.finish();
+            const failed = await api.Library.upgrade(url);
+            failed.mutableSchema().tables.topics.indexes.labels.unique = true;
+            let rejected = false;
+            try { await failed.finish(); } catch (error) { rejected = error.message.includes("Duplicate unique index key"); }
+            if (!rejected) throw new Error("Existing duplicates did not reject a unique index");
+            const retry = await api.Library.upgrade(url);
+            const retrySchema = retry.schema();
+            if (retrySchema.version !== version || !retry.tables.notes || retrySchema.tables.topics.indexes.labels.unique)
+                throw new Error("A failed, cancelled or unchanged upgrade persisted");
+            await Transform.delete().apply(Selector.where(Selector.key().eq("duplicate")).select(retry.tables.topics));
+            retry.mutableSchema().tables.topics.indexes.labels.unique = true;
+            await retry.finish();
 
             await using first = await api.Library.read(url);
             await using second = await api.Library.read(url);
+            if (second.schema().version !== version + 1 || !second.schema().tables.topics.indexes.labels.unique)
+                throw new Error("The unique index retry did not commit");
             let denied = false;
-            try { await api.Library.transform(url); } catch (error) { denied = error.message.includes("Finish the other scope"); }
+            try { await api.Library.modify(url); } catch (error) { denied = error.message.includes("Finish the other scope"); }
             if (!denied) throw new Error("An edit overlapped this execution's read scopes");
             let replacementDenied = false;
             try { await api.Ripgrep.replace({asset:url, edits:[{find:"one", replace:"two"}]}); }
@@ -609,7 +747,8 @@ public sealed class CodeModeLibraryTests
             const matches = await api.Ripgrep.search({asset:url, pattern:"one", stores:["topics"]});
             if (matches.total !== 1) throw new Error("A compatible structural search did not read the scope's data");
             await first.finish();
-            return (await second.store("topics").index("labels").get("one")).label;
+            const [topic] = await Selector.where(Selector.field("label").eq("one")).select(second.tables.topics).result();
+            return topic.label;
             """, new(), async (skill, name, args, _, ct) => skill == "Ripgrep"
                 ? await bridge.Ripgrep(args.GetString("asset"), args, name == "replace", ct) : await bridge.Call(name, args, ct), timeout.Token);
         Assert.AreEqual("one", result!.GetValue<string>());
@@ -625,9 +764,10 @@ public sealed class CodeModeLibraryTests
         byte[] image = LibraryDb.Document("notes", new() { ["value"] = "before" });
         using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(LibraryProjectionFixture.Open(() => image, next => image = next)));
         var result = await CodeMode.Run(port, """
-            await using db = await api.Library.transform("fixture");
-            const previous = await db.get("notes", "root");
-            await db.put("notes", {value:previous.value + " after"}, "root");
+            await using db = await api.Library.modify("fixture");
+            const [previous] = await Selector.where(Selector.key().eq("root")).select(db.tables.notes).result();
+            await Transform.set(Selector.value(), {value:previous.value + " after"})
+                .apply(Selector.where(Selector.key().eq("root")).select(db.tables.notes));
             await db.finish();
             return "done";
             """, new JsonObject(), async (skill, name, args, _, ct) =>
@@ -649,8 +789,8 @@ public sealed class CodeModeLibraryTests
         byte[] image = LibraryDb.Document("notes", new() { ["value"] = "before" });
         using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(LibraryProjectionFixture.Open(() => image, next => image = next)));
         await Assert.ThrowsAsync<Exception>(() => CodeMode.Run(port, """
-            await using db = await api.Library.transform("fixture");
-            await db.put("notes", {value:"after"}, "root");
+            await using db = await api.Library.modify("fixture");
+            await Transform.set(Selector.value(), {value:"after"}).apply(Selector.where(Selector.key().eq("root")).select(db.tables.notes));
             await db.finish();
             throw new Error("Fixture failure");
             """, new JsonObject(), async (_, name, args, _, ct) =>
@@ -677,16 +817,17 @@ public sealed class CodeModeLibraryTests
         }))))
         {
             await Assert.ThrowsAsync<OperationCanceledException>(() => CodeMode.Run(port, """
-                await using first = await api.Library.transform("fixture");
-                await first.put("notes", {value:"committed"}, "root");
+                await using first = await api.Library.modify("fixture");
+                const root = Selector.where(Selector.key().eq("root"));
+                await Transform.set(Selector.value(), {value:"committed"}).apply(root.select(first.tables.notes));
                 await first.finish();
-                await using second = await api.Library.transform("fixture");
-                await second.put("notes", {value:"unacknowledged"}, "root");
+                await using second = await api.Library.modify("fixture");
+                await Transform.set(Selector.value(), {value:"unacknowledged"}).apply(root.select(second.tables.notes));
                 await second.finish();
                 """, new JsonObject(), async (_, name, args, _, ct) =>
                 {
                     var result = await bridge.Call(name, args, ct);
-                    if (name == "put" && ++writes == 2 && !committedBeforeReply ||
+                    if (name == "apply" && ++writes == 2 && !committedBeforeReply ||
                         name == "commit" && committedBeforeReply && commits == 2) timeout.Cancel();
                     return result;
                 }, timeout.Token));
@@ -702,7 +843,7 @@ public sealed class CodeModeLibraryTests
         recovery = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(recovery!, scripts, item, deadline.Token)));
         var result = await CodeMode.Run(recovery, """
             await using read = await api.Library.read("fixture");
-            return (await read.get("notes", "root")).value;
+            return ((await Selector.where(Selector.key().eq("root")).select(read.tables.notes).result())[0]).value;
             """, new(), (_, name, args, _, ct) => reopened.Call(name, args, ct), deadline.Token);
         Assert.AreEqual(expected, JsonValues.GetText(result));
     }
@@ -717,8 +858,8 @@ public sealed class CodeModeLibraryTests
         byte[] image = LibraryDb.Document("notes", new() { ["value"] = "before" });
         using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(LibraryProjectionFixture.Open(() => image, next => image = next)));
         await Assert.ThrowsAsync<Exception>(() => CodeMode.Run(port, """
-            await using db = await api.Library.transform("fixture");
-            await db.put("notes", {value:"after"}, "root");
+            await using db = await api.Library.modify("fixture");
+            await Transform.set(Selector.value(), {value:"after"}).apply(Selector.where(Selector.key().eq("root")).select(db.tables.notes));
             throw new Error("Fixture failure");
             """, new JsonObject(), async (_, name, args, _, ct) =>
                 await bridge.Call(name, args, ct), timeout.Token));

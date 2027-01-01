@@ -1,7 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import ts from "typescript"
+import { sdkDeclarations } from "./declarations.mjs"
+import { createSkillCatalog, fieldDoc, methodDoc } from "./skill-types.mjs"
 
 const groups = {
+    CodeMode: ["Shared types available to Code Mode and plugin authors."],
     development: ["Manage the active plugin development project."],
     subagents: ["Manage workers for the active editor."],
     search: ["Use the current search and fetch context."],
@@ -14,40 +17,24 @@ const groups = {
     storage: ["Locate private and session storage containers."],
     containerFS: ["Manage files and open scoped Asset handles."],
     assets: ["Stream granted resources and manage explicit access rights."],
-    Library: ["Use read for authorized records and transform for edits. Finish the edit scope to commit its changes."],
+    Library: ["Use read for authorized records and modify for edits. Finish the edit scope to commit its changes."],
     workspace: ["Run commands in the active Linux workspace.", "workspace.execute"],
     ffmpeg: ["Convert, trim and combine media with host FFmpeg."],
     ffprobe: ["Inspect media streams, codecs and duration with host ffprobe."],
     curl: ["Transfer data using host cURL and declared HTTP origins.", "http"],
     text: ["Encode, decode and read text."],
     pdf: ["Inspect, render and create PDF pages."],
-    hooks: ["Emit local state and consume authorized service streams."],
-    actions: ["Create RPC stubs for exported Skill services and publish results."],
+    hooks: ["Emit local state and consume authorized Skill streams."],
     attachments: ["Read attachments supplied to this invocation."],
     picker: ["Ask the user to choose files or media.", "picker"],
     secrets: ["Use credentials without receiving their plaintext.", "secrets"],
     harness: ["Interact with the current session under its declared permissions.", "harness.read", "harness.write", "model"]
 }
 const file = name => new URL(name, import.meta.url)
-const sdk = ts.createSourceFile("index.d.ts", readFileSync(file("index.d.ts"), "utf8").replaceAll("\r\n", "\n"), ts.ScriptTarget.Latest, true)
+const sdk = ts.createSourceFile("index.d.ts", sdkDeclarations(), ts.ScriptTarget.Latest, true)
+const { catalog: sdkTypes, expression, typeId } = createSkillCatalog(sdk)
+emit("index.d.ts", sdk.text)
 const api = name => sdk.statements.find(item => ts.isInterfaceDeclaration(item) && item.name.text === name)
-// Include transitive SDK declarations so readers can resolve input and result
-// types without opening a second manual. Standard JS types come from the runtime.
-const types = new Map(sdk.statements
-    .filter(node => ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node))
-    .map(node => [node.name.text, node]))
-function collectTypes(node, references) {
-    if (ts.isTypeReferenceNode(node) || ts.isExpressionWithTypeArguments(node)) {
-        const name = (node.typeName ?? node.expression).getText()
-        const declaration = types.get(name)
-        if (declaration && name !== "MiniRPApi" && !Object.hasOwn(references, name)) {
-            references[name] = declaration.getText()
-            collectTypes(declaration, references)
-        }
-    }
-    ts.forEachChild(node, child => collectTypes(child, references))
-}
-
 function emptyObjectSchema() {
     return { type: "object", properties: {}, required: [], additionalProperties: false }
 }
@@ -132,7 +119,6 @@ function wireType(type) {
         case "WebURL": return { type: "object", format: "typed-url", kind: "web" }
         case "HookURL": return { type: "object", format: "typed-url", kind: "hook" }
         case "HookUrl": case "EventUrl": return { type: "object", format: "typed-url", kind: "hook" }
-        case "ActionURL": return { type: "object", format: "typed-url", kind: "action" }
         case "SkillURL": return { type: "object", format: "typed-url", kind: "skill" }
         case "PathURL": return { type: "object", format: "typed-url", kind: "path" }
         case "ContainerURL": return { type: "object", format: "typed-url", kind: "container" }
@@ -149,9 +135,6 @@ const handlers = [], routes = [], harnessActions = []
 const catalog = {}
 const lifecycleFields = new Map()
 function addMember(method, entry, context) {
-    const references = {}
-    collectTypes(method, references)
-    entry.typeNames = [...new Set([...(entry.typeNames ?? []), ...Object.keys(references)])].sort()
     if (ts.isMethodSignature(method)) {
         const overloads = entry.overloads ??= []
         const returnType = ts.isTypeReferenceNode(method.type) ? method.type.typeName.getText(sdk) : null
@@ -169,13 +152,16 @@ function addMember(method, entry, context) {
         const output = returnType === "Promise" || streaming ? method.type.typeArguments?.[0] ?? method.type : method.type
         overloads.push({
             args: method.parameters.map(parameter => ({
-                name: parameter.name.getText(sdk), type: parameter.type.getText(sdk),
+                name: parameter.name.getText(sdk), type: expression(parameter.type),
                 ...(parameter.questionToken && { optional: true }), ...(parameter.dotDotDotToken && { rest: true })
-            })), result: output.getText(sdk)
+            })), result: expression(output), doc: methodDoc(method, expression, typeId)
         })
-    } else entry.property = true
+    } else {
+        entry.property = true
+        entry.field = fieldDoc(method, expression)
+    }
     if (entry.signature) entry.signature += "\n"
-    entry.signature += method.getText(sdk).replace(/\s+/g, " ").replace(/^(\w+)\?\(/, "$1(")
+    entry.signature += expression(method).replace(/\s+/g, " ").replace(/^(\w+)\?\(/, "$1(")
 }
 const protectedSkills = api("ProtectedHostSkills").members
 for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
@@ -191,9 +177,7 @@ for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
     if (harness && !agentSkill) throw new Error("Harness actions require a protected Agent Skill")
     if (agentSkill && !protectedSkills.includes(group)) throw new Error("Agent-bound methods must be protected")
     const methods = {}
-    const references = {}
     for (const method of group.type.members ?? api(group.type.typeName.text).members) {
-        collectTypes(method, references)
         const id = method.name.text
         if (name === "hooks" && ts.isPropertySignature(method) && method.type.typeName?.text === "HookField") {
             if (!method.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ReadonlyKeyword) || lifecycleFields.has(id))
@@ -228,14 +212,12 @@ for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
         }
     }
     catalog[name] = { name: symbol, description, permissions, agentSkill, ...(nativeContract && {nativeContract: true}),
-        visibility: protectedSkills.includes(group) ? "protected" : "public", methods, types: references }
+        visibility: protectedSkills.includes(group) ? "protected" : "public", methods }
 }
 // Multi-step transports share the public action's visibility and permissions.
 // Resolve these names during contract generation, never by prefix at dispatch.
 const transports = {
-    "storage.getContainer": ["storage.plugin", "storage.workspace"],
-    "storage.getLibrary": ["storage.sessions", "storage.state"],
-    "actions.stub": ["actions.call", "actions.streamNext", "actions.streamClose"],
+    "skills.open": ["skills.call", "skills.streamNext", "skills.streamClose"],
     "assets.openRead": ["assets.pull", "assets.close"],
     "assets.openWrite": ["assets.writeStart", "assets.writeChunk", "assets.writeCommit", "assets.writeAbort"],
     "containerFS.getFile": ["containerFS.file"],
@@ -250,9 +232,9 @@ const transports = {
     "pdf.renderPage": ["codecs.pdf_page"],
     "pdf.createPage": ["codecs.pdf_create_page"],
     "Library.embed": ["library.embed"],
-    "Library.transform": ["upgrade", "createStore", "deleteStore", "createIndex", "deleteIndex", "put", "add", "delete", "clear"]
+    "Library.modify": ["apply", "schemaEdit"]
         .map(id => "library." + id),
-    "Library.read": ["open", "close", "begin", "commit", "abort", "get", "scan", "count", "nearest"]
+    "Library.read": ["open", "close", "begin", "commit", "abort", "select"]
         .map(id => "library." + id)
 }
 const operations = new Map()
@@ -291,26 +273,26 @@ function emit(path, content) {
     } else writeFileSync(destination, content)
 }
 emit("host-skills.json", output)
-emit("skill-event-types.json", JSON.stringify({ AssetChangedEvent: wireType(api("AssetChangedEvent")) }, null, 2) + "\n")
+emit("skill-types.json", JSON.stringify(sdkTypes, null, 2) + "\n")
 // Agent-specific client member signatures are declared in the SDK projection.
 // Shared members use the host declaration; an override is emitted only where
 // the actual Agent capability differs, including its argument and result types.
 const agentCatalog = {}
 for (const group of api("AgentClientContracts").members) {
     const symbol = group.name.text
-    const methods = {}, references = {}
+    const methods = {}
     for (const method of api(group.type.typeName.text).members) {
-        collectTypes(method, references)
         const name = method.name.text
         const entry = methods[name] ??= { name, signature: "", description: method.jsDoc?.[0]?.comment ?? "" }
         if (!entry.description.trim()) throw new Error("Missing Agent member description: " + symbol + "." + name)
         addMember(method, entry, symbol + "." + name)
     }
-    agentCatalog[symbol] = { methods, types: references }
+    agentCatalog[symbol] = { methods }
 }
 const localReplace = agentCatalog.CheckpointRipgrep.methods.replace.overloads
 const allReplace = catalog.Ripgrep.methods.replace.overloads
-if (localReplace.length !== 2 || localReplace.some(overload => !allReplace.some(original => JSON.stringify(original) === JSON.stringify(overload))))
+const signature = ({ args, result }) => JSON.stringify({ args, result })
+if (localReplace.length !== 2 || localReplace.some(overload => !allReplace.some(original => signature(original) === signature(overload))))
     throw new Error("Checkpoint Ripgrep must use the registered local replacement overloads")
 emit("agent-client-skills.json", JSON.stringify(agentCatalog, null, 2) + "\n")
 emit("../../src/MiniRP.Core/PluginRuntime.HostActions.g.cs", `// <auto-generated by sdk/javascript/host-skills.mjs />

@@ -6,6 +6,125 @@ namespace MiniRP.Core.Tests;
 public sealed class AgentLibraryBridgeTests
 {
     [TestMethod]
+    public async Task InitRejectsAnUnversionedLibraryWithExistingTablesAndRecords()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.FullName, "existing.library");
+            File.WriteAllBytes(path, LibraryDb.Document("existing", new() { ["value"] = "keep" }));
+            using (var db = new LibraryDb(path, true)) db.Connection.Execute("PRAGMA user_version=0");
+            using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(new AgentLibraryBridge.Resource([], ReadOnlyPath: path, DirectWrite: true)));
+            var scope = new LibraryProjectionFixture.Invocation(bridge, "fixture");
+            await scope.Start("readwrite", "existing");
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => scope.Call("schemaEdit", LibraryProjectionFixture.Initialize("newTable")));
+            await scope.Call("abort", new() { ["close"] = true });
+            await scope.Start("readonly", "existing");
+            Assert.AreEqual("keep", (await scope.ReadOne("existing", "root")).GetString("value"));
+            await scope.Finish();
+            using var reopened = new LibraryDb(path, false);
+            Assert.AreEqual(0, reopened.Version);
+            Assert.IsFalse(reopened.Schema().GetObject("stores").ContainsKey("newTable"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task SeededSchemaEditsPublishOnlySuccessfulStagedRevisions()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.FullName, "base.library");
+            File.WriteAllBytes(path, LibraryDb.Document("original", new() { ["name"] = "initial" }));
+            var published = 0;
+            Task Publish(string before, string after, CancellationToken ct)
+            {
+                ct.ThrowIfCancellationRequested();
+                Assert.AreEqual(path, before);
+                path = after;
+                published++;
+                return Task.CompletedTask;
+            }
+            var lockPath = path;
+            using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(new AgentLibraryBridge.Resource([], DirectWrite: true,
+                File: new AgentLibraryBridge.Revision(path, Publish), LockPath: lockPath)));
+            const string url = "fixture";
+            Task<JsonNode?> Open(string mode) => bridge.Call("open", new() { ["url"] = url, ["scope"] = mode, ["begin"] = true }, default);
+            Task<JsonNode?> Send(string scope, string method, JsonObject? request = null)
+            {
+                request ??= new();
+                request["url"] = url;
+                request["scopeId"] = scope;
+                return bridge.Call(method, request, default);
+            }
+            var expectedVersion = 1;
+            var expected = new Dictionary<string, string>();
+            var random = new Random(20261217);
+            for (var sample = 0; sample < 48; sample++)
+            {
+                var table = "edit" + random.Next(6);
+                var operation = random.Next(5);
+                var name = "value" + sample;
+                var scope = await Open("upgrade");
+                Assert.AreEqual(expectedVersion, scope.GetInt32("version"), $"sample {sample}");
+                var id = scope.GetString("scopeId");
+                var definition = LibraryProjectionFixture.Initialize(table).GetObject("schema").GetObject("tables").GetObject(table);
+                definition.GetObject("indexes")[name] = new JsonObject
+                {
+                    ["kind"] = "key", ["keyPath"] = "name", ["unique"] = false, ["multiEntry"] = false
+                };
+                if (operation != 0)
+                {
+                    await Send(id, "schemaEdit", new() { ["edits"] = new JsonArray(
+                        new JsonObject { ["table"] = table }, new JsonObject { ["table"] = table, ["definition"] = definition.DeepClone() }) });
+                    await Send(id, "apply", new() { ["store"] = table, ["steps"] = new JsonArray(new JsonObject
+                    {
+                        ["op"] = "insert", ["key"] = "root", ["value"] = new JsonObject { ["name"] = name }
+                    }) });
+                }
+                if (operation == 1)
+                {
+                    JsonNode invalid = random.Next(4) switch
+                    {
+                        0 => new JsonObject { ["table"] = table, ["definition"] = JsonValue.Create(44) },
+                        1 => new JsonObject { ["table"] = "constructor" },
+                        2 => new JsonObject { ["access"] = new JsonObject() },
+                        _ => new JsonObject { ["table"] = table, ["unrecognized"] = true }
+                    };
+                    await Assert.ThrowsExactlyAsync<ArgumentException>(() => Send(id, "schemaEdit", new() { ["edits"] = new JsonArray(invalid) }));
+                    await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Send(id, "commit", new() { ["close"] = true }));
+                }
+                var commit = operation is 0 or 3 or 4;
+                var receipt = await Send(id, commit ? "commit" : "abort", new() { ["close"] = true });
+                Assert.IsTrue(receipt.GetBoolean("closed"));
+                if (operation is 3 or 4)
+                {
+                    expectedVersion++;
+                    expected[table] = name;
+                }
+                Assert.AreEqual(expectedVersion - 1, published, $"sample {sample}");
+                Assert.AreEqual(published + 1, Directory.EnumerateFiles(root.FullName).Count(), $"sample {sample}");
+                await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Send(id, "abort", new() { ["close"] = true }));
+
+                using var db = new LibraryDb(path, false);
+                Assert.AreEqual(expectedVersion, db.Version, $"sample {sample}");
+                var stores = db.Schema().GetObject("stores");
+                CollectionAssert.AreEquivalent(expected.Keys.Append("original").ToArray(), stores.Select(pair => pair.Key).ToArray());
+                db.Begin(stores.Select(pair => pair.Key), "readonly");
+                foreach (var kept in expected)
+                    Assert.AreEqual(kept.Value, db.Get(kept.Key, "root").GetString("name"), $"sample {sample}");
+                db.Commit();
+            }
+            var edit = await Open("readwrite");
+            var editId = edit.GetString("scopeId");
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Send(editId, "schemaEdit", new() { ["edits"] = new JsonArray() }));
+            await Send(editId, "abort", new() { ["close"] = true });
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestMethod]
     public void FixedEmptySchemaClonesKeepConcurrentSessionOwnersAndTransactionsIndependent()
     {
         Parallel.For(0, 16, index =>
@@ -98,6 +217,7 @@ public sealed class AgentLibraryBridgeTests
             args ??= new();
             args["url"] = url;
             args["scopeId"] = scope;
+            if (method == "put") return LibraryProjectionFixture.Write(bridge, method, args, default);
             return bridge.Call(method, args, default);
         }
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Open("readwrite"));
@@ -394,9 +514,9 @@ public sealed class AgentLibraryBridgeTests
         var opened = new LibraryProjectionFixture.Invocation(bridge, AgentSessionLibrary.HistoryUrl);
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => opened.Open("readwrite"));
         await opened.Start("readonly", "messages");
-        var rows = (await opened.Call("scan", new() { ["store"] = "messages", ["options"] = new JsonObject() }))!.AsArray();
+        var rows = await opened.Select("messages");
         Assert.HasCount(1, rows);
-        Assert.AreEqual("visible", rows[0]!.GetObject("value").GetString("content"));
+        Assert.AreEqual("visible", rows[0]!.GetString("content"));
     }
 
     [TestMethod]
@@ -409,7 +529,7 @@ public sealed class AgentLibraryBridgeTests
         var opened = new LibraryProjectionFixture.Invocation(bridge, AgentSessionLibrary.MemoryUrl);
         var Call = opened.Call;
         await opened.Start("readwrite", "notes");
-        Assert.IsNull(await Call("get", new() { ["store"] = "notes", ["key"] = "_context/private" }));
+        Assert.IsNull(await opened.ReadOne("notes", "_context/private"));
         await Call("put", new() { ["store"] = "notes", ["key"] = "note", ["value"] = new JsonObject { ["content"] = "after" } });
         await opened.Finish();
         Assert.AreEqual("after", db.Get("note"));
@@ -456,7 +576,7 @@ public sealed class AgentLibraryBridgeTests
         using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(AgentSessionLibrary.Open(db, false)));
         var opened = new LibraryProjectionFixture.Invocation(bridge, AgentSessionLibrary.MemoryUrl);
         await opened.Start("readonly", "jobs");
-        var job = await opened.Call("get", new() { ["store"] = "jobs", ["key"] = AgentContainer.JobPrefix + "valid" });
+        var job = await opened.ReadOne("jobs", AgentContainer.JobPrefix + "valid");
         Assert.AreEqual("running", job.GetString("status"));
         await opened.Finish();
         await opened.Start("readwrite", "jobs");
@@ -484,7 +604,7 @@ public sealed class AgentLibraryBridgeTests
             await opened.Call("put", new() { ["store"] = "entries", ["key"] = id, ["value"] = new JsonObject { ["title"] = "Fixture", ["category"] = "Test", ["body"] = "Sample" } });
             await opened.Finish();
             await opened.Start("readonly", "entries");
-            Assert.AreEqual("Sample", (await opened.Call("get", new() { ["store"] = "entries", ["key"] = id })).GetString("body"));
+            Assert.AreEqual("Sample", (await opened.ReadOne("entries", id)).GetString("body"));
             await opened.Finish();
             await opened.Start("readwrite", "entries");
             await opened.Call("put", new() { ["store"] = "entries", ["key"] = id, ["value"] = new JsonObject { ["title"] = "Fixture", ["category"] = "Test", ["body"] = "Updated" } });
@@ -511,7 +631,7 @@ public sealed class AgentLibraryBridgeTests
                 _ => { if (!allowed) throw new UnauthorizedAccessException(); }, path)));
             var opened = new LibraryProjectionFixture.Invocation(bridge, "fixture");
             await opened.Start("readonly", "notes");
-            Assert.AreEqual("before", (await opened.Call("get", new() { ["store"] = "notes", ["key"] = "root" })).GetString("value"));
+            Assert.AreEqual("before", (await opened.ReadOne("notes", "root")).GetString("value"));
             await opened.Finish();
             await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => opened.Open("readwrite"));
             allowed = false;
@@ -540,12 +660,11 @@ public sealed class AgentLibraryBridgeTests
             using var bridge = new AgentLibraryBridge(assets.LibraryResource);
             var scope = new LibraryProjectionFixture.Invocation(bridge, opened);
             await scope.Start("readwrite");
-            await scope.Call("upgrade", new() { ["version"] = 1 });
-            await scope.Call("createStore", new() { ["store"] = "notes", ["options"] = new JsonObject() });
+            await scope.Call("schemaEdit", LibraryProjectionFixture.Initialize("notes"));
             await scope.Call("put", new() { ["store"] = "notes", ["key"] = "root", ["value"] = new JsonObject { ["value"] = "saved" } });
             await scope.Finish();
             await scope.Start("readonly", "notes");
-            Assert.AreEqual("saved", (await scope.Call("get", new() { ["store"] = "notes", ["key"] = "root" })).GetString("value"));
+            Assert.AreEqual("saved", (await scope.ReadOne("notes", "root")).GetString("value"));
             await scope.Finish();
             await draft.Execute("close", new() { ["url"] = opened }, default);
             await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => scope.Open("readonly"));
@@ -681,7 +800,7 @@ public sealed class AgentLibraryBridgeTests
         var read = new LibraryProjectionFixture.Invocation(bridge, "readonly");
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => read.Open("readwrite"));
         await read.Start("readonly", "notes");
-        Assert.AreEqual("external", (await read.Call("get", new() { ["store"] = "notes", ["key"] = "root" })).GetString("value"));
+        Assert.AreEqual("external", (await read.ReadOne("notes", "root")).GetString("value"));
         await read.Finish();
     }
 }

@@ -6,6 +6,7 @@ import { ChatAvatar } from "./ChatAvatar.jsx";
 import { WorkspaceSceneStrip } from "./WorkspaceSceneStrip.jsx";
 import { Icon, IconButton, useScrollEdgeFade } from "./ui.jsx";
 import { DetailsButton } from "./ConversationDetails.jsx";
+import { CopilotActivity } from "./CopilotWindow.jsx";
 import { useFloatingButton } from "./useFloatingButton.js";
 import "./chat-bubbles.css";
 
@@ -85,7 +86,7 @@ function RecentMessages({ scene, preset, avatars, t, following, setFollowing, lo
 
 export function ChatBubbles({ workspace, visible, connected, openScene, navigationBusy, locale, t, onError }) {
   const { preset, chat, ensemble, config, copilot, roomPause } = workspace;
-  const floating = useFloatingButton(null, true);
+  const floating = useFloatingButton(null, true, locale);
   const trigger = useRef(null);
   const panel = useRef(null);
   const log = useRef(null);
@@ -203,17 +204,18 @@ export function ChatBubbles({ workspace, visible, connected, openScene, navigati
         conversation={preview.id} openScene={select} unread={scene => hasUpdates(read, scene)} t={t} />}
       {preview && <RecentMessages key={preview.id} scene={preview} preset={preset} t={t}
         following={following} setFollowing={setFollowing} log={log} avatars={config.appearance?.character_avatars} />}
-      {!copilot.enabled && workspace.roomQuestion?.room !== chat && <form onSubmit={reply}>
-        <input type="text" dir="auto" enterKeyHint="send" aria-label={t("bubble_quick_reply")} autoComplete="off"
+      {!paused && !copilot.enabled && workspace.roomQuestion?.room !== chat && <form onSubmit={reply}>
+        <input type="text" dir={draft.trim() ? "auto" : undefined} enterKeyHint="send" aria-label={t("bubble_quick_reply")} autoComplete="off"
           placeholder={t("bubble_quick_reply")} value={draft}
           onChange={event => {
             const text = event.target.value;
             setDrafts(previous => ({ ...previous, [current.id]: text }));
           }} />
         <IconButton type="submit" className="filled directional" icon="send" label={t(sending ? "sending" : "send")}
-          disabled={sending || !connected || paused || !draft.trim()} />
+          disabled={sending || !connected || !draft.trim()} />
       </form>}
-      {(paused || !connected) && <p className="bubble-status" role="status">{t(connected ? "bubble_paused" : "connection_failed")}</p>}
+      {!connected && <p className="bubble-status" role="status">{t("connection_failed")}</p>}
+      {paused && <div className="bubble-status"><CopilotActivity t={t} paused /></div>}
     </section>
   </>;
 }

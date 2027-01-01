@@ -20,19 +20,14 @@ function createStorageApi(call, trackAssets) {
     const assetHandles = new WeakMap();
     async function openContent(method, args) {
         const { handle, ...metadata } = await call(method, args);
-        let terminal;
-        let closed = false;
-        const release = () => {
-            closed = true;
-            if (!terminal) terminal = call("assets.close", { handle }).finally(() => activeAssets.delete(handle));
-            return terminal;
-        };
+        let closing;
+        const release = () => closing ??= call("assets.close", { handle }).finally(() => activeAssets.delete(handle));
         const body = new ReadableStream({
             type: "bytes",
             async pull(controller) {
                 try {
-                    const part = closed ? null : await call("assets.pull", { handle });
-                    if (closed || part == null) {
+                    const part = closing ? null : await call("assets.pull", { handle });
+                    if (closing || part == null) {
                         await release();
                         controller.close();
                         controller.byobRequest?.respond(0);
@@ -44,7 +39,7 @@ function createStorageApi(call, trackAssets) {
             },
             cancel: release,
         });
-        const close = () => closed || body.locked ? release() : body.cancel();
+        const close = () => closing || body.locked ? release() : body.cancel();
         const resource = freeze({ ...metadata, body, close, [asyncDispose]: close });
         if (!trackAssets) assetHandles.set(resource, handle);
         if (trackAssets) activeAssets.add(handle);
@@ -55,19 +50,18 @@ function createStorageApi(call, trackAssets) {
         await call("assets.writeStart", { url });
         const token = {};
         if (trackAssets) activeAssets.add(token);
-        let terminal;
-        let aborted = false;
-        const abort = () => {
-            if (!terminal) {
-                aborted = true;
-                terminal = call("assets.writeAbort", { url }).finally(() => activeAssets.delete(token));
-            }
-            return terminal;
-        };
-        const commit = () => terminal ??= call("assets.writeCommit", { url }).catch(async error => {
-            await call("assets.writeAbort", { url }).catch(() => {});
-            throw error;
-        }).finally(() => activeAssets.delete(token));
+        let state = { phase: "open" };
+        // Closing drains queued stream writes. Only the sink can commit or abort.
+        function finish(phase) {
+            if (state.phase === "commit" || state.phase === "abort") return state.completion;
+            const completion = (phase === "abort" ? call("assets.writeAbort", { url }) :
+                call("assets.writeCommit", { url }).catch(async error => {
+                    await call("assets.writeAbort", { url }).catch(() => {});
+                    throw error;
+                })).finally(() => activeAssets.delete(token));
+            state = { phase, completion };
+            return completion;
+        }
         const stream = new WritableStream({
             async write(chunk) {
                 try {
@@ -75,17 +69,22 @@ function createStorageApi(call, trackAssets) {
                     for (let i = 0; i < chunk.length; i += 65536)
                         await call("assets.writeChunk", { url, base64: chunk.subarray(i, i + 65536).toBase64() });
                 } catch (error) {
-                    await abort().catch(() => {});
+                    await finish("abort").catch(() => {});
                     throw error;
                 }
             },
-            close: commit,
-            abort,
+            close: () => finish("commit"),
+            abort: () => finish("abort"),
         });
         const nativeClose = stream.close.bind(stream);
-        let closing;
-        const close = () => aborted ? Promise.reject(new TypeError("The Asset write was aborted."))
-            : terminal ?? (stream.locked ? nativeClose() : closing ??= nativeClose());
+        const close = () => {
+            if (state.phase === "abort") return Promise.reject(new TypeError("The Asset write was aborted."));
+            if (state.phase !== "open") return state.completion;
+            if (stream.locked) return nativeClose();
+            const completion = nativeClose();
+            if (state.phase === "open") state = { phase: "closing", completion };
+            return completion;
+        };
         Object.defineProperty(stream, "close", { value: close });
         Object.defineProperty(stream, asyncDispose, { value: close });
         return stream;
@@ -123,10 +122,71 @@ function createStorageApi(call, trackAssets) {
             return call("library.embed", { asset: source, modality });
         },
         read: url => openScope(url, "readonly"),
-        transform: url => openScope(url, "readwrite"),
+        modify: url => openScope(url, "readwrite"),
+        async init(url, schema) { return openScope(url, "readwrite", { schema: schemaWire(schema), init: true }); },
+        async upgrade(url, ...extra) {
+            if (extra.length) throw new TypeError("Call Library.upgrade(url) and edit mutableSchema() on the returned scope.");
+            return openScope(url, "upgrade");
+        },
     });
 
-    async function openScope(url, mode) {
+    const schemaWire = value => JSON.parse(JSON.stringify(value, (_, item) => item instanceof Selector ? item.plan : item));
+    const schemaFingerprint = value => JSON.stringify(schemaWire(value), (_, item) =>
+        item && typeof item === "object" && !Array.isArray(item)
+            ? Object.fromEntries(Object.keys(item).sort().map(name => [name, item[name]])) : item);
+
+    function copySchema(value, immutable = false) {
+        if (value == null || typeof value !== "object" || value instanceof Selector) return value;
+        const copy = Array.isArray(value) ? [] : Object.create(null);
+        for (const [name, item] of Object.entries(value)) copy[name] = copySchema(item, immutable);
+        return immutable ? freeze(copy) : copy;
+    }
+
+    function parseSchema(schema) {
+        function accessRules(access) {
+            if (!access) return access;
+            for (const [name, rule] of Object.entries(access)) {
+                if (name === "rows") access[name] = librarySelector(rule);
+                else if (rule.status === "conditional") rule.condition = librarySelector(rule.condition);
+            }
+            return access;
+        }
+        const tables = Object.create(null);
+        for (const [name, definition] of Object.entries(schema.stores)) {
+            const { keyPath, fields = {}, indexes = {}, access } = copySchema(definition);
+            for (const [field, specification] of Object.entries(fields)) {
+                if (specification.access) accessRules(specification.access);
+                if (specification.constraints) specification.constraints = librarySelector(specification.constraints);
+                const generated = indexes["unique:" + field];
+                if (specification.unique && generated?.keyPath === field && generated.unique === true)
+                    delete indexes["unique:" + field];
+            }
+            tables[name] = { ...(keyPath ? { primaryKey: keyPath } : {}), fields, indexes,
+                ...(access ? { access: accessRules(access) } : {}) };
+        }
+        return { tables, ...(schema.access ? { access: accessRules(copySchema(schema.access)) } : {}) };
+    }
+
+    function watchSchemaRecord(target, edit) {
+        if (typeof __minirpWatchRecord === "function")
+            return { view: target, update: __minirpWatchRecord(target, edit) };
+        const view = new Proxy(target, {
+            set: (_, name, value) => { edit(name, false, value); return true; },
+            deleteProperty: (_, name) => { edit(name, true); return true; },
+            defineProperty: () => false,
+            setPrototypeOf: () => false,
+            preventExtensions: () => false,
+        });
+        function update(...args) {
+            if (!args.length) { freeze(target); return; }
+            const [name, remove, value] = args;
+            if (remove) delete target[name];
+            else target[name] = value;
+        }
+        return { view, update };
+    }
+
+    async function openScope(url, mode, change) {
         const scope = {};
         activeScopes.add(scope);
         let scopeId;
@@ -135,7 +195,8 @@ function createStorageApi(call, trackAssets) {
         try {
             schema = await request("open", { scope: mode, begin: true });
             scopeId = schema.scopeId;
-            if (schema.begun !== true) await request("begin", { stores: Object.keys(schema.stores), mode });
+            if (schema.begun !== true) await request("begin", { stores: Object.keys(schema.stores),
+                mode: mode === "upgrade" ? "readwrite" : mode });
         }
         catch (error) {
             if (scopeId) await request("close").catch(() => {});
@@ -143,33 +204,28 @@ function createStorageApi(call, trackAssets) {
             throw error;
         }
 
-        const pending = new Set();
-        let revision = 0;
-        let terminal;
-        let failure;
-        const invoke = (method, args) => {
-            if (terminal || failure) return Promise.reject(new Error("The Library scope is inactive."));
-            const operation = Promise.resolve().then(async () => {
-                const values = typeof args === "function" ? await args() : args;
-                return request(method, values);
-            }).then(result => {
-                if (["upgrade", "createStore", "deleteStore", "createIndex", "deleteIndex"].includes(method)) {
-                    schema = { ...schema, ...result };
-                    revision++;
-                    return;
-                }
-                if (["add", "put", "delete", "clear"].includes(method)) revision++;
-                return result;
+        const changes = [];
+        const schemaWriters = new Set();
+        let tail = Promise.resolve();
+        let failed = false;
+        let committedVersion;
+        let state = { phase: "active" };
+        const enqueue = work => {
+            const edits = changes.splice(0);
+            const operation = tail.then(async () => {
+                if (edits.length) await request("schemaEdit", { edits });
+                return work();
             });
-            pending.add(operation);
-            return operation.then(
-                result => { pending.delete(operation); return result; },
-                error => { pending.delete(operation); failure ??= { error }; throw error; }
-            );
+            tail = operation;
+            operation.catch(() => { failed = true; });
+            return operation;
+        };
+        const invoke = (method, args) => {
+            if (state.phase !== "active") return Promise.reject(new Error("The Library scope is inactive."));
+            return enqueue(async () => request(method, typeof args === "function" ? await args() : args));
         };
 
         async function discard() {
-            await Promise.allSettled(pending);
             try {
                 const receipt = await request("abort", { close: true });
                 if (receipt?.closed !== true) await request("close");
@@ -182,132 +238,131 @@ function createStorageApi(call, trackAssets) {
 
         async function commit() {
             try {
-                await Promise.all(pending);
-                if (failure) throw failure.error;
-                schema = await request("commit", { close: true });
-                if (schema?.closed !== true) await request("close");
+                await enqueue(() => {});
+                const receipt = await request("commit", { close: true });
+                if (Number.isInteger(receipt?.version)) committedVersion = receipt.version;
+                if (receipt?.closed !== true) await request("close");
             } catch (error) {
                 await discard().catch(() => {});
                 throw error;
             }
         }
 
-        const finish = () => terminal ??= commit().finally(() => activeScopes.delete(scope));
-
-        function objectStore(store) {
-            const execute = (method, args) => invoke(method, typeof args === "function"
-                ? async () => ({ ...await args(), store }) : { ...args, store });
-            function reader(index) {
-                const exact = key => {
-                    if (key == null || typeof key === "number" && !Number.isFinite(key))
-                        throw new TypeError("Expected a Library key.");
-                    return { only: key };
-                };
-                const range = input => input == null ? {} :
-                    typeof input === "object" && !Array.isArray(input) && !("type" in input) && !("href" in input) ? input : exact(input);
-                const copyKey = key => Array.isArray(key) ? key.map(copyKey) :
-                    key && typeof key === "object" ? { ...key } : key;
-                const scan = (options, keysOnly = false) => execute("scan", {
-                    options: { ...options, index, ...(keysOnly ? { keysOnly: true } : {}) }
-                }).then(decode);
-                async function* cursor(query, direction, keysOnly) {
-                    const bounds = JSON.parse(JSON.stringify(range(query)));
-                    let position, limit = 128;
-                    for (;;) {
-                        const rows = await scan({ ...bounds, direction, ...position, limit }, keysOnly);
-                        const scannedRevision = revision;
-                        for (const row of rows) {
-                            position = { afterKey: copyKey(row.key), afterPrimaryKey: copyKey(row.primaryKey) };
-                            yield row;
-                            if (revision !== scannedRevision) break;
-                        }
-                        if (revision !== scannedRevision) limit = 1;
-                        else if (rows.length < limit) break;
-                        else limit = Math.min(128, limit * 2);
-                    }
-                }
-                return {
-                    async get(key) { return (await scan({ ...exact(key), limit: 1 }))[0]?.value; },
-                    async getKey(key) { return (await scan({ ...exact(key), limit: 1 }))[0]?.primaryKey; },
-                    count: query => execute("count", { options: { ...range(query), index } }),
-                    async getAll(query, count) {
-                        if (count === 0) return [];
-                        const values = [];
-                        for await (const row of this.openCursor(query)) {
-                            values.push(row.value);
-                            if (values.length === count) break;
-                        }
-                        return values;
-                    },
-                    async getAllKeys(query, count) {
-                        if (count === 0) {
-                            await execute("count", { options: { index } });
-                            return [];
-                        }
-                        const keys = [];
-                        for await (const row of cursor(query, "next", true)) {
-                            keys.push(row.primaryKey);
-                            if (keys.length === count) break;
-                        }
-                        return keys;
-                    },
-                    async *openCursor(query, direction = "next") { yield* cursor(query, direction, false); },
-                    iterate(query, direction) { return this.openCursor(query, direction); },
-                    search: (query, options) => scan({ ...options, query }),
-                    nearest: (vector, limit) => execute("nearest", { index, vector: Array.from(vector), limit }).then(decode),
-                };
-            }
-
-            const writer = mode === "readwrite" ? {
-                add: (value, key) => execute("add", async () => ({ key, value: await encode(value) })),
-                put: (value, key) => execute("put", async () => ({ key, value: await encode(value) })),
-                delete: key => execute("delete", { key }),
-                clear: () => execute("clear", {}),
-            } : {};
-            return freeze({
-                ...reader(),
-                get indexNames() { return Object.keys(schema.stores[store]?.indexes ?? {}); },
-                index: name => freeze(reader(name)),
-                ...writer,
-            });
+        function closeScope() {
+            for (const update of schemaWriters) update();
+            schemaWriters.clear();
+            activeScopes.delete(scope);
         }
 
-        const editor = mode === "readwrite" ? {
-            add: (store, value, key) => objectStore(store).add(value, key),
-            put: (store, value, key) => objectStore(store).put(value, key),
-            delete: (store, key) => objectStore(store).delete(key),
-            clear: store => objectStore(store).clear(),
-            async upgrade(version) {
-                if (!Number.isSafeInteger(version) || version <= schema.version || version > 2147483647)
-                    throw new RangeError("Use a schema version greater than the current version.");
-                await invoke("upgrade", { version });
-                return freeze({
-                    createStore: (store, options) => invoke("createStore", { store, options }),
-                    deleteStore: store => invoke("deleteStore", { store }),
-                    createIndex: (store, index, keyPath, options) =>
-                        invoke("createIndex", { store, index, options: { ...options, keyPath } }),
-                    deleteIndex: (store, index) => invoke("deleteIndex", { store, index }),
-                });
-            },
-        } : {};
+        function finish() {
+            if (state.phase === "active") {
+                const completion = commit().finally(closeScope);
+                state = { phase: "finishing", completion };
+            }
+            return state.completion;
+        }
+
+        function cancel() {
+            if (state.phase === "finishing") return Promise.reject(new Error("The Library scope is finishing."));
+            if (state.phase === "active") {
+                changes.length = 0;
+                const completion = tail.catch(() => {}).then(discard).finally(closeScope);
+                state = { phase: "cancelling", completion };
+            }
+            return state.completion;
+        }
+
+        let draft;
+        try {
+            if (change) schema = await invoke("schemaEdit", change);
+            draft = copySchema(parseSchema(schema));
+        } catch (error) {
+            await discard().catch(() => {});
+            activeScopes.delete(scope);
+            throw error;
+        }
+        const schemaFields = () => ({ tables: draft.tables, ...(draft.access ? { access: draft.access } : {}) });
+        const original = mode === "upgrade" ? schemaFingerprint(schemaFields()) : null;
+        Object.defineProperty(draft, "version", { enumerable: true, get: () => committedVersion ?? (schema.version +
+            (original !== null && original !== schemaFingerprint(schemaFields()) ? 1 : 0)) });
+        const describe = () => copySchema(draft, true);
+
+        const views = new WeakMap();
+        function mutable(value, path = []) {
+            if (value == null || typeof value !== "object" || value instanceof Selector) return value;
+            if (Array.isArray(value)) return copySchema(value, true);
+            if (views.has(value)) return views.get(value);
+            const record = Object.create(null);
+            for (const name of Object.keys(value)) {
+                if (path.length === 0 && name === "version")
+                    Object.defineProperty(record, "version", { enumerable: true, get: () => draft.version });
+                else record[name] = mutable(value[name], [...path, name]);
+            }
+            const { view, update } = watchSchemaRecord(record, (property, remove, replacement) => {
+                remove ||= replacement === undefined;
+                if (state.phase !== "active" || failed) throw new Error("The Library scope is inactive.");
+                if (typeof property !== "string" || !property || path.length === 0 && (property !== "access" || remove))
+                    throw new TypeError("Edit the Library access rules or entries in schema.tables.");
+                if (path.reduce((current, key) => current?.[key], draft) !== value)
+                    throw new Error("This schema object was replaced or removed.");
+                const before = Object.getOwnPropertyDescriptor(value, property);
+                if (remove && !before) return;
+                if (remove) delete value[property];
+                else value[property] = copySchema(replacement);
+                try {
+                    const next = remove ? undefined : mutable(value[property], [...path, property]);
+                    let change;
+                    if (path[0] === "tables") {
+                        const table = path[1] ?? property;
+                        change = Object.hasOwn(draft.tables, table)
+                            ? { table, definition: schemaWire(draft.tables[table]) } : { table };
+                    } else change = { access: schemaWire(draft.access) };
+                    update(property, remove, next);
+                    changes.push(change);
+                } catch (error) {
+                    if (before) Object.defineProperty(value, property, before);
+                    else delete value[property];
+                    throw error;
+                }
+            });
+            views.set(value, view);
+            schemaWriters.add(update);
+            return view;
+        }
+
+        function bindTable(store) {
+            const table = {
+                itemTemplate: () => libraryTemplate(draft.tables[store]?.fields),
+                select(selector) {
+                    return new LibrarySelection(table, selector, async (_, projection) =>
+                        decode(await invoke("select", { store, selector: selector.plan, projection })));
+                },
+                async apply(transform, selector, options) {
+                    if (mode === "readonly") throw new TypeError("Open Library.modify for edits.");
+                    return invoke("apply", async () => ({
+                        store, selector: selector?.plan, steps: await encode(transform.steps), all: options?.all === true
+                    }));
+                }
+            };
+            if (mode === "readonly") delete table.apply;
+            return freeze(table);
+        }
         return freeze({
+            schema: describe,
+            get tables() { return freeze(Object.fromEntries(Object.keys(draft.tables).map(name => [name, bindTable(name)]))); },
             get diagnostic() { return schema.diagnostic; },
-            get version() { return schema.version; },
-            get objectStoreNames() { return Object.keys(schema.stores); },
-            store: objectStore,
-            get: (store, key) => objectStore(store).get(key),
-            getKey: (store, key) => objectStore(store).getKey(key),
-            getAll: (store, query, count) => objectStore(store).getAll(query, count),
-            getAllKeys: (store, query, count) => objectStore(store).getAllKeys(query, count),
-            count: (store, query) => objectStore(store).count(query),
+            ...(mode === "upgrade" ? { mutableSchema() {
+                if (state.phase !== "active" || failed) throw new Error("The Library scope is inactive.");
+                return mutable(draft);
+            } } : {}),
+            ...(mode !== "readonly" ? { cancel } : {}),
             finish,
             [asyncDispose]: finish,
-            ...editor,
         });
     }
 
     return freeze({
-        storage: freeze({ plugin: (scope) => call("storage.plugin", { scope }) }), assets, containerFS, library,
+        assets, containerFS, library,
         openContent,
         assetHandle: resource => assetHandles.get(resource),
         assertIdle() {

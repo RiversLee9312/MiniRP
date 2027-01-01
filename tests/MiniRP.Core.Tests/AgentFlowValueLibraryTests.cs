@@ -57,7 +57,7 @@ public sealed class AgentFlowValueLibraryTests
                         break;
                     case 1:
                         ReplyTool(port, request, CodeMode.Name, new() { ["code"] = $$"""
-                            const publisher = api.Actions.stub(parseURL("minirp://actions/test.publisher/fixture", "action"));
+                            const publisher = (await api.Skills.open(parseURL("minirp://skills/test.publisher/Notices", "skill")));
                             const inbox = await api.Skills.open("Communications");
                             const state = api.Hooks.stateFlow(publisher.tick);
                             const shared = api.Hooks.sharedFlow(publisher.tick);
@@ -105,14 +105,14 @@ public sealed class AgentFlowValueLibraryTests
                                 "SYNTHETIC_FLOW_VALUE_A:" + "A".repeat(6000) + ":END_A",
                                 "SYNTHETIC_FLOW_VALUE_B:" + "B".repeat(6000) + ":END_B"
                             ];
-                            const url = await api.Storage.getLibrary("flows");
+                            const url = await api.Storage.getLibraryAssetURL("flows", {});
                             await using db = await api.Library.read(url);
                             const results = [];
                             for (let i = 0; i < ids.length; i++) {
                                 const id = ids[i];
-                                const value = await db.get("values", id);
-                                const record = await db.get("notifications", id);
-                                const again = await db.get("values", id);
+                                const [value] = await Selector.where(Selector.key().eq(id)).select(db.tables.values).result();
+                                const [record] = await Selector.where(Selector.key().eq(id)).select(db.tables.notifications).result();
+                                const [again] = await Selector.where(Selector.key().eq(id)).select(db.tables.values).result();
                                 results.push({
                                     id, mode: record?.mode, href: record?.source?.href,
                                     revision: record?.revision, length: value?.length,
@@ -161,11 +161,11 @@ public sealed class AgentFlowValueLibraryTests
                                 "SYNTHETIC_FLOW_VALUE_A:" + "A".repeat(6000) + ":END_A",
                                 "SYNTHETIC_FLOW_VALUE_B:" + "B".repeat(6000) + ":END_B"
                             ];
-                            const url = await api.Storage.getLibrary("flows");
+                            const url = await api.Storage.getLibraryAssetURL("flows", {});
                             await using db = await api.Library.read(url);
                             const results = [];
                             for (let i = 0; i < ids.length; i++) {
-                                const value = await db.get("values", ids[i]);
+                                const [value] = await Selector.where(Selector.key().eq(ids[i])).select(db.tables.values).result();
                                 results.push({ length: value == null ? 0 : String(value).length, ok: value === expected[i] });
                             }
                             return results;
@@ -193,11 +193,11 @@ public sealed class AgentFlowValueLibraryTests
                                 "SYNTHETIC_FLOW_VALUE_A:" + "A".repeat(6000) + ":END_A",
                                 "SYNTHETIC_FLOW_VALUE_B:" + "B".repeat(6000) + ":END_B"
                             ];
-                            const url = await api.Storage.getLibrary("flows");
+                            const url = await api.Storage.getLibraryAssetURL("flows", {});
                             await using db = await api.Library.read(url);
                             const results = [];
                             for (let i = 0; i < ids.length; i++) {
-                                const value = await db.get("values", ids[i]);
+                                const [value] = await Selector.where(Selector.key().eq(ids[i])).select(db.tables.values).result();
                                 results.push({ length: value == null ? 0 : String(value).length, ok: value === expected[i] });
                             }
                             return results;
@@ -231,7 +231,7 @@ public sealed class AgentFlowValueLibraryTests
                 (_, _, _, _, _) => throw new InvalidOperationException());
             await using var runtime = Runtime();
             runtime.Load();
-            var publisher = runtime.Install(PackService(root.FullName, "publisher", signer,
+            var publisher = runtime.Install(PackSkill(root.FullName, "publisher", signer,
                 "ping(input: {value: string}): Promise<void>; readonly tick: HookField<string>", "ping", """
                 {"name":"Publisher","id":"publisher","packageName":"test.publisher","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"send":"send"}},
@@ -239,7 +239,7 @@ public sealed class AgentFlowValueLibraryTests
                  "assets":[{"id":"send","type":"dynamic","mimeType":"text/plain","accessibility":"public",
                     "handler":"minirp://hooks/test.publisher/send"}]}
                 """, """
-                const output = api => api.Hooks.source(parseURL("minirp://actions/test.publisher/fixture", "action"));
+                const output = api => api.Hooks.source(parseURL("minirp://skills/test.publisher/Notices", "skill"));
                 let number = 1;
                 globalThis.handlers = {
                   async ping(event, api) { await output(api).tick.emit(event.arguments.value); },

@@ -80,13 +80,13 @@ public sealed class SkillTaskContractTests
         var controller = taskSchema.GetObject("controller");
         CollectionAssert.AreEquivalent(new[] { "cancel", "waitForAnswer", "proceed" }, controller.Select(pair => pair.Key).ToArray());
         Assert.AreEqual("cancel", controller.GetObject("cancel").GetObject("parameters").GetArray("required").Count == 0 ? "cancel" : "");
-        Assert.IsTrue(CodeMode.DescribeTool(TaskProbeSkill.MethodStart.Definition()).GetString("signature")!.Contains("Promise<Task<", StringComparison.Ordinal));
+        StringAssert.Contains(CodeMode.DescribeTool(TaskProbeSkill.MethodStart.Definition()).GetString("signature"), "Promise<minirp.api.CodeMode.Task<");
 
         var valueSource = TaskProbeSkill.MethodStartValue.Definition().GetObject("function");
         var valueSchema = valueSource.GetObject("returns");
         Assert.IsTrue(valueSchema.GetBoolean("valueTask"));
         Assert.AreEqual("string", valueSchema.GetObject("state").GetObject("properties").GetObject("status").GetString("type"));
-        StringAssert.Contains(CodeMode.DescribeTool(TaskProbeSkill.MethodStartValue.Definition()).GetString("signature"), "Promise<ValueTask<");
+        StringAssert.Contains(CodeMode.DescribeTool(TaskProbeSkill.MethodStartValue.Definition()).GetString("signature"), "Promise<minirp.api.CodeMode.ValueTask<");
         PluginRpc.Schema(taskSchema, 0);
         PluginRpc.Schema(valueSchema, 0);
         Assert.IsTrue(TaskProbeSkill.MethodStart.Behavior.SessionState);
@@ -142,7 +142,7 @@ public sealed class SkillTaskContractTests
         var schema = new JsonObject { ["type"] = "json" };
         PluginRpc.Schema(schema, 0, native: true);
         Assert.ThrowsExactly<InvalidDataException>(() => PluginRpc.Schema(schema, 0));
-        Assert.AreEqual("Json", CodeMode.TypeOf(schema));
+        Assert.AreEqual("minirp.api.CodeMode.Json", CodeMode.TypeOf(schema));
 
         foreach (var text in new[] { "null", "false", "true", "-1.5", "\"text\"", "[]", """{"nested":[null,42]}""" })
             ToolArguments.ValidateResult(JsonNode.Parse(text), schema);

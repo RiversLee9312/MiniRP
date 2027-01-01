@@ -127,8 +127,7 @@ internal fun FirstRunGuide(state: ChatState, model: ChatViewModel, authorizeBack
         Scaffold(
             contentWindowInsets = appSafeInsets,
             topBar = {
-                TopAppBar(
-                    windowInsets = appSafeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                AppTopBar(
                     title = {
                         Text(stringResource(title), Modifier.semantics { heading() }.testTag("setup-title"),
                             maxLines = 2, overflow = TextOverflow.Ellipsis)

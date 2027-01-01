@@ -1,11 +1,21 @@
+import { useSyncExternalStore } from "react";
 import { ToolbarActions } from "./ActionMenu.jsx";
 import { IconButton } from "./ui.jsx";
+
+const compactActions = matchMedia("(width < 420px)");
+const actionLimit = () => compactActions.matches ? 3 : 4;
+
+function subscribeActions(update) {
+  compactActions.addEventListener("change", update);
+  return () => compactActions.removeEventListener("change", update);
+}
 
 export function WorkspaceToolbar({
   t, role, home, menuButton, sidebar, presetWorking, presetExitLocked, closeAgentPage, conversation,
   camera, busy, closeCopilot, openScene, privateChat, title, canRename, editChat, toolbarActions, preset, conversationActions, moreButton,
   openMenu,
 }) {
+  const limit = useSyncExternalStore(subscribeActions, actionLimit);
   return <header className="toolbar" data-home={home}>
     <IconButton icon="menu" className="mobile-only" ref={menuButton} label={t("open_menu")}
       aria-expanded={sidebar} aria-controls="library" onClick={openMenu} />
@@ -22,7 +32,7 @@ export function WorkspaceToolbar({
         aria-haspopup="dialog" disabled={!editChat} onClick={() => editChat(true)} />}
     </div>
     <div className="toolbar-actions">
-      <ToolbarActions label={t("more_options")} actions={toolbarActions} groups={preset ? conversationActions : []} buttonRef={moreButton} />
+      <ToolbarActions label={t("more_options")} actions={toolbarActions} groups={preset ? conversationActions : []} limit={limit} buttonRef={moreButton} />
     </div>
   </header>;
 }

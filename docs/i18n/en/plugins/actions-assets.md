@@ -10,13 +10,13 @@
 
 ## Actions & Hooks
 
-Public results use camelCase. Pass `nextOffset` from `api.Text.read` as the next offset until it is `null`. `api.Pdf.renderPage` returns the original dimensions in `sourceWidth` and `sourceHeight`. `api.Actions.publishOutput` returns the complete text in `output` for every input without converting it to an Asset; only the `exec` projection to the model stores oversized results as an Asset. In Code Mode, `api.Skills.inspect` returns `displayName`.
+Public results use camelCase. Pass `nextOffset` from `api.Text.read` as the next offset until it is `null`. `api.Pdf.renderPage` returns the original dimensions in `sourceWidth` and `sourceHeight`. `api.Skills.publishOutput` returns the complete text in `output` for every input without converting it to an Asset; only the `exec` projection to the model stores oversized results as an Asset. In Code Mode, `api.Skills.inspect` returns `displayName`.
 
-A documented Skill exports a TypeScript service, including services for plugins alone. Its Stub contains Promise methods and readonly Hook event sources. Local handlers stay private. The host checks access for each call and event delivery.
+A Skill Library declares the Actions and Hooks available to callers. The implementation lives in `globalThis.skills` under the same Skill name. See [Skill contracts](foundations.md).
 
 Only the owner may publish a Hook. Subscribers map its HookURL to an Action in their own Skill in `actions.subscriptions`. A notification may carry up to 16 named Asset URLs. Use a method’s Promise for results and errors.
 
-Use the service’s ActionURL to bind its Stub, then read a Hook from the Stub as a read-only field. A Hook’s URL identifies the subscription target. Harness and built-in plugins use the same registration and binding rules. Consumers bind their own typed Action in `actions.subscriptions`.
+Open a Skill with its name or SkillURL. Its Hook fields are read-only. The owner emits values through `api.Hooks.source<T>(skillUrl)`.
 
 ```ts
 import type { HookField } from "@minirp/plugin-sdk"
@@ -25,7 +25,7 @@ interface Reports {
     refresh(): Promise<void>
     readonly ready: HookField<number>
 }
-const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
+const reports = await api.Skills.open<Reports>("Reports")
 await reports.refresh()
 const latest = await reports.ready.current()
 const state = api.Hooks.stateFlow(reports.ready)
@@ -40,7 +40,7 @@ If the publisher or recipient loses access to a preset, the host cancels undeliv
 
 ### Long tool output
 
-Return page bodies or logs alongside titles, exit codes, or source URLs. Code Mode receives the full result and can filter or combine it. `api.Actions.publishOutput` likewise returns the complete text in `{output}` without converting it to an Asset by size. A final `exec` reply that exceeds the model’s budget returns a preview; sessions with Asset access also receive an Asset URL for the full result, searchable with `api.Ripgrep.search`. This model-facing result preview is separate from the durable `exec output`: ordered JSONL blocks (`log.verbose`, `log.err`, `err`, `result`) remain in the session database for 7 days. Long blocks or segments project to a short preview plus a read-only Asset URL from the same projection; read the complete content segment by segment with the existing read-only `api.Ripgrep.search` or authorized `api.Assets.openRead` methods. Reads check the owning session, committed range, permissions and expiry. See the [Code Mode guide](codemode.md).
+Return page bodies or logs alongside titles, exit codes, or source URLs. Code Mode receives the full result and can filter or combine it. `api.Skills.publishOutput` likewise returns the complete text in `{output}` without converting it to an Asset by size. A final `exec` reply that exceeds the model’s budget returns a preview; sessions with Asset access also receive an Asset URL for the full result, searchable with `api.Ripgrep.search`. This model-facing result preview is separate from the durable `exec output`: ordered JSONL blocks (`log.verbose`, `log.err`, `err`, `result`) remain in the session database for 7 days. Long blocks or segments project to a short preview plus a read-only Asset URL from the same projection; read the complete content segment by segment with the existing read-only `api.Ripgrep.search` or authorized `api.Assets.openRead` methods. Reads check the owning session, committed range, permissions and expiry. See the [Code Mode guide](codemode.md).
 
 ```js
 return {
@@ -72,19 +72,12 @@ Set `listenable: true` in the Asset declaration and point `changeEvent` to a Hoo
 ```json
 {
   "actions": {
-    "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
     "subscriptions": [{
       "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
-      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+      "target": {"skill":{"type":"skill","href":"minirp://skills/com.example.notes/Notes"},"method":"refresh"}
     }]
   },
-  "skills": [{
-    "name": "Notes",
-    "description": "Watch note changes.",
-    "access": {"plugins": ["same-signer"]},
-    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
-    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
-  }],
+  "skills": [{"type":"asset","href":"minirp://assets/com.example.notes/guide"}],
   "assets": [{
     "id": "guide", "type": "file", "path": "guide.library",
     "mimeType": "application/vnd.sqlite3", "accessibility": "public"
@@ -96,15 +89,7 @@ Set `listenable: true` in the Asset declaration and point `changeEvent` to a Hoo
 }
 ```
 
-```ts
-interface Notes {
-    /** This Asset's committed revision changed. */
-    readonly notesChanged: HookField<AssetChangedEvent>;
-    /** Refresh the local notes view. */
-    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
-        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
-}
-```
+Declare `Notes` in `guide.library` at `metadata/root`. Reference `minirp.api.Assets.AssetChangedEvent` in `hooks/notesChanged`, list the event fields as arguments and specify a `void` result in `actions/refresh`. Include each external Type Identifier in `importedTypes`. See `examples/stream-assets/plugin` for a working example.
 
 The host delivers `asset.changed` after a new version of a writable Asset has been committed. The owner of a dynamic Asset can call `await api.Assets.notifyChanged(api.Assets.url("summary"))` after updating the data. Only declared dynamic Assets support manual notification. The host generates events for this source.
 
@@ -143,7 +128,7 @@ An agent can pass an authorized Asset URL to a Skill tool. In this call, `api.As
 
 Agents can link to authorized Assets in Markdown replies. Following a link opens the system save dialog. OpenUI’s `Link` supports the same downloads. `Image` loads raster images such as PNG, JPEG, GIF, WebP and AVIF. Read access is limited to the corresponding reply or card. Files created by the session and shared file versions are exported with the Room or save.
 
-`Search` provides managed search cache Asset URLs for retrieved pages and search entries, both read-only. Page bodies use Markdown and entries use JSON. The cache lives in the current Room or preset `searchCache` read-only Library; the host writes complete records in standard Library transactions, and branches and archives retain the matching database snapshot. Historical `research` addresses and old research Assets remain readable. Cached resources are exported with the Room or preset save. The host stores bodies by content hash and verifies them on import.
+`Search` provides managed search cache Asset URLs for retrieved pages and search entries, both read-only. Page bodies use Markdown and entries use JSON. The cache lives in the current Room or preset `searchCache` read-only Library; the host writes complete records in standard Library transactions, and branches and archives retain the matching database snapshot. Cached resources are exported with the Room or preset save. The host stores bodies by content hash and verifies them on import.
 
 <a id="topic-7"></a>
 
@@ -158,7 +143,7 @@ The preset stores these settings in `appearance`. `background_url` is the declar
 ```js
 async function installBackgroundFile(src) {
   const fs = api.ContainerFS
-  const root = await api.Storage.getContainer("pluginDraft")
+  const root = await api.Storage.getContainerAssetURL("pluginDraft", {})
   const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
   const dst = await fs.open(file, ["read","write"])
   try {
@@ -168,11 +153,11 @@ async function installBackgroundFile(src) {
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    await using db = await api.Library.transform(url)
-    const m = await db.get("manifest","root")
+    await using db = await api.Library.modify(url)
+    const m = (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]
     const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
     m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-    await db.put("manifest",m,"root")
+    await Transform.set(Selector.value(), m).apply(Selector.where(Selector.key().eq("root")).select(db.tables.manifest))
     await db.finish()
     return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }
@@ -230,11 +215,11 @@ Attachment types declare `{id,name,mimeTypes,handler,thumbnail?}`. The handler g
 
 ## Knowledge libraries
 
-Signed plugins can declare public Libraries and entries. `access.read` and `access.write` authorize Agent roles; `"*"` means all roles and an empty list denies all. Omitted read access allows reading; omitted write access is read-only. Writes also require the plugin to be enabled for the current preset and the Asset to declare `"writable": true`. Discover authorized entries with `api.Storage.getLibrary("catalog")`.
+Signed plugins can declare public Libraries and entries. `access.read` and `access.write` authorize Agent roles; `"*"` means all roles and an empty list denies all. Omitted read access allows reading; omitted write access is read-only. Writes also require the plugin to be enabled for the current preset and the Asset to declare `"writable": true`. Discover authorized entries with `api.Storage.getLibraryAssetURL("catalog", {})`.
 
-The public knowledge catalog from `getLibrary("catalog")` uses AssetURL objects as keys in its `entries` store. Each record contains `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description` and `writable`. Pass an entry's `assetUrl` object directly to read, search or edit authorized content. The `library` field identifies the owning Library's index Asset.
+The public knowledge catalog from `getLibraryAssetURL("catalog", {})` uses AssetURL objects as keys in its `entries` store. Each record contains `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description` and `writable`. Pass an entry's `assetUrl` object directly to read, search or edit authorized content. The `library` field identifies the owning Library's index Asset.
 
-The `searchCache` retains the Room or preset scope used by search and is read-only to Agents and plugins. Open it with `await api.Library.read(await api.Storage.getLibrary("searchCache"))`; `queries` holds complete result records keyed by search text, and `pages` holds complete page records keyed by WebURL. Each record’s `assetUrl` identifies its research Asset. The old `getLibrary("research")` address remains as a read-only alias. The host writes new search results in standard Library transactions; Agents and plugins cannot write the cache directly.
+The `searchCache` retains the Room or preset scope used by search and is read-only to authorized Agents. Open it with `await api.Library.read(await api.Storage.getLibraryAssetURL("searchCache", {context:"room"}))`; `queries` holds complete result records keyed by search text, and `pages` holds complete page records keyed by WebURL. Each record’s `assetUrl` identifies its research Asset. The host writes new search results in standard Library transactions; Agents and plugins cannot write the cache directly.
 
 Send follow-up instructions with `api.Communications.sendMessage` using the subagent ID as `to`. Publish chat messages with the currently authorized `chatSend`. The optional `attachments` parameter for `chatSend` and `sendMessage` is an authorized `AssetURL[]`, for example `[assetUrl]`, where each entry is a `{type:"asset",href:...}` object and grants recipients read access. The message body `text` stays textual. Use `assetUrl.href` for a Markdown link in that body.
 

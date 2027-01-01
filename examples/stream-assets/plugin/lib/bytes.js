@@ -1,4 +1,14 @@
-export function makeSample(value = 42) {
+// Each plugin instance owns one live sample. Capture the byte when opening
+// a stream so announcing a new sample never changes an in-progress read.
+export function createSample() {
+    let value = 42;
+    return {
+        open() { return makeSample(value); },
+        advance() { value = value === 42 ? 43 : 42; },
+    };
+}
+
+function makeSample(value) {
     let remaining = 1_000_003;
     return new ReadableStream({
         pull(controller) {

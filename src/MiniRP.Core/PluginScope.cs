@@ -54,18 +54,9 @@ internal sealed partial class PluginRuntime
     private sealed class InvocationLease(PluginRuntime runtime, Invocation invocation,
         CancellationTokenSource cancellation) : IDisposable
     {
-        internal void RevokeRetired()
+        internal void Recheck()
         {
-            if (!runtime.IsCurrent(invocation.Package) ||
-                invocation.AssetOwner is { } owner && !runtime.IsCurrent(owner))
-                _ = cancellation.CancelAsync();
-        }
-
-        internal void RevokeOutside(PluginPackage package, PluginScope scope)
-        {
-            if (invocation.Package.Generation != package.Generation &&
-                invocation.AssetOwner?.Generation != package.Generation) return;
-            if (!scope.Allows(invocation.Environment.GetString("preset")))
+            if (!runtime.IsCurrent(invocation.Package) || !runtime.CanDispatchQueuedEvent(invocation))
                 _ = cancellation.CancelAsync();
         }
 
@@ -97,11 +88,7 @@ internal sealed partial class PluginRuntime
         {
             var package = Installed(id);
             SaveScope(package, scope);
-            foreach (var lease in activeInvocations) lease.RevokeOutside(package, scope);
-            foreach (var (_, grant) in queuedMutations)
-                if (grant.Generation == package.Generation &&
-                    (!scope.Allows(grant.Origin) || !scope.Allows(grant.Target)))
-                    grant.Revoked = true;
+            RecheckAdmissions();
             RevokeScopedCommands(package, scope);
             PruneCommandReceipts();
             RetireTopics(catalog.Current);
@@ -154,7 +141,50 @@ internal sealed partial class PluginRuntime
         }
     }
 
-    private bool Available(PluginPackage package, string preset) => package.Enabled && Scope(package).Allows(preset);
+    private bool Available(PluginPackage package, string preset)
+    {
+        if (!package.Enabled || !Scope(package).Allows(preset)) return false;
+        if (!package.Manifest.ContainsKey("dependencies")) return true;
+        var packages = catalog.Current;
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        bool Ready(PluginPackage current)
+        {
+            if (!visited.Add(current.PackageName)) return true;
+            foreach (var node in current.Manifest.GetArray("dependencies"))
+            {
+                var name = JsonValues.GetText(node);
+                if (name == "minirp.api") continue;
+                var peer = packages.SingleOrDefault(p => p.PackageName == name);
+                if (peer is null || !peer.Enabled || !Scope(peer).Allows(preset) || !MatchesTypes(current, peer) || !Ready(peer)) return false;
+            }
+            return true;
+        }
+        return Ready(package);
+    }
+
+    private static bool MatchesTypes(PluginPackage consumer, PluginPackage peer)
+    {
+        foreach (var pin in consumer.SkillTypeImports)
+        {
+            if (pin.Id.Package != peer.PackageName) continue;
+            if (!pin.Matches(peer) || PluginSkillExports.Find(peer, pin.Id.Skill) is not { } skill ||
+                !PluginRpc.AllowsPlugin(skill.GetObject("access"), consumer, peer)) return false;
+        }
+        return true;
+    }
+
+    // A dependency can leave the preset while its consumer is queued or running.
+    // Once revoked, that admission stays revoked even if the grant returns.
+    private void RecheckAdmissions()
+    {
+        foreach (var lease in activeInvocations) lease.Recheck();
+        foreach (var (_, grant) in queuedMutations)
+        {
+            var package = catalog.Current.FirstOrDefault(item => item.Generation == grant.Generation);
+            if (package is null || !Available(package, grant.Origin) || !Available(package, grant.Target))
+                grant.Revoked = true;
+        }
+    }
 
     private void SaveScope(PluginPackage package, PluginScope scope)
     {

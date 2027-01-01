@@ -18,8 +18,6 @@ internal static class AgentFlowLibrary
 
     private static readonly LibraryPolicy ValuePolicy = CreatePolicy();
 
-    internal static bool IsKind(string kind) => kind is "flows" or "flow" or "notifications" or "inbox";
-
     internal static AgentLibraryBridge.Resource Resource(
         Func<(FlowNotificationRecord[] Records, Action Validate)> build)
     {

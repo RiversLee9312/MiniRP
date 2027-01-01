@@ -16,7 +16,7 @@
 
 La mise en file confirme uniquement la réception. Avant l’exécution, l’hôte vérifie les droits sur les préréglages source et cible. La révocation de l’un des droits invalide la demande. Une fois l’accès rétabli, envoyez une nouvelle demande.
 
-Les extensions voient uniquement les méthodes autorisées dans `api.Sessions`. L’hôte vérifie les droits à chaque appel. Utilisez `api.Storage.getLibrary("sessions", scope)` pour lire les vues autorisées.
+Les extensions voient uniquement les méthodes autorisées dans `api.Sessions`. L’hôte vérifie les droits à chaque appel. Utilisez `api.Storage.getLibraryAssetURL("sessions", scope)` pour lire les vues autorisées.
 
 Toutes les fonctions renvoient une Promise. Les identifiants de cible facultatifs proviennent par défaut de `environment` ; l’appel est rejeté si le contexte requis manque. Les lectures utilisent `offset` (à partir de 0) et `limit` (30 par défaut, de 1 à 100). Les messages ont la forme `{role,agent,text}`. Seuls les messages utilisateur, assistant et système sont renvoyés. La pagination dépend uniquement de `offset` et `limit` ; le texte n’est pas tronqué.
 
@@ -46,7 +46,7 @@ Une écriture renvoie généralement `{queued:true,request}`, qui confirme la mi
 
 ### Faire évoluer une salle à plusieurs personnages
 
-Dans un événement narratif du Room, utilisez `api.Sessions.send` pour donner une consigne à EnvAgent. Il peut consulter les groupes et leurs membres, créer un groupe, remplacer des membres ou archiver les groupes qui sortent de l’intrigue. L’extension décrit les faits survenus et le groupe à modifier. Vérifiez le résultat avec `api.Storage.getLibrary("sessions", {view: "chats"})`. Les groupes archivés restent dans la sauvegarde du Room ; la liste active et la lecture ordinaire des conversations ne prennent que les groupes actifs.
+Dans un événement narratif du Room, utilisez `api.Sessions.send` pour donner une consigne à EnvAgent. Il peut consulter les groupes et leurs membres, créer un groupe, remplacer des membres ou archiver les groupes qui sortent de l’intrigue. L’extension décrit les faits survenus et le groupe à modifier. Vérifiez le résultat avec `api.Storage.getLibraryAssetURL("sessions", {view: "chats"})`. Les groupes archivés restent dans la sauvegarde du Room ; la liste active et la lecture ordinaire des conversations ne prennent que les groupes actifs.
 
 ```js
 async function closeStation(event, api) {
@@ -67,15 +67,15 @@ Pour suspendre ou réintégrer un personnage, l’extension guide EnvAgent avec 
 
 Chaque Room conserve sa date. Avant de faire avancer la date d’un événement, lisez la date actuelle puis soumettez la modification. Confirmez sa prise en compte avec `world.changed` et ses champs `calendar` et `request`.
 
-Ouvrez une page filtrée avec `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})`, puis le magasin `records` avec `api.Library.read`. Les vues sont `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate` et `session` : utilisez `getAll()` pour les listes et `get("value")` pour un élément. Chaque page contient au plus 100 éléments. Seuls `name` et la date `date` sont modifiables ; la modification est mise en attente et vérifiée avant exécution. Une page périmée est refusée. Avec seulement le droit d’écriture, indiquez `writeOnly: true` pour écrire sans lire la valeur existante. Fermez la base et l’Asset.
+Ouvrez une page filtrée avec `api.Storage.getLibraryAssetURL("sessions", {view, ...target, offset, limit})`, puis le magasin `records` avec `api.Library.read`. Les vues sont `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate` et `session`. Utilisez `Selector.all().select(db.tables.records).result()` pour les listes. Pour un seul enregistrement, utilisez `Selector.where(Selector.key().eq("value")).select(db.tables.records).result()` et prenez le premier élément. Chaque page contient au plus 100 éléments. Seuls `name` et la date `date` sont modifiables ; la modification est mise en attente et vérifiée avant exécution. Une page périmée est refusée. Avec seulement le droit d’écriture, indiquez `writeOnly: true` pour écrire sans lire la valeur existante. Fermez la base et l’Asset.
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
-  await using edit = await api.Library.transform(url)
-  const clock = await edit.get("records", "value")
+  const url = await api.Storage.getLibraryAssetURL("sessions", { view: "worldDate" })
+  await using edit = await api.Library.modify(url)
+  const clock = (await Selector.where(Selector.key().eq("value")).select(edit.tables.records).result())[0]
   if (clock.mode === "plugin" && clock.date !== nextDate) {
-    await edit.put("records", {...clock, date: nextDate}, "value")
+    await Transform.set(Selector.value(), {...clock, date: nextDate}).apply(Selector.where(Selector.key().eq("value")).select(edit.tables.records))
     await edit.finish()
   }
 }

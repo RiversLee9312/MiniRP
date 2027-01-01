@@ -79,15 +79,15 @@ public sealed class PluginUrlCompatibilityTests
                  "actions":{"handlers":{"send":"send"}},
                  "assets":[{"id":"item","mimeType":"text/plain","type":"file","path":"item.txt","accessibility":"public"}]}
                 """, """
-                globalThis.handlers = { send: (_, api) => api.Hooks.source(parseURL("minirp://actions/test.rename.publisher/notices", "action")).ready.emit({
+                globalThis.handlers = { send: (_, api) => api.Hooks.source(parseURL("minirp://skills/test.rename.publisher/Notices", "skill")).ready.emit({
                     assets: {item: api.Assets.url('item')}
                 }) };
                 """);
-            var listener = ExtensionTestFixtures.PackService(root, "listener", signer,
+            var listener = ExtensionTestFixtures.PackSkill(root, "listener", signer,
                 "receive(input: {assets: {item: AssetURL}}): Promise<void>", "receive", """
                 {"id":"listener","name":"Listener","apiVersion":2,"packageName":"test.rename.listener","entry":"index.js",
                  "actions":{"subscriptions":{"minichat://actions/test.rename.publisher/events/ready":{
-                 "service":"minirp://actions/test.rename.listener/fixture","method":"receive"}}},
+                 "skill":"minirp://skills/test.rename.listener/Receiver","method":"receive"}}},
                  "skills":[{"name":"Receiver","description":"Consume asset updates.","access":{"plugins":["same-signer"]}}]}
                 """, PluginLibraryProbe.Source + """
                 globalThis.handlers = { async receive(event, api) {

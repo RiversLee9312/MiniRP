@@ -25,7 +25,7 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 | `api.Curl` | `Curl` | Transferir datos con cURL del anfitrión | `http` | [`curl.library`](minirp://assets/minirp.api/curl) |
 | `api.Pdf` | `Pdf` | Leer y generar PDF | Reglas de acceso al recurso | [`pdf.library`](minirp://assets/minirp.api/pdf) |
 | `api.Hooks` | `Hooks` | Emitir estado, consumir flujos activos y suscribirse a eventos del ciclo de vida | Reglas de acceso al recurso | [`hooks.library`](minirp://assets/minirp.api/hooks) |
-| `api.Actions` | `Actions` | Usar Stubs de RPC | Reglas de acceso al recurso | [`actions.library`](minirp://assets/minirp.api/actions) |
+| `CodeMode` | `CodeMode` | `SdkModule`, `ScriptGlobals` | — | `api.Skills.inspect("CodeMode")` |
 | `api.Attachments` | `Attachments` | Leer adjuntos de esta llamada | Reglas de acceso al recurso | [`attachments.library`](minirp://assets/minirp.api/attachments) |
 | `api.Picker` | `Picker` | Seleccionar archivos o medios | `picker` | [`picker.library`](minirp://assets/minirp.api/picker) |
 | `api.Secrets` | `Secrets` | Guardar, autorizar y usar credenciales | `secrets` y `http` | [`secrets.library`](minirp://assets/minirp.api/secrets) |
@@ -33,30 +33,30 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 
 ## Leer firmas de métodos
 
-Consulta el propósito y la firma completa de una Action en `actions/<actionName>`; las propiedades locales de solo lectura están en `properties/<propertyName>`. Los tipos del SDK que se nombran en las firmas están en el campo `types` del registro `root` del almacén `documentation` de la misma Library. Por ejemplo, `types.NativeCommand` enumera los campos disponibles para los comandos de FFmpeg.
+Consulta `await api.Skills.inspect("CodeMode")` para los tipos comunes del SDK o pasa el nombre de otra Skill autorizada. Busca la entrada de `exportedTypes` o `importedTypes` por su clave completa `package.Skill.Type`.
 
 ```ts
 const info = (await api.Skills.list()).find(s => s.url.href === "minirp://skills/minirp.api/FFprobe")
 if (info) {
     await using doc = await api.Library.read(info.documentation)
-    return await doc.get("actions", "run")
+    return (await Selector.where(Selector.key().eq("run")).select(doc.tables.actions).result())[0]
 }
 ```
 
-El Skill integrado `Hooks` expone los eventos del ciclo de vida del host a través de campos de solo lectura como `onChatLoaded`. Consulta los campos disponibles con `api.Skills.inspect("Hooks")` o lee `hooks/onChatLoaded` en la Library de documentación. El campo `url` del registro coincide con `hooks.onChatLoaded.url` de la reflexión como objeto HookURL `{type:"hook",href:...}`, y `event` nombra el evento del host, por ejemplo `chat.loaded`. Úsalo como `source` en una entrada de `actions.subscriptions` dirigida a una Action del Skill de tu paquete que devuelva `Promise<void>`.
+`hooks/onChatLoaded` → `(await api.Skills.inspect("Hooks")).hooks.onChatLoaded.url` → `actions.subscriptions[].source`
 
 Al actualizar un paquete antiguo, el empaquetador puede convertir las declaraciones antiguas compatibles del campo de nivel superior `hooks`. Una asociación conservada conecta un evento del ciclo de vida registrado del host con un controlador local del mismo paquete. Si el mismo evento tiene una suscripción estándar y un controlador local, el host lo entrega a la suscripción estándar.
 
-Los agentes pueden consultar el índice en el tema `api` de `api.Storage.getLibrary("manual")` y leer registros de documentación directamente desde Code Mode.
+Los agentes pueden consultar el índice en el tema `api` de `api.Storage.getLibraryAssetURL("manual", {})` y leer registros de documentación directamente desde Code Mode.
 
 ```js
 await using db = await api.Library.read({type:"asset", href:"minirp://assets/minirp.api/ffprobe"})
-return await db.get("actions", "run")
+return (await Selector.where(Selector.key().eq("run")).select(db.tables.actions).result())[0]
 ```
 
 FFmpeg y cURL se ejecutan en el anfitrión sin un espacio de trabajo Linux. FFmpeg puede usar aceleración por hardware si el dispositivo y el formato la admiten. Declara en el manifiesto los orígenes permitidos para acceder a la red.
 
-Los servicios protegidos del anfitrión marcados con `@agentSkill` solo están disponibles durante una llamada a la Skill integrada correspondiente. El anfitrión comprueba el origen de la llamada al listar servicios, abrir documentación y ejecutar métodos. Los controladores de desarrollo y de subagentes utilizan la acción y los argumentos ya validados por el anfitrión y no pueden elegir otra acción.
+Los Skills protegidos del anfitrión marcados con `@agentSkill` solo están disponibles durante una llamada a la Skill integrada correspondiente. El anfitrión comprueba el origen de la llamada al listar Skills, abrir documentación y ejecutar métodos. Los controladores de desarrollo y de subagentes utilizan la acción y los argumentos ya validados por el anfitrión y no pueden elegir otra acción.
 
 La depuración, publicación y verificación de PluginDev, así como OpenUI.preview, reciben una HookURL en el parámetro opcional `handler`. Debe identificar un controlador declarado en el proyecto asignado. Consulta [PluginDev](packaging.md).
 

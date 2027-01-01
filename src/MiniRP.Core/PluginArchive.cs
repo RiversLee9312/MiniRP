@@ -19,7 +19,8 @@ public static class PluginArchive
     }
 
     internal static async Task<string> Pack(string sourceDirectory, string destinationFile,
-        Func<byte[], CancellationToken, Task<byte[]>> sign, Func<string, string> verify, CancellationToken ct, HostPort? port = null)
+        Func<byte[], CancellationToken, Task<byte[]>> sign, Func<string, string> verify, CancellationToken ct,
+        HostPort? port = null, Func<byte[], byte[], string>? platformVerifier = null)
     {
         ct.ThrowIfCancellationRequested();
         var source = Path.GetFullPath(sourceDirectory);
@@ -36,6 +37,7 @@ public static class PluginArchive
         {
             ct.ThrowIfCancellationRequested();
             var name = Path.GetRelativePath(source, file).Replace(Path.DirectorySeparatorChar, '/');
+            if (SkillTypeDependencies.IsReservedPath(name)) SkillTypeDependencies.PackageFromPath(name);
             if (PluginCompiler.DevelopmentOnly(name)) continue;
             if (!PluginPackage.SafePath(name) || name.Equals(PluginSignature.EntryName, StringComparison.OrdinalIgnoreCase)
                 || !outputs.Add(PluginCompiler.Output(name)))
@@ -49,24 +51,36 @@ public static class PluginArchive
             throw new InvalidDataException("The only supported manifest is manifest.library. Ask PresetAgent to migrate older plugins.");
         JsonObject manifest;
         using (var input = File.OpenRead(manifestPath)) manifest = PluginPackage.ReadManifest(input, input.Length);
-        manifest = PluginManifestEncoding.Decode(manifest, legacyDraft: true);
+        PluginPackage.PackageIdentifier(manifest.GetString("packageName"));
         if (manifest.ContainsKey("skillContractVersion") &&
             manifest.GetInt32("skillContractVersion") != PluginPackage.SkillContractVersion)
-            throw new InvalidDataException("A draft must use Skill contract version 3.");
-        var compiled = await PluginCompiler.Compile(inputs, manifest, port, ct);
-        var docs = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        // v3 keeps author prose but takes every contract field from the compiler.
-        foreach (var reference in SkillDocumentation.ReferencesV3(manifest, includeDescriptions: true))
-        {
-            if (!inputs.TryGetValue(reference.Path, out var docsFile))
-                throw new InvalidDataException("Missing Skill documentation: " + reference.Path);
-            docs.Add(reference.Path, SkillDocumentation.CompileV3(
-                await File.ReadAllBytesAsync(docsFile, ct), reference));
-        }
+            throw new InvalidDataException($"A draft must use Skill contract version {PluginPackage.SkillContractVersion}.");
+        if (manifest.GetArray("skills").Any(item => item is not JsonObject { Count: 2 } || item.GetString("type") != "asset"))
+            throw new InvalidDataException("Declare Skill Library references only. Ask PresetAgent to upgrade legacy plugins.");
+        manifest = PluginManifestEncoding.Decode(manifest, legacyDraft: true);
         manifest["skillContractVersion"] = PluginPackage.SkillContractVersion;
-        foreach (var (_, service) in manifest.GetObject("actions").GetObject("services"))
-            foreach (var (_, method) in service.GetObject("methods").Concat(service.GetObject("hooks")))
-                method!.AsObject().Remove("description");
+        if (SkillTypeDependencies.IsReservedPath(manifest.GetString("entry")))
+            throw new InvalidDataException("A type dependency cannot be a plugin entry point.");
+        var compiled = await PluginCompiler.Compile(inputs, manifest, port, ct);
+        // The archive contains the authored references. Validate a separate runtime projection before signing.
+        var projection = manifest.DeepClone().AsObject();
+        var assets = PluginPackage.ReadAssets(projection, inputs.ContainsKey);
+        var budget = new SkillTypeDependencies.Budget();
+        budget.AddBytes(total);
+        var typeDependencies = new SkillTypeDependencies(manifest.GetString("packageName"), null, null, inputs.Keys, path =>
+        {
+            var input = File.OpenRead(inputs[path]);
+            return (input, input.Length);
+        }, platformVerifier, budget, ct);
+        SkillLibraries.Load(projection, assets, path =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return File.ReadAllBytes(inputs[path]);
+        }, typeDependencies: typeDependencies);
+        typeDependencies.Complete();
+        PluginActions.Validate(projection);
+        PluginRuntime.ValidateStateDeclarations(projection, true);
+        PluginRuntime.ValidateToolPresentations(projection, true);
         var published = LibraryDb.Document("manifest", PluginManifestEncoding.Encode(manifest));
 
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -81,11 +95,6 @@ public static class PluginArchive
                     {
                         using var output = archive.CreateEntry(name, CompressionLevel.Optimal).Open();
                         await output.WriteAsync(published, ct);
-                    }
-                    else if (docs.TryGetValue(name, out var documentation))
-                    {
-                        using var output = archive.CreateEntry(name, CompressionLevel.Optimal).Open();
-                        await output.WriteAsync(documentation, ct);
                     }
                     else if (compiled[name] is { } script)
                     {
@@ -116,5 +125,15 @@ public static class PluginArchive
         using var input = File.OpenRead(path);
         var package = PluginPackage.Read(input);
         return (package.PackageName, package.Signer);
+    }
+
+    /// <summary>Reads a type pin from a locally supplied, verified provider archive.</summary>
+    public static (string Id, string Signer, int Version, string Digest) IdentifyType(string path, string typeId)
+    {
+        var id = TypeIdentifier.Parse(typeId);
+        using var input = File.OpenRead(path);
+        var package = PluginPackage.ReadWithTypeScopes(input, out var scopes);
+        var pin = SkillTypeDependencies.Identify(package, scopes, id);
+        return (pin.Id.ToString(), pin.Signer, pin.Version, pin.Digest);
     }
 }

@@ -33,7 +33,7 @@ public sealed class OutputCompletenessTests
             var archive = ExtensionTestFixtures.Pack(root, "sessions", signer, """
                 {"id":"sessions","packageName":"test.sessions","name":"Sessions","apiVersion":2,"entry":"index.js",
                  "permissions":["harness.read"],"actions":{"handlers":{"run":"run"}},
-                 "hooks":{"plugin.command":"minirp://actions/test.sessions/hooks/run"}}
+                 "hooks":{"plugin.command":"minirp://hooks/test.sessions/run"}}
                 """, PluginLibraryProbe.Source + """
                 globalThis.handlers = { async run(event, api) {
                   const first = await sessionView(api, "session", {preset:event.preset, room:event.room, offset:0, limit:1});

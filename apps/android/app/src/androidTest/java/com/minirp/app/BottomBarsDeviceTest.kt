@@ -102,7 +102,7 @@ class BottomBarsDeviceTest {
     }
 
     private fun assertComposerLayout(withModels: Boolean = true, allowInlineActions: Boolean = false) {
-        val tags = setOf("composer-card", "composer", "composer-actions", "send", "agent-models")
+        val tags = setOf("composer-card", "composer", "composer-actions", "send", "agent-models", "composer-add-attachment")
         val nodes = compose.onAllNodes(SemanticsMatcher("Composer layout") {
             it.config.getOrNull(SemanticsProperties.TestTag) in tags
         }).fetchSemanticsNodes()
@@ -114,10 +114,21 @@ class BottomBarsDeviceTest {
         val field = layout.getValue("composer")
         val actions = layout.getValue("composer-actions")
         val send = layout.getValue("send")
+        val attachment = layout.getValue("composer-add-attachment")
+        val (sendTarget, attachmentTarget) = compose.runOnIdle {
+            val targets = nodes.associate { it.config[SemanticsProperties.TestTag] to it.touchBoundsInRoot }
+            targets.getValue("send") to targets.getValue("composer-add-attachment")
+        }
+        val minimumTouchSize = with(compose.density) { 48.dp.toPx() }
         assertTrue("The message field and action row must stay separate: $field / $actions",
             field.bottom <= actions.top + 1 || allowInlineActions && !field.overlaps(actions))
         assertTrue("Send button must remain inside the card: $send / $card",
             send.left >= card.left && send.right <= card.right && send.bottom <= card.bottom)
+        assertTrue("Attachment and Send need matching visible sizes: $attachment / $send", send.size == attachment.size)
+        assertTrue("Attachment and Send need matching accessible targets: $attachmentTarget / $sendTarget",
+            kotlin.math.abs(sendTarget.width - attachmentTarget.width) <= 1f &&
+                kotlin.math.abs(sendTarget.height - attachmentTarget.height) <= 1f &&
+                minOf(sendTarget.width, sendTarget.height, attachmentTarget.width, attachmentTarget.height) >= minimumTouchSize - 1)
         assertTrue("Message field must have a usable height: $field", field.height >= with(compose.density) { 40.dp.toPx() })
         if (withModels) {
             val models = layout.getValue("agent-models")
@@ -153,6 +164,7 @@ class BottomBarsDeviceTest {
                                     AgentConversation(
                                         state, role, modifier, {}, { true }, {},
                                         systemMessageMode = systemOnly,
+                                        onRetryRun = {},
                                     )
                                 }
                                 if (role == AgentRole.Chat) PageScaffold(
@@ -178,7 +190,22 @@ class BottomBarsDeviceTest {
         assertComposerLayout()
         snapshot("chat-idle")
 
-        compose.runOnIdle { scope.launch { snackbar.showSnackbar("请检查网络连接", duration = SnackbarDuration.Indefinite) } }
+        val modelError = "模型暂时无法完成回复。"
+        compose.runOnIdle {
+            state = chat.copy(
+                replyError = ReplyError(AgentRole.Chat, modelError),
+                recoverableRuns = setOf(AgentRole.Chat),
+            )
+        }
+        compose.onNodeWithText(modelError).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.continue_generation)).assertIsDisplayed().assertIsEnabled()
+        assertComposerLayout()
+        snapshot("chat-model-error")
+
+        compose.runOnIdle {
+            state = chat
+            scope.launch { snackbar.showSnackbar("请检查网络连接", duration = SnackbarDuration.Indefinite) }
+        }
         val message = compose.onNodeWithText("请检查网络连接")
         message.assertIsDisplayed()
         assertTrue("Snackbar must be above the composer", message.fetchSemanticsNode().boundsInRoot.bottom < bounds("composer-card").top)
@@ -202,14 +229,15 @@ class BottomBarsDeviceTest {
                 listOf(QuoteAttachment("quote", "最后一次巡夜是在午夜。"))))
         }
         assertComposerLayout()
-        assertTrue(bounds("composer-attachments").bottom <= bounds("composer").top + 1)
+        val controlGap = with(compose.density) { 8.dp.toPx() }
+        assertTrue(bounds("composer").top - bounds("composer-attachments").bottom >= controlGap - 1)
         snapshot("chat-quote")
         val file = compose.activity.cacheDir.resolve("fixture-note.txt").apply { writeText("Synthetic attachment.") }
         compose.runOnIdle { state = chat.copy(branchDraft =
             BranchDraft("", mapOf(Uri.fromFile(file).toString() to org.json.JSONObject().put("name", file.name)), null)) }
         compose.onNodeWithTag("draft-file").assertIsDisplayed()
         assertComposerLayout()
-        assertTrue(bounds("composer-attachments").bottom <= bounds("composer").top + 1)
+        assertTrue(bounds("composer").top - bounds("composer-attachments").bottom >= controlGap - 1)
         snapshot("chat-file")
 
         val presetReply = "你好，我会帮你搭建这个预设。先聊一聊你想创造怎样的世界？"
@@ -287,14 +315,31 @@ class BottomBarsDeviceTest {
         compose.runOnIdle { direction = LayoutDirection.Rtl }
         assertCenteredActivity()
         compose.runOnIdle { direction = LayoutDirection.Ltr }
+        if (InstrumentationRegistry.getArguments().getString("captureBottomBars") == "true") {
+            compose.runOnIdle {
+                state = state.copy(copilot = CopilotState(enabled = true, awaitingStatus = true))
+            }
+            compose.onNodeWithTag("copilot-response-placeholder").assertIsDisplayed()
+            snapshot("copilot-single-response-pending")
+            val reply = "我找到了通往码头的路线。我们可以先去问守夜人。"
+            compose.runOnIdle {
+                state = state.copy(copilot = CopilotState(enabled = true, update = CopilotUpdate("full-answer", reply)))
+            }
+            compose.onNodeWithTag("copilot-status-full").assertIsDisplayed()
+            compose.onNodeWithText(reply).assertIsDisplayed()
+            snapshot("copilot-single-response-completed")
+        }
         compose.runOnIdle { state = state.copy(copilot = state.copilot.copy(question = question)) }
         assertComposerLayout(withModels = false)
         assertCenteredActivity()
         fun assertQuestionInsideCard() {
             val panel = compose.onNodeWithTag("copilot-question").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val card = bounds("composer-card")
+            val field = bounds("composer")
+            val gap = with(compose.density) { 8.dp.toPx() }
             assertTrue("Choices must stay inside the card and clear of its message field",
-                panel.top >= card.top && panel.bottom <= card.bottom && !panel.overlaps(bounds("composer")))
+                panel.top >= card.top && panel.bottom <= card.bottom &&
+                    maxOf(field.top - panel.bottom, field.left - panel.right, panel.left - field.right) >= gap - 1)
         }
         assertQuestionInsideCard()
         snapshot("copilot-single-question")

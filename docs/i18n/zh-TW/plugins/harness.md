@@ -16,7 +16,7 @@
 
 排入佇列只表示主機已收到請求。執行前，主機會重新檢查來源與目標預設的授權。任一授權遭撤銷，原請求就會失效，即使恢復授權也需要重新送出。
 
-外掛的 `api.Sessions` 僅顯示已授權的方法。宿主在呼叫時重新檢查權限。用 `api.Storage.getLibrary("sessions", scope)` 讀取已授權的資料檢視。
+外掛的 `api.Sessions` 僅顯示已授權的方法。宿主在呼叫時重新檢查權限。用 `api.Storage.getLibraryAssetURL("sessions", scope)` 讀取已授權的資料檢視。
 
 所有函式均回傳 Promise。可省略的目標 ID 預設取 `environment`，缺少所需上下文時會拒絕。讀介面用 `offset`（從 0 開始）和 `limit`（預設 30，範圍 1–100）。訊息結構為 `{role,agent,text}`，只返回使用者、助手及系統訊息；分頁只由 `offset` 和 `limit` 決定，不截斷單條文字。
 
@@ -46,7 +46,7 @@ Preset、Room 和 Chat 都使用標準小寫 UUID，例如 `7844467a-14ae-48eb-8
 
 ### 推進群像房間
 
-在群像 Room 的劇情事件裡，用 `api.Sessions.send` 給 EnvAgent 傳送推進指令。EnvAgent 可以檢查群聊及成員，建立群聊、替換成員或歸檔已退出劇情的群聊。外掛應描述已經發生的劇情和希望調整的群聊。用 `api.Storage.getLibrary("sessions", {view: "chats"})` 核對變更結果。歸檔的群聊保留在 Room 存檔中，活動列表與普通聊天讀取使用目前有效的群聊。
+在群像 Room 的劇情事件裡，用 `api.Sessions.send` 給 EnvAgent 傳送推進指令。EnvAgent 可以檢查群聊及成員，建立群聊、替換成員或歸檔已退出劇情的群聊。外掛應描述已經發生的劇情和希望調整的群聊。用 `api.Storage.getLibraryAssetURL("sessions", {view: "chats"})` 核對變更結果。歸檔的群聊保留在 Room 存檔中，活動列表與普通聊天讀取使用目前有效的群聊。
 
 ```js
 async function closeStation(event, api) {
@@ -67,15 +67,15 @@ async function closeStation(event, api) {
 
 日期按 Room 儲存。為劇情事件指定下一日期時，先讀目前日期，再提交更新。可以從 `world.changed` 的 `calendar` 和 `request` 確認已生效的變更。
 
-透過 `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` 開啟受權限及範圍限制的頁面，再用 `api.Library.read` 存取 `records`。`view` 可用 `presets`、`rooms`、`chats`、`room`、`chat`、`worldDate` 或 `session`；清單使用 `getAll()`，單筆使用 `get("value")`。每頁最多 100 筆。只允許修改 `name` 或日期 `date`，宿主會排隊並於執行前重新檢查，過期頁面會被拒絕。只有寫入權限時可指定 `writeOnly: true`，不讀取既有值即可寫入。
+透過 `api.Storage.getLibraryAssetURL("sessions", {view, ...target, offset, limit})` 開啟受權限及範圍限制的頁面，再用 `api.Library.read` 存取 `records`。`view` 可用 `presets`、`rooms`、`chats`、`room`、`chat`、`worldDate` 或 `session`。清單使用 `Selector.all().select(db.tables.records).result()`。讀取單筆時，使用 `Selector.where(Selector.key().eq("value")).select(db.tables.records).result()` 並取第一項。每頁最多 100 筆。只允許修改 `name` 或日期 `date`，宿主會排隊並於執行前重新檢查，過期頁面會被拒絕。只有寫入權限時可指定 `writeOnly: true`，不讀取既有值即可寫入。
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
-  await using edit = await api.Library.transform(url)
-  const clock = await edit.get("records", "value")
+  const url = await api.Storage.getLibraryAssetURL("sessions", { view: "worldDate" })
+  await using edit = await api.Library.modify(url)
+  const clock = (await Selector.where(Selector.key().eq("value")).select(edit.tables.records).result())[0]
   if (clock.mode === "plugin" && clock.date !== nextDate) {
-    await edit.put("records", {...clock, date: nextDate}, "value")
+    await Transform.set(Selector.value(), {...clock, date: nextDate}).apply(Selector.where(Selector.key().eq("value")).select(edit.tables.records))
     await edit.finish()
   }
 }

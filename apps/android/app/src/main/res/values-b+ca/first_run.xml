@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Et donem la benvinguda a MiniRP</string>
-    <string name="setup_welcome_detail">Connecta un servei d’IA i tria el model que MiniRP farà servir per als xats i per configurar els ajustos predefinits.</string>
+    <string name="setup_welcome_detail">Connecta un servei d’IA i tria els models. Després podràs iniciar un xat o crear una preconfiguració.</string>
     <string name="setup_begin">Comença</string>
     <string name="setup_download_notice">MiniRP és una aplicació gratuïta, de codi obert i sense ànim de lucre. Baixa-la des de la pàgina oficial de versions. Si l’has obtinguda en un altre lloc o n’has pagat el preu, vigila amb les estafes.</string>
     <string name="setup_official_download">Baixada oficial</string>
     <string name="setup_connect_provider">Connecta un servei d’IA</string>
-    <string name="setup_provider_detail">El proveïdor executa el model. Tria la seva plantilla per emplenar les dades de connexió. Si el servei demana una clau d’API, obtén-la al web del proveïdor.</string>
+    <string name="setup_provider_detail">Toca «Afegeix un proveïdor» i tria el servei d’IA. MiniRP emplenarà l’adreça de l’API. Si el servei et demana una clau d’API, copia-la del web del proveïdor.</string>
     <string name="setup_per_request_warning">Evita les API de RP tradicionals que cobren per petició. Una acció pot generar diverses peticions i exhaurir ràpidament la quota.</string>
     <string name="setup_unsure">No ho sé</string>
     <string name="setup_choose_model">Tria un model</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Continua</string>
     <string name="setup_media_title">Descripcions d’imatges i àudio</string>
     <string name="setup_media_detail">Opcional. Tria models separats per descriure imatges i àudio si el model de xat no els pot llegir.</string>
-    <string name="setup_effort_title">Quant ha de raonar el model?</string>
-    <string name="setup_effort_detail">El nivell determina quant temps dedica la IA a raonar abans de respondre. Per a una història complexa o un complement, comença pel nivell més alt. Per a un xat ràpid, prova’n un de més baix. Els nivells alts poden trigar més i consumir més quota. Pots canviar-ho a Configuració → Models.</string>
+    <string name="setup_effort_title">Configura el nivell de raonament</string>
+    <string name="setup_effort_detail">Els nivells més alts donen més temps al model per pensar. Les respostes poden trigar més o consumir més quota. Si tens dubtes, comença pel nivell predeterminat. El pots canviar a «Configuració → Models i proveïdors → Models».</string>
     <string name="setup_help_title">Ajuda per configurar MiniRP</string>
     <string name="setup_help_detail">Copia aquesta indicació a %1$s i segueix els passos que et proposi.</string>
     <string name="setup_assistants_china">DeepSeek o Qwen</string>

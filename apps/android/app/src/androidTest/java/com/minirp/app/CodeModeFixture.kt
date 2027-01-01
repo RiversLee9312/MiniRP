@@ -15,7 +15,7 @@ internal object CodeModeFixture {
     }
 
     fun createFile(name: String, mime: String = "application/octet-stream", text: String = ""): String = """
-        const root = await api.Storage.getContainer("session");
+        const root = await api.Storage.getContainerAssetURL("session", {});
         const file = await api.ContainerFS.getFile(root, ${JSONObject.quote(name)}, {create:true,mime:${JSONObject.quote(mime)}});
         const url = await api.ContainerFS.open(file, ["read", "write"]);
         await api.Assets.write(url, new Blob([${JSONObject.quote(text)}]));
@@ -24,7 +24,7 @@ internal object CodeModeFixture {
     """.trimIndent()
 
     fun copyToWorkspace(asset: String, path: String): String = """
-        const root = await api.Storage.getContainer("workspace");
+        const root = await api.Storage.getContainerAssetURL("workspace", {});
         const path = ${JSONObject.quote(path)};
         const file = await api.ContainerFS.getFile(root,path,{create:true});
         const output = await api.ContainerFS.open(file,["write"]);
@@ -74,26 +74,28 @@ internal object CodeModeFixture {
         val write = name == "set_room_title" || name == "delete_ensemble_chat"
         return """
             const input = $args;
-            const url = await api.Storage.getLibrary("$store", $scope);
-            await using db = await api.Library.${if (write) "transform" else "read"}(url);
-            const doc = await db.get("$store", "root");
+            const url = await api.Storage.getLibraryAssetURL("$store", $scope);
+            await using db = await api.Library.${if (write) "modify" else "read"}(url);
+            const selected = Selector.where(Selector.key().eq("root")).select(db.tables["$store"]);
+            const [doc] = await selected.result();
             $body
-            ${if (write) "await db.put('$store',doc,'root'); await db.finish(); return {updated:true};" else ""}
+            ${if (write) "await Transform.set(Selector.value(),doc).apply(selected); await db.finish(); return {updated:true};" else ""}
         """.trimIndent()
     }
 
     fun editPreset(change: String, template: Boolean = false): String = """
         const fs = api.ContainerFS;
-        const container = await api.Storage.getContainer("preset");
+        const container = await api.Storage.getContainerAssetURL("preset", {});
         const store = "${if (template) "template" else "preset"}";
         const path = store === "template" ? "templates/chat.library" : "preset.library";
         const file = await fs.getFile(container, path);
         const url = await fs.open(file, ["read","write"]);
         try {
-            await using db = await api.Library.transform(url);
-            const doc = await db.get(store, "root");
+            await using db = await api.Library.modify(url);
+            const selected = Selector.where(Selector.key().eq("root")).select(db.tables[store]);
+            const [doc] = await selected.result();
             $change
-            await db.put(store,doc,"root"); await db.finish();
+            await Transform.set(Selector.value(),doc).apply(selected); await db.finish();
             return {committed:true};
         } finally { await fs.close(url); }
     """.trimIndent()
@@ -111,12 +113,20 @@ internal object CodeModeFixture {
 
     fun libraryTransaction(url: String, store: String, operations: JSONArray, write: Boolean = false): JSONObject =
         JSONObject().put("code", """
-            await using db = await api.Library.${if (write) "transform" else "read"}(parseURL(${JSONObject.quote(url)}, "asset"));
-            const store = db.store(${JSONObject.quote(store)});
+            await using db = await api.Library.${if (write) "modify" else "read"}(parseURL(${JSONObject.quote(url)}, "asset"));
+            const table = db.tables[${JSONObject.quote(store)}];
             const results = [];
             for (const op of $operations) {
-                if (op.op === "get") results.push(await store.get(op.key));
-                else if (op.op === "put") results.push(await store.put(op.value, op.key));
+                const selected = Selector.where(Selector.key().eq(op.key)).select(table);
+                if (op.op === "get") {
+                    const [value] = await selected.result();
+                    results.push(value);
+                }
+                else if (op.op === "put") {
+                    if (!await Transform.set(Selector.value(), op.value).apply(selected))
+                        await Transform.insert(op.value, op.key).apply(table);
+                    results.push(op.key);
+                }
                 else throw new Error("Unsupported fixture operation");
             }
             await db.finish(); return {results};

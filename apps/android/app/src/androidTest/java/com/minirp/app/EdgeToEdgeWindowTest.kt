@@ -173,10 +173,18 @@ class EdgeToEdgeWindowTest {
             throw AssertionError(clearance, failure)
         }
         assertSafe(composer)
+        val field = compose.onNodeWithTag("composer")
+        assertSafe(field)
+        val fieldHeight = field.fetchSemanticsNode().boundsInRoot.height
+        assertTrue("The input must remain usable with the keyboard open: $fieldHeight px",
+            fieldHeight >= with(density) { 48.dp.toPx() } - 1)
+        assertSafe(compose.onNodeWithTag("composer-add-attachment"))
+        assertSafe(compose.onNodeWithTag("send"))
         captureWindow("edge-real-chat-ime")
         compose.runOnIdle { WindowCompat.getInsetsController(compose.activity.window, decor).hide(WindowInsetsCompat.Type.ime()) }
         compose.waitUntil(8_000) { ViewCompat.getRootWindowInsets(decor)?.isVisible(WindowInsetsCompat.Type.ime()) == false }
         assertSafe(composer)
+        assertSafe(compose.onNodeWithContentDescription(compose.activity.getString(R.string.open_menu)))
 
         compose.runOnIdle { page = "world" }
         assertSafe(compose.onNodeWithContentDescription(compose.activity.getString(R.string.back)))

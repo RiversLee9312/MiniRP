@@ -186,7 +186,6 @@ internal sealed class NativeSkillContract
     }
 
     private string Address => PluginSkillExports.EventId(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(Id));
-    internal string Service => "minirp://actions/minirp.app/" + Address;
     internal string SkillUrl => PluginRuntime.NativeSkillUrl(Id);
     internal JsonObject DescribeHook(string field, string description, JsonObject schema, string? permission = null) => OmitAbsent(new()
     {
@@ -222,7 +221,8 @@ internal sealed class NativeSkillContract
         Dictionary<string, (FlowSession.Binding Binding, JsonObject Metadata)> hooks,
         Func<string, JsonObject, CancellationToken, Task<AgentLibraryBridge.Resource?>>? dataLibrary = null,
         Action<string, JsonObject>? observe = null, string instructions = "", string important = "", AgentWorkspace? linuxFiles = null,
-        SkillStreamAction[]? streams = null, Func<string, FlowSession.Binding>? lifecycleFlow = null)
+        SkillStreamAction[]? streams = null, Func<string, FlowSession.Binding>? lifecycleFlow = null,
+        Func<CancellationToken, IReadOnlyList<LibraryDiscovery.Entry>>? dataLibraryDirectory = null)
     {
         if (!PluginRpc.AllowsAgent(access, role)) throw new UnauthorizedAccessException("Skill unavailable for this role.");
         var members = handlers.Select(action => action.Name).Concat(streams?.Select(action => action.Name) ?? []).Concat(hooks.Keys).ToArray();
@@ -241,10 +241,10 @@ internal sealed class NativeSkillContract
         return new(Id, description, new JsonArray(handlers.Select(action => (JsonNode)action.Definition).ToArray()),
             (name, args, token) => actions[name].Execute(args, token), Required: required, Instructions: instructions, Important: important)
         {
-            DataLibrary = dataLibrary, ObserveArguments = observe, LinuxFiles = linuxFiles,
+            DataLibrary = dataLibrary, DataLibraryDirectory = dataLibraryDirectory, ObserveArguments = observe, LinuxFiles = linuxFiles,
             Streams = streams ?? [], LifecycleFlow = lifecycleFlow,
             Behavior = name => actions[name].Behavior,
-            PublicUrl = SkillUrl, ActionUrl = Service, HookUrls = urls, HookReferences = events,
+            PublicUrl = SkillUrl, HookUrls = urls, HookReferences = events,
             Flow = url => sources.TryGetValue(url, out var source) ? source : throw new UnauthorizedAccessException()
         };
     }

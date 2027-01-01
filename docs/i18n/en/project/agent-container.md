@@ -6,7 +6,7 @@
 [简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · **English** · [日本語](../../ja/project/agent-container.md) · [한국어](../../ko/project/agent-container.md) · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Windows, Linux and macOS use headless QEMU, while Android uses PRoot inside one APK. All four share Alpine 3.25 ARM64 userland and LayerFS file-level versioning. Each workspace has a persistent directory, shared through VirtIO 9p on desktop and accessed through PRoot on Android. ChatAgent and PresetAgent can activate `Workspace`. PresetAgent uses the preset’s shared workspace and authorized Assets. Plugins with `workspace.execute` can request the current Linux ContainerURL via `api.Storage.getContainer("workspace")`. Host FFmpeg and cURL work without a VM, often run faster and can give FFmpeg access to hardware acceleration.
+Windows, Linux and macOS use headless QEMU, while Android uses PRoot inside one APK. All four share Alpine 3.25 ARM64 userland and LayerFS file-level versioning. Each workspace has a persistent directory, shared through VirtIO 9p on desktop and accessed through PRoot on Android. ChatAgent and PresetAgent can activate `Workspace`. PresetAgent uses the preset’s shared workspace and authorized Assets. Plugins with `workspace.execute` can request the current Linux ContainerURL via `api.Storage.getContainerAssetURL("workspace", {})`. Host FFmpeg and cURL work without a VM, often run faster and can give FFmpeg access to hardware acceleration.
 
 `Workspace.shell(input)` waits within the current execution, merging stdout and stderr and delivering the complete output up to the guest limit; exceeding the limit fails clearly. `Workspace.startShell(input)` returns `ValueTask<ShellController,ShellOutput>`. The Shell job is managed by the originating session's Outbox; ending the `exec` that created it does not cancel the job. Use `task.watch()` for `SharedFlow<ShellOutput>`, `task.readHistory({cursor?,limit?})` for history (omit arguments for the default history), and `task.controller.cancel()` to request cancellation; with `const outbox = await api.Skills.open("Outbox")`, `outbox.listTasks()` and `outbox.getTask({id})` return the same task reference. The terminal result keeps the fixed inherent AssetURL created at start with the complete output, subject to resource permissions; output values are not replaced by an Asset based on size. The former `waitShell`, `watchShell` and `cancelShell` APIs are removed, and `startShell` no longer exposes a `StateFlow`.
 
@@ -15,7 +15,7 @@ For `shell`, `Curl`, `FFmpeg` and `FFprobe`, `seconds` sets an optional deadline
 - Copy between session files and the Linux workspace (`Assets`, `container`).
 
 ```js
-const root = await api.Storage.getContainer("workspace");
+const root = await api.Storage.getContainerAssetURL("workspace", {});
 const file = await api.ContainerFS.getFile(root, path, {create:true});
 const output = await api.ContainerFS.open(file, ["write"]);
 try {

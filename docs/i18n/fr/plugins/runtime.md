@@ -2,9 +2,9 @@
 
 # Exécution, manifeste et événements
 
-Les promesses des Actions d’extensions et de Code Mode aboutissent dans la même Execution. L’hôte possède `AbortController` et fournit son `AbortSignal` via `api.Harness.signal` en lecture seule. C# reçoit `CancellationToken`. Une Action ordinaire renvoie `Promise<Result>`. Une Action de progression s’implémente avec `async *` et déclare `AsyncIterable<Progress>` dans le service. L’hôte tire et valide chaque valeur à la demande. Les Hooks du cycle de vie sont des champs `onXxx` en lecture seule. Les rappels locaux utilisent `{handler}`.
+Les promesses des Actions d’extensions et de Code Mode aboutissent dans la même Execution. L’hôte possède `AbortController` et fournit son `AbortSignal` via `api.Harness.signal` en lecture seule. C# reçoit `CancellationToken`. Une Action ordinaire renvoie `Promise<Result>`. Une Action de progression s’implémente avec `async *` et déclare `AsyncIterable<Progress>` dans le Skill. L’hôte tire et valide chaque valeur à la demande. Les Hooks du cycle de vie sont des champs `onXxx` en lecture seule. Les rappels locaux utilisent `{handler}`.
 
-Les URL structurées des manifestes et API utilisent `{type, href}`. Réutilisez l’objet renvoyé par l’API. Dans le SDK, `parseURL(text, type)` valide une URL textuelle. Le contenu du chat, les liens Markdown et le texte des commandes restent du texte. L’hôte vérifie les droits sur la ressource. Le manifeste signé inclut `skillContractVersion: 3`.
+Les URL structurées des manifestes et API utilisent `{type, href}`. Réutilisez l’objet renvoyé par l’API. Dans le SDK, `parseURL(text, type)` valide une URL textuelle. Le contenu du chat, les liens Markdown et le texte des commandes restent du texte. L’hôte vérifie les droits sur la ressource. Le manifeste signé inclut `skillContractVersion: 5`.
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · [繁體中文](../../zh-TW/plugins/runtime.md) · [English](../../en/plugins/runtime.md) · [日本語](../../ja/plugins/runtime.md) · [한국어](../../ko/plugins/runtime.md) · [Español](../../es/plugins/runtime.md) · **Français** · [Deutsch](../../de/plugins/runtime.md)
@@ -29,7 +29,7 @@ L’extension intégrée `base` est distribuée avec MiniRP. Elle fournit les r�
 Les extensions ont accès au `crypto` global, y compris pendant l’initialisation synchrone du point d’entrée. Aléatoire sécurisé et cryptographie ne nécessitent aucune permission supplémentaire.
 
 - `crypto.getRandomValues(view)` remplit de manière synchrone un TypedArray d’entiers avec la source aléatoire sécurisée de la plateforme et renvoie la même vue. Limite de 65 536 octets par appel.
-- `crypto.randomUUID()` renvoie de manière synchrone un UUID v4 aléatoire.
+- `crypto.randomUUID()` renvoie de manière synchrone un UUID v5 aléatoire.
 - `crypto.subtle` prend en charge les condensats asynchrones, la génération, l’import et l’export de clés, le chiffrement et le déchiffrement, la signature et la vérification, la dérivation, l’encapsulation et la désencapsulation de clés. Le bureau utilise le fournisseur Node.js livré ; Android utilise Web Crypto natif de la WebView système. Les algorithmes et extensions expérimentales dépendent du fournisseur. Voir la [spécification Web Crypto](https://www.w3.org/TR/webcrypto/) et les [algorithmes de Node.js](https://nodejs.org/dist/latest-v24.x/docs/api/webcrypto.html).
 
 Un `CryptoKey` reste utilisable lors des appels suivants du même isolate. Seules les clés exportables peuvent être exportées avec `exportKey` et persistées. La désinstallation, la désactivation ou la reconstruction libère les clés en mémoire avec l’isolate. En TypeScript, la bibliothèque de types `DOM` fournit les types standard `Crypto` et `CryptoKey`.
@@ -49,26 +49,26 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | Champ | Type et signification |
 | --- | --- |
 | `id` | Identifiant court utilisé par l’interface hôte, les commandes de l’extension et le préfixe des outils de compétence. Commence par une lettre minuscule ; lettres minuscules, chiffres, tirets et traits de soulignement autorisés. Maximum 48 caractères. |
-| `packageName` | Domaine inversé utilisé dans les URL et l’identité signée, par exemple `com.example.notes`. Chaque segment commence par une lettre minuscule et accepte lettres minuscules, chiffres et traits de soulignement. Maximum 150 caractères au total. `minirp.*` et l’ancien préfixe `minichat.*` sont réservés. |
+| `packageName` | Nom utilisé dans les URL et l’identité signée. Utilisez de 1 à 150 lettres ASCII minuscules, chiffres ou points, et commencez et terminez par une lettre ou un chiffre. Consultez [Noms publics](foundations.md#noms-publics) pour les noms réservés. |
 | `name` | Nom affiché à l’installation, de 1 à 120 caractères. |
 | `apiVersion` | Version du contrat hôte, actuellement `2`. |
 | `entry` | Chemin du point d’entrée UTF-8 dans le ZIP. `.js` est un script unique limité à 2 MiB. `.mjs` est une entrée de module ES ; ensemble, les fichiers `.js` et `.mjs` du paquet ne peuvent dépasser 2 MiB. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | Pour HTTP, énumérez les origines HTTP(S) exactes, par exemple `{type:"web", href:"https://example.com/"}`. Les chemins, jokers et redirections automatiques n’accordent pas de droits. |
-| `actions` | `services` enregistre les services typés exportés par les Skills. `subscriptions` associe les URL d’abonnement aux Hooks à une Action locale `{service, method}`. Les anciens manifestes utilisent `handlers` pour lier des gestionnaires et `events` pour déclarer des sources d’événements. |
-| `hooks` | Anciens liens vers des gestionnaires d’événements de l’hôte. Lisez les Hooks du Skill dans les champs du Stub du service propriétaire. |
+| `actions` | `handlers` · `subscriptions: [{source: HookURL, target: {skill: SkillURL, method: string}}]` |
+| `hooks` | `{source: HookURL, target: {handler: string}}[]` |
 | `roomLoading` | Facultatif. Déclare le maximum de progression de préparation des personnages d’une distribution. |
 | `assets` | Tableau de déclarations de ressources. Voir Assets. |
-| `skills` | Tableau de compétences d’agents. Voir Skills. |
+| `skills` | `AssetURL[]` · Chaque Skill possède sa propre Library publique en lecture seule dans le paquet. `manifest.skills` contient uniquement les AssetURL de ces bibliothèques. Chaque Library comprend six tables. |
 | `stateEntries` | États structurés détenus par l’extension, projetables en lecture seule dans la base de session selon les compétences du personnage. |
-| `cards` | Cartes OpenUI que les agents peuvent référencer. |
+| `dependencies` | `string[]` · Liste facultative des noms des paquets requis à l’exécution. |
 | `attachments` | Tableau des types de pièces jointes. |
 | `settings` | Tableau des nœuds de réglages. |
 | `i18n` | Facultatif. Remplace par langue les textes traduisibles déjà déclarés. |
 
 L’hôte appelle les callbacks locaux avec `handlers[exportName](event, api)`. Ils peuvent renvoyer une Promise. Les enregistrements locaux incluent les gestionnaires de pièces jointes et d’Assets dynamiques. Un abonnement statique appelle une Action typée exportée par un Skill du paquet récepteur.
 
-Dans l’ancien format, `actions.handlers` relie un identifiant comme `show-count` à son nom JavaScript dans `globalThis.handlers`, par exemple `showCount`. Ce nom accepte au plus 64 caractères parmi les lettres ASCII, les chiffres, `_` et `$`. Le gestionnaire reçoit `api` en second argument. Voir [Extensions et Skills](foundations.md) pour les services typés et les champs Hook.
+Dans l’ancien format, `actions.handlers` relie un identifiant comme `show-count` à son nom JavaScript dans `globalThis.handlers`, par exemple `showCount`. Ce nom accepte au plus 64 caractères parmi les lettres ASCII, les chiffres, `_` et `$`. Le gestionnaire reçoit `api` en second argument. Voir [Extensions et Skills](foundations.md) pour les Skills typés et les champs Hook.
 
 Les modules sont chargés par chemin interne au paquet dans chaque isolate. Un fichier n’y est évalué qu’une fois. L’entrée enregistre les rappels dans `globalThis.handlers`. Utilisez les formes statiques `import` et `export` et des chemins `./` ou `../` vers des fichiers `.js` ou `.mjs` du même paquet signé, avec extension et casse exactes. Vous pouvez intégrer les dépendances externes dans la sortie lors de l’empaquetage local. L’initialisation de premier niveau est synchrone ; appelez les API hôte asynchrones dans les rappels. Voir [JavaScript en plusieurs fichiers](getting-started.md#topic-4).
 
@@ -76,7 +76,7 @@ Les modules sont chargés par chemin interne au paquet dans chaque isolate. Un f
 
 En gestion des extensions, l’utilisateur peut régler la portée par scénario. Par défaut, les extensions tierces s’exécutent partout ; on peut inclure ou exclure les scénarios sélectionnés. En inclusion seule, les événements sans scénario sont ignorés ; en exclusion, ils sont encore reçus. Les extensions intégrées sont toujours globales. L’hôte garde la configuration ; le paquet signé et son `manifest.library` restent en lecture seule.
 
-La portée couvre événements, compétences, pièces jointes, réglages, Hooks et Assets appelés par URL. Si l’extension désigne un scénario par l’API Harness, l’hôte vérifie aussi la cible. `api.Storage.getLibrary("sessions", {view: "presets"})` pagine selon la portée. Supprimer un scénario n’élargit pas automatiquement la portée.
+La portée couvre événements, compétences, pièces jointes, réglages, Hooks et Assets appelés par URL. Si l’extension désigne un scénario par l’API Harness, l’hôte vérifie aussi la cible. `api.Storage.getLibraryAssetURL("sessions", {view: "presets"})` pagine selon la portée. Supprimer un scénario n’élargit pas automatiquement la portée.
 
 <a id="topic-5"></a>
 

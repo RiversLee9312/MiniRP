@@ -11,7 +11,7 @@
   }
   .sidebar.visible { --drawer-trim: 0px; visibility: visible; translate: 0 0;
     transition: translate 310ms cubic-bezier(.12,.72,.22,1), --drawer-trim 310ms cubic-bezier(.12,.72,.22,1), visibility 0s; }
-  .toolbar { min-block-size: 62px; padding: 8px; gap: 4px; }
+  .toolbar { gap: 4px; }
   .toolbar-title h1 { font-size: 1.08rem; }
   .toolbar-actions { padding: 1px; background: transparent; }
   .toolbar-actions .text-button { padding-inline: 8px; }
@@ -20,14 +20,11 @@
 @media (width < 470px) {
   .app-layout { --body-inset: 12px; }
   .toolbar { flex-wrap: wrap; }
-  .toolbar-title { flex: 1 1 125px; }
-  .toolbar-actions { flex: 1 1 auto; justify-content: end; }
-  .toolbar-title .icon-button { inline-size: 39px; }
+  .toolbar-title { flex: 1 1 112px; }
+  .toolbar-actions { flex: 0 1 auto; margin-inline-start: auto; justify-content: end; }
   .toolbar[data-home="true"] .toolbar-title { flex: 1 1 0; }
   .modal { --dialog-inset: 16px; }
-  .dialog-header { padding-block: 16px 8px; }
   .dialog-content { padding-block: 10px 16px; }
-  .composer-actions :is(.filled, .tonal) { padding-inline: 10px; }
 }
 @media (width < 600px) {
   .settings-modal {

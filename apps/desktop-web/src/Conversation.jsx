@@ -1,6 +1,7 @@
 import { LoadingStatus } from "./LoadingStatus.jsx";
 import { Fragment, startTransition, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { transcriptPage } from "./api.js";
+import { dateFormatter } from "./date-format.js";
 import { ReplySelectionMenu } from "./ReplySelectionMenu.jsx";
 import { TranscriptRuler } from "./TranscriptRuler.jsx";
 import { groupTraceRows } from "./trace-groups.js";
@@ -30,7 +31,7 @@ function TranscriptChunk({ chunk, latest, separators, view }) {
   }, []);
   return <div ref={ref} className="transcript-chunk" style={{ "--transcript-estimate": chunk.length * 84 + "px" }}>
     {chunk.map(({ id, stamp, row, trace, suppressTrace }, index) => <Fragment key={id}>
-      {separators.has(stamp) && <time className="transcript-time" dateTime={separators.get(stamp).iso}>{separators.get(stamp).text}</time>}
+      {separators.has(stamp) && <time className="transcript-time" dateTime={separators.get(stamp).iso} dir="auto">{separators.get(stamp).text}</time>}
       {trace ? <TraceGroup blocks={trace} {...view} />
         : <MessageBlock block={row} suppressTrace={suppressTrace} renderMarkdown={near || latest && index >= chunk.length - 4} {...view} />}
     </Fragment>)}
@@ -63,10 +64,10 @@ const TranscriptRows = memo(function TranscriptRows({ pages, latest = false, t, 
     const language = new Intl.Locale(view.locale || navigator.language);
     const firstDay = language.getWeekInfo?.().firstDay ?? language.weekInfo?.firstDay ?? 1;
     week.setDate(week.getDate() - (week.getDay() - firstDay + 7) % 7);
-    const time = new Intl.DateTimeFormat(view.locale, { hour: "numeric", minute: "2-digit" });
-    const day = new Intl.DateTimeFormat(view.locale, { weekday: "long" });
-    const month = new Intl.DateTimeFormat(view.locale, { month: "short", day: "numeric" });
-    const year = new Intl.DateTimeFormat(view.locale, { year: "numeric", month: "short", day: "numeric" });
+    const time = dateFormatter(view.locale, "time");
+    const day = dateFormatter(view.locale, "weekday");
+    const month = dateFormatter(view.locale, "monthDay");
+    const year = dateFormatter(view.locale, "yearDate");
     let previous;
     for (const block of blocks) {
       const stamp = block.kind !== "reply_end" && block.sent_at_ms ? block : replies.get(block.id);

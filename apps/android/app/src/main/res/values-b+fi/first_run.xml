@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Tervetuloa MiniRP:hen</string>
-    <string name="setup_welcome_detail">Yhdistä tekoälypalvelu ja valitse malli, jota MiniRP käyttää keskusteluissa ja esiasetusten määrittämisessä.</string>
+    <string name="setup_welcome_detail">Yhdistä tekoälypalvelu ja valitse mallit. Sitten voit aloittaa keskustelun tai luoda esiasetuksen.</string>
     <string name="setup_begin">Aloita</string>
     <string name="setup_download_notice">MiniRP on maksuton, voittoa tavoittelematon avoimen lähdekoodin sovellus. Lataa se viralliselta julkaisusivulta. Varo huijauksia, jos sait sen muualta tai maksoit siitä.</string>
     <string name="setup_official_download">Virallinen lataus</string>
     <string name="setup_connect_provider">Yhdistä tekoälypalvelu</string>
-    <string name="setup_provider_detail">Palveluntarjoaja suorittaa mallin. Valitse sen mallipohja yhteystietojen täyttämistä varten. Jos palvelu vaatii API-avaimen, hanki se palveluntarjoajan sivustolta.</string>
+    <string name="setup_provider_detail">Napauta ”Lisää palveluntarjoaja” ja valitse tekoälypalvelu. MiniRP täyttää API-osoitteen puolestasi. Jos palvelu pyytää API-avainta, kopioi se palveluntarjoajan sivustolta.</string>
     <string name="setup_per_request_warning">Vältä perinteisiä RP-rajapintoja, jotka veloittavat pyynnöittäin. Yksi toiminto voi lähettää useita pyyntöjä ja kuluttaa kiintiön nopeasti.</string>
     <string name="setup_unsure">En tiedä</string>
     <string name="setup_choose_model">Valitse malli</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Jatka</string>
     <string name="setup_media_title">Kuva- ja äänikuvaukset</string>
     <string name="setup_media_detail">Valinnainen. Valitse erilliset mallit kuvailemaan kuvia ja ääntä, jos keskustelumalli ei pysty käsittelemään niitä.</string>
-    <string name="setup_effort_title">Kuinka paljon mallin pitäisi pohtia?</string>
-    <string name="setup_effort_detail">Päättelytaso määrittää, kuinka kauan tekoäly pohtii ennen vastausta. Kokeile monimutkaiseen tarinaan tai lisäosaan ensin korkeinta tasoa ja nopeaan keskusteluun alempaa tasoa. Korkea taso voi viedä enemmän aikaa ja käyttökiintiötä. Vaihda tasoa kohdassa Asetukset → Mallit.</string>
+    <string name="setup_effort_title">Aseta ajattelun taso</string>
+    <string name="setup_effort_detail">Korkeampi taso antaa mallille enemmän aikaa ajatella. Vastauksissa saattaa kestää kauemmin tai ne voivat kuluttaa enemmän käyttökiintiötä. Jos et ole varma, aloita oletustasolla. Voit muuttaa tasoa kohdassa ”Asetukset → Mallit ja palveluntarjoajat → Mallit”.</string>
     <string name="setup_help_title">Apua MiniRP:n käyttöönottoon</string>
     <string name="setup_help_detail">Kopioi tämä kehote palveluun %1$s ja noudata sen ehdottamia ohjeita.</string>
     <string name="setup_assistants_china">DeepSeek tai Qwen</string>

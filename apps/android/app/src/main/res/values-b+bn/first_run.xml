@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">MiniRP-তে স্বাগতম</string>
-    <string name="setup_welcome_detail">একটি AI সেবা সংযুক্ত করুন, তারপর চ্যাট ও প্রিসেট সেটআপে MiniRP যে মডেল ব্যবহার করবে তা বেছে নিন।</string>
+    <string name="setup_welcome_detail">একটি এআই পরিষেবা যুক্ত করুন আর আপনার মডেলগুলো বেছে নিন। তারপর চ্যাট শুরু করতে বা প্রিসেট তৈরি করতে পারবেন।</string>
     <string name="setup_begin">শুরু করুন</string>
     <string name="setup_download_notice">MiniRP বিনামূল্যের, অলাভজনক ও উন্মুক্ত উৎসের অ্যাপ। অফিসিয়াল রিলিজ পেজ থেকে ডাউনলোড করুন। অন্য কোথাও পেয়ে থাকলে বা এর জন্য টাকা দিয়ে থাকলে প্রতারণা থেকে সাবধান থাকুন।</string>
     <string name="setup_official_download">অফিসিয়াল ডাউনলোড</string>
     <string name="setup_connect_provider">AI সেবা সংযুক্ত করুন</string>
-    <string name="setup_provider_detail">প্রদানকারী হলো যে সেবা মডেলটি চালায়। সংযোগের তথ্য পূরণের জন্য তার টেমপ্লেট বেছে নিন। API কী লাগলে প্রদানকারীর ওয়েবসাইট থেকে নিন।</string>
+    <string name="setup_provider_detail">‘সরবরাহকারী যোগ করুন’ চেপে আপনার এআই পরিষেবাটি বেছে নিন। MiniRP API ঠিকানা পূরণ করে দেবে। পরিষেবাটি API কী চাইলে সরবরাহকারীর ওয়েবসাইট থেকে সেটি কপি করুন।</string>
     <string name="setup_per_request_warning">প্রতি অনুরোধে মূল্য নেওয়া প্রচলিত RP API এড়িয়ে চলুন। একটি কাজেই একাধিক অনুরোধ যেতে পারে, ফলে কোটা দ্রুত শেষ হয়।</string>
     <string name="setup_unsure">আমি জানি না</string>
     <string name="setup_choose_model">মডেল বেছে নিন</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">এগিয়ে যান</string>
     <string name="setup_media_title">ছবি ও অডিওর বর্ণনা</string>
     <string name="setup_media_detail">ঐচ্ছিক। চ্যাট মডেল ছবি বা অডিও বুঝতে না পারলে বর্ণনার জন্য আলাদা মডেল বেছে নিন।</string>
-    <string name="setup_effort_title">মডেল কতটা ভাববে?</string>
-    <string name="setup_effort_detail">চিন্তার মাত্রা ঠিক করে উত্তরের আগে AI কত সময় নেবে। জটিল গল্প বা প্লাগইনের জন্য সর্বোচ্চ মাত্রা দিয়ে শুরু করুন। দ্রুত চ্যাটের জন্য কম মাত্রা ব্যবহার করে দেখুন। উচ্চ মাত্রায় বেশি সময় ও কোটা লাগতে পারে। সেটিংস → মডেল থেকে বদলাতে পারবেন।</string>
+    <string name="setup_effort_title">ভাবনার মাত্রা ঠিক করুন</string>
+    <string name="setup_effort_detail">উচ্চ স্তরে মডেল ভাবার জন্য বেশি সময় পায়। উত্তর পেতে বেশি সময় লাগতে পারে বা বেশি কোটা খরচ হতে পারে। নিশ্চিত না হলে ডিফল্ট স্তর দিয়ে শুরু করুন। ‘সেটিংস → মডেল ও সরবরাহকারী → মডেল’ থেকে এটি বদলাতে পারবেন।</string>
     <string name="setup_help_title">MiniRP সেটআপে সাহায্য</string>
     <string name="setup_help_detail">এই প্রম্পট %1$s-এ কপি করে দেখানো ধাপগুলো অনুসরণ করুন।</string>
     <string name="setup_assistants_china">DeepSeek অথবা Qwen</string>

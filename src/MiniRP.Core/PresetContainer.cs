@@ -383,7 +383,7 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
         (_, _, _) => throw new InvalidOperationException(), Required: true,
         Important: "Verify every requested role template before completing setup. Use PluginDev for missing or new plugin assets.",
         Instructions: """
-            In the manual Library (api.Storage.getLibrary("manual")), read topics/preset-creation, field text.
+            In the manual Library (api.Storage.getLibraryAssetURL("manual", {})), read the content field of knowledge/preset-creation.
             "Edit and complete" contains the transaction helper and role-template example. Use "Regular preset" or "Ensemble" for the chosen mode, and "Templates and player settings" for appearance.
             """) { ManagedFiles = FileOperation, FileRipgrep = Ripgrep, FileLibraryResource = OpenLibrary,
                 OwnsManagedArguments = OwnsManaged };
@@ -471,6 +471,7 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
                     DirectWrite: true,
                     Connect: () => new LibraryDb(backing, true),
                     LockPath: backing,
+                    AccessBinding: new("preset", preset),
                     Policy: PresetStore.Policy,
                     Role: PresetStore.EditorRole,
                     Diagnostic: () => CurrentDiagnostic(state));
@@ -482,6 +483,7 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
                     ReadOnlyPath: catalogPath,
                     DirectWrite: false,
                     LockPath: catalogPath,
+                    AccessBinding: new("preset", preset),
                     Policy: PresetTemplateStore.CatalogPolicy,
                     Role: PresetStore.EditorRole);
             }
@@ -493,6 +495,7 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
                 DirectWrite: true,
                 Connect: () => new LibraryDb(templatePath, true),
                 LockPath: templatePath,
+                AccessBinding: new("preset", preset),
                 Policy: PresetTemplateStore.Policy,
                 Role: PresetStore.EditorRole,
                 Diagnostic: () => CurrentTemplateDiagnostic(role, state));

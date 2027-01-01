@@ -9,10 +9,12 @@ internal sealed partial class PluginRuntime
     private JsonObject PublishSkillHook(PluginPackage caller, JsonObject args, JsonObject environment)
     {
         RequireScope(caller, environment.GetString("preset"));
-        var url = SkillUrlValue.Read(args["url"], "hook");
-        var address = PluginActions.Parse(url);
-        if (!PluginActions.DeclaresEvent(caller.Manifest, address))
+        var (package, skill) = SkillUrl.ReadAddress(args["url"]);
+        var field = args.GetString("field");
+        var hooks = caller.Manifest.GetObject("actions").GetObject("contracts").GetObject(skill).GetObject("hooks");
+        if (package != caller.PackageName || !hooks.ContainsKey(field))
             throw new UnauthorizedAccessException("Only an exported Hook can publish this event.");
+        var address = new PluginActions.Address(package, "hook", PluginSkillExports.EventId(field));
         var assets = args.GetObject("data").GetObject("assets");
         if (assets.Count > 16) throw new ArgumentException("An Action supports up to 16 asset references.");
         foreach (var item in assets)
@@ -20,7 +22,7 @@ internal sealed partial class PluginRuntime
             PluginPackage.Identifier(item.Key);
             this.assets.OpenAsset(AssetUrlValue.Read(item.Value), caller, new(), environment);
         }
-        var payload = new JsonObject { ["name"] = "actions.publish", ["url"] = SkillUrlValue.Write(address.Url, "hook"),
+        var payload = new JsonObject { ["name"] = "hooks.publish", ["url"] = SkillUrlValue.Write(address.Url, "hook"),
             ["sender"] = caller.PackageName, ["assets"] = assets.DeepClone() };
         if (caller.Assets?.Values.Any(asset => asset.Listenable && PluginActions.Parse(asset.ChangeEvent).Url == address.Url) == true)
             throw new UnauthorizedAccessException("Use assets.notifyChanged for an Asset change event.");

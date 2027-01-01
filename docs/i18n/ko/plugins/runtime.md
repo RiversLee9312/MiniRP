@@ -2,9 +2,9 @@
 
 # 런타임, 매니페스트 및 이벤트
 
-플러그인 Action과 Code Mode의 Promise는 한 Execution 내에서 완료합니다. 호스트가 `AbortController`를 소유하고 읽기 전용 `api.Harness.signal`로 `AbortSignal`을 제공합니다. C#에서는 `CancellationToken`을 받습니다. 보통 Action은 `Promise<Result>`를 반환합니다. 진행 Action은 `async *`와 서비스의 `AsyncIterable<Progress>` 계약을 사용합니다. 호스트는 요청 시 각 항목을 가져와 검증합니다. 수명 주기는 표준 Hooks의 읽기 전용 `onXxx`, 패키지 내부 콜백은 `{handler}`를 사용합니다.
+플러그인 Action과 Code Mode의 Promise는 한 Execution 내에서 완료합니다. 호스트가 `AbortController`를 소유하고 읽기 전용 `api.Harness.signal`로 `AbortSignal`을 제공합니다. C#에서는 `CancellationToken`을 받습니다. 보통 Action은 `Promise<Result>`를 반환합니다. 진행 Action은 `async *`와 Skill의 `AsyncIterable<Progress>` 계약을 사용합니다. 호스트는 요청 시 각 항목을 가져와 검증합니다. 수명 주기는 표준 Hooks의 읽기 전용 `onXxx`, 패키지 내부 콜백은 `{handler}`를 사용합니다.
 
-매니페스트와 API의 구조화 URL은 `{type, href}`를 사용합니다. API가 반환한 객체를 재사용합니다. SDK의 `parseURL(text, type)`로 URL 텍스트를 검증할 수 있습니다. 대화 본문, Markdown 링크, 명령 텍스트는 문자열입니다. 호스트가 리소스 권한을 별도로 확인합니다. 서명된 매니페스트에는 `skillContractVersion: 3`가 기록됩니다.
+매니페스트와 API의 구조화 URL은 `{type, href}`를 사용합니다. API가 반환한 객체를 재사용합니다. SDK의 `parseURL(text, type)`로 URL 텍스트를 검증할 수 있습니다. 대화 본문, Markdown 링크, 명령 텍스트는 문자열입니다. 호스트가 리소스 권한을 별도로 확인합니다. 서명된 매니페스트에는 `skillContractVersion: 5`가 기록됩니다.
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · [繁體中文](../../zh-TW/plugins/runtime.md) · [English](../../en/plugins/runtime.md) · [日本語](../../ja/plugins/runtime.md) · **한국어** · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · [Deutsch](../../de/plugins/runtime.md)
@@ -49,26 +49,26 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | 필드 | 타입 및 의미 |
 | --- | --- |
 | `id` | UI, 플러그인 명령, 스킬 도구 접두사에 쓰는 짧은 ID. 소문자로 시작해 소문자, 숫자, 하이픈, 밑줄로 최대 48자입니다. |
-| `packageName` | URL과 서명 ID에 사용하는 역도메인명(예: `com.example.notes`). 각 구간은 소문자로 시작하며 소문자, 숫자, 밑줄을 허용합니다. 전체 최대 150자이며 `minirp.*`와 기존 접두사 `minichat.*`는 예약되어 있습니다. |
+| `packageName` | URL과 서명된 식별자에 쓰는 패키지 이름입니다. ASCII 소문자, 숫자, 점을 1~150자 사용하며 처음과 끝은 소문자나 숫자로 정합니다. 예약된 이름은 [공개 이름](foundations.md#공개-이름)을 참고합니다. |
 | `name` | 설치 화면에 표시할 이름. 1~120자. |
 | `apiVersion` | 호스트 계약 버전. 현재 `2`. |
 | `entry` | ZIP 내 UTF-8 진입 경로. `.js`는 최대 2 MiB의 단일 스크립트입니다. `.mjs`는 ES 모듈 진입점으로 패키지의 `.js` 및 `.mjs` 파일 합계는 최대 2 MiB입니다. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | HTTP 사용 시 `{type:"web", href:"https://example.com/"}`와 같은 정확한 HTTP(S) 출처를 나열합니다. 경로, 와일드카드, 자동 리디렉션은 권한에 포함되지 않습니다. |
-| `actions` | `services`는 Skill이 내보내는 타입 지정 서비스를 등록합니다. `subscriptions`는 Hook 구독 URL을 자체 Action의 `{service, method}`에 연결합니다. 이전 매니페스트의 `handlers`와 `events`는 각각 핸들러 연결과 이벤트 소스를 나타냅니다. |
-| `hooks` | 이전 형식의 호스트 이벤트 핸들러 연결입니다. Skill Hook은 소유 서비스 Stub의 필드에서 읽습니다. |
+| `actions` | `handlers` · `subscriptions: [{source: HookURL, target: {skill: SkillURL, method: string}}]` |
+| `hooks` | `{source: HookURL, target: {handler: string}}[]` |
 | `roomLoading` | 선택 사항. 군상극 인물 준비 진행도의 상한. |
 | `assets` | 리소스 선언 배열. Assets 참조. |
-| `skills` | 에이전트 스킬 선언 배열. Skills 참조. |
+| `skills` | `AssetURL[]` · 각 Skill마다 같은 패키지에 공개 읽기 전용 Library를 하나씩 둡니다. `manifest.skills`에는 해당 AssetURL만 나열합니다. 각 Library에 다음 여섯 테이블을 만듭니다. |
 | `stateEntries` | 플러그인이 관리하는 구조화된 상태. 역할별 스킬로 세션 DB에 읽기 전용 항목으로 투영할 수 있습니다. |
-| `cards` | 에이전트에서 참조 가능한 OpenUI 카드 선언. |
+| `dependencies` | `string[]` · 실행에 필요한 패키지 이름의 배열입니다. 생략할 수 있습니다. |
 | `attachments` | 첨부 유형 선언 배열. |
 | `settings` | 설정 노드 배열. |
 | `i18n` | 선택 사항. 매니페스트에 선언한 번역 가능한 텍스트를 언어별로 재정의합니다. |
 
 호스트는 `handlers[exportName](event, api)`로 로컬 콜백을 호출합니다. 콜백은 Promise를 반환할 수 있습니다. 로컬 등록에는 첨부 파일 및 동적 Asset 핸들러가 포함됩니다. 정적 구독은 수신 패키지의 Skill이 내보내는 타입 지정 Action을 호출합니다.
 
-이전 형식의 `actions.handlers`는 `show-count` 같은 ID를 `globalThis.handlers`의 JavaScript 이름(예: `showCount`)과 연결합니다. 이름은 ASCII 영숫자, `_`, `$`로 최대 64자입니다. 두 번째 인수로 `api`를 받습니다. 타입 지정 서비스와 Hook 필드는 [플러그인과 Skill](foundations.md)을 참고하세요.
+이전 형식의 `actions.handlers`는 `show-count` 같은 ID를 `globalThis.handlers`의 JavaScript 이름(예: `showCount`)과 연결합니다. 이름은 ASCII 영숫자, `_`, `$`로 최대 64자입니다. 두 번째 인수로 `api`를 받습니다. 타입 지정 Skill과 Hook 필드는 [플러그인과 Skill](foundations.md)을 참고하세요.
 
 모듈은 isolate마다 패키지 내부 경로로 로드하며 파일당 한 번만 평가합니다. 진입점이 `globalThis.handlers`에 콜백을 등록합니다. 정적 `import`와 `export`를 사용하고 `./` 또는 `../`로 같은 서명 패키지 내 `.js` 또는 `.mjs` 파일을 참조합니다. 확장자와 대소문자를 유지하세요. 외부 의존성은 로컬에서 출력물에 번들링할 수 있습니다. 모듈 최상위는 동기 초기화용이며 비동기 호스트 API는 콜백에서 호출합니다. [여러 파일로 구성된 JavaScript](getting-started.md#topic-4)를 참고하세요.
 
@@ -76,7 +76,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 플러그인 관리에서 프리셋 범위를 설정합니다. 서드파티 플러그인은 기본적으로 모든 프리셋에 적용되며 선택한 프리셋만 허용하거나 제외할 수 있습니다. 선택한 프리셋만 허용하면 프리셋 컨텍스트가 없는 이벤트도 건너뜁니다. 제외 모드에서는 컨텍스트가 없는 이벤트를 받습니다. 내장 플러그인은 항상 전역입니다. 설정은 호스트가 저장하며 서명 패키지와 그 `manifest.library`는 읽기 전용입니다.
 
-범위는 이벤트, 스킬, 첨부, 설정 및 URL로 호출하는 Hook과 Asset에 적용됩니다. Harness API에서 프리셋을 지정하면 대상 프리셋도 확인합니다. `api.Storage.getLibrary("sessions", {view: "presets"})`는 범위에 맞춰 페이징합니다. 프리셋을 삭제해도 범위가 자동으로 넓어지지 않습니다.
+범위는 이벤트, 스킬, 첨부, 설정 및 URL로 호출하는 Hook과 Asset에 적용됩니다. Harness API에서 프리셋을 지정하면 대상 프리셋도 확인합니다. `api.Storage.getLibraryAssetURL("sessions", {view: "presets"})`는 범위에 맞춰 페이징합니다. 프리셋을 삭제해도 범위가 자동으로 넓어지지 않습니다.
 
 <a id="topic-5"></a>
 

@@ -170,14 +170,14 @@
 .plain { white-space: pre-wrap; line-height: 1.65; }
 .trace {
   --trace-radius: var(--radius-large);
-  --trace-base-height: max(42px, calc(1.25 * var(--label) + 20px));
+  --trace-base-height: max(48px, calc(1.4 * var(--label) + 16px));
   --trace-header-size: var(--trace-base-height);
   isolation: isolate;
   border-radius: var(--trace-radius);
   color: var(--variant);
   min-inline-size: 0;
 }
-.trace:has(> summary .trace-skill) { --trace-header-size: max(42px, calc(2.5 * var(--label) + 22px)); }
+.trace:has(> summary .trace-skill) { --trace-header-size: max(48px, calc(2.8 * var(--label) + 18px)); }
 .trace > summary {
   --trace-heading-fill: var(--surface-low);
   position: sticky;
@@ -185,15 +185,15 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   cursor: pointer;
-  padding: 10px 12px;
+  padding: 8px 16px;
   block-size: var(--trace-header-size);
   border-radius: var(--trace-radius);
   background: var(--trace-heading-fill);
   font-size: var(--label);
   font-weight: 610;
-  line-height: 1.25;
+  line-height: 1.4;
   transition: background-color var(--effect), color var(--effect);
 }
 .chat-body .trace > summary { inset-block-start: 0; }

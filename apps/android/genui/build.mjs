@@ -3,6 +3,9 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cardPrompt, prompt } from "./catalog.mjs";
+import { calendarDatePatterns } from "./calendar-date-patterns.mjs";
+import messages from "./date-picker-messages.json" with { type: "json" };
+import { buildDateFormats } from "./locale-date-formats.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const output = join(resolve(process.argv[2] ?? join(here, "dist")), "openui");
@@ -26,6 +29,11 @@ await Promise.all([
         ...options,
         entryPoints: ["surface.jsx"],
         outdir: output,
+        define: {
+            ...options.define,
+            MINIRP_CALENDAR_FORMATS: JSON.stringify(Object.fromEntries(Object.keys(messages).map(locale =>
+                [locale, buildDateFormats(locale, calendarDatePatterns)]))),
+        },
         plugins: [{
             name: "external-map",
             setup(builder) {

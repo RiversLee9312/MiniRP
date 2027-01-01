@@ -64,10 +64,11 @@
   z-index: 1;
   display: flex;
   gap: 12px;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   background: var(--surface-container);
-  padding: 20px var(--dialog-inset) 10px;
+  min-block-size: 64px;
+  padding: 8px var(--dialog-inset);
 }
 .dialog-header h2 { padding-block: 4px; overflow-wrap: anywhere; }
 .dialog-header .icon-button { background: var(--surface-low); }

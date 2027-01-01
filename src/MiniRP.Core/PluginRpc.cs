@@ -5,14 +5,7 @@ namespace MiniRP.Core;
 
 internal static class PluginRpc
 {
-    internal static (string Package, string Service) Parse(string url)
-    {
-        if (!url.StartsWith("minirp://actions/", StringComparison.Ordinal) ||
-            PluginUrls.Route(url, "actions").Split('/') is not [var package, var service])
-            throw new ArgumentException("Expected an Action service URL.");
-        PluginPackage.PackageIdentifier(package, allowReserved: true);
-        return (package, PluginPackage.Identifier(service));
-    }
+    internal const int MaxSchemaDepth = 12;
 
     internal static void Validate(JsonObject manifest)
     {
@@ -21,40 +14,41 @@ internal static class PluginRpc
             manifest.ContainsKey("actions") && manifest["actions"] is not JsonObject ||
             actions.Any(field => field.Key switch
             {
-                "handlers" or "services" or "subscriptions" => field.Value is not JsonObject,
+                "handlers" or "contracts" or "subscriptions" => field.Value is not JsonObject,
                 _ => true
             }))
             throw new InvalidDataException("Only Skills may export plugin capabilities and declare caller access.");
-        var services = actions.GetObject("services");
-        foreach (var (id, service) in services)
+        foreach (var (id, contract) in actions.GetObject("contracts"))
         {
-            PluginPackage.Identifier(id);
-            if (service is not JsonObject spec || spec.Any(field => field.Key is not ("source" or "interface" or "methods" or "hooks")))
-                throw new InvalidDataException("Declare caller access on the exporting Skill only.");
+            if (!SkillNaming.Skill(id) || contract is not JsonObject spec ||
+                spec.Any(field => field.Key is not ("methods" or "hooks")))
+                throw new InvalidDataException("A Skill contract must declare only methods and Hooks.");
             var methods = spec.GetObject("methods");
             var hooks = spec.GetObject("hooks");
             if (spec["methods"] is not JsonObject || spec.ContainsKey("hooks") && spec["hooks"] is not JsonObject ||
-                methods.Count + hooks.Count is 0 or > 128)
-                throw new InvalidDataException("Invalid service member count.");
+                methods.Count + hooks.Count > 128)
+                throw new InvalidDataException("Invalid Skill members.");
             foreach (var (name, source) in hooks)
             {
                 PluginPackage.Identifier(PluginSkillExports.EventId(name));
-                if (source is not JsonObject hook || hook.Any(field => field.Key is not ("signature" or "description" or "data")) ||
+                if (source is not JsonObject hook || hook.Any(field => field.Key is not ("signature" or "description" or "data" or "availableIn")) ||
                     hook.GetString("signature").Length is 0 or > 4096 ||
                     !SkillNaming.Member(name) || methods.ContainsKey(name))
                     throw new InvalidDataException("Expected a readonly Hook event source.");
+                SkillLibraries.Environments(hook);
                 Schema(HookData(hook), 0);
             }
             foreach (var (name, method) in methods)
             {
                 PluginPackage.Handler(name);
                 if (!SkillNaming.Member(name) || method is not JsonObject declaration ||
-                    declaration.Any(field => field.Key is not ("signature" or "description" or "parameters" or "returns" or "kind")) ||
+                    declaration.Any(field => field.Key is not ("signature" or "description" or "parameters" or "returns" or "kind" or "availableIn")) ||
                     declaration.ContainsKey("kind") && declaration.GetString("kind") != "stream" ||
                     declaration["returns"] is not JsonObject ||
                     method.GetString("signature").Length is 0 or > 4096 ||
                     method.GetObject("parameters").GetString("type") != "object" || method.GetObject("parameters").ContainsKey("format"))
                     throw new InvalidDataException("Invalid RPC method.");
+                SkillLibraries.Environments(declaration);
                 Schema(method.GetObject("parameters"), 0);
                 Schema(method.GetObject("returns"), 0);
             }
@@ -62,18 +56,12 @@ internal static class PluginRpc
         PluginSkillExports.Validate(manifest);
     }
 
-    private static readonly Lazy<JsonObject> EventTypes = new(() => JsonValues.ParseObject(PluginRuntime.Resource("MiniRP.SkillEventTypes.json")));
-    internal static JsonObject AssetChangedEventSchema => EventTypes.Value.GetObject("AssetChangedEvent");
+    private static readonly Lazy<JsonObject> AssetChange = new(() =>
+        SkillTypeCompiler.EventSchema("Assets", "AssetChangedEvent"));
+    internal static JsonObject AssetChangedEventSchema => AssetChange.Value;
 
-    internal static JsonObject HookData(JsonObject hook)
-    {
-        if (hook["data"] is JsonObject data) return data;
-        // The prior compiler omitted the schema specifically for the SDK Asset
-        // change event. Resolve that signed legacy declaration to its contract.
-        if (!hook.ContainsKey("data") && string.Concat(hook.GetString("signature").Where(character => !char.IsWhiteSpace(character)))
-            .Contains("HookField<AssetChangedEvent>", StringComparison.Ordinal)) return AssetChangedEventSchema;
-        throw new InvalidDataException("A Hook needs a registered state schema.");
-    }
+    internal static JsonObject HookData(JsonObject hook) =>
+        hook["data"] as JsonObject ?? throw new InvalidDataException("A Hook needs a registered state schema.");
 
     internal static void ValidateAccess(JsonObject access)
     {
@@ -106,7 +94,7 @@ internal static class PluginRpc
 
     internal static void Schema(JsonObject schema, int depth, bool native = false)
     {
-        if (depth > 12) throw new InvalidDataException("RPC schema is too deep.");
+        if (depth > MaxSchemaDepth) throw new InvalidDataException("RPC schema is too deep.");
         var type = schema.GetString("type");
         // Some native State values contain arbitrary JSON, such as exec results.
         if (native && type == "json" && schema.Count == 1) return;
@@ -225,7 +213,7 @@ internal static class PluginRpc
 
     internal static void TaskController(JsonObject controller, int depth, bool native)
     {
-        if (depth > 12 || controller.Count is 0 or > 64 || !controller.ContainsKey(SkillTaskContract.CancelName))
+        if (depth > MaxSchemaDepth || controller.Count is 0 or > 64 || !controller.ContainsKey(SkillTaskContract.CancelName))
             throw new InvalidDataException("A task controller requires cancel and at most 64 members.");
         foreach (var (name, node) in controller)
         {
@@ -258,31 +246,45 @@ internal static class PluginRpc
     }
 
     internal static bool AllowsPlugin(JsonObject access, PluginPackage caller, PluginPackage target) =>
-        caller.Signed && target.Signed &&
-        (!access.ContainsKey("visibility") || PrincipalAccess.Plugin(target).Allows(access.GetString("visibility"), PrincipalAccess.Plugin(caller))) &&
-        access.GetArray("plugins").Any(entry => entry is JsonValue
+        caller.Signed && AllowsPlugin(access, caller.PackageName, caller.Signer,
+            caller.Manifest.ContainsKey("groupId") ? caller.GroupId : null, target);
+
+    internal static bool AllowsPlugin(JsonObject access, string package, string signer, string? declaredGroup, PluginPackage target)
+    {
+        if (!target.Signed) return false;
+        var group = declaredGroup ?? package;
+        bool AllowsVisibility(string visibility) => PrincipalAccess.Plugin(target)
+            .Allows(visibility, PrincipalAccess.SignedPlugin(package, signer, group));
+        return (!access.ContainsKey("visibility") || AllowsVisibility(access.GetString("visibility"))) &&
+            access.GetArray("plugins").Any(entry => entry is JsonValue
             ? JsonValues.GetText(entry) switch
             {
                 "*" => true,
-                "private" or "protected" or "public" => PrincipalAccess.Plugin(target)
-                    .Allows(JsonValues.GetText(entry), PrincipalAccess.Plugin(caller)),
-                "same-signer" => caller.Signer == target.Signer &&
-                    (caller.GroupId == target.GroupId || !caller.Manifest.ContainsKey("groupId") && !target.Manifest.ContainsKey("groupId")),
+                "private" or "protected" or "public" => AllowsVisibility(JsonValues.GetText(entry)),
+                "same-signer" => signer == target.Signer &&
+                    (group == target.GroupId || declaredGroup is null && !target.Manifest.ContainsKey("groupId")),
                 _ => false
             }
-            : entry.GetString("packageName") == caller.PackageName &&
-                entry.GetString("signer").Equals(caller.Signer, StringComparison.OrdinalIgnoreCase));
+            : entry.GetString("packageName") == package &&
+                entry.GetString("signer").Equals(signer, StringComparison.OrdinalIgnoreCase));
+    }
 }
 
 internal sealed partial class PluginRuntime
 {
+    private static (PluginPackage Target, string Name) ResolvePluginSkill(Invocation caller, JsonNode? url)
+    {
+        var (package, name) = SkillUrl.ReadAddress(url);
+        var target = caller.SkillPackages.FirstOrDefault(item => item.PackageName == package)
+            ?? throw new UnauthorizedAccessException("Skill unavailable.");
+        return (target, name);
+    }
+
     private async Task<JsonNode?> PluginCall(Invocation caller, JsonObject args, Action<JsonObject> issueTask, CancellationToken ct)
     {
-        var (package, service) = PluginRpc.Parse(SkillUrlValue.Read(args["url"], "action"));
-        var target = catalog.Current.FirstOrDefault(item => item.PackageName == package)
-            ?? throw new UnauthorizedAccessException("Action unavailable.");
+        var (target, skillName) = ResolvePluginSkill(caller, args["url"]);
         if (args["input"] is not JsonObject input) throw new ArgumentException("RPC arguments must be an object.");
-        var result = await CallService(target, service, args.GetString("method"), input,
+        var result = await CallSkill(target, skillName, args.GetString("method"), input,
             caller.Environment, caller, null, ct, caller.Workspace, issueTask: issueTask);
         RequireInvocation(caller);
         return result;
@@ -291,16 +293,14 @@ internal sealed partial class PluginRuntime
     private Task<JsonNode?> PluginStreamRequest(Invocation caller, ActionStreams streams, string method, JsonObject args)
     {
         var id = args.GetInt32("id");
-        if (method == "actions.streamClose" && args.Count == 1) return streams.Close(id);
-        if (method == "actions.streamNext")
+        if (method == "skills.streamClose" && args.Count == 1) return streams.Close(id);
+        if (method == "skills.streamNext")
         {
             if (args.Count == 1) return streams.Next(id, null);
             if (args.Count == 4 && args["input"] is JsonObject input)
             {
-                var (package, service) = PluginRpc.Parse(SkillUrlValue.Read(args["url"], "action"));
-                var target = catalog.Current.FirstOrDefault(item => item.PackageName == package) ??
-                    throw new UnauthorizedAccessException("Action unavailable.");
-                return streams.Next(id, token => StreamService(target, service, args.GetString("method"), input,
+                var (target, skillName) = ResolvePluginSkill(caller, args["url"]);
+                return streams.Next(id, token => StreamSkill(target, skillName, args.GetString("method"), input,
                     caller.Environment, caller, null, caller.Workspace, null, token));
             }
         }
@@ -312,14 +312,14 @@ internal sealed partial class PluginRuntime
         Func<AssetContent, string, CancellationToken, Task<JsonObject>>? Present,
         AgentAssets.ResearchScope? Research);
 
-    private sealed record ServiceCall(Invocation Invocation, JsonObject Result, string? Native = null);
+    private sealed record SkillCall(Invocation Invocation, JsonObject Result, string? Native = null);
 
-    private async Task<JsonNode?> CallService(PluginPackage target, string service, string method, JsonObject input,
+    private async Task<JsonNode?> CallSkill(PluginPackage target, string skillName, string method, JsonObject input,
         JsonObject environment, Invocation? caller, string? agent, CancellationToken ct, AgentWorkspace? workspace, AgentAssets? assets = null,
         AgentProjection? projection = null, Action<JsonObject>? issueTask = null)
     {
         ct.ThrowIfCancellationRequested();
-        var binding = BindServiceCall(target, service, method, input, environment, caller, agent, workspace, assets, projection, stream: false);
+        var binding = BindSkillCall(target, skillName, method, input, environment, caller, agent, workspace, assets, projection, stream: false);
         if (binding.Native is { } operation)
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -331,7 +331,7 @@ internal sealed partial class PluginRuntime
                 nativeEnvironment = (JsonObject)nativeEnvironment.DeepClone();
                 nativeEnvironment["_agent_execution"] = callerAgent.Describe();
             }
-            return await InvokeHarnessAction(target, service, operation, nativeEnvironment, input, cancellation.Token);
+            return await InvokeHarnessAction(target, skillName, operation, nativeEnvironment, input, cancellation.Token);
         }
         var result = await Invoke(binding.Invocation, ct);
         RequireInvocation(binding.Invocation);
@@ -342,12 +342,12 @@ internal sealed partial class PluginRuntime
         return result;
     }
 
-    private async IAsyncEnumerable<JsonNode> StreamService(PluginPackage target, string service, string method, JsonObject input,
+    private async IAsyncEnumerable<JsonNode> StreamSkill(PluginPackage target, string skillName, string method, JsonObject input,
         JsonObject environment, Invocation? caller, string? agent, AgentWorkspace? workspace, AgentAssets? assets,
         [EnumeratorCancellation] CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var binding = BindServiceCall(target, service, method, input, environment, caller, agent, workspace, assets, null, stream: true);
+        var binding = BindSkillCall(target, skillName, method, input, environment, caller, agent, workspace, assets, null, stream: true);
         await foreach (var item in RunScript(binding.Invocation, binary: false, token))
         {
             RequireInvocation(binding.Invocation);
@@ -357,18 +357,19 @@ internal sealed partial class PluginRuntime
         }
     }
 
-    private ServiceCall BindServiceCall(PluginPackage target, string service, string method, JsonObject input,
+    private SkillCall BindSkillCall(PluginPackage target, string skillName, string method, JsonObject input,
         JsonObject environment, Invocation? caller, string? agent, AgentWorkspace? workspace, AgentAssets? assets,
         AgentProjection? projection, bool stream)
     {
         var preset = environment.GetString("preset");
         RequireScope(target, preset);
-        var declaration = target.Manifest.GetObject("actions").GetObject("services").GetObject(service);
-        var skill = PluginSkillExports.Service(target, service) ?? throw new UnauthorizedAccessException("Action unavailable.");
+        var declaration = target.Manifest.GetObject("actions").GetObject("contracts").GetObject(skillName);
+        var skill = PluginSkillExports.Find(target, skillName) ?? throw new UnauthorizedAccessException("Skill unavailable.");
         var access = skill.GetObject("access");
         var permitted = caller is null ? agent is not null && PluginRpc.AllowsAgent(access, agent, target, HarnessExecution.AgentGroup)
             : PluginRpc.AllowsPlugin(access, caller.Package, target);
         if (!permitted || declaration.GetObject("methods")[method] is not JsonObject endpoint ||
+            !PluginSkillExports.Available(endpoint, caller is null ? "codemode" : "plugin") ||
             target.BuiltIn != (projection is not null) || projection is not null &&
             (caller is not null || !projection.Methods.Any(item => item.GetObject("function").GetString("name") == method)))
             throw new UnauthorizedAccessException("Action unavailable.");
@@ -380,13 +381,13 @@ internal sealed partial class PluginRuntime
             HarnessExecution.Agent(JsonValues.Serialize(new JsonArray(preset, environment.GetString("room"), environment.GetString("chat"), agent)), agent!);
         if (projection is not null && endpoint.GetString("hostAction") is { Length: > 0 } operation)
         {
-            var native = new Invocation(target, operation, new(), environment, SkillSource: service, Upstream: upstream);
+            var native = new Invocation(target, operation, new(), environment, SkillSource: skillName, Upstream: upstream);
             return new(native, new(), operation);
         }
-        var contract = projection is null ? endpoint : BaseGuides.Value[service].Methods[method];
+        var contract = projection is null ? endpoint : BaseGuides.Value[skillName].Methods[method];
         ToolArguments.Validate(input, contract.GetObject("parameters"));
         var evt = projection is null
-            ? new JsonObject { ["name"] = "actions.call", ["method"] = method }
+            ? new JsonObject { ["name"] = "skills.call", ["method"] = method }
             : new JsonObject { ["name"] = "skill.tool", ["skill"] = projection.Id, ["tool"] = method };
         evt["arguments"] = input.DeepClone();
         var supplied = assets?.SuppliedUrls(input);
@@ -406,7 +407,7 @@ internal sealed partial class PluginRuntime
 
         AssetContent? OpenSupplied(string url, JsonObject options)
         {
-            var content = supplied?.Contains(url) == true ? assets!.Open(url, options) :
+            var content = supplied?.Contains(url) == true ? assets!.Open(url, options, forLibrary: true) :
                 projection?.Present is not null ? assets?.Development?.OpenPublicAsset(url, options) : null;
             if (content is null || projection?.Present is null || !input.ContainsKey("mime") ||
                 !contract.GetObject("parameters").GetObject("properties").ContainsKey("mime")) return content;
@@ -417,9 +418,9 @@ internal sealed partial class PluginRuntime
         var handler = projection is null ? method : target.Bind(endpoint.GetString("handler"));
         var result = contract.GetObject("returns");
         var invocation = new Invocation(target, handler, evt, (JsonObject)environment.DeepClone(),
-            Upstream: upstream, SkillSource: projection is null ? null : service,
+            Upstream: upstream, SkillSource: projection is null ? null : skillName,
             PresentAsset: projection?.Present, Research: projection?.Research,
-            Workspace: workspace, AssetOwner: caller?.Package, RpcService: projection is null ? service : null,
+            Workspace: workspace, AssetOwner: caller?.Package, RpcSkill: projection is null ? skillName : null,
             RpcChain: [.. chain, target.StorageKey], Output: assets?.Output, ReceiveAssets: receives ? Receive : null,
             OpenSuppliedAsset: OpenSupplied)
         {

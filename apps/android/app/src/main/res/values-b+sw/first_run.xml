@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Karibu kwenye MiniRP</string>
-    <string name="setup_welcome_detail">Unganisha huduma ya AI, kisha uchague modeli ambayo MiniRP itatumia kwenye mazungumzo na kuweka mipangilio awali.</string>
+    <string name="setup_welcome_detail">Unganisha huduma ya AI na uchague modeli zako. Kisha unaweza kuanza gumzo au kuunda mpangilio wa awali.</string>
     <string name="setup_begin">Anza</string>
     <string name="setup_download_notice">MiniRP ni programu huria isiyolipiwa na isiyo ya faida. Ipakue kutoka kwenye ukurasa rasmi wa matoleo. Jihadhari na utapeli ikiwa uliipata kwingine au ulilipia.</string>
     <string name="setup_official_download">Pakua kutoka chanzo rasmi</string>
     <string name="setup_connect_provider">Unganisha huduma ya AI</string>
-    <string name="setup_provider_detail">Mtoa huduma ndiye anayeendesha modeli. Chagua kiolezo chake ili kujaza maelezo ya muunganisho. Ikiwa ufunguo wa API unahitajika, upate kwenye tovuti ya mtoa huduma.</string>
+    <string name="setup_provider_detail">Gusa “Ongeza mtoa huduma” kisha uchague huduma yako ya AI. MiniRP itajaza anwani ya API. Huduma ikiomba ufunguo wa API, unakili kutoka kwenye tovuti ya mtoa huduma.</string>
     <string name="setup_per_request_warning">Epuka API za jadi za RP zinazotoza kwa kila ombi. Kitendo kimoja kinaweza kutuma maombi kadhaa na kumaliza kiwango chako haraka.</string>
     <string name="setup_unsure">Sijui</string>
     <string name="setup_choose_model">Chagua modeli</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Endelea</string>
     <string name="setup_media_title">Maelezo ya picha na sauti</string>
     <string name="setup_media_detail">Si lazima. Chagua modeli tofauti za kuelezea picha na sauti ikiwa modeli ya gumzo haiwezi kuzisoma.</string>
-    <string name="setup_effort_title">Modeli ifikiri kwa muda gani?</string>
-    <string name="setup_effort_detail">Kiwango cha kufikiri huamua muda ambao AI itatumia kabla ya kujibu. Kwa hadithi changamano au programu-jalizi, anza na kiwango cha juu zaidi. Kwa gumzo la haraka, jaribu kiwango cha chini. Kiwango cha juu kinaweza kutumia muda zaidi na kiasi kikubwa zaidi cha mgao wako. Kiwango kinabadilishwa kwenye Mipangilio → Modeli.</string>
+    <string name="setup_effort_title">Weka kiwango cha kufikiri</string>
+    <string name="setup_effort_detail">Viwango vya juu vinaipa modeli muda zaidi wa kufikiri. Majibu yanaweza kuchukua muda zaidi au kutumia sehemu kubwa zaidi ya kiwango chako cha matumizi. Ukiwa na shaka, anza na kiwango chaguomsingi. Unaweza kukibadilisha kwenye “Mipangilio → Modeli na watoa huduma → Modeli”.</string>
     <string name="setup_help_title">Msaada wa kusanidi MiniRP</string>
     <string name="setup_help_detail">Nakili agizo hili kwenye %1$s kisha ufuate hatua itakazopendekeza.</string>
     <string name="setup_assistants_china">DeepSeek au Qwen</string>

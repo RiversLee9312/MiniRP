@@ -1,7 +1,7 @@
 import { LoadingStatus } from "./LoadingStatus.jsx";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { parseURL } from "../../../sdk/javascript/index.js";
-import { languageName, locales } from "./i18n.js";
+import { isRightToLeft, languageName, locales } from "./i18n.js";
 import { send } from "./api.js";
 import { Confirm, DisclosureChevron, Icon, IconButton, Modal, SaveBar, Select, Surface } from "./ui.jsx";
 import { Models, routedModel } from "./ModelSettings.jsx";
@@ -15,6 +15,7 @@ const protocols = {
   gemini: "Gemini", ollama: "Ollama",
 };
 const empty = Object.freeze({});
+const settingsTitles = { providers: "providers", models: "models", agents: "agents_settings", language: "language", research: "research_apis" };
 
 function SettingsLink({ icon, label, detail, route, onClick }) {
   return <button type="button" className="settings-row settings-link" data-route={route} onClick={onClick}>
@@ -170,7 +171,7 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving, c
 }
 
 const services = { deepseek: "DeepSeek", tavily: "Tavily", exa: "Exa", brave: "Brave Search" };
-function Research({ value, defaults, change, submit, t, saving, changed, backend, cancel }) {
+function Research({ value, defaults, change, submit, t, locale, saving, changed, backend, cancel }) {
   const form = useId();
   const search = value.search_provider || defaults.search_provider || "deepseek";
   const fetch = value.fetch_provider || defaults.fetch_provider || "deepseek";
@@ -179,6 +180,7 @@ function Research({ value, defaults, change, submit, t, saving, changed, backend
   const configured = defaults.configured_keys || [];
   const patch = (key, field) => change({ ...value, [key]: field });
   const setKey = (service, key) => patch("research_keys", { ...keys, [service]: key });
+  const keyLabelDirection = isRightToLeft(locale) ? "rtl" : "ltr";
   const options = (names) => names.map((name) => <option value={name} key={name}>{services[name]}</option>);
   return <form id={form} className="settings-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
     <div className="setting-group">
@@ -191,7 +193,7 @@ function Research({ value, defaults, change, submit, t, saving, changed, backend
     </div>
     <div className="settings-fields stack">
       {activeServices.map((service) => <div className="stack" key={service}>
-        <label>{services[service]} · {t("api_key")}
+        <label><span><bdi dir="ltr">{services[service]}</bdi>{" · "}<bdi dir={keyLabelDirection}>{t("api_key")}</bdi></span>
           <input dir="ltr" type="password" autoComplete="off" value={keys[service] ?? ""}
             placeholder={keys[service] === undefined && configured.includes(service) ? "••••••••" : ""}
             onChange={(event) => setKey(service, event.target.value)} />
@@ -234,7 +236,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
   const backend = research.fetch_backend || settings.default_research?.fetch_backend || "api_then_local";
   const existing = providers.some((item) => item.id === draftProvider?.id);
   const title = item ? settingTitle(item, locale, t) : t(kind === "provider" ? existing ? "edit_provider" : "add_provider"
-    : kind === "models" || kind === "providers" ? kind : kind === "agents" ? "agents_settings" : "settings");
+    : settingsTitles[kind] || "settings");
   const nodes = kind === "home" ? workspace.pluginSettings.filter((node) => node.plugin === "base") : item?.items;
 
   useLayoutEffect(() => {
@@ -379,7 +381,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
           },
         }) : undefined} />}
       {kind === "research" && <Research value={draftResearch} defaults={settings.default_research || {}}
-        change={setDraftResearch} {...{ t, saving }} changed={draftResearch !== research}
+        change={setDraftResearch} {...{ t, locale, saving }} changed={draftResearch !== research}
         backend={backend} cancel={back} submit={() => persist({ ...settings, research: draftResearch })} />}
     </section>
     <Surface>{confirm && <Confirm dialog={confirm} close={() => setConfirm(null)} t={t} run={(action) => work(async () => {

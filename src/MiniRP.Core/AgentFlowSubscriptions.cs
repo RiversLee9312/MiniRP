@@ -20,13 +20,13 @@ internal sealed record FlowOrigin(string Owner, string Url, string Contract, str
     internal static FlowOrigin PresetChanges(string owner, PresetLibraryView view, string href) =>
         new(owner, "", "Library.watch/preset/v1", AssetHref: href, PresetLibrary: view);
 
-    internal static FlowOrigin? For(PluginPackage owner, PluginActions.Address address)
+    internal static FlowOrigin? For(PluginPackage owner, PluginActions.Address address, string environment = "codemode")
     {
-        if (PluginSkillExports.Hook(owner, address) is not { } skill) return null;
+        if (PluginSkillExports.Hook(owner, address, environment) is not { } skill) return null;
         var schema = PluginSkillExports.HookSpec(owner.Manifest, address.Id);
         var signature = new JsonObject
         {
-            ["skill"] = skill.GetString("name"), ["service"] = skill.GetString("service"),
+            ["skill"] = PluginSkillExports.Url(owner, skill.GetString("name")),
             ["data"] = schema?["data"]?.DeepClone()
         };
         return new(owner.StorageKey, address.Url, ContentHash.Hex(Encoding.UTF8.GetBytes(signature.ToJsonString())));

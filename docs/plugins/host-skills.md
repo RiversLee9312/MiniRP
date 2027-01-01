@@ -4,7 +4,7 @@
 
 1. 在 `exec` 里使用 `return (await api.Skills.list()).map(({name,active}) => ({name,active}))` 查询当前可用项。只查已激活项时使用 `return (await api.Skills.listActive()).map(s => s.name)`。
 2. 对尚未激活的 Skill，把目录返回的 `url` 交给模型工具 `activateSkill`，例如 `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/Library"}]}`。已有权限才可使用相应资源。
-3. 下一次 `exec` 里用 `await api.Skills.inspect(name)` 查说明。调用服务时用 `const client = await api.Skills.open(name)`，按实际签名传参。Library 数据操作直接用 `api.Library.read`。
+3. 下一次 `exec` 里用 `await api.Skills.inspect(name)` 查说明。调用 Skill时用 `const client = await api.Skills.open(name)`，按实际签名传参。Library 数据操作直接用 `api.Library.read`。
 
 ## 插件在处理器中发现 Skill
 
@@ -33,7 +33,7 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 | `api.Curl` | `Curl` | 使用宿主 cURL 传输数据 | http | [`curl.library`](minirp://assets/minirp.api/curl) |
 | `api.Pdf` | `Pdf` | 读取与生成 PDF | 按资源授权 | [`pdf.library`](minirp://assets/minirp.api/pdf) |
 | `api.Hooks` | `Hooks` | 发射状态、消费热流、订阅宿主生命周期事件 | 按资源授权 | [`hooks.library`](minirp://assets/minirp.api/hooks) |
-| `api.Actions` | `Actions` | 使用 RPC Stub | 按资源授权 | [`actions.library`](minirp://assets/minirp.api/actions) |
+| `CodeMode` | `CodeMode` | 查询公共 SDK 类型 | 按运行环境 | `api.Skills.inspect("CodeMode")` |
 | `api.Attachments` | `Attachments` | 读取本次调用附带的附件 | 按资源授权 | [`attachments.library`](minirp://assets/minirp.api/attachments) |
 | `api.Picker` | `Picker` | 选择文件或媒体 | picker | [`picker.library`](minirp://assets/minirp.api/picker) |
 | `api.Secrets` | `Secrets` | 保管、授权和使用凭据 | secrets 和 http | [`secrets.library`](minirp://assets/minirp.api/secrets) |
@@ -41,30 +41,30 @@ const result = await probe.run({args:["-v","error","-show_format","-of","json",u
 
 ## 读取方法签名
 
-`actions/<方法名>` 仓库提供 Action 的用途和完整签名，本地只读属性在 `properties/<属性名>` 仓库。签名中引用的 SDK 类型在同一库的 `documentation` 仓库中，读取 `root` 记录的 `types` 字段即可。例如，`types.NativeCommand` 列出了 FFmpeg 命令可以使用的字段。
+每个 Skill 的 `actions` 表列出操作说明和签名，`hooks` 表列出 Hook。按完整 Type Identifier 查询 `exportedTypes`，在 `fields` 和 `methods` 查看属性和方法。`importedTypes` 指向其他 Skill 的类型，例如 `minirp.api.CodeMode.NativeCommand`。
 
 ```ts
 const info = (await api.Skills.list()).find(s => s.url.href === "minirp://skills/minirp.api/FFprobe")
 if (info) {
     await using doc = await api.Library.read(info.documentation)
-    return await doc.get("actions", "run")
+    return (await Selector.where(Selector.key().eq("run")).select(doc.tables.actions).result())[0]
 }
 ```
 
-内置 `Hooks` Skill 通过 `onChatLoaded` 等只读字段公开宿主生命周期。用 `api.Skills.inspect("Hooks")` 查看可用字段，也可从文档 Library 的 `hooks/onChatLoaded` 记录读取。记录的 `url` 与反射结果的 `hooks.onChatLoaded.url` 使用相同地址的 HookURL 对象 `{type:"hook",href:...}`，`event` 给出 `chat.loaded` 等宿主事件名。将它作为 `actions.subscriptions` 条目的 `source`，绑定到本包 Skill 中返回 `Promise<void>` 的 Action。
+内置 `Hooks` Skill 的 `hooks/onChatLoaded` 记录说明该 Hook。调用 `(await api.Skills.inspect("Hooks")).hooks.onChatLoaded.url` 取得 HookURL，作为 `actions.subscriptions` 的 `source`，目标为本包 Skill 中返回 `Promise<void>` 的 Action。
 
 升级旧包时，打包器可转换受支持的旧版顶层 `hooks` 声明。保留的绑定只把已登记的宿主生命周期事件接到本包回调。标准订阅与本地回调绑定同一事件时，宿主优先投递给标准订阅。
 
-Agent 在 Code Mode 中激活 `Library` 后，可从 `await api.Library.read(await api.Storage.getLibrary("manual"))` 返回的数据库读取 `await db.get("topics", "api")` 的 `text` 字段。已知文档 AssetURL 时可直接查单个方法。
+Agent 可在 `manual` 库中查阅 `knowledge/api` 的 `content` 字段，已知文档 AssetURL 时可以直接查询单个方法。
 
 ```js
 await using db = await api.Library.read({type:"asset", href:"minirp://assets/minirp.api/ffprobe"})
-return await db.get("actions", "run")
+return (await Selector.where(Selector.key().eq("run")).select(db.tables.actions).result())[0]
 ```
 
 FFmpeg 和 cURL 直接运行在宿主上，无需 Linux 工作区。FFmpeg 能根据设备和格式使用硬件加速。访问网络需在清单中声明允许的来源。
 
-带有 `@agentSkill` 的受保护宿主服务仅在对应的内置 Skill 调用期间可见。宿主在列出服务、打开文档和执行方法时都会检查调用来源。开发和子代理操作使用宿主已验证的动作及参数，处理函数不能改选其他动作。
+带有 `@agentSkill` 的受保护宿主 Skill仅在对应的内置 Skill 调用期间可见。宿主在列出 Skill、打开文档和执行方法时都会检查调用来源。开发和子代理操作使用宿主已验证的动作及参数，处理函数不能改选其他动作。
 
 PluginDev 的调试、发布和验证以及 OpenUI.preview 以 HookURL 接收可选的 `handler`，需指定调用项目自身声明的处理器。参见 [PluginDev](packaging.md).
 

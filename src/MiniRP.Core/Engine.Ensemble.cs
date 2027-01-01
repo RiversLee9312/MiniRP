@@ -252,7 +252,8 @@ public sealed partial class Engine
                 }));
             yield return EnsembleChatsSkill.Contract.Bind(role, true, [..actions], new(),
                 (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, workspace.RoomGate, Read, token, roomPath: workspace.ChatRoot, audience: ChatAudience.Single, workspace: workspace),
-                important: "In a single-chat room this Skill only authorizes the chats Library. Use Storage.getLibrary(\"chats\", scope) to read or watch it. Chat and agent messaging Actions are in Communications; activating EnsembleChats again adds no Actions here.");
+                important: "Use Storage.listLibraries() to find the authorized chat views. Chat and agent messaging Actions are in Communications.",
+                dataLibraryDirectory: _ => workspace.ChatId == room ? ChatDataLibrary.Describe(false, workspace.ChatRoot, hasCurrent: true) : []);
         }
     }
 

@@ -6,8 +6,6 @@ internal sealed partial class PluginRuntime
 {
     internal const string HostSkillAsset = "minirp://assets/minirp.api/";
     internal const string HostSkillUrl = "minirp://skills/minirp.api/";
-    internal static string HostServiceUrl(string symbol) =>
-        "minirp://actions/minirp.app/" + PluginSkillExports.EventId(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(symbol));
     private static readonly Lazy<JsonObject> HostSkills = new(() =>
         BindHostContracts(JsonValues.ParseObject(Resource("MiniRP.HostSkills.json"))));
     private static readonly Lazy<JsonObject> AgentClientSkills = new(() =>
@@ -83,7 +81,7 @@ internal sealed partial class PluginRuntime
 
     internal static IEnumerable<JsonObject> LibraryReflectionMethods(bool embedding) =>
         HostSkills.Value.GetObject(AgentLibrary.Name).GetObject("methods")
-            .Where(item => item.Key is "read" or "transform" or "watch" || embedding && item.Key == "embed")
+            .Where(item => item.Key is "read" or "modify" or "init" or "upgrade" or "watch" || embedding && item.Key == "embed")
             .Select(item => item.Value!.AsObject());
 
     private static JsonObject? HostDeclaration(string symbol) => HostSkills.Value.Select(pair => pair.Value!.AsObject())
@@ -102,14 +100,6 @@ internal sealed partial class PluginRuntime
             if (host[name]?["source"] is { } source) result["source"] = source.DeepClone();
             yield return result;
         }
-    }
-
-    internal static JsonObject AgentHostTypes(string symbol)
-    {
-        var types = HostDeclaration(symbol)?.GetObject("types").DeepClone().AsObject() ?? new();
-        foreach (var (name, value) in AgentClientSkills.Value.GetObject(symbol).GetObject("types"))
-            types[name] = value?.DeepClone();
-        return types;
     }
 
     private static readonly Dictionary<string, NativeSkillContract> NativeContracts =
@@ -184,7 +174,7 @@ internal sealed partial class PluginRuntime
         {
             var symbol = skill.GetString("name");
             var members = ProjectHostMembers(name, skill!, caller, workspace);
-            var binding = new JsonObject { ["name"] = symbol, ["service"] = HostServiceUrl(symbol), ["methods"] = members.MethodNames() };
+            var binding = new JsonObject { ["name"] = symbol, ["url"] = NativeSkillUrl(symbol), ["methods"] = members.MethodNames() };
             if (members.Hooks.Length != 0) binding["hooks"] = members.HookBindings();
             var registered = members.Actions.Where(method => method.GetString("source") == "registered").Select(method => method["name"]?.DeepClone()).ToArray();
             if (registered.Length != 0) binding["registered"] = new JsonArray(registered);
@@ -212,13 +202,14 @@ internal sealed partial class PluginRuntime
             action["returns"] is JsonObject result && SkillTaskContract.HasReferences(result))
         .Select(action => new KeyValuePair<string, JsonNode?>(action.GetString("name"), action["returns"]!.DeepClone())));
 
-    private IEnumerable<(PluginPackage Package, PluginSkillExports.Binding Binding, bool Read)> ServiceCatalog(
-        PluginPackage caller, string preset)
+    private IEnumerable<(PluginPackage Package, PluginSkillExports.Binding Binding, bool Read)> PluginSkillCatalog(Invocation invocation)
     {
+        var caller = invocation.Package;
+        var preset = invocation.Environment.GetString("preset");
         if (preview || !caller.Signed) yield break;
-        foreach (var target in catalog.Current)
+        foreach (var target in invocation.SkillPackages)
         {
-            if (!Available(target, preset)) continue;
+            if (!IsCurrent(target) || !Available(target, preset)) continue;
             foreach (var binding in PluginSkillExports.Bindings(target))
             {
                 var read = PluginRpc.AllowsPlugin(binding.Access, caller, target);
@@ -227,21 +218,27 @@ internal sealed partial class PluginRuntime
         }
     }
 
-    private JsonObject ServiceBindings(PluginPackage caller, string preset)
+    private JsonObject PluginSkillBindings(Invocation invocation)
     {
         var result = new JsonObject();
-        foreach (var (target, binding, read) in ServiceCatalog(caller, preset))
+        foreach (var (target, binding, read) in PluginSkillCatalog(invocation))
         {
-            var members = binding.Members(target);
-            result[binding.ServiceUrl] = new JsonObject
+            var members = binding.Members(target, "plugin");
+            var client = new JsonObject
             {
-                ["read"] = read, ["emit"] = target == caller, ["name"] = binding.Name,
+                ["read"] = read, ["name"] = binding.Name,
                 ["methods"] = members.MethodNames(),
                 ["streams"] = new JsonArray(members.Actions.Where(method => method.GetString("kind") == "stream")
                     .Select(method => method["name"]?.DeepClone()).ToArray()),
                 ["hooks"] = members.HookBindings(),
                 ["taskResults"] = TaskResults(members)
             };
+            // The producer can emit to a Code Mode-only Hook without granting
+            // any plugin permission to subscribe to it.
+            if (target == invocation.Package)
+                client["sources"] = new JsonArray(binding.Contract.GetObject("hooks")
+                    .Select(pair => (JsonNode?)JsonValue.Create(pair.Key)).ToArray());
+            result[PluginSkillExports.Url(target, binding.Name)] = client;
         }
         return result;
     }
@@ -252,15 +249,14 @@ internal sealed partial class PluginRuntime
     {
         var symbol = declaration.GetString("name");
         return new() { ["name"] = symbol, ["url"] = SkillUrl.Write(NativeSkillUrl(symbol)),
-            ["description"] = declaration.GetString("description"), ["documentation"] = SkillUrlValue.Write(HostSkillAsset + name, "asset"),
-            ["service"] = SkillUrlValue.Write(HostServiceUrl(symbol), "action") };
+            ["description"] = declaration.GetString("description"), ["documentation"] = SkillUrlValue.Write(HostSkillAsset + name, "asset") };
     }
 
     internal static JsonObject InspectHostSkill(PluginPackage caller, string name, string? source = null, AgentWorkspace? workspace = null)
     {
         RequireHostReference(caller, HostSkillAsset + name, source, workspace);
         var declaration = HostSkills.Value.GetObject(name);
-        return ProjectHostMembers(name, declaration, caller, workspace).Inspect(HostSkillSummary(name, declaration), declaration.GetObject("types"));
+        return ProjectHostMembers(name, declaration, caller, workspace).Inspect(HostSkillSummary(name, declaration));
     }
 
     private IEnumerable<SkillView> SkillViews(Invocation invocation)
@@ -274,14 +270,13 @@ internal sealed partial class PluginRuntime
             yield return new(summary, () => InspectHostSkill(caller, name, invocation.SkillSource, ActiveWorkspace(invocation)));
         }
         var locale = environment.GetString("locale");
-        foreach (var (target, binding, read) in ServiceCatalog(caller, environment.GetString("preset")))
+        foreach (var (target, binding, read) in PluginSkillCatalog(invocation))
         {
             if (!read) continue;
             var summary = new JsonObject
             {
                 ["name"] = binding.Name,
                 ["url"] = SkillUrl.Write(PluginSkillExports.Url(target, binding.Name)),
-                ["service"] = SkillUrlValue.Write(binding.ServiceUrl, "action"),
                 ["documentation"] = SkillUrlValue.Write(binding.Documentation, "asset")
             };
             foreach (var field in new[] { "title", "description", "important" })
@@ -292,7 +287,7 @@ internal sealed partial class PluginRuntime
                 RequireScope(target, environment.GetString("preset"));
                 if (!PluginRpc.AllowsPlugin(binding.Access, caller, target))
                     throw new UnauthorizedAccessException("Skill unavailable.");
-                var info = binding.Members(target).Inspect(summary);
+                var info = binding.Members(target, "plugin").Inspect(summary);
                 if (binding.Skill["cards"] is JsonArray cards) info["cards"] = cards.DeepClone();
                 return info;
             });
@@ -339,9 +334,8 @@ internal sealed partial class PluginRuntime
             throw new UnauthorizedAccessException("Skill unavailable.");
         var members = ProjectHostMembers(name, host, caller, workspace);
         var guide = new JsonObject { ["name"] = host.GetString("name"),
-            ["description"] = host.GetString("description"), ["permissions"] = host.GetArray("permissions").DeepClone(),
-            ["types"] = members.ReferencedTypes(host.GetObject("types")) };
-        var bytes = SkillDocumentation.ReferenceV3(guide, members);
+            ["description"] = host.GetString("description"), ["visibility"] = host.GetString("visibility") };
+        var bytes = AgentSkill.BuiltInReference(guide, members);
         return new("application/vnd.sqlite3", bytes.Length, token => ReadBytes(bytes, token), Name: name + ".library");
     }
 }

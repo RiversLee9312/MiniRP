@@ -148,31 +148,33 @@ private fun PreviewHeader(file: AttachmentFile, close: () -> Unit, openExternal:
             bytes?.takeIf { it >= 0 }?.let { Formatter.formatShortFileSize(context, it) }
         }.getOrNull()
     }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FilledTonalIconButton(onClick = close, shapes = IconButtonDefaults.shapes(),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .80f),
-                contentColor = MaterialTheme.colorScheme.onSurface)) {
-            Symbol("close", stringResource(R.string.close))
-        }
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
-            Text(file.name, Modifier.testTag("attachment-title"),
-                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val metadata = listOfNotNull(file.formatLabel, size).joinToString("  ·  ")
-            if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (openExternal != null) {
-            FilledIconButton(onClick = openExternal, shapes = IconButtonDefaults.shapes()) {
+    ConversationTopBar(
+        title = {
+            Column(Modifier.semantics(mergeDescendants = true) { heading() }) {
+                Text(file.name, Modifier.testTag("attachment-title"),
+                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val metadata = listOfNotNull(file.formatLabel, size).joinToString("  ·  ")
+                if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        navigationIcon = {
+            FilledTonalIconButton(onClick = close, shapes = IconButtonDefaults.shapes(),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .80f),
+                    contentColor = MaterialTheme.colorScheme.onSurface)) {
+                Symbol("close", stringResource(R.string.close))
+            }
+        },
+        actions = {
+            if (openExternal != null) FilledIconButton(onClick = openExternal, shapes = IconButtonDefaults.shapes()) {
                 Icon(painterResource(R.drawable.ic_attachment_open_in_new), stringResource(R.string.open_attachment_external))
             }
-        }
-    }
+        },
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        ink = MaterialTheme.colorScheme.onSurface,
+    )
 }
 
 @Composable

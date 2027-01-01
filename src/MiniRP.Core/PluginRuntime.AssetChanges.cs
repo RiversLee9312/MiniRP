@@ -23,13 +23,19 @@ internal sealed partial class PluginRuntime
         var (owner, asset) = resolve();
         if (!asset.Listenable) throw new InvalidOperationException("This Asset does not declare a change event.");
         if (library && !IsLibraryAsset(asset)) throw new ArgumentException("Expected a Library Asset.");
+        var context = LibraryAccessContext.Capture(PluginAssetStore.AssetBinding(asset, preset));
+        assets.RequireLibraryWatch(owner, preset, asset, context);
         var hook = PluginActions.Parse(asset.ChangeEvent);
-        var origin = FlowOrigin.For(owner, hook) ?? throw new InvalidOperationException("The Asset change Hook is unavailable.");
+        // Agent subscriptions persist their origin. Plugin subscriptions are
+        // local to the isolate. Both must respect the declared Hook audience.
+        var origin = FlowOrigin.For(owner, hook, durable ? "codemode" : "plugin") ??
+            throw new InvalidOperationException("The Asset change Hook is unavailable.");
         void RequireAccess()
         {
             var (current, declaration) = resolve();
             if (current.Generation != owner.Generation || declaration != asset)
                 throw new UnauthorizedAccessException("This Asset Flow is unavailable.");
+            assets.RequireLibraryWatch(current, preset, declaration, context);
         }
         return new(Topic(owner, preset, hook.Url), _ => RequireAccess(), mode =>
         {
@@ -62,7 +68,8 @@ internal sealed partial class PluginRuntime
     {
         lock (PackageGate)
         {
-            return assets.ResolveAssetDeclaration(url, assets.AssetPublisher(publisher, signer, preset), preset).Asset.Listenable;
+            var (owner, asset) = assets.ResolveAssetDeclaration(url, assets.AssetPublisher(publisher, signer, preset), preset);
+            return asset.Listenable && PluginSkillExports.Hook(owner, PluginActions.Parse(asset.ChangeEvent), "codemode") is not null;
         }
     }
 

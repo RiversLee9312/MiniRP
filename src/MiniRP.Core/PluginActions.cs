@@ -48,6 +48,20 @@ internal static class PluginActions
         address.Kind != "hooks" && address.Package == PluginUrls.CanonicalPackage(manifest.GetString("packageName")) &&
         PluginSkillExports.HookSpec(manifest, address.Id) is not null;
 
+    internal static (string Skill, string Method, JsonObject Parameters) Listener(JsonObject manifest, JsonNode? value)
+    {
+        const string error = "A static listener must name a local Skill Action returning Promise<void>.";
+        if (value is not JsonObject { Count: 2 } listener) throw new InvalidDataException(error);
+        var (package, skill) = SkillUrl.Parse(listener.GetString("skill"));
+        var method = listener.GetString("method");
+        var methods = manifest.GetObject("actions").GetObject("contracts").GetObject(skill).GetObject("methods");
+        if (package != manifest.GetString("packageName") || methods[method] is not JsonObject action ||
+            !PluginSkillExports.Available(action, "plugin") || action.GetString("kind") == "stream" ||
+            action.GetObject("returns").GetString("type") != "null")
+            throw new InvalidDataException(error);
+        return (skill, method, action.GetObject("parameters"));
+    }
+
     internal static void Validate(JsonObject manifest)
     {
         PluginRpc.Validate(manifest);
@@ -63,13 +77,7 @@ internal static class PluginActions
             var address = Parse(source);
             if (address.Kind == "hooks") throw new InvalidDataException("Subscriptions must reference event sources.");
             if (!subscriptions.Add(address.Url)) throw new InvalidDataException("Duplicate subscription to the same event source.");
-            if (handler is not JsonObject { Count: 2 } listener)
-                throw new InvalidDataException("A static listener must name a local Action returning Promise<void>.");
-            var (package, service) = PluginRpc.Parse(listener.GetString("service"));
-            var method = actions.GetObject("services").GetObject(service).GetObject("methods")[listener.GetString("method")];
-            if (package != manifest.GetString("packageName") || method.GetString("kind") == "stream" ||
-                method.GetObject("returns").GetString("type") != "null")
-                throw new InvalidDataException("A static listener must name a local Action returning Promise<void>.");
+            _ = Listener(manifest, handler);
         }
     }
 }

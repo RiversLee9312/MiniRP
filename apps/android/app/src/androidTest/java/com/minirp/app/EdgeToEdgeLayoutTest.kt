@@ -138,9 +138,49 @@ class EdgeToEdgeLayoutTest {
             compose.runOnIdle { role = agent }
             matrix { next, safe ->
                 val card = bounds("composer-card")
-                assertEquals("$agent $next", safe.left + 12f, card.left, 1f)
-                assertEquals("$agent $next", safe.right - 12f, card.right, 1f)
-                assertEquals("$agent $next", safe.bottom - 8f, card.bottom, 1f)
+                assertEquals("$agent $next", safe.left + 16f, card.left, 1f)
+                assertEquals("$agent $next", safe.right - 16f, card.right, 1f)
+                assertEquals("$agent $next", safe.bottom - 16f, card.bottom, 1f)
+            }
+        }
+    }
+
+    @Test fun landscapeComposerKeepsTheFieldAndActionsReachableWithVeryLittleRoomAboveTheIme() {
+        var keyboardBottom by mutableIntStateOf(340)
+        var question by mutableStateOf<CopilotQuestion?>(null)
+        val chat = ChatState(ready = true, preset = "fixture", chatId = "chat")
+        compose.runOnIdle { frame = Frame(true, LayoutDirection.Ltr, false, false) }
+        show {
+            CompositionLocalProvider(LocalAppSafeInsetsOverride provides WindowInsets(bottom = keyboardBottom)) {
+                AgentConversation(chat.copy(copilot = CopilotState(enabled = question != null, question = question)),
+                    AgentRole.Chat, Modifier.fillMaxSize(), onCancel = {}, onSend = { false }, onModels = {},
+                    composerStatus = { Box(Modifier.fillMaxWidth().height(48.dp)) },
+                    showTranscript = false, onCopilotAnswer = { _, _, _ -> true })
+            }
+        }
+        for (direction in LayoutDirection.entries) {
+            compose.runOnIdle {
+                frame = frame.copy(direction = direction)
+                keyboardBottom = 340
+                question = null
+            }
+            for (tight in listOf(false, true)) {
+                compose.runOnIdle {
+                    keyboardBottom = if (tight) 360 else 340
+                    question = if (tight) CopilotQuestion("question", "Where to?", listOf(CopilotChoice("north", "North"))) else null
+                }
+                val field = bounds("composer")
+                val send = bounds("send")
+                val attachment = bounds("composer-add-attachment")
+                val card = bounds("composer-card")
+                val safeBottom = bounds("viewport").bottom - keyboardBottom
+                assertTrue("Text field shrank in $direction (tight=$tight): $field", field.height >= 56f)
+                assertTrue("Send must keep its full visual size: $send", send.height >= 40f)
+                assertEquals(send.size, attachment.size)
+                assertEquals(if (tight) 4f else 16f, safeBottom - card.bottom, 1f)
+                assertTrue(field.bottom <= card.bottom && send.bottom <= card.bottom && attachment.bottom <= card.bottom)
+                if (direction == LayoutDirection.Ltr) assertTrue(field.right <= attachment.left && attachment.right <= send.left)
+                else assertTrue(send.right <= attachment.left && attachment.right <= field.left)
             }
         }
     }

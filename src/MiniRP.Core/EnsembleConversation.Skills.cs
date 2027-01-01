@@ -72,7 +72,9 @@ internal sealed partial class EnsembleConversation
         return EnsembleChatsSkill.Contract.Bind(environment ? "env" : "chat", true, [..actions], new(),
             (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, SyncRoot, Read, token, includeParticipation: !environment,
                 historyStart: environment ? null : id => Chat(id).GetObject("members").GetInt32(member), roomPath: world.ChatRoot, audience: audience,
-                member: environment ? "" : member, workspace: world));
+                member: environment ? "" : member, workspace: world),
+            dataLibraryDirectory: token => Run(token, () => ChatDataLibrary.Describe(false, world.ChatRoot,
+                currentChat.Length > 0 && (environment ? !IsPrivateChat(currentChat) : IsMember(currentChat, member)))));
     }
 
 
@@ -181,6 +183,7 @@ internal sealed partial class EnsembleConversation
         ], new(), (kind, scope, token) => ChatDataLibrary.Open(kind, scope, true, SyncRoot, Data, token,
             validateMutation: ValidateManagementChange, roomPath: world.ChatRoot, audience: ChatAudience.Management,
             workspace: world, chatsChanged: chatsChanged),
-            streams: [EnsembleManagementSkill.MethodWatchLifecycle.Bind(ReadLifecycle)], lifecycleFlow: WatchLifecycle);
+            streams: [EnsembleManagementSkill.MethodWatchLifecycle.Bind(ReadLifecycle)], lifecycleFlow: WatchLifecycle,
+            dataLibraryDirectory: _ => ChatDataLibrary.Describe(true, world.ChatRoot));
     }
 }

@@ -24,6 +24,7 @@ internal data class PinnedTrace(val item: TimelineItem, val offset: Int, val hei
 }
 
 private val minimumAnimatedStepHeight = 24.dp
+internal val transcriptHorizontalPadding = 16.dp
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -85,7 +86,8 @@ internal fun TraceLog(
             FadingLazyColumn(
                 Modifier.fillMaxSize().testTag("transcript"),
                 state = list,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + bottomOverlay),
+                contentPadding = PaddingValues(start = transcriptHorizontalPadding, end = transcriptHorizontalPadding,
+                    top = 12.dp, bottom = 12.dp + bottomOverlay),
                 verticalArrangement = Arrangement.Bottom,
                 bottomBarHeight = bottomBarHeight,
                 bottomBarInset = (bottomOverlay - bottomBarHeight).coerceAtLeast(0.dp),

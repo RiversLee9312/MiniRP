@@ -62,7 +62,11 @@ public sealed class PluginRuntimeFlowTests
         LibrarySource.Compile(Path.Combine(TestWorkspace.Root, "tests", "fixtures", "asset-watch-android", "manifest.jsonl"), manifestPath);
         using var fixtureStream = File.OpenRead(manifestPath);
         var fixture = PluginPackage.ReadManifest(fixtureStream, fixtureStream.Length);
-        PluginActions.Validate(PluginManifestEncoding.Decode(fixture));
+        var decoded = PluginManifestEncoding.Decode(fixture);
+        var declarations = PluginPackage.ReadAssets(decoded, path => path == "guide.library");
+        SkillLibraries.Load(decoded, declarations, path => File.ReadAllBytes(Path.Combine(root, path)));
+        PluginActions.Validate(decoded);
+        Assert.IsFalse(fixture.GetObject("actions").ContainsKey("contracts"));
         Assert.IsTrue(JsonNode.DeepEquals(published, fixture), "Android fixture must match the TypeScript compiler's published manifest.");
         var androidArchive = Path.Combine(root, "android.plugin");
         using (var zip = ZipFile.Open(androidArchive, ZipArchiveMode.Create))
@@ -79,19 +83,19 @@ public sealed class PluginRuntimeFlowTests
             using var signature = zip.CreateEntry(PluginSignature.EntryName).Open();
             signature.Write(PluginSignature.Sign(payload, signer));
         }
-        Assert.AreEqual("test.asset_watch", PluginArchive.Verify(androidArchive).PackageName);
+        Assert.AreEqual("test.assetwatch", PluginArchive.Verify(androidArchive).PackageName);
     }
 
     [TestMethod]
     public void BundledAgentManualOmitsRepositoryLanguageLinks()
     {
         using var library = LibraryDb.ReadImage(PluginDevelopmentDocs.LibraryImage());
-        library.Begin(["topics"], "readonly");
+        library.Begin([PluginDevelopmentDocs.Table], "readonly");
         foreach (var topic in new[] { "development", "api", "preset" })
         {
-            var page = library.Get("topics", topic);
-            Assert.IsFalse(string.IsNullOrWhiteSpace(page.GetString("text")));
-            Assert.IsFalse(page.GetString("text").Contains("<!-- doc-languages -->", StringComparison.Ordinal));
+            var page = library.Get(PluginDevelopmentDocs.Table, topic);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(page.GetString("content")));
+            Assert.IsFalse(page.GetString("content").Contains("<!-- doc-languages -->", StringComparison.Ordinal));
         }
     }
 
@@ -107,7 +111,7 @@ public sealed class PluginRuntimeFlowTests
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = archive });
         await Until(engine, "plugin", scripts);
-        engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write("minirp://assets/test.web_crypto/probe") });
+        engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write("minirp://assets/test.webcrypto/probe") });
         var asset = (await Until(engine, "asset_result", scripts)).GetObject("result").GetString("handle");
         Assert.IsFalse(string.IsNullOrEmpty(asset));
         engine.Dispatch(new() { ["op"] = "asset_pull", ["handle"] = asset });
@@ -130,7 +134,7 @@ public sealed class PluginRuntimeFlowTests
         await Until(engine, "plugin", scripts);
         async Task<JsonObject> Read(string name)
         {
-            engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write("minirp://assets/test.asset_watch/" + name) });
+            engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write("minirp://assets/test.assetwatch/" + name) });
             var handle = (await Until(engine, "asset_result", scripts)).GetObject("result").GetString("handle");
             engine.Dispatch(new() { ["op"] = "asset_pull", ["handle"] = handle });
             var chunk = (await Until(engine, "asset_result", scripts)).GetObject("result");
@@ -145,7 +149,7 @@ public sealed class PluginRuntimeFlowTests
         JsonObject receipt;
         while ((receipt = (await Read("receipt")).GetObject("received")).Count == 0)
             await Task.Delay(20, timeout.Token);
-        Assert.AreEqual("minirp://hooks/test.asset_watch/current-changed", SkillUrlValue.Read(receipt["source"], "hook"));
+        Assert.AreEqual("minirp://hooks/test.assetwatch/current-changed", SkillUrlValue.Read(receipt["source"], "hook"));
         Assert.AreEqual("after", receipt.GetString("text"));
     }
 
@@ -339,11 +343,11 @@ public sealed class PluginRuntimeFlowTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        var archive = PackService(root, "session-info", signer,
+        var archive = PackSkill(root, "session-info", signer,
             "read(): Promise<{info:{model:string,provider:string,contextWindow:number,usedTokens:number,remainingTokens:number},rejectsTarget:boolean}>", "read", """
             {"id":"session-info","packageName":"test.sessioninfo","name":"Session info","apiVersion":2,"entry":"index.js",
              "permissions":["harness.read"],"actions":{"handlers":{"read":"read","check":"check"}},
-             "hooks":{"plugin.command":"minirp://actions/test.sessioninfo/hooks/check"},
+             "hooks":{"plugin.command":"minirp://hooks/test.sessioninfo/check"},
              "skills":[{"name":"Measure","description":"Read the session budget.","access":{"agents":["preset"]}}]}
             """, PluginLibraryProbe.Source + """
             globalThis.handlers = {
@@ -433,7 +437,7 @@ public sealed class PluginRuntimeFlowTests
         var plugin = Pack(root, "fixture", certificate, """
                 {"id":"fixture","packageName":"test.fixture","name":"Fixture","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"store":"store","relay":"relay"}},
-                 "hooks":{"message.system":"minirp://actions/test.fixture/hooks/relay","plugin.command":"minirp://actions/test.fixture/hooks/store"},
+                 "hooks":{"message.system":"minirp://hooks/test.fixture/relay","plugin.command":"minirp://hooks/test.fixture/store"},
                  "settings":[{"key":"options","type":"page","title":"Options","items":[{"key":"flag","type":"boolean","title":"Flag","default":true}]}]}
                 """, PluginLibraryProbe.Source + """
                 let calls = 0;
@@ -479,14 +483,14 @@ public sealed class PluginRuntimeFlowTests
         var slow = Pack(root, "slow", signer, """
             {"id":"slow","packageName":"test.slow","name":"Slow","apiVersion":2,"entry":"index.js",
              "permissions":["http"],"network":["https://fixture.invalid"],"actions":{"handlers":{"run":"run"}},
-             "hooks":{"plugin.command":"minirp://actions/test.slow/hooks/run"}}
+             "hooks":{"plugin.command":"minirp://hooks/test.slow/run"}}
             """, """
             globalThis.handlers = { async run(_, api) { await api.Curl.run({args:["https://fixture.invalid/wait"]}); } };
             """);
         var fast = Pack(root, "fast", signer, """
             {"id":"fast","packageName":"test.fast","name":"Fast","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"run":"run"}},
-             "hooks":{"plugin.command":"minirp://actions/test.fast/hooks/run"}}
+             "hooks":{"plugin.command":"minirp://hooks/test.fast/run"}}
             """, PluginLibraryProbe.Source + """
             globalThis.handlers = { async run(_, api) { await fixtureRecord(api, {scope:"chat",key:"ready",content:"yes"}); } };
             """);
@@ -516,18 +520,19 @@ public sealed class PluginRuntimeFlowTests
     {
         var sdk = Path.Combine(TestWorkspace.Root, "sdk", "javascript");
         using var library = LibraryDb.ReadImage(PluginDevelopmentDocs.LibraryImage());
-        library.Begin(["topics"], "readonly");
-        var guide = library.Get("topics", "sdk");
+        library.Begin([PluginDevelopmentDocs.Table], "readonly");
+        var guide = library.Get(PluginDevelopmentDocs.Table, "sdk");
+        Assert.IsNull(library.Get(PluginDevelopmentDocs.Table, "sdk-types"));
+        Assert.ThrowsExactly<FileNotFoundException>(() => PluginDevelopmentDocs.Open(PluginDevelopmentDocs.Prefix + "sdk-types"));
         foreach (var (topic, file, mime) in new[]
         {
-            ("sdk-types", "index.d.ts", "text/typescript"),
             ("sdk-runtime", "index.js", "text/javascript"),
             ("sdk-package", "package.json", "application/json"),
             ("schema", "manifest.schema.json", "application/json")
         })
         {
             var url = PluginDevelopmentDocs.Prefix + topic;
-            StringAssert.Contains(guide.GetString("text"), url);
+            StringAssert.Contains(guide.GetString("content"), url);
             var asset = PluginDevelopmentDocs.Open(url);
             Assert.AreEqual(mime, asset.MimeType);
             Assert.AreEqual(file, asset.Name);

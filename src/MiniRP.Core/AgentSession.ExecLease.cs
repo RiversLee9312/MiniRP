@@ -44,85 +44,84 @@ public sealed partial class AgentSession
         private readonly AgentSession session;
         private readonly object gate = new();
         private readonly SemaphoreSlim lane = new(1, 1);
-        private CodeMode.RunVm? vm;
-        private HostPort? vmPort;
-        private int active;
-        private bool vmBusy;
+        private enum Retention { KeepForTurn, CloseWhenIdle }
+        private sealed record VmSlot(HostPort Port, CodeMode.RunVm Instance);
+        private VmSlot? vm;
+        private Retention retention;
+        private int reservations;
 
         internal ExecLease(AgentSession session) => this.session = session;
 
+        // All changes to the cached VM, including the initial warm reservation,
+        // happen under gate. No warm work is awaited on this path.
+        private CodeMode.RunVm GetVmLocked(HostPort port)
+        {
+            if (vm is not null && vm.Port != port)
+            {
+                vm.Instance.Close();
+                vm = null;
+            }
+            return (vm ??= new(port, new(port))).Instance;
+        }
+
         internal void TryWarm(HostPort port, AgentSkill.Turn skills, CancellationToken ct)
         {
-            CodeMode.RunVm target;
             lock (gate)
             {
-                if (active != 0 || vmBusy) return;
-                if (vm is not null && vmPort != port)
-                {
-                    vm.Close();
-                    vm = null;
-                }
-                vm ??= new CodeMode.RunVm(port);
-                vmPort = port;
-                target = vm;
+                retention = Retention.KeepForTurn;
+                if (reservations == 0) GetVmLocked(port).TryWarm(session.Db, skills, ct);
             }
-            target.TryWarm(session.Db, skills, ct);
         }
 
+        // Ending a turn may race the final detached job. Record the release
+        // request here instead of sampling session.ActiveRun after the fact.
         internal void ReleaseVmIfIdle()
         {
-            CodeMode.RunVm? closing = null;
+            CodeMode.RunVm? closing;
             lock (gate)
             {
-                if (active != 0 || vmBusy || vm is null) return;
-                closing = vm;
-                vm = null;
-                vmPort = null;
+                retention = Retention.CloseWhenIdle;
+                closing = TakeIdleVmLocked();
             }
-            closing.Close();
+            closing?.Close();
         }
 
-        private async Task CloseVmWhenIdleAsync()
+        private CodeMode.RunVm? TakeIdleVmLocked()
         {
-            CodeMode.RunVm? closing = null;
-            await lane.WaitAsync().ConfigureAwait(false);
-            try
+            if (reservations != 0 || retention != Retention.CloseWhenIdle) return null;
+            var closing = vm?.Instance;
+            vm = null;
+            return closing;
+        }
+
+        private void ReleaseReservation()
+        {
+            CodeMode.RunVm? closing;
+            lock (gate)
             {
-                lock (gate)
-                {
-                    if (active != 0 || vmBusy || vm is null) return;
-                    closing = vm;
-                    vm = null;
-                    vmPort = null;
-                }
+                reservations--;
+                closing = TakeIdleVmLocked();
             }
-            finally { lane.Release(); }
             closing?.Close();
         }
 
         internal async Task ResetAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            await lane.WaitAsync(ct).ConfigureAwait(false);
+            lock (gate) reservations++;
             try
             {
-                CodeMode.RunVm? target;
-                lock (gate)
-                {
-                    vmBusy = true;
-                    target = vm;
-                }
+                await lane.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
+                    CodeMode.RunVm? target;
+                    lock (gate) target = vm?.Instance;
                     session.Db.WriteInternal((CodeMode.SessionKey, null));
                     if (target is not null) await target.Reset().ConfigureAwait(false);
                 }
-                finally
-                {
-                    lock (gate) vmBusy = false;
-                }
+                finally { lane.Release(); }
             }
-            finally { lane.Release(); }
+            finally { ReleaseReservation(); }
         }
 
         internal ExecOutputPage ReadOutput(string execId, long cursor = 0, int maxBlocks = 1024) =>
@@ -136,8 +135,6 @@ public sealed partial class AgentSession
             var id = WorkspaceIds.New();
             ExecOutputStore.Ensure(session.Db, id);
             var output = new ExecOutput(id, session.Db);
-            var cancellation = new CancellationTokenSource();
-            var job = new ExecJob(id, output, cancellation, run.Execution.Subject, run.SessionId);
             var metadata = new JsonObject
             {
                 ["execution"] = execution.Id,
@@ -146,24 +143,19 @@ public sealed partial class AgentSession
                 ["phase"] = "queued",
                 ["execLease"] = true
             };
-            try
+            var handle = AgentOutbox.Begin(session.Db, id, AgentOutbox.SourceExec, run.Execution.Subject,
+                run.SessionId, CodeMode.Name, null, metadata, default);
+            lock (gate)
             {
-                job.Handle = AgentOutbox.Begin(session.Db, id, AgentOutbox.SourceExec, job.Owner, job.SessionId,
-                    CodeMode.Name, null, metadata, default, cancellation);
+                retention = Retention.KeepForTurn;
+                reservations++;
             }
-            catch
-            {
-                cancellation.Dispose();
-                throw;
-            }
-            lock (gate) active++;
-            job.AttachForeground(foreground);
-            job.Work = Task.Run(async () =>
+            return new ExecJob(handle, output, foreground, async job =>
             {
                 var status = AgentRun.TerminalStatus.Failed;
                 try
                 {
-                    var result = await RunJobAsync(job, port, execution, execute).ConfigureAwait(false);
+                    var result = await RunJobAsync(job, port, execute).ConfigureAwait(false);
                     status = result.Status switch
                     {
                         ExecJobStatus.Completed => AgentRun.TerminalStatus.Completed,
@@ -179,15 +171,13 @@ public sealed partial class AgentSession
                 }
                 finally { finishTrace(status); }
             });
-            return job;
         }
 
-        private async Task<ExecJobResult> RunJobAsync(ExecJob job, HostPort port, HarnessExecution execution,
+        private async Task<ExecJobResult> RunJobAsync(ExecJob job, HostPort port,
             Func<ExecJob, CodeMode.RunVm?, CancellationToken, Task<ExecJobResult>> execute)
         {
             var token = job.Cancellation.Token;
             var acquired = false;
-            var busy = false;
             ExecJobResult? result = null;
             try
             {
@@ -205,22 +195,8 @@ public sealed partial class AgentSession
                 try { AgentOutbox.SetPhase(session.Db, job.Id, job.Owner, job.SessionId, "running"); }
                 catch (Exception error) when (error is not OutOfMemoryException) { }
                 CodeMode.RunVm? targetVm = null;
-                lock (gate)
-                {
-                    busy = true;
-                    vmBusy = true;
-                    if (port.SupportsRunVm)
-                    {
-                        if (vm is not null && vmPort != port)
-                        {
-                            vm.Close();
-                            vm = null;
-                        }
-                        vm ??= new CodeMode.RunVm(port);
-                        vmPort = port;
-                        targetVm = vm;
-                    }
-                }
+                if (port.SupportsRunVm)
+                    lock (gate) targetVm = GetVmLocked(port);
                 try
                 {
                     result = await execute(job, targetVm, token).ConfigureAwait(false);
@@ -249,21 +225,11 @@ public sealed partial class AgentSession
             }
             finally
             {
-                if (busy) lock (gate) vmBusy = false;
-                if (acquired)
-                {
-                    lock (gate) active--;
-                    lane.Release();
-                }
-                job.Release();
-                job.Handle?.Dispose();
-                if (job.Detached)
-                {
-                    bool close;
-                    lock (gate) close = active == 0 && !vmBusy && vm is not null;
-                    if (close && session.ActiveRun is null)
-                        _ = CloseVmWhenIdleAsync();
-                }
+                // A queued job owns a reservation even if cancellation wins
+                // before it acquires the lane. Only its permit is conditional.
+                if (acquired) lane.Release();
+                try { job.Release(); }
+                finally { ReleaseReservation(); }
             }
         }
 
@@ -358,7 +324,7 @@ public sealed partial class AgentSession
                         notify: job.Detached, execTerminalEntries: terminalEntries).Notified;
                 }
                 catch (Exception error) when (error is not OutOfMemoryException) { }
-                finally { job.TerminalDelivered = true; }
+                finally { job.CompleteDelivery(); }
             }
             if (notified) session.ExecNotificationQueued?.Invoke();
             return result;
@@ -371,9 +337,7 @@ public sealed partial class AgentSession
         /// </summary>
         internal void StartOutputDelivery(ExecJob job, long cursor)
         {
-            if (Interlocked.Exchange(ref job.DeliveryStarted, 1) != 0) return;
-            if (job.TerminalDelivered) return;
-            _ = Task.Run(() => DeliverOutputAsync(job, cursor));
+            if (job.TryStartDelivery()) _ = Task.Run(() => DeliverOutputAsync(job, cursor));
         }
 
         private async Task DeliverOutputAsync(ExecJob job, long cursor)
@@ -390,15 +354,11 @@ public sealed partial class AgentSession
                         if (page.Finished) break;
                         continue;
                     }
-                    var terminalIndex = -1;
-                    for (var index = 0; index < page.Blocks.Count; index++)
-                    {
-                        if (page.Blocks[index].GetString("type") is not (ExecOutput.ResultKind or ExecOutput.ErrorKind))
-                            continue;
-                        terminalIndex = index;
-                        break;
-                    }
-                    var count = terminalIndex >= 0 ? terminalIndex : page.Blocks.Count;
+                    // A caught err is ordinary output. Only the last block
+                    // of a completed page can be the terminal err or result.
+                    var count = page.Blocks.Count;
+                    if (page.Finished && page.Blocks[^1].GetString("type") is ExecOutput.ResultKind or ExecOutput.ErrorKind)
+                        count--;
                     if (count > 0)
                     {
                         lock (job.DeliveryGate)
@@ -412,7 +372,7 @@ public sealed partial class AgentSession
                     }
                     // The terminal block (or an empty terminal cancellation) is
                     // delivered atomically with the authoritative Outbox record.
-                    if (terminalIndex >= 0 || page.Finished) break;
+                    if (page.Finished) break;
                 }
             }
             catch (Exception error) when (error is not OutOfMemoryException)
@@ -426,56 +386,67 @@ public sealed partial class AgentSession
 
     internal sealed class ExecJob
     {
-        private readonly object gate = new();
-        private CancellationTokenRegistration foreground;
-        private int detached;
-        private int started;
+        // Whether the job acquired the execution lane is independent of how
+        // the foreground receipt and subsequent output are being delivered.
+        private enum Delivery { Foreground, Detached, Pumping, ForegroundDone, BackgroundDone }
 
-        internal ExecJob(string id, ExecOutput output, CancellationTokenSource cancellation, string owner, string sessionId)
+        private readonly OutboxTaskHandle handle;
+        private CancellationTokenRegistration foreground;
+        private volatile Delivery delivery;
+
+        internal ExecJob(OutboxTaskHandle handle, ExecOutput output, CancellationToken token,
+            Func<ExecJob, Task<ExecJobResult>> execute)
         {
-            Id = id;
+            this.handle = handle;
             Output = output;
-            Cancellation = cancellation;
-            Owner = owner;
-            SessionId = sessionId;
+            if (token.CanBeCanceled)
+                foreground = token.Register(static state => ((ExecJob)state!).ForegroundCancelled(), this);
+            Work = Task.Run(() => execute(this));
         }
 
-        internal string Id { get; }
+        internal string Id => handle.TaskId;
         internal ExecOutput Output { get; }
-        internal CancellationTokenSource Cancellation { get; }
-        internal string Owner { get; }
-        internal string SessionId { get; }
-        internal OutboxTaskHandle? Handle { get; set; }
-        internal Task<ExecJobResult> Work { get; set; } = Task.FromResult<ExecJobResult>(null!);
-        internal int DeliveryStarted;
+        internal CancellationTokenSource Cancellation => handle.Cancellation;
+        internal string Owner => handle.Owner;
+        internal string SessionId => handle.Session;
+        internal Task<ExecJobResult> Work { get; }
         internal readonly object DeliveryGate = new();
-        internal bool TerminalDelivered;
-        internal bool Detached => Volatile.Read(ref detached) != 0;
-        internal bool Started => Volatile.Read(ref started) != 0;
+        internal bool TerminalDelivered => delivery is Delivery.ForegroundDone or Delivery.BackgroundDone;
+        internal bool Detached => delivery is Delivery.Detached or Delivery.Pumping or Delivery.BackgroundDone;
+        private volatile bool started;
+        internal bool Started => started;
+        internal void MarkStarted() => started = true;
 
-        internal void MarkStarted() => Volatile.Write(ref started, 1);
-
-        internal void AttachForeground(CancellationToken token)
+        internal bool TryStartDelivery()
         {
-            if (!token.CanBeCanceled) return;
-            var registration = token.Register(static state => ((ExecJob)state!).ForegroundCancelled(), this);
-            lock (gate) foreground = registration;
+            lock (DeliveryGate)
+            {
+                if (delivery != Delivery.Detached) return false;
+                delivery = Delivery.Pumping;
+                return true;
+            }
+        }
+
+        internal void CompleteDelivery()
+        {
+            lock (DeliveryGate)
+                delivery = Detached ? Delivery.BackgroundDone : Delivery.ForegroundDone;
         }
 
         private void ForegroundCancelled()
         {
-            lock (gate)
+            lock (DeliveryGate)
             {
-                if (detached != 0) return;
+                if (delivery != Delivery.Foreground) return;
+                try { _ = Cancellation.CancelAsync(); }
+                catch (ObjectDisposedException) { }
             }
-            try { _ = Cancellation.CancelAsync(); }
-            catch (ObjectDisposedException) { }
         }
 
         internal void ClearForeground()
         {
             CancellationTokenRegistration registration;
-            lock (gate)
+            lock (DeliveryGate)
             {
                 registration = foreground;
                 foreground = default;
@@ -485,16 +456,12 @@ public sealed partial class AgentSession
 
         internal void Detach()
         {
-            var changed = false;
-            lock (gate)
+            lock (DeliveryGate)
             {
-                if (detached == 0)
-                {
-                    detached = 1;
-                    changed = true;
-                }
+                if (delivery != Delivery.Foreground) return;
+                delivery = Delivery.Detached;
             }
-            if (changed) ClearForeground();
+            ClearForeground();
         }
 
         private Exception? failureOverride;
@@ -516,8 +483,7 @@ public sealed partial class AgentSession
         internal void Release()
         {
             ClearForeground();
-            try { Cancellation.Dispose(); }
-            catch (ObjectDisposedException) { }
+            handle.Dispose();
         }
     }
 }

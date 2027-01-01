@@ -1,7 +1,10 @@
 package com.minirp.app
 
 import android.view.KeyEvent
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -24,9 +27,18 @@ import androidx.compose.ui.test.performTextInput
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.test.platform.app.InstrumentationRegistry
+import com.minirp.app.ui.ArchivedChatHistory
+import com.minirp.app.ui.ArchivedChatPicker
+import com.minirp.app.ui.ArchivedHistoryPage
 import com.minirp.app.ui.Choice
+import com.minirp.app.ui.DisplayAssets
+import com.minirp.app.ui.EnsembleChat
+import com.minirp.app.ui.EnsembleMemberToolbar
+import com.minirp.app.ui.MiniRPTheme
+import com.minirp.app.ui.PageScaffold
 import com.minirp.app.ui.ProviderConfig
 import com.minirp.app.ui.SavedModel
+import com.minirp.app.ui.TraceBlock
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -152,6 +164,53 @@ class NavigationTest : NavigationFixture() {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    fun workspaceDrawerShowsThePresetAndImportControls() {
+        fun label(resource: Int) = compose.activity.getString(resource)
+        compose.onNodeWithContentDescription(label(R.string.open_menu)).performClick()
+        val title = compose.onNodeWithTag("library-presets").assertIsDisplayed()
+        compose.onRoot().captureBottomBar("drawer-workspace-single")
+        title.performClick()
+        val import = compose.onNodeWithContentDescription(label(R.string.import_menu))
+        import.assertIsDisplayed()
+        compose.onRoot().captureBottomBar("drawer-workspace-single-presets")
+        import.performClick()
+        compose.onNodeWithText(label(R.string.import_preset)).assertIsDisplayed()
+        compose.onRoot().captureBottomBar("drawer-workspace-import-menu")
+    }
+
+    @Test
+    fun archivedRoomShowsReadOnlyHistory() {
+        val scene = EnsembleChat("lighthouse", "旧灯塔", listOf("guard"))
+        val line = "潮水退了，旧灯塔的门还开着。"
+        val history = ArchivedHistoryPage(listOf(TraceBlock("archive-note", speaker = "守夜人", content = line)), null)
+        val assets = DisplayAssets({}, "fixture-preset", "fixture-room", scene.id) { _, _ -> null }
+        compose.runOnIdle {
+            settingsPreview = {
+                MiniRPTheme(darkTheme = false) {
+                    var archived by remember { mutableStateOf<EnsembleChat?>(null) }
+                    PageScaffold(
+                        topBar = { EnsembleMemberToolbar(archived?.name ?: "雾港巡夜", back = { archived = null }) },
+                        snackbarHost = {},
+                        drawBehindNavigation = true,
+                    ) {
+                        if (archived != null) {
+                            ArchivedChatHistory({ history }, { byteArrayOf() }, assets, null)
+                        }
+                    }
+                    if (archived == null) ArchivedChatPicker({ listOf(scene) }, {}, { archived = it }, rememberLazyListState())
+                }
+            }
+        }
+        val entry = compose.onNodeWithText(scene.name)
+        compose.waitUntil(5_000) { entry.isDisplayed() }
+        compose.onNode(isDialog()).captureBottomBar("room-archived-chats")
+        entry.performClick()
+        compose.onNodeWithText(line).assertIsDisplayed()
+        compose.onNodeWithTag("composer").assertDoesNotExist()
+        compose.onRoot().captureBottomBar("room-archived-history")
     }
 
     @Test

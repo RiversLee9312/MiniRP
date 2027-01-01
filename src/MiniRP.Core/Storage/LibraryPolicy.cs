@@ -373,8 +373,11 @@ internal sealed class LibraryStorePolicy
         return LibraryAccessRule.Match(write ? rule.Write ?? Access.Write : rule.Read ?? Access.Read, role);
     }
 
+    internal bool ShowsField(string field, string role) =>
+        (Fields.GetValueOrDefault(field) ?? DefaultField)?.Hidden != true && AllowsField(field, role, false);
+
     internal bool HidesFields(string role) =>
-        Fields.Keys.Any(field => !AllowsField(field, role, false));
+        Fields.Keys.Any(field => !ShowsField(field, role)) || DefaultField is not null && !ShowsField("", role);
 }
 
 // The policy is immutable host data. A Library with no policy keeps the legacy

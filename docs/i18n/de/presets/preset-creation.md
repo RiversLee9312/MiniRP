@@ -1,10 +1,10 @@
 # Eine Vorlage mit dem Nutzer erstellen
 
-Die Dokumentation des Skills `PresetEditing` verweist auf den Handbucheintrag `topics/preset-creation`. Im englischen Handbuch stehen die ausführbaren Beispiele für [reguläre Vorlagen](../../en/presets/preset-creation.md#regular-preset) und [Ensembles](../../en/presets/preset-creation.md#ensemble). Das Thema `schema` dokumentiert Plugin-Manifeste. Die Vorlageneinstellungen stehen in `preset.library`.
+Die Dokumentation des Skills `PresetEditing` verweist auf den Handbucheintrag `knowledge/preset-creation`. Im englischen Handbuch stehen die ausführbaren Beispiele für [reguläre Vorlagen](../../en/presets/preset-creation.md#regular-preset) und [Ensembles](../../en/presets/preset-creation.md#ensemble). Das Thema `schema` dokumentiert Plugin-Manifeste. Die Vorlageneinstellungen stehen in `preset.library`.
 
 ## Gespräch zur Klärung
 
-Bei einer leeren Vorlage beginne mit einer freundlichen Frage in der Sprache des Nutzers, welches Erlebnis er sich wünscht. Biete den Import eines Einstellungsdokuments oder einer Figurenkarte an, auch aus SillyTavern. Warte auf die Antwort. Für diese Begrüßung sind keine Werkzeuge nötig.
+Bei einer leeren Vorlage beginne mit einer freundlichen Frage in der Sprache des Nutzers, welches Erlebnis er sich wünscht. Biete gleich bei der Begrüßung an, aus SillyTavern, RisuAI, Talemate oder anderen Rollenspiel-Apps exportierte Vorlagen, Weltdokumente oder Figurenkarten zu importieren und für MiniRP anzupassen. Lade den Nutzer ein, die Dateien im Gespräch anzuhängen. Warte auf die Antwort. Für diese Begrüßung sind keine Werkzeuge nötig.
 
 Nutze bereitgestelltes Material und frühere Entscheidungen. Sollst du die Vorlage sofort erstellen und abschließen, berücksichtige die getroffenen Entscheidungen und den eingeräumten Spielraum. Frage sonst pro Antwort nach einer fehlenden Entscheidung. Erkläre Folgen in Alltagssprache und erledige technische Details selbst.
 
@@ -35,29 +35,29 @@ Halte Karten schnell und tokensparend. Ein Plugin kann den maßgeblichen Zustand
 
 ## Schreiben und Wissen
 
-Halte Prompts kurz. Lege verbindliche Hintergrundinformationen, Vorgeschichten, Orte und lange Regeln im Store `entries` der Library von `await api.Storage.getLibrary("knowledge")` ab. Verwende kleingeschriebene UUID-Schlüssel und Datensätze mit `title`, `category` und `body`. Nutze vorhandene Schlüssel und einheitliche Kategorien in der Nutzersprache. Finde einzelne Passagen mit `api.Ripgrep.search`. Sage Figuren, wann sie relevantes Wissen nachschlagen sollen. Vorlagenwissen ist ein Seed: Ein neuer Raum erstellt seinen eigenen unabhängigen Snapshot, EnvAgent aktualisiert die Library dieses Raums fortlaufend, und Änderungen am Seed der Vorlage ändern bestehende Räume nicht.
+Halte Prompts kurz. Lege verbindliche Hintergrundinformationen, Vorgeschichten, Orte und lange Regeln im Store `entries` der Library von `await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"})` ab. Verwende kleingeschriebene UUID-Schlüssel und Datensätze mit `title`, `category` und `body`. Nutze vorhandene Schlüssel und einheitliche Kategorien in der Nutzersprache. Finde einzelne Passagen mit `api.Ripgrep.search`. Sage Figuren, wann sie relevantes Wissen nachschlagen sollen. Vorlagenwissen ist ein Seed: Ein neuer Raum erstellt seinen eigenen unabhängigen Snapshot, EnvAgent aktualisiert die Library dieses Raums fortlaufend, und Änderungen am Seed der Vorlage ändern bestehende Räume nicht.
 
 Wenn die Beobachtung der Knowledge-Library der aktuellen Vorlage erlaubt ist, verwende `api.Library.watch(url)` mit `Communications.subscribeFlow({flow})`, um bestätigte Änderungen zu erhalten und die Zustellung beim erneuten Öffnen derselben Sitzung fortzusetzen.
 
-Lies für Sprachstil und Dialogbeispiele das Handbuch mit `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))` und rufe `(await db.get("topics", "roleplay-dialogue")).text` ab. Wende den [Leitfaden für natürliche Rollenspieldialoge](roleplay-dialogue.md) auf Figuren- und Spielleitungsanweisungen, Begrüßungen und alle Vorgaben für Dialog und Erzählung an. Gib jedem Sprecher konkrete sprachliche Merkmale und bei Bedarf kurze Beispiele in der Spielersprache. Prüfe Prompts auf Floskeln, unnötige Rückblicke und gleich klingende Figuren. Bewahre den gewünschten Ton und die Stimme importierten Materials.
+Lies für Sprachstil und Dialogbeispiele das Handbuch mit `await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))` und rufe `(await Selector.where(Selector.key().eq("roleplay-dialogue")).select(db.tables.knowledge).result())[0].content` ab. Wende den [Leitfaden für natürliche Rollenspieldialoge](roleplay-dialogue.md) auf Figuren- und Spielleitungsanweisungen, Begrüßungen und alle Vorgaben für Dialog und Erzählung an. Gib jedem Sprecher konkrete sprachliche Merkmale und bei Bedarf kurze Beispiele in der Spielersprache. Prüfe Prompts auf Floskeln, unnötige Rückblicke und gleich klingende Figuren. Bewahre den gewünschten Ton und die Stimme importierten Materials.
 
 ## Bearbeiten und abschließen
 
-Ist der Skill `Library` bereits aktiv, beginne direkt mit `exec`. Die Vorlage ist ein Container, der nur `preset.library`, `templates/<role>.library` und `catalog.library` auflistet. Diese sind vom Host verwaltete echte SQLite-Libraries: In `preset.library` speichert der Store `preset` und in Vorlagendateien der Store `template` die Arbeitsversion, während ein hosteigener Store `runnable` die zuletzt geprüfte ausführbare Version hält; die Katalogdatei ist schreibgeschützt. Jede Datei hat einen einzelnen Datensatz mit dem Schlüssel `"root"`. Öffne Dateien bei jeder Bearbeitung neu und bestätige mit dem Standardaufruf `api.Library.transform(url)`. Dateihandles, offene Transaktionen und Datenbanken dürfen diesen exec nicht überdauern. Schreibe keine rohen Bytes um und ändere das Library-Schema nicht. Dateizugriff, die vom Host festgelegte Library-Rolle, Store- und Feldregeln sowie das Datensatzschema werden gemeinsam geprüft; Identitätsfelder, das Löschen des Wurzeldatensatzes und Schemaänderungen sind nicht erlaubt.
+Ist der Skill `Library` bereits aktiv, beginne direkt mit `exec`. Die Vorlage ist ein Container, der nur `preset.library`, `templates/<role>.library` und `catalog.library` auflistet. Diese sind vom Host verwaltete echte SQLite-Libraries: In `preset.library` speichert der Store `preset` und in Vorlagendateien der Store `template` die Arbeitsversion, während ein hosteigener Store `runnable` die zuletzt geprüfte ausführbare Version hält; die Katalogdatei ist schreibgeschützt. Jede Datei hat einen einzelnen Datensatz mit dem Schlüssel `"root"`. Öffne Dateien bei jeder Bearbeitung neu und bestätige mit dem Standardaufruf `api.Library.modify(url)`. Dateihandles, offene Transaktionen und Datenbanken dürfen diesen exec nicht überdauern. Schreibe keine rohen Bytes um und ändere das Library-Schema nicht. Dateizugriff, die vom Host festgelegte Library-Rolle, Store- und Feldregeln sowie das Datensatzschema werden gemeinsam geprüft; Identitätsfelder, das Löschen des Wurzeldatensatzes und Schemaänderungen sind nicht erlaubt.
 
 Das folgende Beispiel gilt für eine neue Figuren-Erfahrung mit aktivierter Websuche. Passe Werte an die Entscheidungen des Nutzers an. Ersetze einen vollständigen Datensatz nie nur durch die geänderten Felder.
 
 ~~~js
 const fs = api.ContainerFS
-const dir = await api.Storage.getContainer("preset")
+const dir = await api.Storage.getContainerAssetURL("preset", {})
 const file = await fs.getFile(dir, "preset.library")
 const url = await fs.open(file, ["read", "write"])
 try {
-  await using db = await api.Library.transform(url)
-  const doc = await db.get("preset", "root")
+  await using db = await api.Library.modify(url)
+  const doc = (await Selector.where(Selector.key().eq("root")).select(db.tables.preset).result())[0]
   doc.chat_mode = "character"
   doc.search_enabled = true
-  await db.put("preset", doc, "root")
+  await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq("root")).select(db.tables.preset))
   await db.finish()
   return {mode: doc.chat_mode, search: doc.search_enabled, diagnostic: db.diagnostic}
 } finally { await fs.close(url) }

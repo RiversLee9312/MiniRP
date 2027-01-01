@@ -1,18 +1,22 @@
 package com.minirp.app
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
@@ -27,8 +31,12 @@ import com.minirp.app.ui.CopilotChoice
 import com.minirp.app.ui.CopilotQuestion
 import com.minirp.app.ui.CopilotState
 import com.minirp.app.ui.CopilotUpdate
+import com.minirp.app.ui.EnsembleMemberToolbar
 import com.minirp.app.ui.MiniRPTheme
+import com.minirp.app.ui.PageScaffold
+import com.minirp.app.ui.RoomPauseAction
 import com.minirp.app.ui.RoomQuestionPrompt
+import com.minirp.app.ui.TraceBlock
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,7 +44,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class CopilotDraftTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val idle = CopilotState(enabled = true)
     private val working = idle.copy(working = true)
@@ -46,6 +54,7 @@ class CopilotDraftTest {
         listOf(CopilotChoice("north", "North"), CopilotChoice("south", "South")), conversation = "lab")
     private val asking = idle.copy(question = prompt)
     private val current = mutableStateOf(idle)
+    private val roomPaused = mutableStateOf(false)
     private val environment = idle.copy(question = prompt.copy(id = "world"))
     private val input get() = compose.onNodeWithTag("composer")
     private val text get() = input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
@@ -64,7 +73,8 @@ class CopilotDraftTest {
                     accept
                 } else null
                 AgentConversation(
-                    ChatState(ready = true, preset = "fixture", chatId = "room", copilot = if (world == null) info else idle),
+                    ChatState(ready = true, preset = "fixture", chatId = "room", ensembleChats = emptyList(),
+                        copilot = if (world == null) info else idle, roomPaused = roomPaused.value),
                     AgentRole.Chat, Modifier, onCancel = {}, onModels = {},
                     onSend = { draft ->
                         sent += (info.question?.id ?: "message") to draft.text
@@ -165,34 +175,87 @@ class CopilotDraftTest {
     }
 
     @Test
-    fun manualPauseDisablesQuestionOptionsAndInputWithLocalizedHint() {
+    fun manualPauseShowsOnlyCenteredStatusAndRestoresDraft() {
         var answered = false
         val info = CopilotState(enabled = true, question = prompt)
-        val paused = mutableStateOf(true)
+        val editor = AgentEditorDraft(null, null)
+        editor.text.value = "Check the north platform."
+        val prior = QuoteAttachment("map", "Platform map")
+        editor.quotes.value = listOf(prior)
+        compose.activityRule.scenario.onActivity { it.configureMiniRPWindow() }
         compose.setContent {
             MiniRPTheme {
-                AgentConversation(
-                    ChatState(ready = true, preset = "fixture", chatId = "room", copilot = info,
-                        roomPaused = paused.value),
-                    AgentRole.Chat, Modifier, onCancel = {}, onModels = {}, onSend = { false },
-                    onCopilotAnswer = { _, _, _ -> answered = true; true }, showTranscript = false)
+                PageScaffold(
+                    drawBehindNavigation = true,
+                    topBar = {
+                        EnsembleMemberToolbar(
+                            "Station", back = {}, subtitle = stringResource(R.string.copilot), minimize = true,
+                            pauseAction = { RoomPauseAction(roomPaused.value) { roomPaused.value = it } },
+                        )
+                    },
+                    snackbarHost = {},
+                ) {
+                    AgentConversation(
+                        ChatState(ready = true, preset = "fixture", chatId = "room", ensembleChats = emptyList(),
+                            copilot = info, roomPaused = roomPaused.value,
+                            blocks = listOf(TraceBlock("station", speaker = "Narrator",
+                                content = "The last train has reached the station. Two platforms are still open."))),
+                        AgentRole.Chat, Modifier, onCancel = {}, onModels = {}, onSend = { false },
+                        onCopilotAnswer = { _, _, _ -> answered = true; true }, editorDraft = editor,
+                    )
+                }
             }
         }
-        val hint = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.core_error_room_paused)
-        compose.onNodeWithTag("copilot-choice-north").assertIsNotEnabled()
-        compose.onNodeWithTag("copilot-choice-south").assertIsNotEnabled()
-        compose.onNodeWithTag("composer").assertIsNotEnabled()
-        compose.onNodeWithTag("send").assertIsNotEnabled()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val hint = context.getString(R.string.core_error_room_paused)
+        val toggle = compose.onNodeWithTag("room-pause-toggle")
+        val attachment = compose.onNodeWithContentDescription(context.getString(R.string.add_attachment))
+        attachment.assertIsDisplayed()
+        toggle.performClick()
+        compose.onNodeWithTag("copilot-choice-north").assertDoesNotExist()
+        compose.onNodeWithTag("copilot-choice-south").assertDoesNotExist()
+        compose.onNodeWithTag("composer-attachments").assertDoesNotExist()
+        input.assertDoesNotExist()
+        attachment.assertDoesNotExist()
+        compose.onNodeWithTag("send").assertDoesNotExist()
+        compose.onNodeWithTag("copilot-paused-hint").assertDoesNotExist()
+        val status = compose.onNodeWithTag("copilot-activity-label").assertIsDisplayed()
         compose.onNodeWithText(hint).assertIsDisplayed()
-        assertEquals(LiveRegionMode.Polite, compose.onNodeWithTag("copilot-paused-hint")
+        assertEquals(LiveRegionMode.Polite, compose.onNodeWithTag("copilot-activity")
             .fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
+        val cardCenter = compose.onNodeWithTag("composer-card").fetchSemanticsNode().boundsInRoot.center
+        val statusCenter = status.fetchSemanticsNode().boundsInRoot.center
+        assertEquals(cardCenter.x, statusCenter.x, 1f)
+        assertEquals(cardCenter.y, statusCenter.y, 1f)
         assertFalse(answered)
-        compose.runOnIdle { paused.value = false }
+        compose.onRoot().captureBottomBar("room-paused-status")
+        toggle.performClick()
         compose.onNodeWithTag("copilot-choice-north").assertIsEnabled()
-        compose.onNodeWithTag("composer").assertIsEnabled()
-        compose.onNodeWithTag("send").assertIsNotEnabled()
-        compose.onNodeWithTag("copilot-choice-north").performClick()
+        input.assertIsEnabled()
+        attachment.assertIsEnabled()
+        compose.onNodeWithTag("send").assertIsEnabled()
+        compose.onNodeWithText(hint).assertDoesNotExist()
+        assertEquals("Check the north platform.", text)
+        compose.runOnIdle { assertEquals(listOf(prior), editor.quotes.value) }
+        compose.onNodeWithTag("copilot-choice-north").performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(5_000) { answered }
         assertEquals(true, answered)
+    }
+
+    @Test
+    fun pausingKeepsPendingSubmissionAliveUntilReceipt() {
+        val editor = AgentEditorDraft(null, null)
+        val pending = CompletableDeferred<Boolean>()
+        receipt = pending
+        open(editor)
+        input.performImeAction()
+        compose.waitForIdle()
+        assertEquals("message" to "先看看地图", sent.single())
+        compose.runOnIdle { roomPaused.value = true }
+        input.assertDoesNotExist()
+        compose.runOnIdle { pending.complete(true) }
+        compose.waitUntil(5_000) { editor.text.value.isEmpty() }
+        compose.runOnIdle { roomPaused.value = false }
+        assertEquals("", text)
     }
 }

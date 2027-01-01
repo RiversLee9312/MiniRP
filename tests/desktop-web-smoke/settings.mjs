@@ -68,7 +68,9 @@ export async function verifyDesktopSettings(page) {
   await behavior.getByRole("button", { name: "Language", exact: true }).click();
   const language = page.getByRole("dialog", { name: "Language", exact: true }).getByRole("combobox", { name: "Language", exact: true });
   await language.waitFor();
-  assert.equal(await language.locator("option").count(), 51);
+  const coverage = JSON.parse(await readFile(new URL("../../apps/android/locale-coverage.json", import.meta.url)));
+  const languages = await language.locator("option").evaluateAll(options => options.map(option => option.value));
+  assert.deepEqual(languages.toSorted(), ["", "en", ...coverage.additional].toSorted());
   if (await page.evaluate(() => CSS.supports("appearance", "base-select"))) {
     await language.focus();
     await page.keyboard.press("Space");

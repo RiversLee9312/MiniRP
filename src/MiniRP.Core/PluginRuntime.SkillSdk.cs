@@ -5,12 +5,14 @@ namespace MiniRP.Core;
 
 internal sealed partial class PluginRuntime
 {
+    internal static SkillDocument? BaseSkillDocument(string name) =>
+        BaseGuides.Value.TryGetValue(name, out var guide) ? guide.Document : null;
+
     // This is an export of the registered contracts, not a separate list of
     // C# DTOs. The same schemas are used for validation and Skills.inspect.
     internal static string GenerateSkillSdk()
     {
         var members = new SortedDictionary<string, SortedDictionary<string, JsonObject>>(StringComparer.Ordinal);
-        var services = new SortedDictionary<string, string>(StringComparer.Ordinal);
         void Add(string owner, JsonObject method)
         {
             if (!members.TryGetValue(owner, out var skill)) members[owner] = skill = new(StringComparer.Ordinal);
@@ -31,17 +33,13 @@ internal sealed partial class PluginRuntime
                 Add(owner, method);
             }
             foreach (var hook in native.DescribeHooks()) Add(native.Id, hook);
-            services.Add(native.Contract.Service, native.Id);
         }
-        foreach (var symbol in new[] { "Harness", "Actions", "Skills", "Storage", "Library", "ContainerFS", "Text", "Hooks", "Ripgrep" })
-            services.Add(HostServiceUrl(symbol), symbol);
         foreach (var binding in PluginSkillExports.Bindings(Base.Value))
         {
-            var guide = BaseGuides.Value[binding.Service];
+            var guide = BaseGuides.Value[binding.Name];
             foreach (var (name, method) in guide.Methods)
                 Add(name == "preview" && guide.Context == "development" ? "OpenUI" : binding.Name, method);
             foreach (var hook in guide.HookReferences) Add(binding.Name, hook);
-            services.Add(binding.ServiceUrl, binding.Name);
         }
 
         var text = new StringBuilder("// <generated-skill-contracts>\n" +
@@ -54,21 +52,11 @@ internal sealed partial class PluginRuntime
             {
                 var optional = ContextualAction(owner, name) ? "?" : "";
                 if (method.GetString("kind") == "event")
-                    text.AppendLine($"        readonly {name[6..]}{optional}: HookField<{CodeMode.TypeOf(method["data"])}>;");
+                    text.AppendLine($"        readonly {name[6..]}{optional}: HookField<{CodeMode.TypeOf(method["data"], reference: SkillSdkTypeIds.Symbol)}>;");
                 else
-                    text.AppendLine($"        {name}{optional}{CodeMode.ActionSignature(method).Replace(" => ", ": ", StringComparison.Ordinal)};");
+                    text.AppendLine($"        {name}{optional}{CodeMode.ActionSignature(method, SkillSdkTypeIds.Symbol).Replace(" => ", ": ", StringComparison.Ordinal)};");
             }
             text.AppendLine("    };");
-        }
-        text.AppendLine("}\n\nexport interface GeneratedAgentServices {");
-        foreach (var (url, owner) in services)
-            text.AppendLine($"    \"{url}\": NonNullable<CodeModeSkillMap[\"{owner}\"]>;");
-        text.AppendLine("}\n\nexport interface GeneratedHostServices {");
-        foreach (var host in HostSkills.Value.Select(pair => pair.Value!.AsObject()).OrderBy(item => item.GetString("name"), StringComparer.Ordinal))
-        {
-            var name = host.GetString("name");
-            var api = host.GetString("visibility") == "protected" ? "ProtectedHostSkills" : "MiniRPApi";
-            text.AppendLine($"    \"{HostServiceUrl(name)}\": NonNullable<{api}[\"{name}\"]>;");
         }
         text.AppendLine("}\n// </generated-skill-contracts>");
         return text.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);

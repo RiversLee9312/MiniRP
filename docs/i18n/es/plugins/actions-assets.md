@@ -10,13 +10,13 @@
 
 ## Actions & Hooks
 
-Los campos públicos usan camelCase. Usa `nextOffset` de `api.Text.read` como posición inicial de la siguiente lectura hasta obtener `null`. `api.Pdf.renderPage` devuelve las dimensiones originales en `sourceWidth` y `sourceHeight`. `api.Actions.publishOutput` devuelve el texto completo en `output` para cualquier entrada sin convertirlo en Asset por tamaño; solo la proyección de `exec` al modelo guarda los resultados extensos como Asset. En Code Mode, `api.Skills.inspect` devuelve `displayName`.
+Los campos públicos usan camelCase. Usa `nextOffset` de `api.Text.read` como posición inicial de la siguiente lectura hasta obtener `null`. `api.Pdf.renderPage` devuelve las dimensiones originales en `sourceWidth` y `sourceHeight`. `api.Skills.publishOutput` devuelve el texto completo en `output` para cualquier entrada sin convertirlo en Asset por tamaño; solo la proyección de `exec` al modelo guarda los resultados extensos como Asset. En Code Mode, `api.Skills.inspect` devuelve `displayName`.
 
-Un Skill documentado expone un servicio TypeScript, incluso si solo lo usan otros plugins. El Stub contiene métodos que devuelven una Promise y Hooks de solo lectura que emiten eventos. Los manejadores locales son privados. El anfitrión comprueba los permisos en cada llamada y entrega.
+Define el nombre y el acceso en `metadata/root`. Guarda los contratos en `actions` y `hooks`, los tipos propios y externos en `exportedTypes` e `importedTypes` y las tarjetas en `cards`. El campo `guide` puede apuntar a otra Library mediante `{library,table}`.
 
 Solo el propietario publica eventos. Los suscriptores asignan la URL a un manejador propio en `actions.subscriptions`. Una notificación admite hasta 16 URL de Assets con nombre. La Promise del método comunica los resultados y los errores.
 
-Vincula el Stub con la ActionURL del servicio y lee el Hook como un campo de solo lectura del Stub. La URL del Hook identifica el destino de la suscripción. Harness y los plugins integrados se registran y vinculan del mismo modo. El consumidor vincula su propia Action tipada en `actions.subscriptions`.
+Abre la Skill con `await api.Skills.open(nameOrURL)`. Si hay nombres repetidos, usa la SkillURL completa. Los Hooks son campos de solo lectura del cliente.
 
 ```ts
 import type { HookField } from "@minirp/plugin-sdk"
@@ -25,7 +25,7 @@ interface Reports {
     refresh(): Promise<void>
     readonly ready: HookField<number>
 }
-const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
+const reports = await api.Skills.open<Reports>("Reports")
 await reports.refresh()
 const latest = await reports.ready.current()
 const state = api.Hooks.stateFlow(reports.ready)
@@ -40,7 +40,7 @@ Si quien publica o recibe pierde el acceso a un preajuste, el sistema cancela lo
 
 ### Salidas extensas de herramientas
 
-Devuelve el texto de páginas o los registros junto con títulos, códigos de salida o URL de origen. Code Mode recibe el resultado íntegro y puede filtrarlo o combinarlo. `api.Actions.publishOutput` también devuelve el texto completo en `{output}` sin convertirlo en Asset por tamaño. Si el resultado final de `exec` supera el presupuesto del modelo, se devuelve una vista previa; las sesiones con acceso a Assets reciben además la URL del resultado completo, consultable con `api.Ripgrep.search`. La vista previa visible para el modelo es distinta de la salida persistente de `exec` (exec output): un JSONL ordenado por orden de producción (`log.verbose`, `log.err`, `err`, `result`) guardado 7 días en la base de datos de la sesión. Los bloques o segmentos muy largos devuelven una vista previa breve y una URL de Asset de solo lectura de la misma proyección; el contenido completo se lee segmento a segmento con `api.Ripgrep.search` de solo lectura o `api.Assets.openRead` autorizado, comprobando la sesión propietaria, el rango confirmado, los permisos y la caducidad. Consulta la [guía de Code Mode](codemode.md).
+Devuelve el texto de páginas o los registros junto con títulos, códigos de salida o URL de origen. Code Mode recibe el resultado íntegro y puede filtrarlo o combinarlo. `api.Skills.publishOutput` también devuelve el texto completo en `{output}` sin convertirlo en Asset por tamaño. Si el resultado final de `exec` supera el presupuesto del modelo, se devuelve una vista previa; las sesiones con acceso a Assets reciben además la URL del resultado completo, consultable con `api.Ripgrep.search`. La vista previa visible para el modelo es distinta de la salida persistente de `exec` (exec output): un JSONL ordenado por orden de producción (`log.verbose`, `log.err`, `err`, `result`) guardado 7 días en la base de datos de la sesión. Los bloques o segmentos muy largos devuelven una vista previa breve y una URL de Asset de solo lectura de la misma proyección; el contenido completo se lee segmento a segmento con `api.Ripgrep.search` de solo lectura o `api.Assets.openRead` autorizado, comprobando la sesión propietaria, el rango confirmado, los permisos y la caducidad. Consulta la [guía de Code Mode](codemode.md).
 
 ```js
 return {
@@ -72,19 +72,12 @@ Activa `listenable: true` en la declaración del Asset y asigna a `changeEvent` 
 ```json
 {
   "actions": {
-    "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
     "subscriptions": [{
       "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
-      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+      "target": {"skill":{"type":"skill","href":"minirp://skills/com.example.notes/Notes"},"method":"refresh"}
     }]
   },
-  "skills": [{
-    "name": "Notes",
-    "description": "Watch note changes.",
-    "access": {"plugins": ["same-signer"]},
-    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
-    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
-  }],
+  "skills": [{"type":"asset","href":"minirp://assets/com.example.notes/guide"}],
   "assets": [{
     "id": "guide", "type": "file", "path": "guide.library",
     "mimeType": "application/vnd.sqlite3", "accessibility": "public"
@@ -96,15 +89,7 @@ Activa `listenable: true` en la declaración del Asset y asigna a `changeEvent` 
 }
 ```
 
-```ts
-interface Notes {
-    /** This Asset's committed revision changed. */
-    readonly notesChanged: HookField<AssetChangedEvent>;
-    /** Refresh the local notes view. */
-    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
-        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
-}
-```
+[`hooks/notesChanged` · `actions/refresh`](../../../../examples/stream-assets/plugin/)
 
 El anfitrión entrega `asset.changed` tras confirmar una versión nueva de un Asset escribible. El propietario de un Asset dinámico puede llamar a `await api.Assets.notifyChanged(api.Assets.url("summary"))` después de actualizar los datos. Solo los Assets dinámicos declarados admiten avisos manuales. El anfitrión genera los eventos de este origen.
 
@@ -143,7 +128,7 @@ Un agente puede pasar Asset URL autorizadas a herramientas de una Skill. En esa 
 
 El agente puede enlazar un Asset autorizado en Markdown; al pulsar se abre el diálogo del sistema para guardar. `Link` en OpenUI admite la misma descarga; `Image` puede cargar imágenes ráster PNG, JPEG, GIF, WebP, AVIF y otros formatos. La lectura se limita a la respuesta o tarjeta correspondiente. Los archivos creados en la sesión y sus versiones compartidas se exportan con el Room o la partida.
 
-`Search` proporciona Asset URL de solo lectura de la caché gestionada de búsqueda para páginas recuperadas y resultados. El cuerpo de las páginas es Markdown y las entradas son JSON. La caché vive en la Library `searchCache` de solo lectura del Room o escenario actual; el anfitrión escribe registros completos con transacciones estándar de Library y las ramas y partidas conservan la instantánea de la base de datos correspondiente. Las direcciones históricas `research` y los Assets antiguos de investigación siguen siendo legibles. Los recursos en caché se exportan con el Room o la partida del escenario. El anfitrión guarda los cuerpos por hash de contenido y los verifica al importar.
+`Search` proporciona Asset URL de solo lectura de la caché gestionada de búsqueda para páginas recuperadas y resultados. El cuerpo de las páginas es Markdown y las entradas son JSON. La caché vive en la Library `searchCache` de solo lectura del Room o escenario actual; el anfitrión escribe registros completos con transacciones estándar de Library y las ramas y partidas conservan la instantánea de la base de datos correspondiente. Los recursos en caché se exportan con el Room o la partida del escenario. El anfitrión guarda los cuerpos por hash de contenido y los verifica al importar.
 
 <a id="topic-7"></a>
 
@@ -158,7 +143,7 @@ El escenario almacena los ajustes en `appearance`. `background_url` es la Asset 
 ```js
 async function installBackgroundFile(src) {
   const fs = api.ContainerFS
-  const root = await api.Storage.getContainer("pluginDraft")
+  const root = await api.Storage.getContainerAssetURL("pluginDraft", {})
   const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
   const dst = await fs.open(file, ["read","write"])
   try {
@@ -168,11 +153,11 @@ async function installBackgroundFile(src) {
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    await using db = await api.Library.transform(url)
-    const m = await db.get("manifest","root")
+    await using db = await api.Library.modify(url)
+    const m = (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]
     const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
     m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-    await db.put("manifest",m,"root")
+    await Transform.set(Selector.value(), m).apply(Selector.where(Selector.key().eq("root")).select(db.tables.manifest))
     await db.finish()
     return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }
@@ -230,11 +215,11 @@ El tipo de adjunto declara `{id,name,mimeTypes,handler,thumbnail?}`. El manejado
 
 ## Bibliotecas de conocimiento
 
-Los plugins firmados pueden declarar Libraries y entradas públicas. `access.read` y `access.write` autorizan roles de Agent; `"*"` incluye todos y una lista vacía excluye todos. Sin lista de lectura se permite leer; sin lista de escritura es de solo lectura. Para escribir, el plugin debe estar activo en el preset y el Asset debe declarar `"writable": true`. Busca entradas autorizadas con `api.Storage.getLibrary("catalog")`.
+Los plugins firmados pueden declarar Libraries y entradas públicas. `access.read` y `access.write` autorizan roles de Agent; `"*"` incluye todos y una lista vacía excluye todos. Sin lista de lectura se permite leer; sin lista de escritura es de solo lectura. Para escribir, el plugin debe estar activo en el preset y el Asset debe declarar `"writable": true`. Busca entradas autorizadas con `api.Storage.getLibraryAssetURL("catalog", {})`.
 
-El catálogo público de conocimiento de `getLibrary("catalog")` usa objetos AssetURL como claves del almacén `entries`. Cada registro contiene `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description` y `writable`. Pasa directamente el objeto `assetUrl` de la entrada para leer, buscar o editar contenido autorizado. El campo `library` identifica el Asset de índice de la Library que contiene la entrada.
+El catálogo público de conocimiento de `getLibraryAssetURL("catalog", {})` usa objetos AssetURL como claves del almacén `entries`. Cada registro contiene `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description` y `writable`. Pasa directamente el objeto `assetUrl` de la entrada para leer, buscar o editar contenido autorizado. El campo `library` identifica el Asset de índice de la Library que contiene la entrada.
 
-`searchCache` conserva el ámbito de Room o preset de la búsqueda y es de solo lectura para Agents y plugins. Ábrelo con `await api.Library.read(await api.Storage.getLibrary("searchCache"))`; `queries` guarda registros completos de resultados por texto de búsqueda y `pages` guarda registros completos de páginas por WebURL. El `assetUrl` de cada registro identifica su Asset de investigación. La antigua dirección `research` sigue disponible como alias de solo lectura. El anfitrión escribe los nuevos resultados con transacciones estándar de Library.
+`searchCache` conserva el ámbito de Room o preset de la búsqueda y es de solo lectura para los Agents autorizados. Ábrelo con `await api.Library.read(await api.Storage.getLibraryAssetURL("searchCache", {context:"room"}))`; `queries` guarda registros completos de resultados por texto de búsqueda y `pages` guarda registros completos de páginas por WebURL. El `assetUrl` de cada registro identifica su Asset de investigación. El anfitrión escribe los nuevos resultados con transacciones estándar de Library.
 
 Envía instrucciones posteriores con `api.Communications.sendMessage` e indica el ID del subagente en `to`. Publica en el chat con la operación `chatSend` autorizada actualmente. El parámetro opcional `attachments` de `chatSend` y `sendMessage` es una lista `AssetURL[]` autorizada, por ejemplo `[assetUrl]`, donde cada elemento es un objeto `{type:"asset",href:...}` y concede lectura al destinatario. El cuerpo `text` sigue siendo textual. Usa `assetUrl.href` para un enlace Markdown en el cuerpo.
 

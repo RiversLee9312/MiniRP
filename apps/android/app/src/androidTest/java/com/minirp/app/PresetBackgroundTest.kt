@@ -304,7 +304,7 @@ class PresetBackgroundTest {
                 assertEquals(above.green, beside.green, .03f)
                 assertEquals(above.blue, beside.blue, .03f)
                 val inputPixels = card.captureToImage().toPixelMap()
-                val fill = inputPixels[inputPixels.width / 2, maxOf(2, inputPixels.height / 24)]
+                val fill = inputPixels[inputPixels.width / 2, 1]
                 val neutral = compose.runOnIdle { theme.surfaceContainerLow }
                 assertEquals(neutral.red, fill.red, .03f)
                 assertEquals(neutral.green, fill.green, .03f)
@@ -578,10 +578,11 @@ class PresetBackgroundTest {
                 val composerCard = compose.onNodeWithTag("composer-card")
                 val decor = compose.activity.window.decorView
                 val rootBottom = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom
-                val cardMargin = 8 * compose.activity.resources.displayMetrics.density
+                val cardMargin = 16 * compose.activity.resources.displayMetrics.density
+                val safeArea = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or
+                    WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.mandatorySystemGestures()
                 fun bottomInset() = compose.runOnIdle {
-                    ViewCompat.getRootWindowInsets(decor)!!
-                        .getInsets(WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.ime()).bottom
+                    ViewCompat.getRootWindowInsets(decor)!!.getInsets(safeArea).bottom
                 }
                 fun cardFollowsInset() =
                     kotlin.math.abs(rootBottom - bottomInset() - cardMargin - composerCard.fetchSemanticsNode().boundsInRoot.bottom) <= 2f

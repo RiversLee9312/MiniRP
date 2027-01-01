@@ -36,7 +36,7 @@ export function WorkspaceConversation({
   upgradePreset, workspace, chatBody: bodyRef, conversation, chat, ensembleRoom, camera, watching, connected, t, home, preset, config,
   requiresStart, roomPreset, wallpaper, dark, navigationBusy, openHomePreset, createPreset, startConversation,
   opening, openScene, thinking, worldNetworkRecovery, loadedEnsemble, retryNetwork, roomQuestion, copilot,
-  copilotInput, retryReadiness, joinChat, presenceUpdating, setPresence, composer, showRoomActivity, openCopilot, transcript,
+  copilotInput, retryReadiness, joinChat, presenceUpdating, setPresence, composer, roomPaused, showRoomActivity, openCopilot, transcript,
 }) {
   const { emptyAgent, inlineNetworkRecovery, canResumeRun, presetWorking, role, transcriptKey, mainBlocks, mainHistory,
     pane, addHistory, onError, canQuote, quoteReply, retryRun, privateChat, openAction, scope, locale, theme, preferences,
@@ -63,7 +63,7 @@ export function WorkspaceConversation({
                 {workspace.runFailures?.[role] && <p dir="auto">{interfaceMessage(locale, workspace.runFailures[role], workspace.runFailures[role].message)}</p>}
                 <button type="button" className="text-button" onClick={retryRun}>{t("continue_generation")}</button>
               </div>}
-            openAction={watching || copilotInput || privateChat || joinChat ? undefined : openAction} {...{ scope, locale, dark, theme,
+            openAction={watching || copilotInput || privateChat || joinChat || roomPaused ? undefined : openAction} {...{ scope, locale, dark, theme,
             expanded: preferences.thoughts, busy, branchBusy: busy && !ensembleRoom, t, branch, retryAnchor,
             runExport: canExportTranscript ? runExport : undefined }} />;
   }
@@ -75,7 +75,8 @@ export function WorkspaceConversation({
         roomPaused={loadedEnsemble} t={t} />}
       {!connected && <p className="connection-status" role="status">{t("reconnect_host")}</p>}
       {renderConversation()}
-      {ensembleRoom && !conversation && !camera && !roomQuestion ? <footer ref={measureComposer} className="ensemble-footer">
+      {roomPaused ? <footer ref={measureComposer} className="composer-region">{composer}</footer>
+        : ensembleRoom && !conversation && !camera && !roomQuestion ? <footer ref={measureComposer} className="ensemble-footer">
         {connected && <RoomThinking people={Object.values(workspace.ensembleActivity).flatMap(Object.values)}
           {...thinking} open={showRoomActivity} showIdle t={t} />}
       </footer> : (composer || joinChat || watching && ensembleRoom && !roomQuestion) && <div ref={measureComposer} className="composer-region">
@@ -94,7 +95,7 @@ export function WorkspaceConversation({
           </div> : composer}
         </div>
       </div>}
-      {ensembleRoom && copilot.enabled && <CopilotWindow key={`copilot-window:${chat}`} info={copilot} open={openCopilot} visible={watching && !roomQuestion} t={t} />}
+      {ensembleRoom && copilot.enabled && <CopilotWindow key={`copilot-window:${chat}`} info={copilot} open={openCopilot} visible={watching && !roomQuestion} {...{ locale, t }} />}
       {loadedEnsemble && !workspace.presetUpgrade && <ChatBubbles key={preset + "/" + chat}
         visible={ensembleRoom ? conversation : ""} {...{ workspace, connected, openScene, navigationBusy, locale, t, onError }} />}
     </div>

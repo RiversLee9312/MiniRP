@@ -266,6 +266,17 @@
 .composer-region:has(.composer[data-copilot="true"]) {
   max-block-size: clamp(0px, max(12rem, calc(100cqh - 1.75rem)), 100cqh);
 }
+.chat-body:has(> .bubble-trigger) > .composer-region:has(.composer[data-copilot="true"]) {
+  /* Reserve 56px for the bubble, 16px at the edge and 8px clear of the composer. */
+  max-block-size: max(0px, calc(100cqh - 80px));
+}
+@container (width >= 320px) and (height < 360px) {
+  .chat-body:has(> .bubble-trigger) > .composer-region:has(.composer[data-copilot="true"]) {
+    max-block-size: max(0px, calc(100cqh - 16px));
+  }
+  .chat-body:has(> .bubble-trigger[data-right="true"]) .composer-deck:has(.composer[data-copilot="true"]) { padding-right: 80px; }
+  .chat-body:has(> .bubble-trigger[data-right="false"]) .composer-deck:has(.composer[data-copilot="true"]) { padding-left: 80px; }
+}
 .composer-region:has(.composer[data-copilot="true"]),
 .composer-region:has(.composer[data-copilot="true"]) :is(.ensemble-footer-state, .composer-deck),
 .composer[data-copilot="true"] {
@@ -277,12 +288,11 @@
 .composer[data-copilot="true"] > textarea { flex: 0 1 auto; max-block-size: 6rem; }
 .composer[data-copilot="true"] > .composer-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
   flex: none;
 }
 .composer[data-copilot="true"] .composer-tools { grid-column: 1; }
 .composer[data-copilot="true"] .composer-submit { grid-column: 3; }
-.composer[data-copilot="true"] .send-action { white-space: nowrap; }
 .copilot-panel { position: relative; min-block-size: 0; display: flex; flex-direction: column; }
 .copilot-panel:empty { display: none; }
 .copilot-question-header {

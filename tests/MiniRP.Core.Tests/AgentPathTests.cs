@@ -23,7 +23,7 @@ public sealed class AgentPathTests
             var id = legacyWorker ? JsonValues.NewId() : WorkspaceIds.New();
             using var draft = assets.BindProject(Path.Combine(root, id), id, preset, "Fixture");
             var container = await draft.Execute("getContainer", new(), default);
-            var containerUrl = SkillUrlValue.Read(GuestResourceUrls.WriteResult("storage.getContainer", container), "container");
+            var containerUrl = SkillUrlValue.Read(GuestResourceUrls.WriteResult("storage.getContainerAssetURL", container), "container");
             Assert.IsTrue(WorkspaceIds.IsValid(PluginUrls.Route(containerUrl, "containers")));
             if (!legacyWorker) Assert.AreEqual("minirp://containers/" + id, containerUrl);
             var rootPath = await draft.Execute("getDirectory", new() { ["container"] = container!.DeepClone(), ["path"] = "" }, default);

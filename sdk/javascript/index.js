@@ -4,9 +4,9 @@ export function defineHandlers(handlers) {
 
 const urlRoutes = new Map([
     ["asset", "assets"], ["container", "containers"], ["path", "files"],
-    ["skill", "skills"], ["action", "actions"], ["hook", "hooks"],
+    ["skill", "skills"], ["hook", "hooks"],
 ]);
-const packageName = /^[a-z][a-z0-9_]{0,47}(\.[a-z][a-z0-9_]{0,47})+$/u;
+const packageName = /^[a-z0-9](?:[a-z0-9.]{0,148}[a-z0-9])?$(?![\s\S])/u;
 const internalId = /^[a-z][a-z0-9_-]{0,47}$/u;
 
 export function parseURL(text, expectedType) {
@@ -42,7 +42,7 @@ export function parseURL(text, expectedType) {
     const validEndpoint = expectedType === "skill" ? /^[A-Z][a-zA-Z0-9]{0,47}$/u.test(endpoint ?? "") :
         expectedType === "asset" ? /^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,239}$/u.test(endpoint ?? "") :
         internalId.test(endpoint ?? "");
-    if (parts.length !== 2 || owner.length > 150 || !packageName.test(owner) || !validEndpoint)
+    if (parts.length !== 2 || !packageName.test(owner) || !validEndpoint)
         throw new TypeError("Invalid MiniRP URL authority or endpoint.");
     return Object.freeze({ type: expectedType, href: text });
 }

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Laipni lūdzam MiniRP</string>
-    <string name="setup_welcome_detail">Pievienojiet MI pakalpojumu un atlasiet modeli, ko MiniRP izmantos tērzēšanai un priekšiestatījumu iestatīšanai.</string>
+    <string name="setup_welcome_detail">Pievienojiet MI pakalpojumu un izvēlieties modeļus. Pēc tam varat sākt sarunu vai izveidot priekšiestatījumu.</string>
     <string name="setup_begin">Sākt</string>
     <string name="setup_download_notice">MiniRP ir bezmaksas atvērtā pirmkoda bezpeļņas lietotne. Lejupielādējiet to oficiālajā laidienu lapā. Uzmanieties no krāpšanas, ja to ieguvāt citur vai par to samaksājāt.</string>
     <string name="setup_official_download">Oficiālā lejupielāde</string>
     <string name="setup_connect_provider">Pievienot MI pakalpojumu</string>
-    <string name="setup_provider_detail">Pakalpojuma sniedzējs darbina modeli. Izvēlieties tā veidni, lai ievadītu savienojuma datus. Ja vajadzīga API atslēga, iegūstiet to pakalpojuma sniedzēja vietnē.</string>
+    <string name="setup_provider_detail">Pieskarieties pogai “Pievienot pakalpojumu sniedzēju” un izvēlieties savu MI pakalpojumu. MiniRP aizpildīs API adresi. Ja pakalpojums pieprasa API atslēgu, nokopējiet to no pakalpojumu sniedzēja vietnes.</string>
     <string name="setup_per_request_warning">Izvairieties no tradicionālām RP API, kas iekasē maksu par katru pieprasījumu. Viena darbība var izraisīt vairākus pieprasījumus un ātri iztērēt kvotu.</string>
     <string name="setup_unsure">Es nezinu</string>
     <string name="setup_choose_model">Atlasīt modeli</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Turpināt</string>
     <string name="setup_media_title">Attēlu un audio apraksti</string>
     <string name="setup_media_detail">Nav obligāti. Izvēlieties atsevišķus modeļus attēlu un audio aprakstīšanai, ja sarunu modelis tos nevar apstrādāt.</string>
-    <string name="setup_effort_title">Cik ilgi modelim jādomā?</string>
-    <string name="setup_effort_detail">Spriešanas līmenis nosaka, cik ilgi MI domā pirms atbildes. Sarežģītam stāstam vai spraudnim sāciet ar augstāko līmeni. Ātrai sarunai izmēģiniet zemāku līmeni. Augstāki līmeņi var prasīt vairāk laika un patērēt vairāk kvotas. Mainiet līmeni sadaļā Iestatījumi → Modeļi.</string>
+    <string name="setup_effort_title">Iestatiet spriešanas līmeni</string>
+    <string name="setup_effort_detail">Augstāks līmenis dod modelim vairāk laika domāt. Atbildes var prasīt vairāk laika vai patērēt lielāku daļu kvotas. Ja neesat pārliecināts par izvēli, sāciet ar noklusējuma līmeni. To var mainīt sadaļā “Iestatījumi → Modeļi un pakalpojumu sniedzēji → Modeļi”.</string>
     <string name="setup_help_title">Palīdzība MiniRP iestatīšanā</string>
     <string name="setup_help_detail">Kopējiet uzvedni uz %1$s un veiciet ieteiktās darbības.</string>
     <string name="setup_assistants_china">DeepSeek vai Qwen</string>

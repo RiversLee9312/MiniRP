@@ -10,10 +10,9 @@
 {"path":["actions"],"value":{}}
 {"path":["actions","handlers"],"value":{"produce":"produce","encode-about":"encodeAbout"}}
 {"path":["actions","subscriptions"],"value":[]}
-{"path":["actions","subscriptions",0],"value":{"source":{"type":"hook","href":"minirp://hooks/minirp.app/plugin-command"},"target":{"service":{"type":"action","href":"minirp://actions/example.minichat.stream/updates"},"method":"announce"}}}
-{"path":["actions","subscriptions",1],"value":{"source":{"type":"hook","href":"minirp://hooks/example.minichat.stream/ready"},"target":{"service":{"type":"action","href":"minirp://actions/example.minichat.stream/updates"},"method":"consume"}}}
-{"path":["actions","subscriptions",2],"value":{"source":{"type":"hook","href":"minirp://hooks/example.minichat.stream/sample-changed"},"target":{"service":{"type":"action","href":"minirp://actions/example.minichat.stream/updates"},"method":"sampleChanged"}}}
-{"path":["actions","services"],"value":{"resources":{"source":"index.mts","interface":"Resources"},"updates":{"source":"index.mts","interface":"Updates"}}}
+{"path":["actions","subscriptions",0],"value":{"source":{"type":"hook","href":"minirp://hooks/minirp.app/plugin-command"},"target":{"skill":{"type":"skill","href":"minirp://skills/example.minichat.stream/Updates"},"method":"announce"}}}
+{"path":["actions","subscriptions",1],"value":{"source":{"type":"hook","href":"minirp://hooks/example.minichat.stream/ready"},"target":{"skill":{"type":"skill","href":"minirp://skills/example.minichat.stream/Updates"},"method":"consume"}}}
+{"path":["actions","subscriptions",2],"value":{"source":{"type":"hook","href":"minirp://hooks/example.minichat.stream/sample-changed"},"target":{"skill":{"type":"skill","href":"minirp://skills/example.minichat.stream/Updates"},"method":"sampleChanged"}}}
 {"path":["assets"],"value":[]}
 {"path":["assets",0],"value":{"id":"overview","type":"file","path":"overview.openui","mimeType":"text/plain","accessibility":"public"}}
 {"path":["assets",1],"value":{"id":"about","type":"file","path":"about.md","mimeType":"text/markdown","accessibility":"public"}}
@@ -27,6 +26,7 @@
 {"path":["assets",3,"changeEvent"],"value":{"type":"hook","href":"minirp://hooks/example.minichat.stream/sample-changed"}}
 {"path":["assets",3,"handler"],"value":{"handler":"produce"}}
 {"path":["assets",4],"value":{"id":"guide","type":"file","path":"guide.library","accessibility":"public","mimeType":"application/vnd.sqlite3"}}
+{"path":["assets",5],"value":{"id":"updates","type":"file","path":"updates.library","accessibility":"public","mimeType":"application/vnd.sqlite3"}}
 {"path":["libraries"],"value":[{"asset":"about","title":"Stream Assets","entries":[{"asset":"about","title":"Working with streams","description":"Reading, generating, and forwarding Asset data."}]}]}
 {"path":["settings"],"value":[]}
 {"path":["settings",0],"value":{}}
@@ -34,12 +34,4 @@
 {"path":["settings",0,"type"],"value":"page"}
 {"path":["settings",0,"title"],"value":"Stream assets example"}
 {"path":["settings",0,"items"],"value":[{"key":"overview","type":"openui","title":"Stream assets","assetUrl":{"type":"asset","href":"minirp://assets/example.minichat.stream/overview"}},{"key":"about","type":"markdown","content":"about"}]}
-{"path":["skills"],"value":[]}
-{"path":["skills",0],"value":{}}
-{"path":["skills",0,"name"],"value":"Resources"}
-{"path":["skills",0,"description"],"value":"Generate a sample Asset URL or count the bytes of a supplied resource."}
-{"path":["skills",0,"documentation"],"value":{"type":"asset","href":"minirp://assets/example.minichat.stream/guide"}}
-{"path":["skills",0,"access"],"value":{"agents":["chat","env","preset"]}}
-{"path":["skills",0,"service"],"value":{"type":"action","href":"minirp://actions/example.minichat.stream/resources"}}
-{"path":["skills",0,"assetResults"],"value":["sampleUrl","aboutUrl"]}
-{"path":["skills",1],"value":{"name":"Updates","description":"Publish and record sample changes.","service":{"type":"action","href":"minirp://actions/example.minichat.stream/updates"},"documentation":{"type":"asset","href":"minirp://assets/example.minichat.stream/guide"},"access":{"plugins":["same-signer"]}}}
+{"path":["skills"],"value":[{"type":"asset","href":"minirp://assets/example.minichat.stream/guide"},{"type":"asset","href":"minirp://assets/example.minichat.stream/updates"}]}

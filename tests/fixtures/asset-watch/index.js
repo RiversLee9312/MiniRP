@@ -14,7 +14,7 @@ globalThis.handlers = {
         const url = api.Assets.url("current");
         const metadata = await api.Assets.describe(url);
         let reserved = false;
-        try { await api.Hooks.source(parseURL("minirp://actions/test.asset_watch/updates", "action"))["current-changed"].emit({}); }
+        try { await api.Hooks.source(parseURL("minirp://skills/test.assetwatch/Updates", "skill")).currentChanged.emit({}); }
         catch { reserved = true; }
         value = value === "before" ? "after" : "before";
         const result = await api.Assets.notifyChanged(url);
@@ -32,8 +32,8 @@ globalThis.handlers = {
     },
 };
 
-globalThis.services = {
-    updates: {
+globalThis.skills = {
+    Updates: {
         grant: async (input, api) => globalThis.handlers.grant({arguments: input}, api),
         listen: async (event, api) => globalThis.handlers.listen(event, api),
     },

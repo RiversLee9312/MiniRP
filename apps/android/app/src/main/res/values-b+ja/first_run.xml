@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">MiniRP へようこそ</string>
-    <string name="setup_welcome_detail">AI サービスに接続し、MiniRP がチャットとプリセットの設定に使うモデルを選びます。</string>
+    <string name="setup_welcome_detail">AIサービスに接続してモデルを選びます。設定を終えると、チャットを始めたりプリセットを作成したりできます。</string>
     <string name="setup_begin">はじめる</string>
     <string name="setup_download_notice">MiniRP は非営利の無料オープンソースアプリです。公式リリースページからダウンロードしてください。別の場所で入手したり料金を請求されたりした場合は、詐欺にご注意ください。</string>
     <string name="setup_official_download">公式ダウンロード</string>
     <string name="setup_connect_provider">AI サービスに接続</string>
-    <string name="setup_provider_detail">プロバイダーはモデルを実行するサービスです。テンプレートを選んで接続情報を入力します。API キーが必要な場合は、プロバイダーのウェブサイトで取得してください。</string>
+    <string name="setup_provider_detail">「プロバイダーを追加」をタップして、使うAIサービスを選びます。APIのアドレスはMiniRPが入力します。APIキーが求められたら、プロバイダーのウェブサイトからコピーしてください。</string>
     <string name="setup_per_request_warning">リクエスト回数で課金する従来型のRP APIは避けてください。1回の操作で複数のリクエストが発生し、利用枠をすぐに使い切る可能性があります。</string>
     <string name="setup_unsure">わからない</string>
     <string name="setup_choose_model">モデルを選択</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">続ける</string>
     <string name="setup_media_title">画像と音声の説明</string>
     <string name="setup_media_detail">任意です。チャットモデルが画像や音声を扱えない場合は、説明用のモデルを個別に選べます。</string>
-    <string name="setup_effort_title">どのくらい深く考える？</string>
-    <string name="setup_effort_detail">推論レベルは、AI が回答前にどれだけ時間をかけて考えるかを決めます。複雑な物語やプラグインでは最高レベルから、短いやりとりでは低いレベルから試してください。高いレベルほど時間と利用枠を消費する場合があります。設定 → モデルでいつでも変更できます。</string>
+    <string name="setup_effort_title">推論レベルを設定</string>
+    <string name="setup_effort_detail">レベルを上げると、モデルが考える時間が長くなります。回答に時間がかかったり、利用枠を多く消費したりする場合があります。迷ったらデフォルトのレベルから始めてください。「設定 → モデルとプロバイダー → モデル」で変更できます。</string>
     <string name="setup_help_title">MiniRP の設定サポート</string>
     <string name="setup_help_detail">このプロンプトを %1$s にコピーし、表示される手順に従ってください。</string>
     <string name="setup_assistants_china">DeepSeek または Qwen</string>

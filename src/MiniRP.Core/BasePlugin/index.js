@@ -1,7 +1,8 @@
 globalThis.handlers = {
     presetCreated(event) {
         return {
-            text: "Start with a short welcome and ask what the user wants to play. No tool calls are needed for this greeting. Consult preset-creation and roleplay-dialogue later as needed. " +
+            text: "Start with a short welcome. In this first reply, explicitly offer to import and adapt presets, setting documents, or character cards exported from SillyTavern, RisuAI, Talemate, or other roleplaying apps into MiniRP. Invite the user to attach the exported material here, then ask what they want to play. " +
+                "No tool calls are needed for this greeting. Consult preset-creation and roleplay-dialogue later as needed. " +
                 "Speak plainly and naturally in the user's language, or the app language (" + String(event.locale || "en") +
                 ") before they write. Ask one question at a time.",
         };

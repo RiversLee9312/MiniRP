@@ -23,10 +23,12 @@ public sealed class BasePluginPresentationTests
             ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
                 const {documentation, actions} = await api.Skills.inspect("Subagents");
                 await using db = await api.Library.read(documentation);
-                const root = await db.get("documentation", "root");
-                const spawn = await db.get("actions", "subagentSpawn");
-                return {collect:root.instructions.includes("readHistory"), reference:spawn, reflected:actions.subagentSpawn,
-                  actions:Object.keys(actions), oldHook:!!(await db.get("hooks", "runUpdates")),
+                const [root] = await Selector.where(Selector.key().eq("root")).select(db.tables.metadata).result();
+                await using knowledge = await api.Library.read(root.guide.library);
+                const [article] = await Selector.where(Selector.key().eq("overview")).select(knowledge.tables[root.guide.table]).result();
+                const [spawn] = await Selector.where(Selector.key().eq("subagentSpawn")).select(db.tables.actions).result();
+                return {collect:article.content.includes("readHistory"), reference:spawn, reflected:actions.subagentSpawn,
+                  actions:Object.keys(actions), oldHook:!!((await Selector.where(Selector.key().eq("runUpdates")).select(db.tables.hooks).result())[0]),
                   legacy:!!(actions.watchRun || actions.cancelRun)};
                 """ });
             request = await ExtensionTestFixtures.NextModel(engine, scripts);
@@ -36,7 +38,7 @@ public sealed class BasePluginPresentationTests
             Assert.IsTrue(guide.GetBoolean("collect"), message.GetString("content"));
             Assert.IsFalse(guide.GetBoolean("oldHook"));
             Assert.IsFalse(guide.GetBoolean("legacy"));
-            StringAssert.Contains(guide.GetObject("reference").GetString("usage"), "readHistory");
+            StringAssert.Contains(guide.GetObject("reference").GetString("desc"), "readHistory");
             Assert.AreEqual("promise", guide.GetObject("reflected").GetString("kind"));
             Assert.AreEqual("action-task", guide.GetObject("reflected").GetObject("resultType").GetString("format"));
             Assert.IsTrue(guide.GetObject("reflected").GetObject("resultType").GetBoolean("valueTask"));
@@ -88,25 +90,39 @@ public sealed class BasePluginPresentationTests
         finally { root.Delete(true); }
     }
 
+    internal static JsonObject ReadBuiltInManifest()
+    {
+        using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream("MiniRP.BasePlugin.manifest.library")!;
+        var raw = PluginPackage.ReadManifest(source, source.Length);
+        Assert.IsTrue(raw.GetArray("skills").All(item => item.GetString("type") == "asset"));
+        Assert.IsFalse(raw.GetObject("actions").ContainsKey("contracts"));
+        var manifest = PluginManifestEncoding.Decode(raw);
+        SkillLibraries.Load(manifest, PluginPackage.ReadAssets(manifest, _ => true), path =>
+        {
+            using var resource = typeof(PluginRuntime).Assembly.GetManifestResourceStream("MiniRP.BasePlugin." + path.Replace('/', '.'))!;
+            var bytes = new byte[resource.Length];
+            resource.ReadExactly(bytes);
+            return bytes;
+        }, builtIn: true);
+        return manifest;
+    }
+
     [TestMethod]
     public async Task EveryBuiltInPluginToolProvidesLocalizedArgumentsAndResults()
     {
-        using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream("MiniRP.BasePlugin.manifest.library")!;
-        var manifest = PluginPackage.ReadManifest(source, source.Length);
+        var manifest = ReadBuiltInManifest();
         var skills = manifest.GetArray("skills").OfType<JsonObject>().ToArray();
         var cards = manifest.GetArray("cards").OfType<JsonObject>().ToArray();
         var locales = manifest.GetObject("i18n").GetObject("locales");
-        var supported = Directory.GetDirectories(Path.Combine(TestWorkspace.Root, "apps", "android", "app", "src", "main", "res"), "values-b+*")
-            .Select(path => Path.GetFileName(path)[9..].Replace('+', '-')).ToArray();
+        var supported = LocalizationTests.SupportedLocales().Where(locale => locale != "en").ToArray();
         CollectionAssert.AreEquivalent(new[] { "Search", "Assets", "Subagents", "PluginDev" }, skills.Select(skill => skill.GetString("name")).ToArray());
-        PluginSkillExports.Validate(PluginManifestEncoding.Decode(manifest));
+        PluginSkillExports.Validate(manifest);
         Assert.IsTrue(skills.All(skill => !skill.ContainsKey("tools") && !skill.ContainsKey("agents") &&
             !skill.ContainsKey("instructions") && skill.GetObject("access").GetArray("agents").Count > 0));
-        var services = manifest.GetObject("actions").GetObject("services");
+        var contracts = manifest.GetObject("actions").GetObject("contracts");
         foreach (var skill in skills)
         {
-            var (_, service) = PluginRpc.Parse(SkillUrlValue.Read(skill["service"], "action"));
-            var methods = services.GetObject(service).GetObject("methods");
+            var methods = contracts.GetObject(skill.GetString("name")).GetObject("methods");
             CollectionAssert.AreEquivalent(methods.Select(method => method.Key).ToArray(),
                 skill.GetObject("display").Select(method => method.Key).ToArray(), skill.GetString("name"));
         }
@@ -169,7 +185,8 @@ public sealed class BasePluginPresentationTests
                         Assert.IsFalse(string.IsNullOrWhiteSpace(title), qualified);
                         Assert.AreEqual(title, resolved?.Title, qualified);
                     }
-                    foreach (var (alias, locale) in new[] { ("zh-TW", "zh-Hant"), ("zh-Hans-TW", "zh-Hans"), ("pt-PT", "pt-BR") })
+                    foreach (var (alias, locale) in new[] { ("zh-TW", "zh-Hant"), ("zh-Hans-TW", "zh-Hans"),
+                        ("pt-PT", "pt-BR"), ("iw-IL", "he"), ("in-ID", "id"), ("ug-Arab-CN", "ug"), ("ug-Latn", "en") })
                     {
                         var expected = runtime.ReadToolTraceLabels(origin, preset, qualified, agent, locale);
                         Assert.AreEqual(expected, runtime.ReadToolTraceLabels(origin, preset, qualified, agent, alias), qualified);

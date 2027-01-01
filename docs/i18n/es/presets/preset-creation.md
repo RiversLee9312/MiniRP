@@ -1,10 +1,10 @@
 # Crea un escenario con el jugador
 
-La documentación del Skill `PresetEditing` remite a la entrada `topics/preset-creation` del manual. En el manual en inglés están los ejemplos ejecutables para [escenarios normales](../../en/presets/preset-creation.md#regular-preset) y [escenarios con un elenco de personajes](../../en/presets/preset-creation.md#ensemble). El tema `schema` documenta los manifiestos de plugins. Los ajustes del escenario están en `preset.library`.
+La documentación del Skill `PresetEditing` remite a la entrada `knowledge/preset-creation` del manual. En el manual en inglés están los ejemplos ejecutables para [escenarios normales](../../en/presets/preset-creation.md#regular-preset) y [escenarios con un elenco de personajes](../../en/presets/preset-creation.md#ensemble). El tema `schema` documenta los manifiestos de plugins. Los ajustes del escenario están en `preset.library`.
 
 ## Entrevista
 
-En un escenario en blanco, saluda con una pregunta amable en el idioma del jugador sobre lo que le gustaría vivir. Ofrece importar un documento de ambientación o una ficha de personaje, también desde SillyTavern. Espera su respuesta. El saludo se puede hacer sin herramientas.
+En un escenario en blanco, saluda con una pregunta amable en el idioma del jugador sobre lo que le gustaría vivir. En el primer saludo, ofrece importar y adaptar para MiniRP los preajustes, documentos de ambientación o fichas de personaje exportados de SillyTavern, RisuAI, Talemate u otras aplicaciones de rol e invita al jugador a adjuntar los archivos en la conversación. Espera su respuesta. El saludo se puede hacer sin herramientas.
 
 Usa el material que haya aportado y las decisiones ya tomadas. Si pide crear y terminar de inmediato, respeta sus elecciones y las decisiones que delegue. En otro caso, pregunta por una decisión pendiente en cada respuesta. Explica las consecuencias con palabras corrientes y encárgate de los detalles técnicos.
 
@@ -35,28 +35,28 @@ Para que las tarjetas sean rápidas y consuman pocos tokens, deja que un plugin 
 
 ## Redacción y conocimientos
 
-Usa instrucciones breves. Pon el canon, las historias, los lugares y las reglas largas en el almacén `entries` de la Library que devuelve `await api.Storage.getLibrary("knowledge")`. Usa claves UUID en minúsculas y registros con `title`, `category` y `body`. Reutiliza las claves y emplea categorías coherentes en la lengua del jugador. Localiza pasajes con `api.Ripgrep.search`. Indica a cada personaje cuándo consultar los hechos pertinentes. El conocimiento del preajuste es una semilla: una sala nueva crea su propia instantánea independiente, EnvAgent actualiza continuamente la Library de esa sala y editar la semilla del preajuste no cambia las salas existentes.
+Usa instrucciones breves. Pon el canon, las historias, los lugares y las reglas largas en el almacén `entries` de la Library que devuelve `await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"})`. Usa claves UUID en minúsculas y registros con `title`, `category` y `body`. Reutiliza las claves y emplea categorías coherentes en la lengua del jugador. Localiza pasajes con `api.Ripgrep.search`. Indica a cada personaje cuándo consultar los hechos pertinentes. El conocimiento del preajuste es una semilla: una sala nueva crea su propia instantánea independiente, EnvAgent actualiza continuamente la Library de esa sala y editar la semilla del preajuste no cambia las salas existentes.
 
 Si tienes permiso para observar la Library de conocimiento del preajuste actual, usa `api.Library.watch(url)` y `Communications.subscribeFlow({flow})` para recibir cambios confirmados y reanudar la entrega al abrir de nuevo la misma sesión.
 
-Para ejemplos de voz y diálogo, usa `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))` y lee `(await db.get("topics", "roleplay-dialogue")).text`. Aplica la [guía de diálogo natural para el juego de rol](roleplay-dialogue.md) a las instrucciones de los personajes y del director, al saludo inicial y a cualquier orientación sobre el diálogo o la narración. Da a cada personaje rasgos concretos de voz y, cuando ayude, ejemplos breves en el idioma del jugador. Revisa frases de cajón, resúmenes innecesarios y personajes que suenan iguales. Respeta el tono elegido y la voz del material importado.
+Para ejemplos de voz y diálogo, usa `await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))` y lee `(await Selector.where(Selector.key().eq("roleplay-dialogue")).select(db.tables.knowledge).result())[0].content`. Aplica la [guía de diálogo natural para el juego de rol](roleplay-dialogue.md) a las instrucciones de los personajes y del director, al saludo inicial y a cualquier orientación sobre el diálogo o la narración. Da a cada personaje rasgos concretos de voz y, cuando ayude, ejemplos breves en el idioma del jugador. Revisa frases de cajón, resúmenes innecesarios y personajes que suenan iguales. Respeta el tono elegido y la voz del material importado.
 
 ## Edita y completa
 
-Cuando el Skill `Library` ya está activo, empieza por `exec`. El escenario es un contenedor que solo enumera `preset.library`, `templates/<role>.library` y `catalog.library`. Todas son Libraries SQLite reales gestionadas por el anfitrión: el almacén `preset` de `preset.library` y el almacén `template` de los archivos de plantilla guardan la versión de trabajo, mientras que un almacén `runnable` privado del anfitrión guarda la última versión ejecutable validada; el archivo de catálogo es de solo lectura. Cada archivo tiene un registro con clave `"root"`. Vuelve a abrir el archivo en cada edición y confirma con el estándar `api.Library.transform(url)`. Cierra los manejadores, las transacciones y las bases antes de que termine `exec`; no reescribas los bytes originales ni cambies el esquema de la Library. El acceso del manejador, el rol de Library fijado por el anfitrión, las reglas de almacenes y campos y el esquema del registro se comprueban juntos; no se pueden cambiar los campos de identidad, borrar el registro raíz ni alterar el esquema.
+Cuando el Skill `Library` ya está activo, empieza por `exec`. El escenario es un contenedor que solo enumera `preset.library`, `templates/<role>.library` y `catalog.library`. Todas son Libraries SQLite reales gestionadas por el anfitrión: el almacén `preset` de `preset.library` y el almacén `template` de los archivos de plantilla guardan la versión de trabajo, mientras que un almacén `runnable` privado del anfitrión guarda la última versión ejecutable validada; el archivo de catálogo es de solo lectura. Cada archivo tiene un registro con clave `"root"`. Vuelve a abrir el archivo en cada edición y confirma con el estándar `api.Library.modify(url)`. Cierra los manejadores, las transacciones y las bases antes de que termine `exec`; no reescribas los bytes originales ni cambies el esquema de la Library. El acceso del manejador, el rol de Library fijado por el anfitrión, las reglas de almacenes y campos y el esquema del registro se comprueban juntos; no se pueden cambiar los campos de identidad, borrar el registro raíz ni alterar el esquema.
 
 El ejemplo prepara un escenario de personaje único con búsqueda web activada. Adapta los valores a las decisiones del jugador y conserva todos los demás campos.
 
 ```js
-const dir = await api.Storage.getContainer("preset")
+const dir = await api.Storage.getContainerAssetURL("preset", {})
 const fs = api.ContainerFS
 const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  await using db = await api.Library.transform(url)
-  const doc = await db.get("preset", "root")
+  await using db = await api.Library.modify(url)
+  const doc = (await Selector.where(Selector.key().eq("root")).select(db.tables.preset).result())[0]
   doc.chat_mode = "character"
   doc.search_enabled = true
-  await db.put("preset", doc, "root")
+  await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq("root")).select(db.tables.preset))
   await db.finish()
   return {mode: doc.chat_mode, search: doc.search_enabled, diagnostic: db.diagnostic}
 } finally { await fs.close(url) }

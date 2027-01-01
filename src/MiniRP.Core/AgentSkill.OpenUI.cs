@@ -48,7 +48,7 @@ public sealed partial class AgentSkill
     internal Func<string, CardReceipt>? ShowCard { get; init; }
     internal JsonObject? PreviewDefinition { get; init; }
     internal Func<JsonObject, CancellationToken, Task<JsonNode?>>? Preview { get; init; }
-    private string ResourceUrl(string kind) => ReferencePrefix + ReferenceId(Name + "/" + ResourceOwner + "/" + ActionUrl + "/" + kind);
+    private string ResourceUrl(string kind) => ReferencePrefix + ReferenceId(SkillUrl + "/" + ResourceOwner + "/" + kind);
 
     internal sealed partial class Turn
     {
@@ -60,7 +60,7 @@ public sealed partial class AgentSkill
         }
 
         // Build a fresh surface from the capabilities actually offered for this turn.
-        // The card renderer belongs to the exporting service, never to a model-provided URL.
+        // The card renderer belongs to the exporting Skill, never to a model-provided URL.
         private void BindOpenUI(string streamInstructions)
         {
             var cards = catalog.Values.Where(s => IsActive(s.Name) && s.ShowCard is not null).ToArray();
@@ -99,7 +99,6 @@ public sealed partial class AgentSkill
                 (method, args, ct) => actions[method].Execute(args, ct), Required: hasActions, Instructions: streamInstructions)
             {
                 PublicUrl = OpenUISkill.Contract.SkillUrl,
-                ActionUrl = OpenUISkill.Contract.Service,
                 OpenCatalog = developer?.OpenCatalog,
                 Behavior = name => actions[name].Behavior
             });

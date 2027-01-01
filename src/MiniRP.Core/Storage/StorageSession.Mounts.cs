@@ -8,7 +8,7 @@ namespace MiniRP.Core;
 internal sealed partial class StorageSession
 {
     private sealed class Mount(string name, string path, HashSet<string> keys, Func<LibraryDb, CancellationToken, ValueTask> commit,
-        Action? authorize = null, LibraryPolicy? policy = null, string? role = null)
+        Action? authorize = null, LibraryPolicy? policy = null, string? role = null, LibraryAccessBinding? accessBinding = null)
     {
         internal string Container { get; } = "minirp://containers/" + WorkspaceIds.New();
         internal string File { get; } = "minirp://files/" + WorkspaceIds.New();
@@ -18,6 +18,7 @@ internal sealed partial class StorageSession
         internal ValueTask Commit(LibraryDb db, CancellationToken ct) => commit(db, ct);
         internal HashSet<string> Keys => keys;
         internal LibraryPolicy? Policy => policy;
+        internal LibraryAccessBinding? AccessBinding => accessBinding;
         internal void Authorize() => authorize?.Invoke();
         internal void Configure(LibraryDb db)
         {
@@ -25,25 +26,26 @@ internal sealed partial class StorageSession
             if (role is null) throw new InvalidOperationException("A managed Library mount requires a host-selected role.");
             db.ConfigurePolicy(policy, role);
         }
-        internal bool CanReuse(string filename, string backing, HashSet<string> allowed) =>
-            authorize is null && policy is null && Name == filename && Path == backing && Keys.SetEquals(allowed);
+        internal bool CanReuse(string filename, string backing, HashSet<string> allowed, LibraryAccessBinding? binding) =>
+            authorize is null && policy is null && Name == filename && Path == backing && Keys.SetEquals(allowed) && accessBinding == binding;
     }
 
     private readonly Dictionary<string, Mount> volumes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Mount> mountedFiles = new(StringComparer.Ordinal);
 
-    internal string MountLibrary(string name, string path, HashSet<string> keys, Action<LibraryDb> commit, Action? authorize = null) =>
-        MountLibrary(name, path, keys, (db, _) => { commit(db); return ValueTask.CompletedTask; }, authorize);
+    internal string MountLibrary(string name, string path, HashSet<string> keys, Action<LibraryDb> commit,
+        Action? authorize = null, LibraryAccessBinding? accessBinding = null) =>
+        MountLibrary(name, path, keys, (db, _) => { commit(db); return ValueTask.CompletedTask; }, authorize, accessBinding: accessBinding);
 
     private string MountLibrary(string name, string path, HashSet<string> keys, Func<LibraryDb, CancellationToken, ValueTask> commit,
-        Action? authorize, LibraryPolicy? policy = null, string? role = null)
+        Action? authorize, LibraryPolicy? policy = null, string? role = null, LibraryAccessBinding? accessBinding = null)
     {
         authorize?.Invoke();
         // A callback carries its own scope and lifetime. Never reuse a grant
         // just because two projections happen to use the same backing file.
-        if (authorize is null && policy is null && volumes.Values.FirstOrDefault(volume => volume.CanReuse(name, path, keys)) is { } existing)
+        if (authorize is null && policy is null && volumes.Values.FirstOrDefault(volume => volume.CanReuse(name, path, keys, accessBinding)) is { } existing)
             return existing.Container;
-        var mount = new Mount(name, path, keys, commit, authorize, policy, role);
+        var mount = new Mount(name, path, keys, commit, authorize, policy, role, accessBinding);
         volumes.Add(mount.Container, mount);
         mountedFiles.Add(mount.File, mount);
         mountedFiles.Add(mount.Root, mount);
@@ -62,7 +64,8 @@ internal sealed partial class StorageSession
 
     internal void RemoveLibraryHandle(string url, string scope) => libraryHandles.Remove((url, scope));
 
-    internal string MountSessionProjection(JsonNode? projection, bool writable, Func<LibraryDb, CancellationToken, ValueTask> commit, Action authorize)
+    internal string MountSessionProjection(JsonNode? projection, bool writable, Func<LibraryDb, CancellationToken, ValueTask> commit,
+        Action authorize, LibraryAccessBinding? accessBinding = null)
     {
         var path = fs.TemporaryPath();
         temporaryLibraries.Add(path);
@@ -77,7 +80,7 @@ internal sealed partial class StorageSession
             else db.Put("records", "value", projection?.DeepClone());
             db.Commit();
         }
-        var container = MountLibrary("sessions.library", path, writable ? ["value"] : [], commit, authorize);
+        var container = MountLibrary("sessions.library", path, writable ? ["value"] : [], commit, authorize, accessBinding: accessBinding);
         var file = AccessMount(volumes[container], "containerFS.file", new() { ["url"] = container, ["path"] = "sessions.library" }).GetValue<string>();
         var access = writable ? new JsonArray("read", "write") : new JsonArray("read");
         return AccessMount(volumes[container], "containerFS.open", new() { ["url"] = file, ["access"] = access }).GetValue<string>();

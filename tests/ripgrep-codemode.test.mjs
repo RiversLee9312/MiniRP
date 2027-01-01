@@ -10,7 +10,10 @@ function run(code,respond){
  const context=createContext({payload:JSON.stringify({code,skills:{}})}, {codeGeneration:{strings:false,wasm:false},microtaskMode:'afterEvaluate'});
  const evaluate=script=>runInContext(script,context,{timeout:5000});
  const prelude=['Vendor/guest-streams.js','Vendor/stream-helpers.js','Storage/Binary.js','Patch.js','SkillClient.js'].map(read).join('\n');
- evaluate(interpreter+'\nconst __minirpPatchSource = '+JSON.stringify(prelude)+';\nconst __minirpLibrarySource = '+JSON.stringify(read('Storage/Library.js'))+';\n'+read('CodeModeBootstrap.js'));
+ const library=['Storage/Expressions.js','Storage/Library.js'].map(read).join('\n');
+ evaluate(interpreter+'\nconst __minirpPatchSource = '+JSON.stringify(prelude)+
+  ';\nconst __minirpLibrarySource = '+JSON.stringify(library)+
+  ';\nconst __minirpTaskSource = '+JSON.stringify(read('TaskClient.js'))+';\n'+read('CodeModeBootstrap.js'));
  evaluate('__minirp.start("fixture",payload)');
  const poll=()=>JSON.parse(evaluate('__minirp.poll("fixture")'));
  const event=poll();

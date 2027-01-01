@@ -37,6 +37,7 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.minirp.app.R
 import com.minirp.app.core.TurnProtection
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -382,15 +383,8 @@ internal class ActionsRouter(
         )
 
     fun open(url: String): Boolean {
-        val prefix =
-            when {
-                url.startsWith("minirp://hooks/minirp.app/") -> "minirp://hooks/minirp.app/"
-                url.startsWith("minirp://actions/minirp.app/hooks/") ->
-                    "minirp://actions/minirp.app/hooks/"
-                url.startsWith("minichat://actions/minichat.app/hooks/") ->
-                    "minichat://actions/minichat.app/hooks/"
-                else -> return false
-            }
+        val prefix = "minirp://hooks/minirp.app/"
+        if (!url.startsWith(prefix)) return false
         val handler = handlers[url.removePrefix(prefix)] ?: return false
         handler()
         return true
@@ -401,7 +395,8 @@ internal fun appLanguageTags(resources: Resources): List<String> = buildList {
     resources.getXml(R.xml._generated_res_locale_config).use { config ->
         while (config.next() != XmlPullParser.END_DOCUMENT) {
             if (config.eventType == XmlPullParser.START_TAG && config.name == "locale") {
-                config.getAttributeValue("http://schemas.android.com/apk/res/android", "name")?.let(::add)
+                val name = config.getAttributeValue("http://schemas.android.com/apk/res/android", "name")
+                if (name != null) add(Locale.forLanguageTag(name).toLanguageTag())
             }
         }
     }
@@ -419,7 +414,7 @@ internal fun LegacyLanguageSheet(close: () -> Unit) {
                     content = {
                         Text(
                             if (tag.isEmpty()) stringResource(R.string.system_default)
-                            else java.util.Locale.forLanguageTag(tag).let { it.getDisplayName(it) }
+                            else Locale.forLanguageTag(tag).let { it.getDisplayName(it) }
                         )
                     },
                     modifier =

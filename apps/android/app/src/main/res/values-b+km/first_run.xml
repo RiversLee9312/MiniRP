@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_welcome">សូមស្វាគមន៍មកកាន់ MiniRP</string>
+    <string name="setup_welcome_detail">ភ្ជាប់សេវា AI ហើយជ្រើសរើសម៉ូដែល។ បន្ទាប់មកអ្នកអាចចាប់ផ្ដើមជជែក ឬបង្កើតការកំណត់ជាមុន។</string>
+    <string name="setup_begin">ចាប់ផ្ដើម</string>
+    <string name="setup_download_notice">MiniRP ជាកម្មវិធីប្រភពបើកចំហ ឥតគិតថ្លៃ និងមិនស្វែងរកប្រាក់ចំណេញ។ ទាញយកពីទំព័រចេញផ្សាយផ្លូវការ។ បើអ្នកបានកម្មវិធីពីកន្លែងផ្សេង ឬត្រូវបានគិតប្រាក់ សូមប្រយ័ត្នការឆបោក។</string>
+    <string name="setup_official_download">ទាញយកផ្លូវការ</string>
+    <string name="setup_connect_provider">ភ្ជាប់សេវា AI</string>
+    <string name="setup_provider_detail">ចុច «បន្ថែមអ្នកផ្ដល់សេវា» ហើយជ្រើសសេវា AI។ MiniRP នឹងបំពេញអាសយដ្ឋាន API ឱ្យអ្នក។ បើសេវាត្រូវការសោ API ចូរចម្លងវាពីគេហទំព័រអ្នកផ្ដល់សេវា។</string>
+    <string name="setup_per_request_warning">ជៀសវាង API ដើរតួ (RP) បែបចាស់ដែលគិតថ្លៃតាមចំនួនសំណើ។ សកម្មភាពមួយអាចផ្ញើសំណើច្រើន ហើយធ្វើឱ្យកូតាអស់យ៉ាងឆាប់រហ័ស។</string>
+    <string name="setup_unsure">ខ្ញុំមិនដឹង</string>
+    <string name="setup_choose_model">ជ្រើសរើសម៉ូដែល</string>
+    <string name="setup_model_detail">ជ្រើសម៉ូដែលមួយពី %1$s សម្រាប់ការជជែកដំបូងរបស់អ្នក។</string>
+    <string name="setup_model_fallback">ពិនិត្យអាសយដ្ឋាន និងសោ API រួចសាកម្ដងទៀត។ បើអ្នកផ្ដល់សេវាមិនបង្ហាញបញ្ជីម៉ូដែល សូមបញ្ចូល ID ម៉ូដែលឱ្យត្រូវតាមគេហទំព័ររបស់ពួកគេ។</string>
+    <string name="add_model_by_id">បន្ថែមម៉ូដែលតាម ID</string>
+    <string name="setup_use_model">ប្រើម៉ូដែលទាំងនេះ</string>
+    <string name="setup_next">បន្ត</string>
+    <string name="setup_media_title">ការពណ៌នារូបភាព និងសំឡេង</string>
+    <string name="setup_media_detail">ជម្រើសបន្ថែម។ បើម៉ូដែលជជែកមិនអាចអានរូបភាព ឬសំឡេងបាន សូមជ្រើសម៉ូដែលដាច់ដោយឡែកដើម្បីពណ៌នា។</string>
+    <string name="setup_effort_title">កំណត់កម្រិតនៃការគិត</string>
+    <string name="setup_effort_detail">កម្រិតខ្ពស់ផ្ដល់ពេលឱ្យម៉ូដែលគិតកាន់តែយូរ។ ចម្លើយអាចមកយឺត ឬប្រើកូតាច្រើនឡើង។ បើមិនប្រាកដ សូមចាប់ផ្ដើមពីកម្រិតលំនាំដើម។ អ្នកអាចប្ដូរនៅ ការកំណត់ → ម៉ូដែល និងអ្នកផ្ដល់សេវា → ម៉ូដែល។</string>
+    <string name="setup_help_title">ទទួលជំនួយកំណត់ MiniRP</string>
+    <string name="setup_help_detail">ចម្លងសេចក្ដីណែនាំនេះទៅក្នុង %1$s រួចធ្វើតាមជំហានដែលវាផ្ដល់ឱ្យ។</string>
+    <string name="setup_assistants_china">DeepSeek ឬ Qwen</string>
+    <string name="setup_assistants_global">ChatGPT, Grok ឬ Claude</string>
+    <string name="setup_unknown_region">មិនស្គាល់</string>
+    <string name="setup_prompt_preview">មើលសេចក្ដីណែនាំជាមុន</string>
+    <string name="setup_copy_prompt">ចម្លងសេចក្ដីណែនាំ</string>
+    <string name="setup_help_web">ស្វែងរក និងទាញយកទំព័រវេប</string>
+    <string name="setup_help_intro">ខ្ញុំទើបចាប់ផ្ដើមប្រើ MiniRP សម្រាប់ Android។ សូមឆ្លើយជាភាសា %1$s។ តំបន់នៃឧបករណ៍របស់ខ្ញុំគឺ %2$s។ សូមអានសៀវភៅណែនាំ MiniRP ផ្លូវការនៅ %3$s ជាមុន។ ប្រាប់ខ្ញុំបើអ្នកបើកមិនបាន។</string>
+    <string name="setup_help_tier_prompt">ជួយខ្ញុំជ្រើសម៉ូដែលសម្រាប់សមត្ថភាពបីកម្រិតក្នុង MiniRP។ សម្រាប់ភ្នាក់ងារចម្បង (ជជែក ពិភពលោក និងការកំណត់ជាមុន) សូមផ្ដល់អាទិភាពដល់ការហៅឧបករណ៍ដែលទុកចិត្តបាន ការធ្វើតាមសេចក្ដីណែនាំ និងបរិបទគ្រប់គ្រាន់សម្រាប់ឈុតវែងៗ។ សម្រាប់ភ្នាក់ងារជំនួយ (កម្មវិធីបន្ថែម) ផ្ដល់អាទិភាពដល់ការប្រើឧបករណ៍ លទ្ធផលស៊ីសង្វាក់គ្នា និងពេលរង់ចាំសមរម្យ។ សម្រាប់កិច្ចការប្រចាំ សូមជ្រើសម៉ូដែលលឿនដែលមានតម្លៃសមរម្យ។ ម៉ូដែលពណ៌នារូបភាព និងសំឡេងគឺដាច់ដោយឡែក ហើយអាចមិនប្រើក៏បាន។ ផ្ទៀងផ្ទាត់ថាម៉ូដែលនីមួយៗគាំទ្រទិន្នន័យចូល និងពិធីការរបស់អ្នកផ្ដល់សេវាដែលបានជ្រើស។ សម្រាប់ការណែនាំនីមួយៗ ផ្ដល់ ID ម៉ូដែលពិតប្រាកដពីបញ្ជីបច្ចុប្បន្ន ហេតុផល និងជម្រើសមួយទៀតបើមាន។ ប្រើម៉ូដែលដដែលបើសមស្រប។</string>
+    <string name="setup_help_no_per_request_rp">កុំណែនាំ ឬកំណត់ API ដើរតួ (RP) បែបចាស់ដែលគិតថ្លៃតាមចំនួនសំណើ។ សកម្មភាពមួយនៅក្នុង MiniRP អាចបង្កើតសំណើម៉ូដែលច្រើនតាមរយៈ Agent Loop រួមទាំងសំណើបន្ទាប់ពីប្រើឧបករណ៍ និងការហៅភ្នាក់ងាររង។ ការគិតថ្លៃតាមសំណើនីមួយៗអាចធ្វើឱ្យកូតាអស់លឿន។ ផ្ទៀងផ្ទាត់លក្ខខណ្ឌគិតថ្លៃផ្លូវការបច្ចុប្បន្នរបស់អ្នកផ្ដល់សេវាជាមុន។ ដក API ប្រភេទនេះចេញ ទោះបីវាហាក់ថោកសម្រាប់ការជជែកមួយជុំក៏ដោយ។ បើមិនអាចផ្ទៀងផ្ទាត់ការគិតថ្លៃ សូមបញ្ជាក់ ហើយកុំណែនាំឱ្យកំណត់សេវានោះ។</string>
+    <string name="setup_professional_description">បង្ហាញឧបករណ៍ជ្រើសម៉ូដែលក្នុងការជជែក និងឧបករណ៍ត្រួតពិនិត្យបញ្ហាតួអង្គ។</string>
+    <string name="setup_done">រួចរាល់</string>
+</resources>

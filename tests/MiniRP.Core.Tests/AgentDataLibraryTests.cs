@@ -39,7 +39,7 @@ public sealed class AgentDataLibraryTests
         const string url = "minirp://assets/fixture/world";
         var edit = new LibraryProjectionFixture.Invocation(bridge, url);
         await edit.Start("readwrite", "world");
-        var document = (await edit.Call("get", new() { ["store"] = "world", ["key"] = "root" }))!.AsObject();
+        var document = (await edit.ReadOne("world", "root"))!.AsObject();
         document["phase"] = "Changed phase";
         await edit.Call("put", new() { ["store"] = "world", ["key"] = "root", ["value"] = document.DeepClone() });
         await edit.Finish();
@@ -48,7 +48,7 @@ public sealed class AgentDataLibraryTests
 
         var protectedEdit = new LibraryProjectionFixture.Invocation(bridge, url);
         await protectedEdit.Start("readwrite", "world");
-        var fresh = (await protectedEdit.Call("get", new() { ["store"] = "world", ["key"] = "root" }))!.AsObject();
+        var fresh = (await protectedEdit.ReadOne("world", "root"))!.AsObject();
         fresh["date_mode"] = "malicious";
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
             protectedEdit.Call("put", new() { ["store"] = "world", ["key"] = "root", ["value"] = fresh.DeepClone() }));
@@ -172,18 +172,18 @@ public sealed class AgentDataLibraryTests
         var request = await NextModel(engine, scripts);
         ReplyTool(engine, request, "exec", new() { ["code"] = """
             const directory = await api.Storage.listLibraries();
-            if (!directory.libraries.some(info => info.kind === "world" && info.modes.includes("transform") && info.modes.includes("watch")) ||
+            if (!directory.libraries.some(info => info.kind === "world" && info.modes.includes("modify") && info.modes.includes("watch")) ||
                 !directory.queries.some(info => info.kind === "chats" && info.modes.includes("watch")))
                 throw new Error("The directory did not describe the available world and chat Libraries.");
-            const url = await api.Storage.getLibrary("world");
+            const url = await api.Storage.getLibraryAssetURL("world", {});
             const rawDenied = async attempt => { try { await attempt(); return false; } catch { return true; } };
             if (!await rawDenied(() => api.Assets.open(url)) ||
                 !await rawDenied(() => api.Assets.openWrite(url)) ||
                 !await rawDenied(() => api.ContainerFS.open(url, ["read", "write"])))
                 throw new Error("The world Library exposed raw bytes instead of typed records.");
-            const modification = await api.Library.transform(url);
-            const world = await modification.get("world", "root"); world.phase = "Library phase";
-            await modification.put("world", world, "root"); await modification.finish();
+            const modification = await api.Library.modify(url);
+            const [world] = await Selector.where(Selector.key().eq("root")).select(modification.tables.world).result(); world.phase = "Library phase";
+            await Transform.set(Selector.value(), world).apply(Selector.where(Selector.key().eq("root")).select(modification.tables["world"])); await modification.finish();
             const hits = await api.Ripgrep.search({asset:url, pattern:"Library phase", stores:["world"]});
             if (hits.total !== 1) throw new Error("World Library search failed.");
             const edit = {store:"world", key:"root", pointer:"/phase", find:"Library phase", replace:"Committed phase"};
@@ -196,9 +196,9 @@ public sealed class AgentDataLibraryTests
             catch { rejected = true; }
             if (!rejected) throw new Error("Protected dry run was accepted.");
             await api.Ripgrep.replace({asset:url, edits:[edit]});
-            const chatUrl = await api.Storage.getLibrary("chats");
+            const chatUrl = await api.Storage.getLibraryAssetURL("chats", {view:"directory"});
             await using chatDb = await api.Library.read(chatUrl);
-            const chats = await chatDb.get("chats", "root"); await chatDb.finish();
+            const [chats] = await Selector.where(Selector.key().eq("root")).select(chatDb.tables.chats).result(); await chatDb.finish();
             let byteRead = false;
             try { await api.Assets.open(chatUrl); }
             catch (error) { byteRead = error.toolResult.diagnostic.code === "invalid_arguments"; }
@@ -218,9 +218,9 @@ public sealed class AgentDataLibraryTests
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Verify the saved Library reference." });
         var followUp = await NextModel(engine, scripts);
         ReplyTool(engine, followUp, "exec", new() { ["code"] = """
-            if (url.href !== (await api.Storage.getLibrary("world")).href) throw new Error("The reference changed.");
+            if (url.href !== (await api.Storage.getLibraryAssetURL("world", {})).href) throw new Error("The reference changed.");
             const reopened = await api.Library.read(url);
-            const phase = (await reopened.get("world", "root")).phase;
+            const phase = ((await Selector.where(Selector.key().eq("root")).select(reopened.tables.world).result())[0]).phase;
             await reopened.finish();
             return {phase};
             """ });
@@ -230,6 +230,42 @@ public sealed class AgentDataLibraryTests
         Assert.AreEqual("Committed phase", JsonValues.ParseObject(receipt.GetString("content")).GetString("phase"));
         Reply(engine, checkedReference, "Reference verified.");
         await Until(engine, "completed", scripts);
+    }
+
+    [TestMethod]
+    public void EnsembleEnvironmentDiscoversAllChatViewsWithoutMigratingRoomLibraries()
+    {
+        var root = NewRoot();
+        var preset = WriteEnsemblePreset(root);
+        var world = new Workspace(root, seedDefaultPreset: false);
+        world.Select(preset, null);
+        var room = new EnsembleConversation(world);
+        var chat = room.List().Single(item => item.GetString("name") == "Bridge").GetString("id");
+        var environment = room.CharacterSkill("", "", (_, _) => { }, (_, _, _) => new(), environment: true);
+        var management = room.WorldSkill((_, _) => { }, _ => { });
+        var enabled = new AgentSkill.Turn([environment, management, new WorldStateSkill(world, null).Create()]);
+        Assert.IsFalse(ChatsLibrary.Exists(world.ChatRoot));
+        Assert.IsFalse(WorldLibrary.Exists(world.ChatRoot));
+
+        var directory = LibraryDiscovery.Directory(enabled.ListDataLibraries(default));
+        var fixedViews = directory.GetArray("libraries").Where(item => item.GetString("kind") == "chats").ToArray();
+        var read = fixedViews.Single(item => item.GetObject("scope").GetString("view") == "directory");
+        var manage = fixedViews.Single(item => item.GetObject("scope").GetString("view") == "manage");
+        CollectionAssert.AreEqual(new[] { "read", "watch" }, read.GetArray("modes").Select(item => JsonValues.GetText(item)).ToArray());
+        CollectionAssert.AreEqual(new[] { "read", "modify", "watch" }, manage.GetArray("modes").Select(item => JsonValues.GetText(item)).ToArray());
+        Assert.AreNotEqual(read.GetString("title"), manage.GetString("title"));
+        var history = directory.GetArray("queries").Single(item => item.GetString("kind") == "chats");
+        var historyScope = history.GetObject("scopeSchema").GetArray("oneOf").Single();
+        Assert.AreEqual("history", historyScope.GetObject("properties").GetObject("view").GetString("const"));
+        CollectionAssert.AreEqual(new[] { "view", "chat" }, historyScope.GetArray("required").Select(item => JsonValues.GetText(item)).ToArray());
+        Assert.IsTrue(directory.GetArray("libraries").Any(item => item.GetString("kind") == "world"));
+        Assert.IsFalse(ChatsLibrary.Exists(world.ChatRoot));
+        Assert.IsFalse(WorldLibrary.Exists(world.ChatRoot));
+
+        var character = room.CharacterSkill("ada", chat, (_, _) => { }, (_, _, _) => new());
+        var characterDirectory = LibraryDiscovery.Directory(new AgentSkill.Turn([character]).ListDataLibraries(default));
+        Assert.AreEqual("directory", characterDirectory.GetArray("libraries").Single().GetObject("scope").GetString("view"));
+        Assert.HasCount(2, characterDirectory.GetArray("queries").Single().GetObject("scopeSchema").GetArray("oneOf"));
     }
 
     [TestMethod]
@@ -244,9 +280,14 @@ public sealed class AgentDataLibraryTests
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Change the lab membership." });
         var request = await NextModel(engine, scripts, includeBackground: item => HasSkill(item, "WorldState"));
         ReplyTool(engine, request, "exec", new() { ["code"] = $$$"""
-            const url = await api.Storage.getLibrary("chats");
+            const {libraries, queries} = await api.Storage.listLibraries();
+            const manage = libraries.find(item => item.kind === "chats" && item.scope.view === "manage" && item.modes.includes("modify"));
+            if (!manage || !libraries.some(item => item.kind === "chats" && item.scope.view === "directory") ||
+                !queries.some(item => item.kind === "chats" && item.scopeSchema.oneOf.some(scope => scope.properties.view.const === "history")))
+                throw new Error("Missing authorized chat views");
+            const url = await api.Storage.getLibraryAssetURL(manage.kind, manage.scope);
             await using db = await api.Library.read(url);
-            const root = await db.get("chats", "root"); await db.finish();
+            const [root] = await Selector.where(Selector.key().eq("root")).select(db.tables.chats).result(); await db.finish();
             const index = root.directory.chats.findIndex(c => c.id === {{{JsonValues.Serialize(JsonValue.Create(lab))}}});
             const member = root.directory.chats[index].members.indexOf("bryn");
             const edit = {store:"chats",key:"root",pointer:`/directory/chats/${index}/members/${member}`,find:"bryn",replace:"ada"};

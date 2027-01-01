@@ -16,7 +16,7 @@
 
 Eine Warteschlangenbestätigung bestätigt nur den Eingang. Vor der Ausführung prüft der Host den Zugriff auf die Quell- und Zielvorgabe. Wird eine der Berechtigungen entzogen, verfällt die Anfrage. Nach erneuter Freigabe muss sie neu gesendet werden.
 
-Plugins sehen in `api.Sessions` nur zulässige Methoden. Der Host prüft die Rechte bei jedem Aufruf erneut. Mit `api.Storage.getLibrary("sessions", scope)` liest du freigegebene Ansichten.
+Plugins sehen in `api.Sessions` nur zulässige Methoden. Der Host prüft die Rechte bei jedem Aufruf erneut. Mit `api.Storage.getLibraryAssetURL("sessions", scope)` liest du freigegebene Ansichten.
 
 Alle Funktionen geben ein Promise zurück. Optionale Ziel-IDs stammen standardmäßig aus `environment`. Fehlt der erforderliche Kontext, wird der Aufruf abgelehnt. Leseoperationen verwenden `offset` (ab 0) und `limit` (Standard 30, Bereich 1–100). Nachrichten haben die Form `{role,agent,text}`. Zurückgegeben werden nur Nutzer-, Assistenten- und Systemnachrichten. Die Seiteneinteilung erfolgt ausschließlich über `offset` und `limit`; Texte werden nicht gekürzt.
 
@@ -46,7 +46,7 @@ Schreiboperationen geben normalerweise `{queued:true,request}` zurück. Damit is
 
 ### Ein Ensemble-Szenario voranbringen
 
-Sende EnvAgent bei einem Handlungsereignis im Ensemble-Room mit `api.Sessions.send` eine Anweisung zur Fortsetzung. EnvAgent kann Gruppenchats und Mitglieder prüfen, Gruppen erstellen, Mitglieder ersetzen oder ausgeschiedene Chats archivieren. Beschreibe die bereits eingetretenen Ereignisse und die gewünschten Gruppenänderungen. Prüfe das Ergebnis mit `api.Storage.getLibrary("sessions", {view: "chats"})`. Archivierte Chats bleiben im Room-Spielstand. Die Aktivliste und gewöhnliche Lesezugriffe verwenden die derzeit aktiven Chats.
+Sende EnvAgent bei einem Handlungsereignis im Ensemble-Room mit `api.Sessions.send` eine Anweisung zur Fortsetzung. EnvAgent kann Gruppenchats und Mitglieder prüfen, Gruppen erstellen, Mitglieder ersetzen oder ausgeschiedene Chats archivieren. Beschreibe die bereits eingetretenen Ereignisse und die gewünschten Gruppenänderungen. Prüfe das Ergebnis mit `api.Storage.getLibraryAssetURL("sessions", {view: "chats"})`. Archivierte Chats bleiben im Room-Spielstand. Die Aktivliste und gewöhnliche Lesezugriffe verwenden die derzeit aktiven Chats.
 
 ```js
 async function closeStation(event, api) {
@@ -67,15 +67,15 @@ Soll eine Figur pausieren oder wieder mitmachen, steuert das Plugin EnvAgent üb
 
 Das Datum wird je Room gespeichert. Lies vor der Datumsänderung für ein Handlungsereignis zunächst das aktuelle Datum und übermittle dann die Aktualisierung. Die wirksamen Änderungen zeigen `world.changed` und dessen Felder `calendar` und `request`.
 
-Öffnen Sie mit `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` eine nach Scope und Berechtigung gefilterte Seite und mit `api.Library.read` den Store `records`. Die Ansichten heißen `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate` und `session`. Verwenden Sie `getAll()` für Listen und `get("value")` für Einzelwerte. Eine Seite enthält höchstens 100 Einträge. Nur `name` und das Datum `date` sind änderbar; der Host stellt die Änderung in die Warteschlange und prüft sie vor der Ausführung erneut. Veraltete Seiten werden abgewiesen. Mit reiner Schreibberechtigung ermöglicht `writeOnly: true` das Schreiben ohne Lesen des bisherigen Werts. Datenbank und Asset schließen.
+Öffnen Sie mit `api.Storage.getLibraryAssetURL("sessions", {view, ...target, offset, limit})` eine nach Scope und Berechtigung gefilterte Seite und mit `api.Library.read` den Store `records`. Die Ansichten heißen `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate` und `session`. Verwenden Sie `Selector.all().select(db.tables.records).result()` für Listen. Für einen Einzelwert filtern Sie mit `Selector.where(Selector.key().eq("value")).select(db.tables.records).result()` und lesen den ersten Eintrag des Ergebnisses. Eine Seite enthält höchstens 100 Einträge. Nur `name` und das Datum `date` sind änderbar; der Host stellt die Änderung in die Warteschlange und prüft sie vor der Ausführung erneut. Veraltete Seiten werden abgewiesen. Mit reiner Schreibberechtigung ermöglicht `writeOnly: true` das Schreiben ohne Lesen des bisherigen Werts. Datenbank und Asset schließen.
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
-  await using edit = await api.Library.transform(url)
-  const clock = await edit.get("records", "value")
+  const url = await api.Storage.getLibraryAssetURL("sessions", { view: "worldDate" })
+  await using edit = await api.Library.modify(url)
+  const clock = (await Selector.where(Selector.key().eq("value")).select(edit.tables.records).result())[0]
   if (clock.mode === "plugin" && clock.date !== nextDate) {
-    await edit.put("records", {...clock, date: nextDate}, "value")
+    await Transform.set(Selector.value(), {...clock, date: nextDate}).apply(Selector.where(Selector.key().eq("value")).select(edit.tables.records))
     await edit.finish()
   }
 }

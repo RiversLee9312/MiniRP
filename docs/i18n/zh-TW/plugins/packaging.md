@@ -55,7 +55,7 @@ const dev = await api.Skills.open("PluginDev")
 return await dev.pluginDebug({})
 ```
 
-該呼叫簽名、校驗並載入草稿。載入成功只能證明入口可載入，還要實際呼叫服務驗證業務行為。測試內部處理函式時，將草稿宣告的 Hook URL 指定為 `handler`，在 `event` 中加入處理函式所需欄位。事件名稱預設為 `actions.invoke`。`result` 是直接呼叫處理函式的結果。驗證服務 API 時，從已授權的外掛呼叫其 Stub，或以角色相符的 Agent 啟用 Skill 後在 Code Mode 呼叫。參閱[在預設的外掛專案中開發](getting-started.md#topic-2)。
+該呼叫簽名、校驗並載入草稿。載入成功只能證明入口可載入，還要實際呼叫 Skill 驗證業務行為。測試內部處理函式時，將草稿宣告的 Hook URL 指定為 `handler`，在 `event` 中加入處理函式所需欄位。事件名稱預設為 `actions.invoke`。`result` 是直接呼叫處理函式的結果。驗證 Skill API 時，從已授權的外掛呼叫其 Skill 用戶端，或以角色相符的 Agent 啟用 Skill 後在 Code Mode 呼叫。參閱[在預設的外掛專案中開發](getting-started.md#topic-2)。
 
 除錯呼叫的 `handler` 須為此套件已宣告處理函式的 HookURL。使用 `parseURL("minirp://hooks/<owner>/<handler>", "hook")`，換成實際套件名稱與處理函式 ID，或使用已取得的同一個 HookURL 物件。主機會將除錯事件的 `event.url` 設為 HookURL 物件。
 
@@ -91,7 +91,7 @@ return await dev.pluginDebug({})
 
 ## 升級舊外掛
 
-打包器始終在簽署清單寫入 `skillContractVersion: 3`；一般執行環境與套件讀取會在讀取舊 guide 或執行 JavaScript 前直接拒絕較舊版本。原始簽署套件與簽署者身分保持不變。若要從可信的舊簽署套件取得可編輯的 v3 草稿，在舊外掛維持停用時使用明確的離線移轉命令：
+打包器始終在簽署清單寫入 `skillContractVersion: 5`；一般執行環境與套件讀取會在讀取舊 guide 或執行 JavaScript 前直接拒絕較舊版本。原始簽署套件與簽署者身分保持不變。若要從可信的舊簽署套件取得可編輯的 v5 草稿，在舊外掛維持停用時使用明確的離線移轉命令：
 
 ```sh
 dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]

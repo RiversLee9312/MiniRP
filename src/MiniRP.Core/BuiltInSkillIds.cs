@@ -3,7 +3,6 @@ namespace MiniRP.Core;
 internal static class BuiltInSkillIds
 {
     internal const string PluginDev = "PluginDev";
-    internal const string PluginDevService = "plugin-dev";
 
     internal static string Current(string id) => id switch
     {

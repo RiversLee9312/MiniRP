@@ -1,15 +1,24 @@
 package com.minirp.app
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.minirp.app.data.Preferences
+import com.minirp.app.ui.BackgroundTurnsSettingsScreen
 import com.minirp.app.ui.MiniRPTheme
 import com.minirp.app.ui.OverlaySettingsRows
 import kotlinx.coroutines.*
@@ -71,5 +80,28 @@ class ChatOverlaySettingsTest {
         toggle.performScrollTo().performClick()
         link.assertDoesNotExist()
         toggle.assertIsOff()
+    }
+
+    @Test fun backgroundSettingsUseOuterCornersOnlyAtTheEndsOfTheGroup() {
+        compose.setContent {
+            MiniRPTheme {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("background-settings")) {
+                    BackgroundTurnsSettingsScreen(enabled = true, onChange = {})
+                }
+            }
+        }
+        val background = compose.onNodeWithTag("background-settings")
+        val first = compose.onNodeWithText(compose.activity.getString(R.string.background_turns)).assertIsDisplayed()
+        val second = compose.onNodeWithText(compose.activity.getString(R.string.background_turn_battery)).assertIsDisplayed()
+        val frame = background.fetchSemanticsNode().boundsInRoot
+        val pixels = background.captureToImage().toPixelMap()
+        fun cornerColor(row: SemanticsNodeInteraction, fromLeft: Int): Int {
+            val bounds = row.fetchSemanticsNode().boundsInRoot
+            val (x, y) = with(compose.density) { fromLeft.dp.roundToPx() to 3.dp.roundToPx() }
+            return pixels[(bounds.left - frame.left).toInt() + x, (bounds.top - frame.top).toInt() + y].toArgb()
+        }
+        assertEquals(pixels[0, 0].toArgb(), cornerColor(first, fromLeft = 3))
+        assertEquals(cornerColor(second, fromLeft = 24), cornerColor(second, fromLeft = 3))
+        background.captureBottomBar("background-settings-connected")
     }
 }

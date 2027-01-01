@@ -4,30 +4,30 @@
 
 插件处理器使用本次调用传入的 `api`，并发调用之间不要共享可变的调用上下文。Agent 在 `exec` 内使用注入的 `api`。用 `await api.Skills.listActive()` 核对当前可调用的 Skill，用 `await api.Skills.list()` 查可用项。授权和激活范围随会话而变。
 
-公开结果字段使用 camelCase。用 `api.Text.read` 返回的 `nextOffset` 读取下一页，值为 `null` 时结束。`api.Pdf.renderPage` 用 `sourceWidth` 和 `sourceHeight` 表示原始尺寸。`api.Actions.publishOutput` 对所有输入在 `output` 返回完整文本，不按大小改存 Asset；只有 `exec` 向模型投影时才会按大小保存完整结果并返回 Asset。Code Mode 通过 `api.Skills.inspect` 返回 `displayName`。
+公开结果字段使用 camelCase。用 `api.Text.read` 返回的 `nextOffset` 读取下一页，值为 `null` 时结束。`api.Pdf.renderPage` 用 `sourceWidth` 和 `sourceHeight` 表示原始尺寸。`api.Skills.publishOutput` 对所有输入在 `output` 返回完整文本，不按大小改存 Asset；只有 `exec` 向模型投影时才会按大小保存完整结果并返回 Asset。Code Mode 通过 `api.Skills.inspect` 返回 `displayName`。
 
-服务必须由有文档的 Skill 导出。请先阅读[声明、授权和调用示例](foundations.md)，再查阅[内置 Skill 索引](host-skills.md)。未导出的内部处理函数不会接受来自其他插件的调用。
+在 Skill Library 中声明公开的 Action 和 Hook，实现在 `globalThis.skills` 的同名项。请先阅读[声明、授权和调用示例](foundations.md)，再查阅[内置 Skill 索引](host-skills.md)。
 
 ## Hooks
 
-先用服务的 ActionURL 取得 Stub，再从 Stub 上取只读 Hook 字段。例如 `api.Actions.stub(service).ready`。`minirp://hooks/<packageName>/<id>` 是字段的订阅地址。静态订阅在 `actions.subscriptions` 中绑定本包声明的 Action。宿主校验导出字段的 Skill 和接收方权限。Harness 自己也使用这套注册与绑定。
+用 `await api.Skills.open("Reports")` 取得客户端，读取其只读 Hook 字段，例如 `reports.ready`。在 `actions.subscriptions` 中把 HookURL 绑定到本包的 SkillURL 和方法名。
 
 | API | 参数与结果 |
 | --- | --- |
-| `api.Actions.stub(service)` | 传服务的 ActionURL。Stub 的方法返回 Promise，Hook 字段支持 `current()` 和 `next()`。 |
-| `api.Hooks.source<T>(url)` | 为服务所有者提供只写字段。调用 `await source.ready.emit(value)` 发送新值。 |
+| `await api.Skills.open(nameOrURL)` | 传 Skill 名或 SkillURL。可从返回的客户端读取 Hook 字段，用 `current()` 和 `next()` 获取值。 |
+| `api.Hooks.source<T>(skillUrl)` | 供所属 Skill 的实现取得只写字段。用 `await source.ready.emit(value)` 发布值。 |
 | `api.Hooks.stateFlow(field)` | 迭代最新状态，合并重复值。 |
 | `api.Hooks.sharedFlow(field)` | 仅迭代新发射的值，保留重复值。 |
-| `api.Actions.publishOutput({text})` | 在 Skill 工具的 Action 中发布文本结果。对所有输入直接返回包含完整原文的 `{output}`，不按大小转换为 Asset。只有 `exec` 的最终结果超出模型预算时，宿主才按大小保存完整结果。 |
+| `api.Skills.publishOutput({text})` | 在 Skill 工具的 Action 中发布文本结果。对所有输入直接返回包含完整原文的 `{output}`，不按大小转换为 Asset。只有 `exec` 的最终结果超出模型预算时，宿主才按大小保存完整结果。 |
 | `Assets` 参数 | 形如 `{report:"minirp://assets/com.example.notes/report"}`，每次至多 16 个命名 URL。 |
 
-发布通知的 Promise 成功时只确认宿主已接受通知，不等待订阅 Action 完成；静态订阅队列已满时发布会失败。需要返回值时使用 Action 服务。嵌套转发最多 8 层。
+发布通知的 Promise 成功时只确认宿主已接受通知，不等待订阅 Action 完成；静态订阅队列已满时发布会失败。需要返回值时直接调用 Skill 的 Action。嵌套转发最多 8 层。
 
 如果发布方或接收方失去预设访问权，宿主会取消该预设中尚未送达的排队事件。恢复权限不会补发旧事件。重新授权后，Agent 必须重新订阅受影响的插件 Hook。其他预设的订阅不受影响。
 
 ### 长工具输出
 
-可以把正文或日志和标题、退出码、来源 URL 一起返回。Code Mode 脚本收到完整结果，可以先筛选或合并再返回。`api.Actions.publishOutput` 直接返回 `{output}` 完整文本，不按大小改存 Asset。`exec` 的最终结果超出模型预算时会返回预览；会话具备 Asset 能力时，宿主也会保存完整结果并返回可用 `api.Ripgrep.search` 查询的 URL。模型可见的结果预览不同于持久化的 `exec` 输出（exec output）：后者是按产生顺序排列的 JSONL（`log.verbose`、`log.err`、`err`、`result`），保存在会话数据库中 7 天。超长块或段从同一投影返回短预览和只读 Asset URL；完整内容可用既有只读 `api.Ripgrep.search` 或获准的 `api.Assets.openRead` 逐段读取，读取会检查所属会话、已提交范围、权限和寿命。详见 [Code Mode 指南](codemode.md)。
+可以把正文或日志和标题、退出码、来源 URL 一起返回。Code Mode 脚本收到完整结果，可以先筛选或合并再返回。`api.Skills.publishOutput` 直接返回 `{output}` 完整文本，不按大小改存 Asset。`exec` 的最终结果超出模型预算时会返回预览；会话具备 Asset 能力时，宿主也会保存完整结果并返回可用 `api.Ripgrep.search` 查询的 URL。模型可见的结果预览不同于持久化的 `exec` 输出（exec output）：后者是按产生顺序排列的 JSONL（`log.verbose`、`log.err`、`err`、`result`），保存在会话数据库中 7 天。超长块或段从同一投影返回短预览和只读 Asset URL；完整内容可用既有只读 `api.Ripgrep.search` 或获准的 `api.Assets.openRead` 逐段读取，读取会检查所属会话、已提交范围、权限和寿命。详见 [Code Mode 指南](codemode.md)。
 
 ```js
 return {
@@ -77,19 +77,12 @@ Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`�
 ```json
 {
   "actions": {
-    "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
     "subscriptions": [{
       "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
-      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+      "target": {"skill":{"type":"skill","href":"minirp://skills/com.example.notes/Notes"},"method":"refresh"}
     }]
   },
-  "skills": [{
-    "name": "Notes",
-    "description": "Watch note changes.",
-    "access": {"plugins": ["same-signer"]},
-    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
-    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
-  }],
+  "skills": [{"type":"asset","href":"minirp://assets/com.example.notes/guide"}],
   "assets": [{
     "id": "guide", "type": "file", "path": "guide.library",
     "mimeType": "application/vnd.sqlite3", "accessibility": "public"
@@ -101,15 +94,7 @@ Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`�
 }
 ```
 
-```ts
-interface Notes {
-    /** This Asset's committed revision changed. */
-    readonly notesChanged: HookField<AssetChangedEvent>;
-    /** Refresh the local notes view. */
-    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
-        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
-}
-```
+在 `guide.library` 的 `metadata/root` 声明 `Notes`，在 `hooks/notesChanged` 引用 `minirp.api.Assets.AssetChangedEvent`，在 `actions/refresh` 逐项声明事件入参和 `void` 结果。使用的跨库类型要以完整 Type Identifier 列在 `importedTypes`。完整示例见 `examples/stream-assets/plugin`。
 
 宿主在可写 Asset 的新版本提交成功后投递 `asset.changed`。动态 Asset 的所有者可以在更新数据后调用 `await api.Assets.notifyChanged(api.Assets.url("summary"))`。只有声明的动态 Asset 可手动通知。该事件源由宿主生成事件。
 
@@ -146,7 +131,7 @@ globalThis.handlers = {
 
 智能体可在 Markdown 回答里链接到已获授权的 Asset，点击后打开系统保存窗口。OpenUI 的 `Link` 支持相同的下载方式，`Image` 可以加载 PNG、JPEG、GIF、WebP、AVIF 等栅格图片。读取范围限定在对应的回复或卡片。会话自建文件和已分享的文件版本随 Room 或存档导出。
 
-`Search` 为抓取页和搜索条目提供受管搜索缓存的只读 Asset URL。页正文是 Markdown，条目是 JSON。缓存保存在当前 Room 或预设的 `searchCache` 只读 Library 中，宿主通过标准 Library 事务写入完整记录，分支和存档保留对应的数据库快照。历史 `research` 地址和旧研究 Asset 仍可读取。缓存资源随 Room 或预设存档导出。宿主按内容哈希保存正文，并在导入时校验。
+`Search` 为抓取页和搜索条目提供受管搜索缓存的只读 Asset URL。页正文是 Markdown，条目是 JSON。缓存保存在当前 Room 或预设的 `searchCache` 只读 Library 中，宿主通过标准 Library 事务写入完整记录，分支和存档保留对应的数据库快照。缓存资源随 Room 或预设存档导出。宿主按内容哈希保存正文，并在导入时校验。
 
 ## 知识库
 
@@ -163,9 +148,9 @@ globalThis.handlers = {
 }
 ```
 
-Agent 激活 `Library` 后，用 `await using db = await api.Library.read(await api.Storage.getLibrary("catalog"))` 打开目录。用 `await db.getAll("entries", undefined, 5)` 查看前五条记录。公开知识目录 `getLibrary("catalog")` 的 `entries` 仓库使用 AssetURL 对象作为键，每条记录包括 `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description` 和 `writable`。将条目的 `assetUrl` 对象直接作为读取、搜索或获得授权后的编辑入口；`library` 指向所属库的索引 Asset。对有写权限的条目可使用 `api.Ripgrep.replace` 编辑；插件的条目目录由签名清单定义，正文编辑保存在当前预设下。
+Agent 激活 `Library` 后，用 `await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("catalog", {}))` 打开目录。用 `await Selector.all().limit(5).select(db.tables.entries).result()` 查看前五条记录。公开知识目录 `getLibraryAssetURL("catalog", {})` 的 `entries` 仓库使用 AssetURL 对象作为键，每条记录包括 `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description` 和 `writable`。将条目的 `assetUrl` 对象直接作为读取、搜索或获得授权后的编辑入口；`library` 指向所属库的索引 Asset。对有写权限的条目可使用 `api.Ripgrep.replace` 编辑；插件的条目目录由签名清单定义，正文编辑保存在当前预设下。
 
-`searchCache` 沿用搜索缓存原有的 Room 或预设范围，对 Agent 和插件只读。用 `await api.Library.read(await api.Storage.getLibrary("searchCache"))` 打开；`queries` 按搜索词保存完整结果记录，`pages` 按 WebURL 保存完整网页记录，记录中的 `assetUrl` 指向对应研究 Asset。旧的 `getLibrary("research")` 地址继续只读兼容。宿主通过标准 Library 事务写入新搜索结果，Agent 和插件不能直接写缓存。
+`searchCache` 沿用搜索缓存原有的 Room 或预设范围，对获准的 Agent 只读。用 `await api.Library.read(await api.Storage.getLibraryAssetURL("searchCache", {context:"room"}))` 打开；`queries` 按搜索词保存完整结果记录，`pages` 按 WebURL 保存完整网页记录，记录中的 `assetUrl` 指向对应研究 Asset。宿主通过标准 Library 事务写入新搜索结果，Agent 和插件不能直接写缓存。
 
 使用 `api.Communications.sendMessage` 发送后续指令，`to` 填子代理 ID。用当前获准的 `chatSend` 发布聊天消息。 `chatSend` 和 `sendMessage` 的可选 `attachments` 参数为已授权的 `AssetURL[]`，例如 `[assetUrl]`，其中每项都是 `{type:"asset",href:...}` 对象，并向接收方授予读取权。正文 `text` 仍是文本，需要 Markdown 链接时使用 `assetUrl.href`。
 
@@ -182,7 +167,7 @@ Agent 激活 `Library` 后，用 `await using db = await api.Library.read(await 
 ```js
 async function installBackgroundFile(src) {
   const fs = api.ContainerFS
-  const root = await api.Storage.getContainer("pluginDraft")
+  const root = await api.Storage.getContainerAssetURL("pluginDraft", {})
   const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
   const dst = await fs.open(file, ["read","write"])
   try {
@@ -192,11 +177,11 @@ async function installBackgroundFile(src) {
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    await using db = await api.Library.transform(url)
-    const m = await db.get("manifest","root")
+    await using db = await api.Library.modify(url)
+    const m = (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]
     const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
     m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-    await db.put("manifest",m,"root")
+    await Transform.set(Selector.value(), m).apply(Selector.where(Selector.key().eq("root")).select(db.tables.manifest))
     await db.finish()
     return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }

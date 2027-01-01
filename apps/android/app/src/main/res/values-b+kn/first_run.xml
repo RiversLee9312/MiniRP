@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">MiniRP ಗೆ ಸ್ವಾಗತ</string>
-    <string name="setup_welcome_detail">AI ಸೇವೆಯನ್ನು ಸಂಪರ್ಕಿಸಿ. ನಂತರ ಚಾಟ್ ಮತ್ತು ಪೂರ್ವನಿಗದಿಗಳ ಸೆಟಪ್‌ಗೆ MiniRP ಬಳಸುವ ಮಾದರಿಯನ್ನು ಆರಿಸಿ.</string>
+    <string name="setup_welcome_detail">ಒಂದು AI ಸೇವೆಯನ್ನು ಸಂಪರ್ಕಿಸಿ ಮತ್ತು ನಿಮ್ಮ ಮಾದರಿಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ. ನಂತರ ಚಾಟ್ ಆರಂಭಿಸಬಹುದು ಅಥವಾ ಪೂರ್ವಸಂಯೋಜನೆಯನ್ನು ರಚಿಸಬಹುದು.</string>
     <string name="setup_begin">ಪ್ರಾರಂಭಿಸಿ</string>
     <string name="setup_download_notice">MiniRP ಉಚಿತ, ಲಾಭರಹಿತ, ಮುಕ್ತ ಮೂಲದ ಆ್ಯಪ್. ಅಧಿಕೃತ ಬಿಡುಗಡೆಯ ಪುಟದಿಂದ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ. ಬೇರೆಡೆಯಿಂದ ಪಡೆದಿದ್ದರೆ ಅಥವಾ ಹಣ ಕೊಟ್ಟಿದ್ದರೆ ವಂಚನೆಯ ಬಗ್ಗೆ ಎಚ್ಚರದಿಂದಿರಿ.</string>
     <string name="setup_official_download">ಅಧಿಕೃತ ಡೌನ್‌ಲೋಡ್</string>
     <string name="setup_connect_provider">AI ಸೇವೆಯನ್ನು ಸಂಪರ್ಕಿಸಿ</string>
-    <string name="setup_provider_detail">ಪೂರೈಕೆದಾರರು ಮಾದರಿಯನ್ನು ಚಲಾಯಿಸುವ ಸೇವೆ. ಸಂಪರ್ಕದ ವಿವರಗಳನ್ನು ತುಂಬಲು ಆ ಸೇವೆಯ ಟೆಂಪ್ಲೇಟ್ ಆರಿಸಿ. API ಕೀ ಬೇಕಿದ್ದರೆ ಪೂರೈಕೆದಾರರ ಜಾಲತಾಣದಿಂದ ಪಡೆಯಿರಿ.</string>
+    <string name="setup_provider_detail">“ಪೂರೈಕೆದಾರರನ್ನು ಸೇರಿಸಿ” ಅನ್ನು ಒತ್ತಿ ಮತ್ತು ನಿಮ್ಮ AI ಸೇವೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ. MiniRP API ವಿಳಾಸವನ್ನು ತುಂಬುತ್ತದೆ. ಸೇವೆಗೆ API ಕೀ ಬೇಕಾದರೆ, ಅದನ್ನು ಪೂರೈಕೆದಾರರ ಜಾಲತಾಣದಿಂದ ನಕಲಿಸಿ.</string>
     <string name="setup_per_request_warning">ಪ್ರತಿ ವಿನಂತಿಗೆ ಶುಲ್ಕ ವಿಧಿಸುವ ಸಾಂಪ್ರದಾಯಿಕ RP APIಗಳನ್ನು ತಪ್ಪಿಸಿ. ಒಂದು ಕ್ರಿಯೆಯೇ ಹಲವು ವಿನಂತಿಗಳನ್ನು ಕಳುಹಿಸಿ ಕೋಟಾವನ್ನು ಬೇಗ ಮುಗಿಸಬಹುದು.</string>
     <string name="setup_unsure">ನನಗೆ ಗೊತ್ತಿಲ್ಲ</string>
     <string name="setup_choose_model">ಮಾದರಿ ಆರಿಸಿ</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">ಮುಂದುವರಿಸಿ</string>
     <string name="setup_media_title">ಚಿತ್ರ ಮತ್ತು ಆಡಿಯೋ ವಿವರಣೆ</string>
     <string name="setup_media_detail">ಐಚ್ಛಿಕ. ಚಾಟ್ ಮಾದರಿಗೆ ಚಿತ್ರ ಅಥವಾ ಆಡಿಯೋ ಓದಲು ಸಾಧ್ಯವಾಗದಿದ್ದರೆ ವಿವರಣೆಗೆ ಪ್ರತ್ಯೇಕ ಮಾದರಿಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ.</string>
-    <string name="setup_effort_title">ಮಾದರಿ ಎಷ್ಟು ಯೋಚಿಸಲಿ?</string>
-    <string name="setup_effort_detail">ಉತ್ತರಿಸುವ ಮೊದಲು AI ಎಷ್ಟು ಸಮಯ ಯೋಚಿಸುತ್ತದೆ ಎಂಬುದನ್ನು ಈ ಮಟ್ಟ ನಿರ್ಧರಿಸುತ್ತದೆ. ಸಂಕೀರ್ಣ ಕಥೆ ಅಥವಾ ಪ್ಲಗಿನ್‌ಗೆ ಅತಿ ಹೆಚ್ಚು ಮಟ್ಟದಿಂದ ಆರಂಭಿಸಿ. ತ್ವರಿತ ಚಾಟ್‌ಗೆ ಕಡಿಮೆ ಮಟ್ಟ ಪ್ರಯತ್ನಿಸಿ. ಹೆಚ್ಚಿನ ಮಟ್ಟಗಳಿಗೆ ಹೆಚ್ಚು ಸಮಯ ಮತ್ತು ಕೋಟಾ ಬೇಕಾಗಬಹುದು. ಮಟ್ಟ ಬದಲಿಸಲು ಸೆಟ್ಟಿಂಗ್‌ಗಳು → ಮಾದರಿಗಳು ತೆರೆಯಿರಿ.</string>
+    <string name="setup_effort_title">ಆಲೋಚನೆಯ ಮಟ್ಟವನ್ನು ಹೊಂದಿಸಿ</string>
+    <string name="setup_effort_detail">ಉನ್ನತ ಹಂತಗಳು ಮಾದರಿಗೆ ಯೋಚಿಸಲು ಹೆಚ್ಚು ಸಮಯ ನೀಡುತ್ತವೆ. ಉತ್ತರಗಳು ಹೆಚ್ಚು ಸಮಯ ತೆಗೆದುಕೊಳ್ಳಬಹುದು ಅಥವಾ ನಿಮ್ಮ ಬಳಕೆಯ ಮಿತಿಯನ್ನು ಹೆಚ್ಚು ಬಳಸಬಹುದು. ಖಚಿತವಿಲ್ಲದಿದ್ದರೆ ಪೂರ್ವನಿಯೋಜಿತ ಹಂತದಿಂದ ಪ್ರಾರಂಭಿಸಿ. ಅದನ್ನು “ಸೆಟ್ಟಿಂಗ್‌ಗಳು → ಮಾದರಿಗಳು ಮತ್ತು ಪೂರೈಕೆದಾರರು → ಮಾದರಿಗಳು” ನಲ್ಲಿ ಬದಲಾಯಿಸಬಹುದು.</string>
     <string name="setup_help_title">MiniRP ಸೆಟಪ್‌ಗೆ ಸಹಾಯ</string>
     <string name="setup_help_detail">ಈ ಪ್ರಾಂಪ್ಟ್ ಅನ್ನು %1$s ಗೆ ನಕಲಿಸಿ. ನಂತರ ಸೂಚಿಸಿದ ಹಂತಗಳನ್ನು ಅನುಸರಿಸಿ.</string>
     <string name="setup_assistants_china">DeepSeek ಅಥವಾ Qwen</string>

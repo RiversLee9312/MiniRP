@@ -10,7 +10,7 @@
 
 排队成功只表示宿主已接收请求。执行前，宿主会复核来源预设和目标预设的授权。任一授权被撤销，原请求就会失效，即使随后恢复授权也需要重新提交。
 
-插件的 `api.Sessions` 只展示已授权的方法。宿主在调用时重新检查权限。通过 `api.Storage.getLibrary("sessions", scope)` 读取已授权的数据视图。
+插件的 `api.Sessions` 只展示已授权的方法。宿主在调用时重新检查权限。通过 `api.Storage.getLibraryAssetURL("sessions", scope)` 读取已授权的数据视图。
 
 所有函数均返回 Promise。可省略的目标 ID 默认取 `environment`，缺少所需上下文时会拒绝。读接口用 `offset`（从 0 开始）和 `limit`（默认 30，范围 1–100）。消息结构为 `{role,agent,text}`，只返回用户、助手及系统消息；分页只由 `offset` 和 `limit` 决定，不截断单条文本。
 
@@ -40,7 +40,7 @@ Preset、Room 和 Chat 都使用标准小写 UUID，例如 `7844467a-14ae-48eb-8
 
 ### 推进群像房间
 
-在群像 Room 的剧情事件里，用 `api.Sessions.send` 给 EnvAgent 发送推进指令。EnvAgent 可以检查群聊及成员，创建群聊、替换成员或归档已退出剧情的群聊。插件应描述已经发生的剧情和希望调整的群聊。用 `api.Storage.getLibrary("sessions", {view: "chats"})` 核对变更结果。归档的群聊保留在 Room 存档中，活动列表与普通聊天读取使用当前有效的群聊。
+在群像 Room 的剧情事件里，用 `api.Sessions.send` 给 EnvAgent 发送推进指令。EnvAgent 可以检查群聊及成员，创建群聊、替换成员或归档已退出剧情的群聊。插件应描述已经发生的剧情和希望调整的群聊。用 `api.Storage.getLibraryAssetURL("sessions", {view: "chats"})` 核对变更结果。归档的群聊保留在 Room 存档中，活动列表与普通聊天读取使用当前有效的群聊。
 
 ```js
 async function closeStation(event, api) {
@@ -61,15 +61,15 @@ async function closeStation(event, api) {
 
 日期按 Room 保存。为剧情事件指定下一日期时，先读当前日期，再提交更新。可以从 `world.changed` 的 `calendar` 和 `request` 确认已生效的变更。
 
-通过 `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` 打开受权限和作用域限制的页面，再用 `api.Library.read` 访问 `records`。`view` 可取 `presets`、`rooms`、`chats`、`room`、`chat`、`worldDate` 或 `session`；列表使用 `getAll()`，单项使用 `get("value")`。每页最多 100 条，列表键按页内顺序排列。只允许修改单项的 `name` 或日期的 `date`，提交后由宿主排队执行并再次校验；过期页面会被拒绝。只有写权限的插件可在单项视图指定 `writeOnly: true`，然后写入 `name` 或 `date`，不读取现有值。
+通过 `api.Storage.getLibraryAssetURL("sessions", {view, ...target, offset, limit})` 打开受权限和作用域限制的页面，再用 `api.Library.read` 访问 `records`。`view` 可取 `presets`、`rooms`、`chats`、`room`、`chat`、`worldDate` 或 `session`；列表使用 `Selector.all().select(db.tables.records).result()`，单项使用 `Selector.where(Selector.key().eq("value")).select(db.tables.records).result()`。每页最多 100 条，列表键按页内顺序排列。只允许修改单项的 `name` 或日期的 `date`，提交后由宿主排队执行并再次校验；过期页面会被拒绝。只有写权限的插件可在单项视图指定 `writeOnly: true`，然后写入 `name` 或 `date`，不读取现有值。
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
-  await using edit = await api.Library.transform(url)
-  const clock = await edit.get("records", "value")
+  const url = await api.Storage.getLibraryAssetURL("sessions", { view: "worldDate" })
+  await using edit = await api.Library.modify(url)
+  const clock = (await Selector.where(Selector.key().eq("value")).select(edit.tables.records).result())[0]
   if (clock.mode === "plugin" && clock.date !== nextDate) {
-    await edit.put("records", {...clock, date: nextDate}, "value")
+    await Transform.set(Selector.value(), {...clock, date: nextDate}).apply(Selector.where(Selector.key().eq("value")).select(edit.tables.records))
     await edit.finish()
   }
 }

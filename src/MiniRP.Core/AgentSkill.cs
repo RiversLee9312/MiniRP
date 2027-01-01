@@ -35,13 +35,14 @@ public sealed partial class AgentSkill(
     internal Func<bool>? Visible { get; init; }
     internal string? PublicUrl { get; init; }
     internal string SkillUrl => PublicUrl ?? $"minirp://skills/minirp.base/{Uri.EscapeDataString(Name)}";
-    internal string? ActionUrl { get; init; }
     internal Func<string, FlowSession.Binding>? Flow { get; init; }
     internal SkillStreamAction[] Streams { get; init; } = [];
     internal Func<string, FlowSession.Binding>? SubagentFlow { get; init; }
     internal Func<string, FlowSession.Binding>? LifecycleFlow { get; init; }
     internal JsonObject? HookUrls { get; init; }
     internal string? Documentation { get; init; }
+    internal string? GuideLibrary { get; init; }
+    internal Func<Func<string, bool>, PluginRuntime.AssetContent>? OpenPluginGuide { get; init; }
     internal Func<string, SkillBehavior> Behavior { get; init; } = static _ => default;
     internal Func<string, CancellationToken, Task<AgentLibraryBridge.Resource?>>? FileLibraryResource { get; init; }
     internal Func<string, CancellationToken, Task<JsonArray>>? Embed { get; init; }
@@ -111,8 +112,8 @@ public sealed partial class AgentSkill(
                         new() { ["names"] = new JsonObject { ["type"] = "array", ["items"] = MiniRP.Core.SkillUrl.Schema() } },
                         "names")) : new(), ActivateSkill, Required: true,
                     Instructions: "Use a Skill URL from list(). Activation returns its description and documentation. Read the guide in exec with await using guide = await api.Library.read(documentation).")
-                    { Behavior = static _ => new(SessionState: true, SkipPacing: true), ActionUrl = PluginRuntime.HostServiceUrl(Management),
-                        LocalMethods = PluginRuntime.AgentHostMethods(Management).ToArray() };
+                    { Behavior = static _ => new(SessionState: true, SkipPacing: true),
+                        LocalMethods = PluginRuntime.AgentHostMethods(Management, "list", "listActive", "inspect", "open").ToArray() };
             IEnumerable<AgentSkill> all = catalog.Values.Prepend(managementSkill);
             foreach (var skill in all)
             {
@@ -217,7 +218,7 @@ public sealed partial class AgentSkill(
             var info = DescribeSkill(skill);
             info["active"] = true;
             var projected = ProjectMembers(skill);
-            return projected.Members.Inspect(info, projected.Local.Length == 0 ? null : PluginRuntime.AgentHostTypes(skill.Name));
+            return projected.Members.Inspect(info);
         }
 
         public JsonArray Definitions() => new(toolsBySkill.Values.Where(tool => tool.Owner.Name != CodeMode.Skill && offeredSkills.Contains(tool.Owner.Name))
@@ -244,6 +245,15 @@ public sealed partial class AgentSkill(
                 return skill.Reference(ProjectMembers(skill).Members, member => VisibleSkills.Any(owner => CanUse(owner.Name) &&
                     owner.ResourceOwner == skill.ResourceOwner && owner.DocumentationMemberOwner == member &&
                     owner.ReferenceUrl == url));
+            foreach (var candidate in PromptSkills)
+            {
+                if (!CanUse(candidate.Name)) continue;
+                if (candidate.GuideLibrary == url && candidate.OpenPluginGuide is { } openGuide)
+                    return openGuide(member => VisibleSkills.Any(owner => CanUse(owner.Name) &&
+                        owner.ResourceOwner == candidate.ResourceOwner && owner.DocumentationMemberOwner == member &&
+                        owner.GuideLibrary == url));
+                if (candidate.OpenGuide(url) is { } guide) return guide;
+            }
             foreach (var id in CodeSkillIds)
             {
                 var owner = catalog[id];
@@ -360,7 +370,6 @@ public sealed partial class AgentSkill(
             if (skill.Name is Management or CodeMode.Skill)
             {
                 if (skill.Name == Management) info["callable"] = true;
-                if (skill.ActionUrl is not null) info["service"] = SkillUrlValue.Write(skill.ActionUrl, "action");
                 info["tools"] = new JsonArray(skill.tools.Select(CodeMode.DescribeTool).ToArray());
                 return info;
             }
@@ -370,7 +379,6 @@ public sealed partial class AgentSkill(
             if (skill.OpenStateLibrary is not null) info["stateLibrary"] = SkillUrlValue.Write(skill.ResourceUrl("state"), "asset");
             if (skill.OpenCatalog is not null) info["catalog"] = SkillUrlValue.Write(skill.ResourceUrl("catalog"), "asset");
             if (skill.CardIds is not null) info["cards"] = skill.CardIds.DeepClone();
-            if (skill.ActionUrl is not null) info["service"] = SkillUrlValue.Write(skill.ActionUrl, "action");
             return info;
         }
 

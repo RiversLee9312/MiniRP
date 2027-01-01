@@ -48,6 +48,12 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
     internal AgentAssetStorage ForDraft() => new(runtime, db, directory, draft: true);
     internal void RequireWritable(string url) => _ = Require(url);
 
+    internal void RequireLibraryWatch(string url, LibraryAccessContext context)
+    {
+        var file = Find(url) ?? throw new UnauthorizedAccessException("This Asset is unavailable in the session.");
+        LibraryDb.RequireDeclaredWatch(Path.Combine(directory, file.GetString("id")), context);
+    }
+
     internal async Task<JsonObject> StoreOutput(string name, string mime, string? url,
         Func<Stream, CancellationToken, Task> write, CancellationToken ct)
     {
@@ -76,7 +82,7 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
     }
 
     internal const string OwnedAssetInstructions =
-        "Use const fs = api.ContainerFS, root = await api.Storage.getContainer('session'), file = await fs.getFile(root,name,{create:true}), " +
+        "Use const fs = api.ContainerFS, root = await api.Storage.getContainerAssetURL('session', {}), file = await fs.getFile(root,name,{create:true}), " +
         "url = await fs.open(file,['read','write']); try { await blob.stream().pipeTo(await api.Assets.openWrite(url)) } finally { await fs.close(url) } Reply with [Download filename](minirp://assets/…).";
 
     internal IEnumerable<JsonObject> Entries()
@@ -172,7 +178,8 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
         }
         return new([], Authorize, DirectWrite: CanEdit(url),
             File: new(Path.Combine(directory, id), Publish),
-            LockPath: Path.Combine(directory, "library-" + url[Prefix.Length..]));
+            LockPath: Path.Combine(directory, "library-" + url[Prefix.Length..]),
+            WatchAccess: context => LibraryDb.RequireDeclaredWatch(Path.Combine(directory, Require(url).GetString("id")), context));
     }
 
     private JsonObject PublishFile(string url, string original, string id, long size) =>
@@ -188,6 +195,7 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
     private async Task<JsonObject> Replace(string url, Func<Stream, CancellationToken, Task<int>> write, CancellationToken ct)
     {
         var original = Require(url).GetString("id");
+        LibraryDb.RequireRawAccess(Path.Combine(directory, original), write: true);
         var id = FilePrefix + WorkspaceIds.New();
         var path = Path.Combine(directory, id);
         try

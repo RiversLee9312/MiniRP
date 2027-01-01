@@ -128,7 +128,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             important: "The Linux workspace uses ARM64. Rebuild incompatible native dependencies as needed. Prefer FFmpeg and Curl for media and network operations when available.",
             instructions: "Commands start in /workspace, which is saved with this " + (presetDatabase is null ? "room. " : "preset. ") +
                 "Use startShell to start a session-owned Bash task with ShellOutput state; read it with task.watch() or task.readHistory(), and cancel with task.controller.cancel(). " +
-                "Use api.Storage.getContainer('workspace'), api.ContainerFS and api.Assets to transfer files.");
+                "Use api.Storage.getContainerAssetURL('workspace', {}), api.ContainerFS and api.Assets to transfer files.");
     }
 
     private async Task<ShellOutput> RunTyped(ShellInput input, CancellationToken ct)

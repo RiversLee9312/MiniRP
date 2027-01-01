@@ -9,6 +9,7 @@ internal sealed class AgentWorkspace(Func<ShellInput, CancellationToken, Task<Sh
     AgentSession? taskSession = null)
 {
     internal string Url { get; } = "minirp://containers/" + WorkspaceIds.New();
+    internal LibraryAccessBinding? LibraryAccessBinding => taskSession is null ? null : new("session", AgentOutbox.Context(taskSession).SessionId);
 
     internal string LeasePath(string path) => Path.Combine(Path.GetTempPath(), "minirp-workspace-locks",
         AgentContainer.Hash(System.Text.Encoding.UTF8.GetBytes((identity ?? Url) + "\0" + path)));

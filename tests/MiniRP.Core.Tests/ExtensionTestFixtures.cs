@@ -65,130 +65,110 @@ internal static class ExtensionTestFixtures
         if (manifest["skills"] is null) manifest["skills"] = new JsonArray();
         manifest.GetArray("assets").AddNode(new JsonObject { ["id"] = "reference", ["type"] = "file",
             ["accessibility"] = "public", ["mimeType"] = "application/vnd.sqlite3", ["path"] = "reference.library" });
-        manifest.GetArray("skills").AddNode(new JsonObject { ["name"] = "Notices", ["description"] = "Fixture notifications.",
-            ["service"] = $"minirp://actions/{package}/notices",
-            ["access"] = new JsonObject { ["plugins"] = new JsonArray(allowed) },
-            ["documentation"] = $"minirp://assets/{package}/reference" });
-        var actions = manifest.GetObject("actions");
-        if (actions["services"] is null) actions["services"] = new JsonObject();
-        actions["services"]!["notices"] = new JsonObject { ["interface"] = "Notices", ["source"] = "notices.ts" };
+        manifest.GetArray("skills").AddNode(AssetUrlValue.Write($"minirp://assets/{package}/reference"));
         var state = assetChange ? "AssetChangedEvent" :
             "{ assets?: { item?: AssetURL; secret?: AssetURL; shared?: AssetURL; generated?: AssetURL } }";
-        File.WriteAllText(Path.Combine(folder, "notices.ts"),
-            $"interface Notices {{ /** New notice. */ readonly {endpoint}: HookField<{state}> }}");
-        WriteGuideLibrary(Path.Combine(folder, "reference.library"),
-            new JsonObject { ["body"] = "Fixture notifications.", ["contract"] = $"readonly {endpoint}: HookField<{state}>" },
-            new JsonObject(), new JsonObject { [endpoint] = FixtureGuideRecord(endpoint, true, true) });
+        var metadata = new JsonObject { ["name"] = "Notices", ["title"] = "Notices", ["summary"] = "Fixture notifications.",
+            ["access"] = new JsonObject { ["plugins"] = new JsonArray(allowed) } };
+        File.WriteAllBytes(Path.Combine(folder, "reference.library"),
+            SkillContractFixtures.AuthorSkill(metadata, [], [HookRow(endpoint, state)]));
         File.WriteAllBytes(path, LibraryDb.Document("manifest", manifest));
     }
 
-    private static JsonObject FixtureGuideRecord(string name, bool documented, bool hook)
+    private static JsonObject HookRow(string name, string state) => new()
     {
-        var record = new JsonObject
-        {
-            ["usage"] = (hook ? "Read " : "Call ") + name + " in this fixture.",
-            ["examples"] = new JsonArray((hook ? "const next = client." + name + ".next();" : "await client." + name + "({});"))
-        };
-        if (!documented) record["description"] = (hook ? "Fixture Hook " : "Fixture Action ") + name + ".";
-        return record;
-    }
+        ["name"] = name, ["type"] = state, ["desc"] = "Fixture event " + name, ["summary"] = name
+    };
 
-    internal static void AddGuideMember(string path, string store, string name, bool documented)
+    // Compact test notation for named object arguments and return types.
+    internal static byte[] FixtureSkill(JsonObject skill, string contract, JsonArray? cards = null)
     {
-        using var db = LibraryDb.EditImage(File.ReadAllBytes(path));
-        db.Begin([store], "readwrite");
-        db.Put(store, name, FixtureGuideRecord(name, documented, store == "hooks"));
-        db.Commit();
-        File.WriteAllBytes(path, db.Image());
-    }
-
-    private static List<(string Name, bool Hook, bool Documented)> FixtureMembers(string contract)
-    {
-        var result = new List<(string, bool, bool)>();
-        var start = 0;
-        var depth = 0;
-        var block = false;
-        void Add(int end)
+        var metadata = new JsonObject { ["name"] = skill.GetString("name"), ["title"] = skill.GetString("title", skill.GetString("name")),
+            ["summary"] = skill.GetString("description"), ["access"] = skill["access"]?.DeepClone() };
+        foreach (var key in new[] { "stateEntries", "important" })
+            if (skill.ContainsKey(key)) metadata[key] = skill[key]!.DeepClone();
+        var actions = new List<JsonObject>();
+        var hooks = new List<JsonObject>();
+        foreach (var entry in Regex.Split(Regex.Replace(contract, @"/\*.*?\*/", "", RegexOptions.Singleline),
+            @";\s*(?=readonly\s|\w+\s*\()").Where(text => !string.IsNullOrWhiteSpace(text)))
         {
-            var trimmed = contract[start..end].Trim();
-            start = end + 1;
-            if (trimmed.Length == 0) return;
-            var documented = trimmed.Contains("/**", StringComparison.Ordinal);
-            var code = Regex.Replace(trimmed, @"/\*.*?\*/", "", RegexOptions.Singleline).Trim();
-            var match = Regex.Match(code, @"^(?:readonly\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\b");
-            if (!match.Success) return;
-            var name = match.Groups[1].Value;
-            var hook = Regex.IsMatch(code, @"^readonly\s+" + Regex.Escape(name) + @"\s*:\s*HookField\s*<");
-            result.Add((name, hook, documented));
-        }
-        for (var i = 0; i < contract.Length; i++)
-        {
-            if (block)
+            var definition = entry.Trim().TrimEnd(';');
+            var hook = Regex.Match(definition, @"^readonly\s+(\w+)\s*:\s*HookField<(.+)>$", RegexOptions.Singleline);
+            if (hook.Success)
             {
-                if (i + 1 < contract.Length && contract[i] == '*' && contract[i + 1] == '/') { block = false; i++; }
+                hooks.Add(HookRow(hook.Groups[1].Value, hook.Groups[2].Value));
                 continue;
             }
-            if (i + 1 < contract.Length && contract[i] == '/' && contract[i + 1] == '*') { block = true; i++; continue; }
-            if (contract[i] is '(' or '{' or '[') depth++;
-            else if (contract[i] is ')' or '}' or ']') depth--;
-            else if (contract[i] == ';' && depth == 0) Add(i);
+            var match = Regex.Match(definition, @"^(\w+)\s*\((?:\s*\w+\s*:\s*\{(.*)\}\s*)?\)\s*:\s*(?:globalThis\.)?(Promise|AsyncIterable)<(.+)>$", RegexOptions.Singleline);
+            if (!match.Success) throw new InvalidDataException("Invalid fixture Action " + definition);
+            var args = new JsonArray();
+            var fields = match.Groups[2].Value;
+            var start = 0;
+            var depth = 0;
+            for (var i = 0; i <= fields.Length; i++)
+            {
+                if (i < fields.Length)
+                {
+                    if (fields[i] is '{' or '[' or '<') depth++;
+                    if (fields[i] is '}' or ']' or '>') depth--;
+                    if (depth != 0 || fields[i] is not (',' or ';')) continue;
+                }
+                var argument = fields[start..i].Trim().Split(':', 2);
+                start = i + 1;
+                if (argument.Length == 1) continue;
+                var key = argument[0].Trim();
+                args.AddNode(new JsonObject { ["name"] = key.TrimEnd('?'), ["type"] = argument[1].Trim(),
+                    ["optional"] = key.EndsWith('?'), ["desc"] = key });
+            }
+            var name = match.Groups[1].Value;
+            var label = skill.GetObject("display").GetObject(name);
+            var example = $"await skill.{name}(input)";
+            var action = new JsonObject { ["name"] = name, ["title"] = label.GetString("title", name),
+                ["desc"] = "Fixture Action " + name, ["arguments"] = args,
+                ["result"] = new JsonObject { ["type"] = match.Groups[4].Value, ["desc"] = "Fixture result" },
+                ["example"] = new JsonObject { ["plugin"] = example, ["codemode"] = example } };
+            if (label.ContainsKey("presentation")) action["presentation"] = label["presentation"]!.DeepClone();
+            if (match.Groups[3].Value == "AsyncIterable") action["kind"] = "stream";
+            if (skill.GetArray("assetResults").Any(v => JsonValues.GetText(v) == name)) action["assetResult"] = true;
+            actions.Add(action);
         }
-        if (start < contract.Length) Add(contract.Length);
-        return result;
-    }
-
-    internal static void WriteGuideLibrary(string path, JsonObject root, JsonObject actions, JsonObject hooks, JsonObject? properties = null)
-    {
-        using var db = new LibraryDb(":memory:", true);
-        db.Begin([], "versionchange", 1);
-        db.CreateStore("documentation", new());
-        db.Put("documentation", "root", root);
-        foreach (var (store, records) in new[] { ("actions", actions), ("hooks", hooks), ("properties", properties ?? new JsonObject()) })
+        var declarations = (cards ?? []).OfType<JsonObject>().Select(c =>
         {
-            db.CreateStore(store, new());
-            foreach (var (name, record) in records) db.Put(store, name, record!.DeepClone());
-        }
-        db.Commit();
-        File.WriteAllBytes(path, db.Image());
+            var row = c.DeepClone().AsObject();
+            row["desc"] = c.GetString("title");
+            row["showable"] = skill.GetArray("cards").Any(x => JsonValues.GetText(x) == row.GetString("id"));
+            return row;
+        });
+        return SkillContractFixtures.AuthorSkill(metadata, actions, hooks, cards: declarations);
     }
 
-    // Minimal author-owned RPC fixture. Use a real TypeScript interface and a
-    // real guide so the tests exercise compilation, signing and verification.
-    internal static void WriteService(string folder, string contract, string handler)
+    internal static void WriteSkill(string folder, string contract, string handler)
     {
         var path = Path.Combine(folder, PluginPackage.ManifestFile);
         var manifest = LibraryDb.ReadDocument("manifest", File.ReadAllBytes(path));
         var skill = manifest.GetArray("skills")[0]!.AsObject();
         var package = manifest.GetString("packageName");
-        skill["service"] = $"minirp://actions/{package}/fixture";
-        skill["documentation"] = $"minirp://assets/{package}/guide";
-        manifest.GetObject("actions")["services"] = new JsonObject { ["fixture"] = new JsonObject
-            { ["interface"] = "Fixture", ["source"] = "contract.ts" } };
-        if (manifest["assets"] is null) manifest["assets"] = new JsonArray();
+        manifest["skills"] = new JsonArray(AssetUrlValue.Write($"minirp://assets/{package}/guide"));
+        manifest["assets"] ??= new JsonArray();
         manifest.GetArray("assets").AddNode(new JsonObject { ["id"] = "guide", ["type"] = "file",
             ["accessibility"] = "public", ["path"] = "guide.library", ["mimeType"] = "application/vnd.sqlite3" });
-        var actions = new JsonObject();
-        var hooks = new JsonObject();
-        foreach (var (name, hook, documented) in FixtureMembers(contract))
-            (hook ? hooks : actions)[name] = FixtureGuideRecord(name, documented, hook);
-        WriteGuideLibrary(Path.Combine(folder, "guide.library"),
-            new JsonObject { ["body"] = skill.GetString("description"), ["contract"] = contract }, actions, hooks);
-        File.WriteAllText(Path.Combine(folder, "contract.ts"), "interface Fixture { " + contract + " }");
-        var method = contract.Split('(')[0];
+        File.WriteAllBytes(Path.Combine(folder, "guide.library"), FixtureSkill(skill, contract, manifest.GetArray("cards")));
+        manifest.Remove("cards");
+        var method = Regex.Replace(contract, @"/\*.*?\*/", "", RegexOptions.Singleline).Trim().Split('(')[0];
         File.AppendAllText(Path.Combine(folder, "index.js"), $$$"""
 
-            globalThis.services = {fixture: {
-                {{{method}}}: async (input, api) => globalThis.handlers.{{{handler}}}({name:"actions.call", arguments:input}, api)
+            globalThis.skills = { {{{skill.GetString("name")}}}: {
+                {{{method}}}: async (input, api) => globalThis.handlers.{{{handler}}}({name:"skills.call", arguments:input}, api)
             }};
             """);
         File.WriteAllBytes(path, LibraryDb.Document("manifest", manifest));
     }
 
-    internal static string PackService(string root, string name, X509Certificate2 certificate,
+    internal static string PackSkill(string root, string name, X509Certificate2 certificate,
         string contract, string handler, string manifest, string js, Action<string>? files = null) =>
         Pack(root, name, certificate, manifest, js, folder =>
         {
-            WriteService(folder, contract, handler);
+            WriteSkill(folder, contract, handler);
             files?.Invoke(folder);
         });
 
@@ -344,14 +324,14 @@ internal static class ExtensionTestFixtures
         var scopeArgs = (JsonObject)args.DeepClone(); scopeArgs["history"] = true;
         var scope = name == "chat_history" ? JsonValues.Serialize(scopeArgs) : "{}";
         var store = world ? "world" : "chats";
-        var method = writable ? "transform" : "read";
-        var suffix = writable ? "await db.put(store, doc, 'root'); await db.finish(); return {committed:true,updated:true};" : "";
+        var method = writable ? "modify" : "read";
+        var suffix = writable ? "await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq('root')).select(db.tables[store])); await db.finish(); return {committed:true,updated:true};" : "";
         return $$$"""
             const input = {{{data}}};
-            const url = await api.Storage.getLibrary("{{{store}}}", {{{scope}}});
+            const url = await api.Storage.getLibraryAssetURL("{{{store}}}", {{{scope}}});
             const store = "{{{store}}}";
             await using db = await api.Library.{{{method}}}(url);
-            const doc = await db.get(store, "root");
+            const [doc] = await Selector.where(Selector.key().eq("root")).select(db.tables[store]).result();
             {{{body}}}
             {{{suffix}}}
             """;

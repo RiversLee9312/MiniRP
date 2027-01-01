@@ -18,70 +18,76 @@ Supposons que vous vouliez qu’un personnage du scénario annonce son statut de
 2. **Ouvrez les sources du projet d’extension actif.** `PluginDev` + `Assets` + `Library`
 
    ```js
-   const container = await api.Storage.getContainer("pluginDraft")
+   const container = await api.Storage.getContainerAssetURL("pluginDraft", {})
    const fs = api.ContainerFS
    const files = await fs.entries(container)
    const url = await fs.open(await fs.getFile(container, "manifest.library"), ["read"])
    try {
      await using db = await api.Library.read(url)
-     return {files, manifest: await db.get("manifest", "root")}
+     return {files, manifest: (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]}
    } finally { await fs.close(url) }
    ```
 
-3. **Écrire le service.** Déclarez l’interface dans `index.ts`, documentez chaque méthode avec JSDoc, puis enregistrez l’implémentation. Consultez [Rédiger la description d’un Skill](skills-settings.md#skill-description) pour le résumé du manifeste.
+3. Enregistrez le code dans `globalThis.skills.Reports` et les rappels locaux dans `globalThis.handlers`. Le propriétaire publie les Hooks via `api.Hooks.source(skillUrl)`.
 
    ```ts
-   interface Reports {
-       /** Supprimer les espaces en bordure et rejeter un rapport vide. */
-       report(input: {line: string}): Promise<{line: string}>
-   }
-   const reports: Reports = {
-       async report({line}) {
-           line = line.trim()
-           if (!line) throw new Error("Saisissez le statut de garde.")
-           return {line}
+   globalThis.skills = {
+     Reports: {
+       async report({line}: {line: string}) {
+         if (!line.trim()) throw new Error("A report needs text.")
+         return {line: line.trim()}
        }
+     }
    }
-   globalThis.services = {reports}
    ```
 
-4. **Écrire le guide.** Créez le fichier avec `api.ContainerFS.getFile(container,"guide.library",{create:true})`, ouvrez-le et passez son AssetURL à la transaction ci-dessous. Créez le magasin uniquement pour un nouveau fichier. Modifiez un guide existant avec `readwrite` et `put`. Fermez ensuite le descripteur.
+4. Chaque Skill possède sa propre Library publique en lecture seule dans le paquet. `manifest.skills` contient uniquement les AssetURL de ces bibliothèques. Chaque Library comprend six tables.
 
    ```js
    const file = await fs.getFile(container, "guide.library", {create:true})
-   const url = await fs.open(file, ["read", "write"])
+   const guideUrl = await fs.open(file, ["read","write"])
    try {
-     await using edit = await api.Library.transform(url)
-     if (edit.version === 0) await (await edit.upgrade(1)).createStore("documentation")
-     await edit.put("documentation", {body: "Use report to submit a status line."}, "root")
+     const allow = {status:"allowed"}
+     const access = {read:allow, modify:allow, upgrade:allow, watch:allow}
+     const table = {
+       access:{read:allow, insert:allow, update:allow, remove:allow, removeAll:allow, rows:Selector.all()},
+       fields:{}, indexes:{}
+     }
+     const tables = Object.fromEntries(
+       ["metadata","exportedTypes","importedTypes","actions","hooks","cards"].map(name => [name, table]))
+     await using edit = await api.Library.init(guideUrl, {version:1, access, tables})
+     await Transform.insert({
+       name:"Reports", version:1, title:"Reports", summary:"Validate a shift report.",
+       access:{plugins:["protected"]}
+     }, "root").apply(edit.tables.metadata)
+     await Transform.insert({
+       name:"report", title:"Check report", desc:"Trim the report and reject blank lines.",
+       arguments:[{name:"line",type:"string",optional:false,desc:"The report text."}],
+       result:{type:"{line: string}",desc:"The trimmed report."},
+       availableIn:["plugin"],
+       example:{plugin:'const reports = await api.Skills.open("Reports"); await reports.report({line:"Ready"})'}
+     }, "report").apply(edit.tables.actions)
      await edit.finish()
-   } finally { await fs.close(url) }
+   } finally { await fs.close(guideUrl) }
    ```
 
 5. **Déclarer l’export et les accès.** Ajoutez ces champs à `manifest/root` sans changer l’identité ni le point d’entrée, et remplacez `example.duty` par le nom du paquet du brouillon. L’exemple autorise les plugins du même groupe de confiance : l’appelant doit déclarer le même `groupId` dans son manifeste signé et utiliser le même certificat. Pour ChatAgent, ajoutez `"agents":["chat"]` à `access`.
 
    ```json
    {
-     "groupId": "example.duty",
-     "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
-     "assets": [{"id":"guide","type":"file","path":"guide.library",
-                 "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
-     "skills": [{
-       "name":"Reports", "description":"Transmettre le statut de garde.",
-       "service":{ "type": "action", "href": "minirp://actions/example.duty/reports" },
-       "documentation":{ "type": "asset", "href": "minirp://assets/example.duty/guide" },
-       "access":{"plugins":["protected"]}
-     }]
+     "assets":[{"id":"guide","type":"file","path":"guide.library",
+                "accessibility":"public","mimeType":"application/vnd.sqlite3"}],
+     "skills":[{"type":"asset","href":"minirp://assets/example.duty/guide"}]
    }
    ```
 
-6. **Vérifier l’extension installée.** Fermez les descripteurs avec `api.ContainerFS.close(url)`. `await (await api.Skills.open("PluginDev")).pluginDebug({})` vérifie la compilation, le manifeste, la documentation et le chargement du point d’entrée. Après autorisation explicite de l’utilisateur, appelez `pluginPublish` ; elle renvoie le descripteur de déploiement et `verification`. `verification.ok:false` signifie que l’installation a réussi mais que le contrôle après installation a échoué ; retestez la version installée actuelle avec `pluginVerify`. Appelez ensuite `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` depuis une extension autorisée. Appelez `report` sur le Stub avec un texte valide puis des espaces. Vérifiez qu’une extension signée avec un autre certificat ne peut ni découvrir ni appeler ce Skill. Voir [empaquetage et déploiement](packaging.md).
+6. **Vérifier l’extension installée.** Fermez les descripteurs avec `api.ContainerFS.close(url)`. `await (await api.Skills.open("PluginDev")).pluginDebug({})` vérifie la compilation, le manifeste, la documentation et le chargement du point d’entrée. Après autorisation explicite de l’utilisateur, appelez `pluginPublish` ; elle renvoie le descripteur de déploiement et `verification`. `verification.ok:false` signifie que l’installation a réussi mais que le contrôle après installation a échoué ; retestez la version installée actuelle avec `pluginVerify`. Appelez ensuite `api.Skills.open({ type: "skill", href: "minirp://skills/example.duty/Reports" })` depuis une extension autorisée. Appelez `report` sur le client de Skill avec un texte valide puis des espaces. Vérifiez qu’une extension signée avec un autre certificat ne peut ni découvrir ni appeler ce Skill. Voir [empaquetage et déploiement](packaging.md).
 
 <a id="topic-3"></a>
 
 ## Consulter le manuel intégré
 
-Le sujet `skills` de `api.Storage.getLibrary("manual")` présente les [exports et accès](foundations.md) et le [répertoire des Skills intégrés](host-skills.md). `schema` fournit le schéma du manifeste, `sdk-types` les déclarations TypeScript et `sdk` les utilitaires inclus. Les signatures et types figurent dans la Library de chaque Skill.
+Le manuel utilise la table `knowledge`. Recherchez un chapitre par `id`. Chaque ligne contient `id`, `title`, `summary`, `content` et éventuellement `order`. Consultez `await api.Skills.inspect("CodeMode")` pour les types communs du SDK ou indiquez le nom d’un Skill autorisé. Recherchez l’entrée dans `exportedTypes` ou `importedTypes` par sa clé complète `package.Skill.Type`.
 
 <a id="topic-5"></a>
 
@@ -96,13 +102,15 @@ Les nouveaux brouillons utilisent `index.ts` par défaut. Les scripts utilisent 
 
 ### Partir d’un exemple
 
-L’[exemple minimal TypeScript](../../../../examples/typed-actions/plugin/) comprend un service typé, un Hook et une Library de documentation. L’[exemple de flux](../../../../examples/stream-assets/plugin/) illustre une ressource dynamique et un abonnement statique.
+[`Reports`](../../../../examples/typed-actions/plugin/) · [`Resources` / `Updates`](../../../../examples/stream-assets/plugin/)
 
 <a id="topic-4"></a>
 
 ## JavaScript réparti sur plusieurs fichiers
 
-Dans `index.mts`, importez `format.ts` avec `import {format} from "./format.js"`. Le paquet signé contient `index.mjs` et le module compilé. La casse compte. Enregistrez les services dans `globalThis.services` et les gestionnaires Hook privés dans `globalThis.handlers`. Pour exporter un Hook, déclarez un champ d’événement en lecture seule dans l’interface et configurez `access` dans le Skill. Voir [Extensions et Skills](foundations.md).
+`index.mts` → `index.mjs` · `import {format} from "./format.js"`
+
+Enregistrez le code dans `globalThis.skills.Reports` et les rappels locaux dans `globalThis.handlers`. Le propriétaire publie les Hooks via `api.Hooks.source(skillUrl)`.
 
 <a id="topic-7"></a>
 
@@ -131,11 +139,11 @@ for await (const update of await task.watch()) {
 
 `task.id` est l’identifiant d’exécution. Le premier `SubagentOutput.id` identifie le worker auquel envoyer des messages ; `SubagentOutput.run` est l’identifiant d’exécution. Vous pouvez aussi trouver l’identifiant du worker avec `subagentList`.
 
-PresetAgent utilise `api.Storage.getContainer("preset")` pour accéder au conteneur. Lisez `catalog/root` dans `catalog.library` en lecture seule et stockez l’URL choisie dans `agentTemplates[role]` de l’enregistrement `preset/root` de `preset.library`. Le store `preset` de `preset.library` et le store `template` de `templates/<role>.library` sont de vraies versions de travail gérées par l’hôte et validées avec l’appel standard `api.Library.transform` ; lors de la modification d’un modèle, l’hôte enregistre une copie dans le préréglage courant, les validations réussies prennent effet au tour suivant et les diagnostics non publiés restent dans `db.diagnostic` pour poursuivre la réparation. PresetAgent lit la documentation intégrée avec `api.Storage.getLibrary("manual")` dans `Library`. `api.Outbox.getTask({id})` renvoie la même référence de tâche et `api.Outbox.listTasks()` la liste complète. Lisez la progression et les rapports avec `task.watch()` ou `task.readHistory({cursor?,limit?})` ; l’Inbox ne livre que des notifications, pas un suivi parallèle des tâches.
+PresetAgent utilise `api.Storage.getContainerAssetURL("preset", {})` pour accéder au conteneur. Lisez `catalog/root` dans `catalog.library` en lecture seule et stockez l’URL choisie dans `agentTemplates[role]` de l’enregistrement `preset/root` de `preset.library`. Le store `preset` de `preset.library` et le store `template` de `templates/<role>.library` sont de vraies versions de travail gérées par l’hôte et validées avec l’appel standard `api.Library.modify` ; lors de la modification d’un modèle, l’hôte enregistre une copie dans le préréglage courant, les validations réussies prennent effet au tour suivant et les diagnostics non publiés restent dans `db.diagnostic` pour poursuivre la réparation. PresetAgent lit la documentation intégrée avec `api.Storage.getLibraryAssetURL("manual", {})` dans `Library`. `api.Outbox.getTask({id})` renvoie la même référence de tâche et `api.Outbox.listTasks()` la liste complète. Lisez la progression et les rapports avec `task.watch()` ou `task.readHistory({cursor?,limit?})` ; l’Inbox ne livre que des notifications, pas un suivi parallèle des tâches.
 
 Envoyez les instructions complémentaires via `api.Communications.sendMessage` en indiquant l’identifiant du sous-agent dans `to`. Publiez dans le chat via le `chatSend` actuellement autorisé. Le paramètre facultatif `attachments` de `chatSend` et `sendMessage` est un tableau `AssetURL[]` autorisé, par exemple `[assetUrl]`, où chaque élément est un objet `{type:"asset",href:...}` et accorde un accès en lecture aux destinataires. Le corps `text` reste textuel. Utilisez `assetUrl.href` pour un lien Markdown dans ce corps.
 
-Créez les fichiers directement dans le brouillon ouvert. Obtenez le conteneur avec `const container = await api.Storage.getContainer("pluginDraft")` et le PathURL avec `const file = await api.ContainerFS.getFile(container, path, {create:true})`. `const url = await api.ContainerFS.open(file, ["read","write"])` fournit l’AssetURL. Après l’écriture, fermez-le dans `finally` avec `await api.ContainerFS.close(url)`. Pour supprimer le fichier, passez le PathURL à `await api.ContainerFS.remove(file)`.
+Créez les fichiers directement dans le brouillon ouvert. Obtenez le conteneur avec `const container = await api.Storage.getContainerAssetURL("pluginDraft", {})` et le PathURL avec `const file = await api.ContainerFS.getFile(container, path, {create:true})`. `const url = await api.ContainerFS.open(file, ["read","write"])` fournit l’AssetURL. Après l’écriture, fermez-le dans `finally` avec `await api.ContainerFS.close(url)`. Pour supprimer le fichier, passez le PathURL à `await api.ContainerFS.remove(file)`.
 
 PresetAgent utilise l’espace de travail partagé du préréglage (`/workspace`) et les Assets autorisés, et peut lire ou créer les fichiers du brouillon dans le projet d’extension actif. `Curl` de l’hôte peut enregistrer des téléchargements comme Assets ; `search` et `openUrl` du Skill `Search` utilisent les services configurés et le navigateur local en secours.
 

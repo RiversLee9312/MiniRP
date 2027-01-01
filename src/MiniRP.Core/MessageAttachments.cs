@@ -161,7 +161,7 @@ internal sealed class MessageAttachments(string root)
         {
             content += "\n\nAttachments in this session's History Library:\n" + string.Join("\n", archived.Select(Reference));
             if (modelResources)
-                content += "\nOpen the History Library with api.Library.read(await api.Storage.getLibrary(\"history\")). " +
+                content += "\nOpen the History Library with api.Library.read(await api.Storage.getLibraryAssetURL(\"history\", {})). " +
                     "Read the attachments store using the Asset URL's href as the key, then pass the record's assetUrl to api.Assets.openRead.";
             assets = assets.Except(archived).ToArray();
             if (assets.Length == 0) return content;

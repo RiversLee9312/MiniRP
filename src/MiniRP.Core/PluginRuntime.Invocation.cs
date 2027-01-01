@@ -10,6 +10,7 @@ internal sealed partial class PluginRuntime
 
     private async IAsyncEnumerable<ScriptOutput> RunScript(Invocation invocation, bool binary, [EnumeratorCancellation] CancellationToken ct)
     {
+        invocation = invocation with { SkillPackages = catalog.Current };
         RequireInvocation(invocation);
         var loop = isolates.For(invocation.Package) ?? throw new InvalidOperationException("The plugin is no longer loaded.");
         var isolate = loop.EnsureIsolate(invocation.Package);
@@ -136,8 +137,8 @@ internal sealed partial class PluginRuntime
             ["executionInfo"] = invocation.Execution.Describe(),
             ["callerInfo"] = invocation.Caller.Describe(),
             ["hostSkills"] = HostSkillBindings(invocation.Package, invocation.SkillSource, ActiveWorkspace(invocation)),
-            ["services"] = ServiceBindings(invocation.Package, invocation.Environment.GetString("preset")),
-            ["service"] = invocation.RpcService, ["handler"] = invocation.Handler, ["event"] = invocation.Event.DeepClone(),
+            ["pluginSkills"] = PluginSkillBindings(invocation),
+            ["skill"] = invocation.RpcSkill, ["handler"] = invocation.Handler, ["event"] = invocation.Event.DeepClone(),
             ["environment"] = new JsonObject(invocation.Environment.Where(pair => !pair.Key.StartsWith('_'))
                 .Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, JsonValues.Clone(pair.Value)))),
             ["packageName"] = invocation.Package.PackageName, ["binary"] = binary,
@@ -166,7 +167,7 @@ internal sealed partial class PluginRuntime
         foreach (var item in pending)
         {
             var method = item.GetString("method");
-            if (method is "actions.streamNext" or "actions.streamClose" || method.StartsWith("skillTasks.", StringComparison.Ordinal))
+            if (method is "skills.streamNext" or "skills.streamClose" || method.StartsWith("skillTasks.", StringComparison.Ordinal))
                 streaming.Add(Reply(item, method));
             else replies.AddNode(await Reply(item, method));
         }
@@ -201,9 +202,9 @@ internal sealed partial class PluginRuntime
                     }
                     else reply["result"] = null;
                 }
-                else if (method is "actions.streamNext" or "actions.streamClose")
+                else if (method is "skills.streamNext" or "skills.streamClose")
                     reply["result"] = await PluginStreamRequest(invocation, streams, method, args);
-                else if (method == "actions.call")
+                else if (method == "skills.call")
                     reply["result"] = await PluginCall(invocation, args, forwarded.Add, token);
                 else
                     reply["result"] = GuestResourceUrls.WriteResult(method,

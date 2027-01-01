@@ -33,11 +33,8 @@ internal static class GuestResourceUrls
     {
         switch (operation)
         {
-            case "storage.plugin":
-            case "storage.workspace":
-            case "storage.getContainer":
+            case "storage.getContainerAssetURL":
                 return Write("container", result);
-            case "storage.getLibrary":
             case "containerFS.open":
             case "assets.grant":
                 return Write("asset", result);

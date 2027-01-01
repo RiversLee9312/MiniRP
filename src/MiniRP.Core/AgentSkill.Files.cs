@@ -55,8 +55,12 @@ public sealed partial class AgentSkill
             return ManagedMount(address, owner)?.OwnsManagedArguments?.Invoke(address) == true;
         }
 
-        internal AgentSkill Files(string name) => catalog.TryGetValue(name, out var skill) && CanUse(name)
-            ? skill : throw new UnauthorizedAccessException($"Activate the {name} Skill first.");
+        internal bool HasManagedFiles(string owner) => ManagedMount(new(), owner) is not null;
+
+        internal AgentSkill? AvailableFiles(string name) => catalog.TryGetValue(name, out var skill) && CanUse(name) ? skill : null;
+
+        internal AgentSkill Files(string name) => AvailableFiles(name) ??
+            throw new UnauthorizedAccessException($"Activate the {name} Skill first.");
 
     }
 }

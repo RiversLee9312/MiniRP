@@ -1,15 +1,15 @@
 # 运行时、清单与事件
 
-在插件 Action 和 Code Mode 中，Promise 只在一次 Execution 内等待和结算。宿主持有 `AbortController`，通过只读的 `api.Harness.signal` 提供 `AbortSignal`，C# 接收 `CancellationToken`。常规 Action 返回 `Promise<Result>`。进度 Action 以 `async *` 实现，在服务接口声明 `AsyncIterable<Progress>`，宿主按需拉取并逐项校验。生命周期从标准 Hooks Skill 的只读 `onXxx` 字段发布，本包回调使用 `{handler}` 绑定。
+在插件 Action 和 Code Mode 中，Promise 只在一次 Execution 内等待和结算。宿主持有 `AbortController`，通过只读的 `api.Harness.signal` 提供 `AbortSignal`，C# 接收 `CancellationToken`。常规 Action 返回 `Promise<Result>`。进度 Action 以 `async *` 实现，在 Action 记录中声明 `kind:"stream"` 和单项结果类型，宿主按需拉取并逐项校验。生命周期从标准 Hooks Skill 的只读 `onXxx` 字段发布，本包回调使用 `{handler}` 绑定。
 
-清单和 API 的结构化 URL 使用 `{type, href}`，优先保留 API 返回的 URL 对象。SDK 的 `parseURL(text, type)` 校验文本 URL。聊天内容、Markdown 链接和命令文字仍是文本，宿主另外核对资源访问权限。打包器在签名清单写入 `skillContractVersion: 3`。
+清单和 API 的结构化 URL 使用 `{type, href}`，优先保留 API 返回的 URL 对象。SDK 的 `parseURL(text, type)` 校验文本 URL。聊天内容、Markdown 链接和命令文字仍是文本，宿主另外核对资源访问权限。打包器在签名清单写入 `skillContractVersion: 5`。
 
 ## 生命周期与执行
 
 内置的 `base` 插件随 MiniRP 发布，提供应用设置、预设创建引导和开源许可证页。
 
 - 启动时宿主加载已安装包，验证签名，随后向启用的插件投递 `app.ready`。内置插件随应用发布，拥有保留身份。启用的插件在手动安装、更新或由 PresetAgent 通过 `PluginDev` 发布后收到 `plugin.enabled`，重新启用时也会收到该事件。如果当前预设在允许的范围内，事件会使用它的上下文。限定预设的插件没有匹配上下文时，宿主会使用一个允许的预设。作用域为空时，启用事件可以运行，但无法访问工作区。停用、更新和卸载都会取消旧实例的调用、关闭它的 Asset 句柄并拒绝它仍在排队的 Harness 写入。已提交的数据按包名和证书指纹保留。停用状态由宿主持久化，签名包仍可导出。当前没有卸载 Hook。
-- 每个已加载插件按需创建一个 V8 isolate。入口脚本每次 isolate 初始化执行一次，用 `globalThis.services` 注册服务，用 `globalThis.handlers` 注册本包处理器。使用方法或处理器收到的 `api`，不要把它存在全局变量里。两个调用可能在等待异步操作时交错，身份、作用域和资源授权都属于当前调用。同一 isolate 内可以复用全局缓存和内存状态，升级、卸载、应用退出或 isolate 因异常重建时会丢失它们。
+- 每个已加载插件按需创建一个 V8 isolate。入口脚本每次 isolate 初始化执行一次，用 `globalThis.skills` 注册 Skill 实现，用 `globalThis.handlers` 注册本包处理器。使用方法或处理器收到的 `api`，不要把它存在全局变量里。两个调用可能在等待异步操作时交错，身份、作用域和资源授权都属于当前调用。同一 isolate 内可以复用全局缓存和内存状态，升级、卸载、应用退出或 isolate 因异常重建时会丢失它们。
 - 每个插件有独立且有界的事件队列。普通 Hook 和 Actions 按入队顺序运行。技能工具、附件处理和动态资源由各自的调用方等待，可以在同一 isolate 内和普通 Hook 交错执行。每次调用拥有自己的参数、环境和待完成 Promise。单次 V8 执行仍是单线程，两个调用可在 `await` 边界交错。
 - V8 步骤和宿主 I/O 在后台运行。一个插件等待模型、文件选择或网络时，别的插件照常接收事件。动态资源在首次拉取时执行。打开的 Asset 句柄 5 分钟后过期。单次 V8 步骤和 JS 清理均有 2 秒执行限制。取消宿主 I/O 后，宿主会清理对应调用。同一个 isolate 上的 V8 执行如果被中断、超时或未能完成清理，宿主会关闭它并在下一次调用时重新加载入口脚本。独立 isolate 继续运行。队列容量为 128。静态 Hook 订阅在发布前预留队列位置，队列已满时发布失败而不会静默跳过；宿主流式事件在队列满时仍可能被丢弃，Actions 有明确的接受回执。
 - JavaScript 基线是 ECMAScript 2022，宿主提供 WHATWG Streams。可以用原生 `Uint8Array`、`ArrayBuffer`、`DataView` 和 Promise。运行环境是内嵌 V8，可用能力以本文所列为准。HTTP、文件选择、模型和持久化通过各自的宿主 API 完成。
@@ -37,26 +37,26 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | 字段 | 类型和含义 |
 | --- | --- |
 | `id` | 宿主 UI、插件命令和技能工具前缀使用的短 ID。小写字母开头，允许小写字母、数字、连字符和下划线，至多 48 字符。 |
-| `packageName` | URL 和签名身份使用的反域名，如 `com.example.notes`。各段以小写字母开头，允许小写字母、数字和下划线。总长至多 150 字符。`minirp.*` 与旧前缀 `minichat.*` 均保留。 |
+| `packageName` | URL 和签名身份使用的包名。使用 1 至 150 个 ASCII 小写字母、数字或点，首尾须为字母或数字。保留名称见[公开名称](foundations.md#公开名称)。 |
 | `name` | 安装界面显示的名称，1–120 字符。 |
 | `apiVersion` | 宿主契约版本，当前为 `2`。 |
 | `entry` | ZIP 内的 UTF-8 入口路径。`.js` 是单脚本，最大 2 MiB。`.mjs` 是 ES 模块入口，包内 `.js` 和 `.mjs` 文件合计至多 2 MiB。 |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | 使用 HTTP 时列出精确 HTTP(S) origin，例如 `{type:"web", href:"https://example.com/"}`。路径、通配符和自动重定向不参与授权。 |
-| `actions` | `services` 注册 Skill 的类型化服务，`subscriptions` 将 Hook 订阅地址映射到本包 Action 的 `{service, method}` 对象。旧清单的 `handlers` 和 `events` 分别描述处理器绑定和事件源。 |
-| `hooks` | 旧清单的宿主事件处理器绑定。消费 Skill 的值流请使用服务 Stub 上的字段。 |
+| `actions` | `handlers` 绑定本地回调，`subscriptions` 用 `{source: HookURL, target: {skill: SkillURL, method: string}}` 把事件交给本包的 Action。 |
+| `hooks` | 本地生命周期回调绑定。跨 Skill 订阅使用 `actions.subscriptions`。 |
 | `roomLoading` | 可选。声明群像角色的准备进度上限。 |
 | `assets` | 资源声明数组，详见 Assets。 |
-| `skills` | 智能体技能声明数组，详见 Skills。 |
+| `skills` | 本包公开、只读的 Skill Library AssetURL 数组，每个库描述一个 Skill。 |
 | `stateEntries` | 插件维护的结构化状态声明，可按角色技能投影为会话 DB 的只读项。 |
-| `cards` | 可由智能体引用的 OpenUI 卡片声明。 |
+| `dependencies` | 可选的运行时依赖包名数组。调用依赖包的 Skill 时仍须授权。 |
 | `attachments` | 附件类型声明数组。 |
 | `settings` | 设置节点数组。 |
 | `i18n` | 可选。按语言覆盖清单中已声明的可翻译文本。 |
 
 宿主的本地回调以 `handlers[导出名](event, api)` 被调用，可返回 Promise。`actions.handlers` 记录本包的 JS 导出名，用于兼容宿主事件和注册附件、动态 Asset 等本地处理器。静态订阅调用本包在 Skill 中声明的 Action。
 
-旧式 `actions.handlers` 将处理器 ID（例如 `show-count`）映射到 `globalThis.handlers` 中的 JS 名（例如 `showCount`）。JS 名最多 64 字符，可用 ASCII 字母、数字、`_` 和 `$`。处理器在第二个参数接收 `api`。类型化服务的注册与 Hook 字段见[基础概念](foundations.md)。
+`actions.handlers` 将处理器 ID（例如 `show-count`）映射到 `globalThis.handlers` 中的 JS 名（例如 `showCount`）。JS 名最多 64 字符，可用 ASCII 字母、数字、`_` 和 `$`。处理器在第二个参数接收 `api`。Skill的注册与 Hook 字段见[基础概念](foundations.md)。
 
 模块在各自的 isolate 中按包内路径加载。同一文件在一个 isolate 中只求值一次，入口负责将回调登记到 `globalThis.handlers`。使用静态 `import` 和 `export`，用 `./` 或 `../` 指向同一签名包内的 `.js` 或 `.mjs` 文件，保留扩展名和大小写。包外依赖可在本地打包进输出。模块顶层用于同步初始化，异步宿主 API 放在回调里调用。见[多文件 JavaScript](getting-started.md#多文件-javascript)。
 
@@ -64,7 +64,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 用户可在插件管理中设置预设作用域。第三方插件默认在所有预设中运行，可仅启用所选预设，也可排除所选预设。仅启用所选预设时，插件也会跳过无预设上下文的事件。排除模式仍接收无预设上下文的事件。内置插件固定为全局。宿主保存此配置，签名包及其 `manifest.library` 保持只读。
 
-作用域适用于事件、技能、附件、设置和通过 URL 调用的 Hook 与 Asset。插件使用 Harness API 显式指定预设时，宿主也检查目标预设。`api.Storage.getLibrary("sessions", {view: "presets"})` 按作用域分页。预设删除后，插件的作用域不会自动扩大。
+作用域适用于事件、技能、附件、设置和通过 URL 调用的 Hook 与 Asset。插件使用 Harness API 显式指定预设时，宿主也检查目标预设。`api.Storage.getLibraryAssetURL("sessions", {view: "presets"})` 按作用域分页。预设删除后，插件的作用域不会自动扩大。
 
 ### 群像准备进度
 

@@ -245,7 +245,7 @@ public sealed partial class AgentSession
                 else
                 {
                     var page = job.Output.Read(0, int.MaxValue);
-                    if (page.Blocks.Any(block => block.GetString("type") is ExecOutput.ResultKind or ExecOutput.ErrorKind))
+                    if (page.Finished)
                     {
                         completedConcurrently = true;
                     }

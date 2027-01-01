@@ -13,12 +13,22 @@ class AssetUrlTest {
         assertEquals(href, url.href)
     }
 
+    @Test fun acceptsCanonicalOwnerNames() {
+        for (owner in listOf("test", "7", "1test..42fixture", "a".repeat(150))) {
+            val href = "minirp://assets/$owner/guide_1"
+            assertEquals(href, AssetUrl.parse(href)?.href)
+        }
+    }
+
     @Test fun rejectsInvalidSchemesAuthoritiesAndPaths() {
         for (href in listOf(
             "minichat://assets/test.fixture/guide", "https://example.invalid/guide",
-            "minirp://assets/test/guide", "minirp://assets/test.fixture/.secret",
+            "minirp://assets/test.fixture/.secret",
             "minirp://assets/test.fixture/sub/guide", "minirp://assets/test.fixture/guide?query=1",
             "minirp://assets/Test.fixture/guide", "minirp://assets/test.fixture/../guide",
+            "minirp://assets/.test/guide", "minirp://assets/test./guide",
+            "minirp://assets/test_fixture/guide", "minirp://assets/test-fixture/guide",
+            "minirp://assets/tést/guide", "minirp://assets/${"a".repeat(151)}/guide",
         )) assertNull(href, AssetUrl.parse(href))
     }
 }

@@ -544,8 +544,8 @@ public sealed class ModelRecoveryTests
             Assert.AreEqual(firstRun, started.GetString("plugin_run"));
             var request = await requests.Reader.ReadAsync(token);
             Frame(port, request, Tool("persisted-write", CodeMode.Name, new() { ["code"] = """
-                await using db = await api.Library.transform(await api.Storage.getLibrary("memory"));
-                await db.put("notes", {content:"value"}, "recovery-fixture");
+                await using db = await api.Library.modify(await api.Storage.getLibraryAssetURL("memory", {}));
+                await Transform.insert({content:"value"}, "recovery-fixture").apply(db.tables["notes"]);
                 await db.finish();
                 return "saved";
                 """ }));

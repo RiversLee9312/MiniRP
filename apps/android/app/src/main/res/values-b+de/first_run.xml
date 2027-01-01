@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Willkommen bei MiniRP</string>
-    <string name="setup_welcome_detail">Verbinde einen KI-Dienst und wähle das Modell aus, das MiniRP für Chats und die Einrichtung von Vorlagen verwenden soll.</string>
+    <string name="setup_welcome_detail">Verbinde einen KI-Dienst und wähle deine Modelle aus. Danach kannst du einen Chat starten oder eine Voreinstellung erstellen.</string>
     <string name="setup_begin">Loslegen</string>
     <string name="setup_download_notice">MiniRP ist eine kostenlose, gemeinnützige Open-Source-App. Lade sie von der offiziellen Release-Seite herunter. Sei vorsichtig, wenn du sie anderswo bezogen oder dafür bezahlt hast.</string>
     <string name="setup_official_download">Offizieller Download</string>
     <string name="setup_connect_provider">KI-Dienst verbinden</string>
-    <string name="setup_provider_detail">Der Anbieter betreibt das Modell. Wähle seine Vorlage, um die Verbindungsdaten einzutragen. Falls der Dienst einen API-Schlüssel benötigt, findest du ihn auf der Website des Anbieters.</string>
+    <string name="setup_provider_detail">Tippe auf „Anbieter hinzufügen“ und wähle deinen KI-Dienst aus. MiniRP trägt die API-Adresse für dich ein. Wenn der Dienst einen API-Schlüssel verlangt, kopiere ihn von der Website des Anbieters.</string>
     <string name="setup_per_request_warning">Vermeide klassische RP-APIs mit Abrechnung pro Anfrage. Eine Aktion kann mehrere Anfragen auslösen und dein Kontingent schnell aufbrauchen.</string>
     <string name="setup_unsure">Ich weiß es nicht</string>
     <string name="setup_choose_model">Modell auswählen</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Weiter</string>
     <string name="setup_media_title">Bild- und Audiobeschreibungen</string>
     <string name="setup_media_detail">Optional. Wähle eigene Modelle für Bilder und Audio, falls dein Chatmodell sie nicht verarbeiten kann.</string>
-    <string name="setup_effort_title">Wie viel soll das Modell nachdenken?</string>
-    <string name="setup_effort_detail">Die Stufe legt fest, wie lange die KI vor der Antwort nachdenkt. Beginne für eine komplexe Geschichte oder ein Plugin mit der höchsten Stufe. Für einen schnellen Chat genügt oft eine niedrigere. Höhere Stufen können länger dauern und mehr Kontingent verbrauchen. Das lässt sich unter Einstellungen → Modelle jederzeit ändern.</string>
+    <string name="setup_effort_title">Denkstufe einstellen</string>
+    <string name="setup_effort_detail">Auf höheren Stufen hat das Modell mehr Zeit zum Nachdenken. Antworten können länger dauern oder mehr von deinem Kontingent verbrauchen. Wenn du unsicher bist, beginne mit der Standardstufe. Du kannst sie unter „Einstellungen → Modelle und Anbieter → Modelle“ ändern.</string>
     <string name="setup_help_title">Hilfe beim Einrichten von MiniRP</string>
     <string name="setup_help_detail">Kopiere diesen Prompt in %1$s und folge dann den vorgeschlagenen Schritten.</string>
     <string name="setup_assistants_china">DeepSeek oder Qwen</string>

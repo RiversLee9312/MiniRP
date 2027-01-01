@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">MiniRP मध्ये आपले स्वागत आहे</string>
-    <string name="setup_welcome_detail">AI सेवा जोडा आणि चॅट व प्रीसेट सेटअपसाठी MiniRP वापरेल ते मॉडेल निवडा.</string>
+    <string name="setup_welcome_detail">एआय सेवा जोडा आणि तुमची मॉडेल निवडा. त्यानंतर तुम्ही चॅट सुरू करू शकता किंवा प्रीसेट तयार करू शकता.</string>
     <string name="setup_begin">सुरू करा</string>
     <string name="setup_download_notice">MiniRP हे मोफत, ना-नफा आणि मुक्त स्रोत ॲप आहे. अधिकृत रिलीझ पानावरून ते डाउनलोड करा. ते कुठून दुसरीकडून मिळाले असेल किंवा त्यासाठी पैसे द्यावे लागले असतील, तर फसवणुकीपासून सावध राहा.</string>
     <string name="setup_official_download">अधिकृत डाउनलोड</string>
     <string name="setup_connect_provider">AI सेवा जोडा</string>
-    <string name="setup_provider_detail">प्रदाता ही मॉडेल चालवणारी सेवा आहे. जोडणीची माहिती भरण्यासाठी त्याचा नमुना निवडा. API की आवश्यक असल्यास ती प्रदात्याच्या वेबसाइटवरून घ्या.</string>
+    <string name="setup_provider_detail">“पुरवठादार जोडा” वर टॅप करा आणि तुमची एआय सेवा निवडा. MiniRP API पत्ता आपोआप भरेल. सेवेला API की लागल्यास ती पुरवठादाराच्या वेबसाइटवरून कॉपी करा.</string>
     <string name="setup_per_request_warning">प्रत्येक विनंतीसाठी शुल्क आकारणारे पारंपरिक RP API टाळा. एका कृतीतून अनेक विनंत्या जाऊ शकतात आणि कोटा लवकर संपतो.</string>
     <string name="setup_unsure">मला माहीत नाही</string>
     <string name="setup_choose_model">मॉडेल निवडा</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">पुढे चला</string>
     <string name="setup_media_title">प्रतिमा आणि ऑडिओचे वर्णन</string>
     <string name="setup_media_detail">ऐच्छिक. चॅट मॉडेल प्रतिमा किंवा ऑडिओ वाचू शकत नसल्यास त्यांच्या वर्णनासाठी वेगवेगळी मॉडेल निवडा.</string>
-    <string name="setup_effort_title">मॉडेलने किती विचार करावा?</string>
-    <string name="setup_effort_detail">विचाराची पातळी उत्तरापूर्वी AI किती वेळ विचार करेल हे ठरवते. गुंतागुंतीच्या कथेसाठी किंवा प्लगइनसाठी सर्वाधिक पातळीपासून सुरू करा. झटपट चॅटसाठी कमी पातळी वापरून पाहा. जास्त पातळीला अधिक वेळ आणि कोटा लागू शकतो. सेटिंग्ज → मॉडेल्स येथे ती बदलता येते.</string>
+    <string name="setup_effort_title">विचाराची पातळी ठरवा</string>
+    <string name="setup_effort_detail">उच्च पातळीवर मॉडेलला विचार करण्यासाठी अधिक वेळ मिळतो. उत्तराला जास्त वेळ लागू शकतो किंवा अधिक कोटा वापरला जाऊ शकतो. खात्री नसल्यास डीफॉल्ट पातळीपासून सुरुवात करा. ती “सेटिंग्ज → मॉडेल आणि पुरवठादार → मॉडेल” मध्ये बदलू शकता.</string>
     <string name="setup_help_title">MiniRP सेटअपसाठी मदत</string>
     <string name="setup_help_detail">हा प्रॉम्प्ट %1$s मध्ये कॉपी करा, मग सुचवलेल्या पायऱ्या पूर्ण करा.</string>
     <string name="setup_assistants_china">DeepSeek किंवा Qwen</string>

@@ -160,15 +160,15 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await page.waitForFunction((summary) => {
     const style = getComputedStyle(summary);
     const probe = document.createElement("span");
-    probe.style.background = "var(--primary)";
-    probe.style.color = "var(--on-primary)";
+    probe.style.background = "var(--surface-low)";
+    probe.style.color = "var(--variant)";
     document.body.append(probe);
     const target = getComputedStyle(probe);
     const body = summary.nextElementSibling;
     const bounds = summary.getBoundingClientRect();
     const hitsBody = (x, y) => document.elementFromPoint(x, y)?.closest(".trace-body") === body;
     const correct = style.backgroundColor === target.backgroundColor && style.color === target.color &&
-      style.position === "sticky" && style.borderTopLeftRadius !== "0px" &&
+      style.position === "sticky" && bounds.height >= 48 && style.borderTopLeftRadius !== "0px" &&
       style.borderTopLeftRadius === style.borderBottomRightRadius &&
       getComputedStyle(body).clipPath.startsWith("inset(") &&
       !hitsBody(bounds.left + 2, bounds.top + 2) && !hitsBody(bounds.right - 2, bounds.top + 2) &&

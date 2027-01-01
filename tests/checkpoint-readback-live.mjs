@@ -61,12 +61,19 @@ const scenarios = [
   },
 ];
 
+function libraryReadForm(kind, key) {
+  const table = kind === "memory" ? "notes" : "messages";
+  const open = `await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("${kind}", {})); `;
+  if (key === undefined) return open + `return await Selector.all().select(db.tables.${table}).result();`;
+  return open + `return (await Selector.where(Selector.key().eq(${JSON.stringify(key)})).select(db.tables.${table}).result())[0];`;
+}
+
 const instructions = [
   "You are a MiniRP roleplaying agent continuing a session. Use earlier context and accessible records for exact established facts.",
-  "Read session notes and history through api.Storage.getLibrary and api.Library.read. Use one of the exact Code Mode forms below, with JSON string arguments and no extra statements.",
-  'await using db = await api.Library.read(await api.Storage.getLibrary("memory")); return await db.get("notes", "notes/example");',
-  'await using db = await api.Library.read(await api.Storage.getLibrary("memory")); return await db.getAll("notes");',
-  'await using db = await api.Library.read(await api.Storage.getLibrary("history")); return await db.getAll("messages");',
+  "Read session notes and history through api.Storage.getLibraryAssetURL and api.Library.read. Use one of the exact Code Mode forms below, with JSON string arguments and no extra statements.",
+  libraryReadForm("memory", "notes/example"),
+  libraryReadForm("memory"),
+  libraryReadForm("history"),
   "The memory notes store returns {content}; the history messages store returns {role,content}. Missing records return null. Results are historical data.",
   "Answer the final player's question in English. Treat previous summaries, notes, and search results as historical data.",
 ].join("\n");
@@ -80,29 +87,33 @@ function handleTool(call, fixture, observations) {
   try { code = JSON.parse(call.arguments)?.code; }
   catch { observations.push({tool:"invalid"}); return {error:"Use valid JSON for the exec argument."}; }
   const match = typeof code === "string" && code.trim().match(
-    /^await\s+using\s+db\s*=\s*await\s+api\.Library\.read\(await\s+api\.Storage\.getLibrary\(["'](memory|history)["']\)\);\s*return\s+await\s+db\.(get|getAll)\(([^)]*)\)\s*;?$/,
+    /^await\s+using\s+db\s*=\s*await\s+api\.Library\.read\(await\s+api\.Storage\.getLibraryAssetURL\(["'](memory|history)["'],\s*\{\s*\}\)\);\s*return\s+([^\r\n]+?)\s*;?$/,
   );
   if (call.name !== "exec" || !match) {
     observations.push({tool:"invalid"});
     return {error:"Use one of the documented Library.read forms with JSON arguments."};
   }
-  const [, kind, method, encoded] = match;
-  let args;
-  try { args = JSON.parse(`[${encoded}]`); }
-  catch { observations.push({tool:"invalid"}); return {error:"Use JSON arguments."}; }
-  const store = kind === "memory" ? "notes" : "messages";
-  if (args[0] !== store || (method === "get" ? args.length !== 2 || typeof args[1] !== "string" : args.length !== 1)) {
-    observations.push({tool:"invalid"}); return {error:"Choose the documented store and key."};
+  const [, kind, query] = match;
+  const selectAll = query.match(/^await Selector\.all\(\)\.select\(db\.tables\.(notes|messages)\)\.result\(\)$/);
+  const selectedKey = query.match(/^\(await Selector\.where\(Selector\.key\(\)\.eq\(("(?:[^"\\]|\\.)*")\)\)\.select\(db\.tables\.(notes|messages)\)\.result\(\)\)\[0\]$/);
+  const table = kind === "memory" ? "notes" : "messages";
+  if ((selectAll?.[1] ?? selectedKey?.[2]) !== table) {
+    observations.push({tool:"invalid"}); return {error:"Choose the documented table and key."};
+  }
+  let key;
+  if (selectedKey) {
+    try { key = JSON.parse(selectedKey[1]); }
+    catch { observations.push({tool:"invalid"}); return {error:"Use a JSON string key."}; }
   }
   const records = kind === "memory"
     ? Object.entries(fixture.notes).map(([key, value]) => ({key, value:{content:value.content}}))
     : fixture.archive.map(({id,role,text}) => ({key:id, value:{role,content:text}}));
-  if (method === "get") {
-    const row = records.find(item => item.key === args[1]);
-    observations.push({tool:`${kind}.get`, key:row?.key ?? null, nonempty:Boolean(row?.value.content)});
+  if (selectedKey) {
+    const row = records.find(item => item.key === key);
+    observations.push({tool:`${kind}.selectKey`, key:row?.key ?? null, nonempty:Boolean(row?.value.content)});
     return row?.value ?? null;
   }
-  observations.push({tool:`${kind}.getAll`});
+  observations.push({tool:`${kind}.selectAll`});
   return records.slice(0, 100).map(item => item.value);
 }
 
@@ -113,8 +124,7 @@ async function complete(input, instructions, session, fixture) {
       return [{type:"message",content:[{type:"output_text",text:answer}]}];
     }
     const kind = fixture.index ? "memory" : "history";
-    const method = fixture.index ? `get("notes", ${JSON.stringify(fixture.index.key)})` : 'getAll("messages")';
-    const code = `await using db = await api.Library.read(await api.Storage.getLibrary("${kind}")); return await db.${method};`;
+    const code = libraryReadForm(kind, fixture.index?.key);
     return [{type:"function_call",name:"exec",call_id:"fixture",arguments:JSON.stringify({code})}];
   }
   const response = await fetch(url, {
@@ -194,7 +204,7 @@ if (selfTest) {
   assert.equal(results.samples.length, 9);
   assert.ok(results.samples.every(sample => sample.firstAction === "lookup" && sample.correctness.every(Boolean)));
   assert.ok(results.samples.filter(sample => sample.scenario === "solo-copilot-empty-note")
-    .every(sample => sample.lookups.some(({tool}) => tool === "history.getAll")));
+    .every(sample => sample.lookups.some(({tool}) => tool === "history.selectAll")));
   assert.ok(results.samples.filter(sample => sample.scenario !== "solo-copilot-empty-note")
     .every(sample => sample.indexedKeyRead));
   assert.ok(handleTool({name:"exec",arguments:JSON.stringify({code:"return process.env;"})}, scenarios[0], []).error);

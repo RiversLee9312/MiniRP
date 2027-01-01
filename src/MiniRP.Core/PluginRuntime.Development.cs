@@ -11,7 +11,7 @@ internal sealed partial class PluginRuntime
     {
         async Task<JsonNode?> Render(JsonObject environment)
         {
-            var preview = await InvokeHarnessAction(package, BuiltInSkillIds.PluginDevService,
+            var preview = await InvokeHarnessAction(package, BuiltInSkillIds.PluginDev,
                 HostRoute.DevelopmentOpenUiPreview, environment, arguments, ct);
             foreach (var action in preview.GetArray("actions").OfType<JsonObject>())
             {
@@ -59,7 +59,7 @@ internal sealed partial class PluginRuntime
             {
                 using var stream = File.OpenRead(draft);
                 return catalog.ReadPackage(stream, ct: ct).Signer;
-            }, ct, port);
+            }, ct, port, catalog.PlatformVerifier(ct));
 
     private AssetContent CatalogReference(PluginPackage package, JsonObject environment)
     {

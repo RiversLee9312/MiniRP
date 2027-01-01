@@ -11,16 +11,16 @@
 ## Library
 
 ```ts
-const volume = await api.Storage.getContainer("plugin")
+const volume = await api.Storage.getContainerAssetURL("plugin", {})
 const file = await api.ContainerFS.getFile(volume, "settings.library")
 const asset = await api.ContainerFS.open(file, ["read"])
 try {
     await using db = await api.Library.read(asset)
-    return await db.get("settings", "flag")
+    return (await Selector.where(Selector.key().eq("flag")).select(db.tables.settings).result())[0]
 } finally { await api.ContainerFS.close(asset) }
 ```
 
-Nach einem Update mit derselben Paketidentität und Signaturzertifikat migriert `api.Storage.getContainer("plugin", scope)` die Daten der alten `db`-API beim ersten Zugriff. Öffne `data.library` über `api.ContainerFS`. Der Store `entries` behält die ursprünglichen Schlüssel und speichert je Datensatz `content`, `revision` und `updatedAt`. Die Bibliothek ist beschreibbar. Der Host prüft die Migration und behält die alte Datenbank als Sicherung.
+Nach einem Update mit derselben Paketidentität und Signaturzertifikat migriert `api.Storage.getContainerAssetURL("plugin", {scope:scope})` die Daten der alten `db`-API beim ersten Zugriff. Öffne `data.library` über `api.ContainerFS`. Der Store `entries` behält die ursprünglichen Schlüssel und speichert je Datensatz `content`, `revision` und `updatedAt`. Die Bibliothek ist beschreibbar. Der Host prüft die Migration und behält die alte Datenbank als Sicherung.
 
 <a id="topic-3"></a>
 
@@ -30,19 +30,20 @@ Nach einem Update mit derselben Paketidentität und Signaturzertifikat migriert 
 
 | API | Argumente und Ergebnis |
 | --- | --- |
-| `await db.get("state", key)` | `{key,value,revision}` |
-| `await edit.put("state", {revision,value}, key); await edit.finish()` | `value: object` · ≤ 32,768 |
+| `await selected.result()` | `[{key,value,revision}]` |
+| `await Transform.set(Selector.value(), {revision,value}).apply(selected)` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | Sendet nach dem Speichern eines neuen Werts `{name:"state.changed",key,scope,value,previous,revision}` an einen Hook dieses Pakets. Ein unveränderter Wert behält die Revision. |
-| `skills[].stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
-| `skills[].cards` | Erlaubt ausgewählten Rollen, deklarierte Karten dieses Plugins zu referenzieren. Der gebundene Zustand wird aus dem aktuellen Scope gelesen. |
+| `metadata/root.stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
+| `cards` | Erlaubt ausgewählten Rollen, deklarierte Karten dieses Plugins zu referenzieren. Der gebundene Zustand wird aus dem aktuellen Scope gelesen. |
 
 Bei Einträgen mit `onChange` reserviert der Host vor dem Schreiben in SQLite einen Platz in der Benachrichtigungswarteschlange. Ist sie voll, meldet `finish()` einen Fehler. Wert und Revision bleiben erhalten. Der Aufrufer kann den Vorgang später mit der aktuellen Revision wiederholen.
 
 ```js
-const url = await api.Storage.getLibrary("state", "room")
-await using edit = await api.Library.transform(url)
-const {revision} = await edit.get("state", "station")
-await edit.put("state", {revision, value: {line: "Ready"}}, "station")
+const url = await api.Storage.getLibraryAssetURL("state", {scope:"room"})
+await using edit = await api.Library.modify(url)
+const selected = Selector.where(Selector.key().eq("station")).select(edit.tables.state)
+const [{revision}] = await selected.result()
+await Transform.set(Selector.value(), {revision, value: {line: "Ready"}}).apply(selected)
 await edit.finish()
 ```
 
@@ -52,17 +53,25 @@ Alle Felder, Beispielprogramme, das Verhalten von Abonnements und die Erkennung 
 
 ### Karten lokalisieren
 
-Deklariere zu übersetzende Texte in `cards[].labels`. Pro Karte sind 1–48 Textschlüssel möglich. Schlüssel beginnen mit einem lateinischen Buchstaben (A–Z, a–z), sind höchstens 48 Zeichen lang und dürfen außerdem Ziffern und Unterstriche enthalten. Jeder Text darf bis zu 240 Zeichen umfassen.
+Deklariere zu übersetzende Texte in `cards/<id>.labels`. Pro Karte sind 1–48 Textschlüssel möglich. Schlüssel beginnen mit einem lateinischen Buchstaben (A–Z, a–z), sind höchstens 48 Zeichen lang und dürfen außerdem Ziffern und Unterstriche enthalten. Jeder Text darf bis zu 240 Zeichen umfassen.
+
+`cards/station`
 
 ```json
 {
-  "cards": [{
+    "desc": "Display station status.", "showable": true,
     "id": "station",
     "title": "Station status",
     "state": "station",
     "labels": { "current": "Latest report" },
     "program": "root = Col([Title($title, \"md\"), Text($labels.current), Text($line)])"
-  }],
+}
+```
+
+`manifest.i18n`
+
+```json
+{
   "i18n": {
     "locales": {
       "zh-Hans": {
@@ -80,4 +89,4 @@ Deklariere zu übersetzende Texte in `cards[].labels`. Pro Karte sind 1–48 Tex
 
 Karten mit `labels` erhalten automatisch `$labels`, `$title` und `$locale`. Verwende diese drei Schlüssel nicht im gebundenen Zustand. Beim Öffnen einer Karte oder Wechsel der Oberflächensprache ermittelt der Host ihre Texte erneut gemäß den [Lokalisierungsregeln des Manifests](runtime.md#topic-6). Gespeicherter Zustand und signiertes Programm bleiben erhalten. Zustandsfelder wie Nutzereingaben und Berichte behalten ihren Originaltext. Auch [Karten für Werkzeugspuren](skills-settings.md#topic-3) unterstützen diese Deklaration.
 
-Handler können mit `defineI18n` aus dem SDK sprachabhängige Inhalte erzeugen. Ein Werkzeug kann seinem Ergebnis eine Übersetzung beifügen, auf die die Ergebniskarte über `$data` zugreift. Ermittle den Text bei jedem Callback anhand der aktuellen Sprache. Eigenständige Feldbeschriftungen, die unmittelbar der Oberflächensprache folgen sollen, gehören in `cards[].labels`.
+Handler können mit `defineI18n` aus dem SDK sprachabhängige Inhalte erzeugen. Ein Werkzeug kann seinem Ergebnis eine Übersetzung beifügen, auf die die Ergebniskarte über `$data` zugreift. Ermittle den Text bei jedem Callback anhand der aktuellen Sprache. Eigenständige Feldbeschriftungen, die unmittelbar der Oberflächensprache folgen sollen, gehören in `cards/<id>.labels`.

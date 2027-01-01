@@ -15,11 +15,10 @@ internal static class ConversationTitle
     {
         if (string.IsNullOrWhiteSpace(name))
             name = AgentLanguage.Localized(Labels.Value.GetObject(ensemble ? "new_room" : "new_chat"), locale);
-        var language = locale?.Split('-')[0].ToLowerInvariant();
-        if (language is "ar" or "fa" or "he" or "iw" or "ur" || name.Any(IsRightToLeft))
+        var format = AgentLanguage.Localized(Labels.Value.GetObject("branch_title"), locale, "Branch of %1$s");
+        if (format.Any(IsRightToLeft) || name.Any(IsRightToLeft))
             name = "\u2068" + name + "\u2069";
-        return AgentLanguage.Localized(Labels.Value.GetObject("branch_title"), locale, "Branch of %1$s")
-            .Replace("%1$s", name, StringComparison.Ordinal);
+        return format.Replace("%1$s", name, StringComparison.Ordinal);
     }
 
     private static bool IsRightToLeft(char character) => character is >= '\u0590' and <= '\u08ff' or

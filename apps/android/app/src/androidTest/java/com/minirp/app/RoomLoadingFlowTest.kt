@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -55,6 +56,21 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+// Local Android QA can package the last built native core while compiling the current Kotlin tests.
+internal fun fixtureChatDirectory(code: String, write: Boolean = false): JSONObject {
+    val scope = if (write) "manage" else "directory"
+    val open = if (write) "legacy ? api.Library.transform(url) : api.Library.modify(url)" else "api.Library.read(url)"
+    return JSONObject().put("code", """
+        const legacy = typeof api.Storage.getLibraryAssetURL !== "function";
+        const url = legacy ? await api.Storage.getLibrary("chats")
+            : await api.Storage.getLibraryAssetURL("chats", {view:"$scope"});
+        await using db = await ($open);
+        const selected = legacy ? null : Selector.where(Selector.key().eq("root")).select(db.tables.chats);
+        const doc = legacy ? await db.get("chats", "root") : (await selected.result())[0];
+        $code
+    """.trimIndent())
+}
+
 class RoomLoadingFlowTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
@@ -86,7 +102,7 @@ class RoomLoadingFlowTest {
         val resumedInput = "Check the bridge instruments after returning."
         val activationNote = "The new shift is now on watch."
         val traceReason = "Checking the station readings."
-        val backgroundUrl = if (usePluginProgress) "minirp://assets/test.loading_fixture/station" else ""
+        val backgroundUrl = if (usePluginProgress) "minirp://assets/test.loadingfixture/station" else ""
         directory.resolve("workspace").writePresetLibrary(preset, """
             {"name":"Station", "chat_mode":"ensemble", "search_enabled":false,
              "appearance":{"background_url":"$backgroundUrl"},
@@ -264,7 +280,20 @@ class RoomLoadingFlowTest {
                         call != null -> {
                             val function = JSONObject(call)
                             val name = function.getString("name")
-                            CodeModeFixture.delta("$name:$order", name, JSONObject(function.getString("arguments")))
+                            val args = JSONObject(function.getString("arguments"))
+                            val directoryCall = when (name) {
+                                "my_chats" -> fixtureChatDirectory("return doc.chats;")
+                                "inspect_chats" -> fixtureChatDirectory("return doc.directory;")
+                                "delete_ensemble_chat" -> fixtureChatDirectory("""
+                                    doc.directory.chats = doc.directory.chats.filter(chat => chat.id !== ${JSONObject.quote(args.getString("chat"))});
+                                    if (legacy) await db.put("chats", doc, "root");
+                                    else await Transform.set(Selector.value(), doc).apply(selected);
+                                    await db.finish();
+                                    return {updated:true};
+                                """.trimIndent(), write = true)
+                                else -> null
+                            }
+                            CodeModeFixture.delta("$name:$order", if (directoryCall == null) name else "exec", directoryCall ?: args)
                                 .put("reasoning_content", reasoning).toString()
                         }
                         else -> "{}"
@@ -322,10 +351,13 @@ class RoomLoadingFlowTest {
                 bridge.assertDoesNotExist()
                 compose.onNodeWithText("0/2").assertDoesNotExist()
                 waitFor { compose.onNodeWithContentDescription(second).isDisplayed() }
+                val opening = if (usePluginProgress) "room-opening-weighted" else "room-opening-default"
+                compose.onNode(isDialog()).captureBottomBar("$opening-preparing")
                 adaReady.countDown()
                 waitFor { model.state.value.roomLoading?.ready == 1 }
                 bridge.assertDoesNotExist()
                 compose.onNodeWithText("1/2").assertDoesNotExist()
+                compose.onNode(isDialog()).captureBottomBar("$opening-member-ready")
                 brynReady.countDown()
                 val openingProgress = if (usePluginProgress) 7f / 17f else 0.5f
                 waitFor {
@@ -334,10 +366,12 @@ class RoomLoadingFlowTest {
                 compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
                     ProgressBarRangeInfo(openingProgress, 0f..1f))).assertIsDisplayed()
                 bridge.assertDoesNotExist()
+                compose.onNode(isDialog()).captureBottomBar("$opening-scenes-opening")
                 labOpening.countDown()
                 waitFor { model.state.value.roomLoading == null && bridge.isDisplayed() }
                 val backdrop = compose.onNodeWithTag("preset-background")
                 if (usePluginProgress) waitFor { backdrop.isDisplayed() } else backdrop.assertDoesNotExist()
+                compose.onRoot().captureBottomBar("$opening-ready")
                 compose.onNodeWithText("Lab").performClick()
                 waitFor {
                     compose.onNodeWithText("Bryn opened the Lab.").isDisplayed() &&
@@ -388,6 +422,7 @@ class RoomLoadingFlowTest {
 
                 compose.onNodeWithContentDescription(compose.activity.getString(R.string.ensemble_member_trace)).performClick()
                 waitFor { compose.onNodeWithText(traceReason).isDisplayed() }
+                if (usePluginProgress) compose.onRoot().captureBottomBar("room-private-agent-trace")
                 back.performClick()
                 waitFor { privateReply.isDisplayed() && composer.isDisplayed() }
                 member.assertDoesNotExist()
@@ -441,11 +476,13 @@ class RoomLoadingFlowTest {
                         assertTrue("Missing Material Symbol: $name", symbols.hasGlyph(name))
                     }
                     archiveTitle.performClick()
-                    waitFor { lab.isDisplayed() }
+                    waitFor { archiveTitle.isDisplayed() && lab.isDisplayed() }
+                    compose.onNode(isDialog()).captureBottomBar("room-archived-chats")
                     lab.performClick()
                     val savedMessage = compose.onNodeWithText("Public confirmation.")
                     waitFor { savedMessage.isDisplayed() }
                     composer.assertDoesNotExist()
+                    compose.onRoot().captureBottomBar("room-archived-history")
                     back.performClick()
                     waitFor { archiveTitle.isDisplayed() && lab.isDisplayed() }
                     lab.performClick()
@@ -518,7 +555,7 @@ class RoomLoadingFlowTest {
             "index.js" to "globalThis.handlers = {};".toByteArray(),
             "station.png" to background.toByteArray(),
             "manifest.library" to fixtureManifest(workspace, """
-                {"id":"loading-fixture","packageName":"test.loading_fixture","name":"Loading fixture",
+                {"id":"loading-fixture","packageName":"test.loadingfixture","name":"Loading fixture",
                  "apiVersion":2,"entry":"index.js","presetId":"$preset","roomLoading":{"progress":{"ada":7,"bryn":10}},
                  "assets":[{"id":"station","type":"file","path":"station.png","mimeType":"image/png"}]}
             """.trimIndent()),

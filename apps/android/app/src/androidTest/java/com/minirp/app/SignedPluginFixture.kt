@@ -27,7 +27,7 @@ internal fun fixtureManifest(directory: File, json: String): ByteArray {
             db.execSQL("INSERT INTO stores VALUES('manifest','{}',1)")
             db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY,store TEXT,key TEXT,original TEXT,value TEXT)")
             db.execSQL("INSERT INTO records VALUES(1,'manifest','S0072006F006F0074',?,?)",
-                arrayOf(JSONObject.quote("root"), JSONObject(json).put("skillContractVersion", 3).toString()))
+                arrayOf(JSONObject.quote("root"), JSONObject(json).put("skillContractVersion", 4).toString()))
         }
         return file.readBytes()
     } finally {

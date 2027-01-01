@@ -69,7 +69,7 @@ public sealed class PluginPresentationFlowTests
             var events = new List<JsonObject>();
             Assert.IsFalse(Offers(first, "db_read") || Offers(first, "db_write"));
             ReplyTool(engine, first, CodeMode.Name, new() { ["code"] = """
-                const container = await api.Storage.getContainer("preset");
+                const container = await api.Storage.getContainerAssetURL("preset", {});
                 const entries=await api.ContainerFS.entries(container);
                 if (!entries.some(item=>item.name==="templates" && item.kind==="directory")) throw new Error("Missing templates");
                 const file = await api.ContainerFS.getFile(container, "preset.library");
@@ -156,9 +156,9 @@ public sealed class PluginPresentationFlowTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        var archive = PackService(root, "trace-display", signer,
+        var archive = PackSkill(root, "trace-display", signer,
             "check(): Promise<boolean>", "check", """
-            {"id":"trace-display","packageName":"test.trace_display","name":"Trace display","apiVersion":2,"entry":"index.js",
+            {"id":"trace-display","packageName":"test.tracedisplay","name":"Trace display","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"check":"check"}},"cards":[
                {"id":"display","title":"Review","labels":{"count":"Count"},"program":"root = Col([Text($labels.count), Text(\"contact@example.invalid\"), Text(@Format(@Count($data.items)))])\n$data = null"}],
              "skills":[{"name":"Fixture","title":"Fixture","description":"Check the data.","access":{"agents":["chat"]},"display":{"check":{"presentation":{"arguments":"display","result":"display"},"title":"Check fixture"}}}],
@@ -172,9 +172,9 @@ public sealed class PluginPresentationFlowTests
         var environment = new JsonObject { ["preset"] = preset, ["locale"] = "fr" };
         var package = runtime.Install(archive, inspect: false, initialScope: PluginScope.Include(preset));
         const string tool = "check";
-        var skills = runtime.Skills("chat", environment).Where(skill => skill.Name == "minirp://skills/test.trace_display/Fixture").ToArray();
+        var skills = runtime.Skills("chat", environment).Where(skill => skill.Name == "minirp://skills/test.tracedisplay/Fixture").ToArray();
         Assert.IsNull(new AgentSkill.Turn(skills).Presentation(tool, ToolPresentation.Arguments, "{}"));
-        var turn = ExtensionTestFixtures.ActivatedTurn(skills, ["minirp://skills/test.trace_display/Fixture"]);
+        var turn = ExtensionTestFixtures.ActivatedTurn(skills, ["minirp://skills/test.tracedisplay/Fixture"]);
         var definition = turn.Definitions().Select(entry => entry.GetObject("function")).Single(fn => fn.GetString("name") == tool);
         Assert.IsFalse(definition.ContainsKey("presentation"));
         Assert.IsFalse(definition.ContainsKey("title"));
@@ -263,12 +263,12 @@ public sealed class PluginPresentationFlowTests
         var root = NewRoot();
         using var signer = Certificate();
         // The legacy synthesized -state and -card names would both exceed 64 characters.
-        var archive = PackService(root, "localized", signer,
+        var archive = PackSkill(root, "localized", signer,
             "run(args:{value:string}): Promise<boolean>", "run", """
             {"id":"localized-00000000-0000-4000-8000-000000000001","packageName":"test.localized","name":"Source package","description":"Source description",
              "apiVersion":2,"entry":"index.js","permissions":["picker"],"actions":{"handlers":{"run":"run"}},
              "attachments":[{"id":"sample","name":"Source attachment","description":"Attachment details",
-                "mimeTypes":["text/plain"],"handler":"minirp://actions/test.localized/hooks/run"}],
+                "mimeTypes":["text/plain"],"handler":"minirp://hooks/test.localized/run"}],
              "stateEntries":[{"key":"state","scope":"session","initial":{"title":"State value"},"description":"Source state"}],
              "cards":[{"id":"sample","title":"Source card","program":"root = Col([Text(\"Fixture\")])"}],
              "skills":[{"name":"Sample","title":"Source skill","description":"Source skill description","stateEntries":["state"],"cards":["sample"],"access":{"agents":["chat"]}}],
@@ -320,8 +320,9 @@ public sealed class PluginPresentationFlowTests
         var reference = turn.LibraryReference(info.GetObject("documentation").GetString("href"))!;
         var bytes = await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, default);
         using var guide = LibraryDb.ReadImage(bytes);
-        guide.Begin(["documentation"], "readonly");
-        StringAssert.Contains(guide.Get("documentation", "root").GetString("contract"), "run(args:");
+        guide.BeginSkillReference();
+        Assert.AreEqual("Sample", guide.Get("metadata", "root").GetString("name"));
+        Assert.AreEqual("value", guide.Get("actions", "run").GetArray("arguments")[0].GetString("name"));
         guide.Commit();
         var tools = turn.Definitions().Select(item => item.GetObject("function")).ToArray();
         var tool = tools.Single(item => item.GetString("name") == "run");
@@ -346,8 +347,8 @@ public sealed class PluginPresentationFlowTests
         using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(resource!));
         var scoped = new LibraryProjectionFixture.Invocation(bridge, url);
         await scoped.Start("readonly", "state");
-        var read = new JsonObject { ["store"] = "state", ["key"] = "state" };
-        Assert.IsNotNull(await scoped.Call("get", read));
+        var read = LibraryProjectionFixture.Selection("state", LibraryProjectionFixture.KeyEquals("state"));
+        Assert.HasCount(1, (await scoped.Call("select", read))!.AsArray());
         using var cancelled = new CancellationTokenSource();
         var pending = await turn.StateResource(url, cancelled.Token);
         cancelled.Cancel();
@@ -368,7 +369,7 @@ public sealed class PluginPresentationFlowTests
         runtime.SetScope(package.Id, PluginScope.Include(WorkspaceIds.New()));
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => resource.Authorize!(false));
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => resource.Open());
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => bridge.Call("get", read, default));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => bridge.Call("select", read, default));
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => LibraryDb.ReadBytes(snapshot, 1_000_000, default));
         Assert.AreEqual("Source package", package.Manifest.GetString("name"));
         CollectionAssert.AreEqual(File.ReadAllBytes(archive), File.ReadAllBytes(runtime.ExportablePlugin(package.Id)));

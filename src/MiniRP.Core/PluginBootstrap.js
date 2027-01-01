@@ -49,8 +49,7 @@
         let inputKind;
         let pendingOutput;
         let outputOffset = 0;
-        const hostServices = new Map();
-        const serviceClients = new Map();
+        const clients = new Map();
         const hostFailures = new WeakMap();
         const requests = [];
         let state = { done: false };
@@ -103,8 +102,8 @@
         const bind = (group, names) => freeze(Object.fromEntries(names.map(name =>
             [name, (args = {}) => call(group + "." + name, args)])));
         const storage = createStorageApi(call);
-        const streams = createActionStreams(() => closed, args => call("actions.streamNext", args),
-            args => call("actions.streamClose", args), wire.encode, wire.decode);
+        const streams = createActionStreams(() => closed, args => call("skills.streamNext", args),
+            args => call("skills.streamClose", args), wire.encode, wire.decode);
         const openContent = storage.openContent;
         const openAsset = storage.assets.openRead;
 
@@ -139,24 +138,24 @@
                 if (pendingInput !== null) throw new Error("Plugin input is incomplete.");
                 const info = parse(payload);
                 const groups = freeze({
-                    skills: createSkillClient(
-                        () => call("skills.list", {}),
-                        url => call("skills.inspect", {url}),
-                        info => groups.actions.stub(info.service),
-                        () => call("skills.list", {})
-                    ),
+                    skills: freeze({
+                        ...createSkillClient(
+                            () => call("skills.list", {}),
+                            url => call("skills.inspect", {url}),
+                            skill => {
+                                const client = clients.get(skill.url.href);
+                                if (!client) throw new Error("Skill unavailable.");
+                                return client;
+                            },
+                            () => call("skills.list", {})
+                        ),
+                        ...bind("skills", ["publishOutput"])
+                    }),
                     storage: freeze({
                         listLibraries: () => call("storage.listLibraries", {}),
-                        async getContainer(kind, scope) {
-                            if (kind === "plugin") return storage.storage.plugin(scope);
-                            if (kind === "workspace" && scope === undefined) return call("storage.workspace", {});
-                            throw new TypeError("Unknown container or unsupported scope.");
-                        },
-                        async getLibrary(kind, scope) {
-                            if (kind === "sessions") return call("storage.sessions", scope ?? {});
-                            if (kind !== "state" || !scope) throw new TypeError("Expected a scoped state Library.");
-                            return call("storage.state", {scope});
-                        },
+                        listContainers: () => call("storage.listContainers", {}),
+                        getContainerAssetURL: (kind, scope) => call("storage.getContainerAssetURL", {kind, scope}),
+                        getLibraryAssetURL: (kind, scope) => call("storage.getLibraryAssetURL", {kind, scope}),
                     }),
                     workspace: freeze({
                         async shell(...args) {
@@ -170,7 +169,7 @@
                     Library: freeze({
                         embed: storage.library.embed,
                         read: storage.library.read,
-                        transform: storage.library.transform,
+                        modify: storage.library.modify, init: storage.library.init, upgrade: storage.library.upgrade,
                     }),
                     environment: freeze(info.environment),
                     assetView: freeze({
@@ -184,41 +183,21 @@
                         open: ({ id }) => openContent("attachments.open", { id }),
                     }),
                     hooks: freeze({
-                        source(url) {
-                            if (url?.type !== "action" || Object.keys(url).length !== 2)
-                                throw new TypeError("Expected an Action URL object.");
-                            const service = info.services[url.href];
-                            if (!service?.emit) throw new Error("Only the owner may emit to this service.");
+                        source(target) {
+                            if (target?.type !== "skill" || typeof target.href !== "string" || keys(target).length !== 2)
+                                throw new TypeError("Expected a Skill URL object.");
+                            const url = freeze({type: "skill", href: target.href});
+                            const sources = info.pluginSkills[url.href]?.sources;
+                            if (!sources) throw new Error("Only the Skill owner may emit Hook events.");
                             const fields = Object.create(null);
-                            for (const [name, source] of Object.entries(service.hooks))
-                                fields[name] = freeze({ async emit(data) {
-                                    await call("hooks.source", { url: {type: "hook", href: source}, data: await wire.encode(data) });
+                            for (const field of sources)
+                                fields[field] = freeze({ async emit(data) {
+                                    await call("hooks.source", { url, field, data: await wire.encode(data) });
                                 }});
                             return freeze(fields);
                         },
                         stateFlow: flows.stateFlow,
                         sharedFlow: flows.sharedFlow
-                    }),
-                    actions: freeze({
-                        ...bind("actions", ["publishOutput"]),
-                        stub(url) {
-                            if (url?.type !== "action" || Object.keys(url).length !== 2)
-                                throw new TypeError("Expected an Action URL object.");
-                            if (hostServices.has(url.href)) return hostServices.get(url.href);
-                            if (!info.services[url.href]?.read) throw new Error("Action unavailable.");
-                            if (serviceClients.has(url.href)) return serviceClients.get(url.href);
-                            const service = info.services[url.href];
-                            const client = createSkillStub(service.methods, method => {
-                                if (service.streams?.includes(method))
-                                    return {enumerable: true, value: input => streams.open({url, method}, input)};
-                                const action = wire.wrap(input => call("actions.call", {url, method, input}));
-                                const schema = service.taskResults?.[method];
-                                return {enumerable: true, value: schema
-                                    ? async input => tasks.hydrate(await action(input), schema) : action};
-                            }, service.hooks, flows.field);
-                            serviceClients.set(url.href, client);
-                            return client;
-                        },
                     }),
                     assets: freeze({
                         ...storage.assets,
@@ -273,13 +252,13 @@
                         throw new Error("Execution unavailable.");
                     }
                 });
-                for (const [name, {name: symbol, methods, service, hooks = {}, registered = [],
+                for (const [name, {name: symbol, methods, url, hooks = {}, registered = [],
                     resultFlows = {}, taskResults = {}}] of Object.entries(info.hostSkills)) {
                     // Object-argument RPC methods bind directly from the authorized catalog.
                     // Only streams, codecs and local helpers need a custom implementation.
                     const implementation = native[name] ?? groups[name] ?? bind(name, methods);
                     const exported = createSkillStub(methods, method => {
-                        if (registered.includes(method)) return {value: flows.registeredAction(service, method), enumerable: true};
+                        if (registered.includes(method)) return {value: flows.registeredAction(url, method), enumerable: true};
                         if (!Object.hasOwn(implementation, method) || (typeof implementation[method] !== "function" && name !== "Harness"))
                             throw new Error("Missing host Skill method: " + name + "." + method);
                         const descriptor = Object.getOwnPropertyDescriptor(implementation, method);
@@ -297,38 +276,49 @@
                         return descriptor;
                     }, hooks, flows.field);
                     surface[symbol] = exported;
-                    if (service) hostServices.set(service, surface[symbol]);
+                    clients.set(url, exported);
                 }
                 const names = new Set(Object.keys(surface));
                 const ambiguous = new Set();
-                for (const [href, service] of Object.entries(info.services)) {
-                    if (!service.read || !service.name) continue;
-                    if (names.has(service.name) || ambiguous.has(service.name)) {
-                        // Keep the management entry points available for qualified lookup.
-                        if (service.name !== "Skills" && service.name !== "Actions") delete surface[service.name];
-                        ambiguous.add(service.name);
+                for (const [href, skill] of Object.entries(info.pluginSkills)) {
+                    if (!skill.read) continue;
+                    const url = freeze({type:"skill", href});
+                    const client = createSkillStub(skill.methods, method => {
+                        if (skill.streams?.includes(method))
+                            return {enumerable: true, value: input => streams.open({url, method}, input)};
+                        const action = wire.wrap(input => call("skills.call", {url, method, input}));
+                        const schema = skill.taskResults?.[method];
+                        return {enumerable: true, value: schema
+                            ? async input => tasks.hydrate(await action(input), schema) : action};
+                    }, skill.hooks, flows.field);
+                    clients.set(href, client);
+                    if (names.has(skill.name) || ambiguous.has(skill.name)) {
+                        // Keep Skills available for qualified lookup.
+                        if (skill.name !== "Skills") delete surface[skill.name];
+                        ambiguous.add(skill.name);
                         continue;
                     }
-                    surface[service.name] = groups.actions.stub(freeze({type:"action", href}));
-                    names.add(service.name);
+                    surface[skill.name] = client;
+                    names.add(skill.name);
                 }
                 const api = freeze(surface);
                 Promise.resolve().then(() => {
-                    if (info.service) {
-                        const service = globalThis.services?.[info.service];
-                        const method = service && (Object.getOwnPropertyDescriptor(service, info.handler) ??
-                            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(service) ?? {}, info.handler))?.value;
+                    if (info.skill) {
+                        const registered = globalThis.skills;
+                        const skill = registered && hasOwn(registered, info.skill) && registered[info.skill];
+                        const method = skill && (Object.getOwnPropertyDescriptor(skill, info.handler) ??
+                            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(skill) ?? {}, info.handler))?.value;
                         if (typeof method !== "function")
-                            throw new Error("Missing service method: " + info.handler);
+                            throw new Error("Missing Skill method: " + info.skill + "." + info.handler);
                         if (info.stream) {
                             if (Object.getPrototypeOf(method) !== asyncGeneratorMethod)
                                 throw new TypeError("A streaming Action must be an async generator method.");
-                            actionOutput = method.call(service, wire.decode(info.event.arguments), api);
+                            actionOutput = method.call(skill, wire.decode(info.event.arguments), api);
                             return;
                         }
                         if (Object.getPrototypeOf(method) !== asyncMethod)
                             throw new TypeError("An Action must be an async method.");
-                        return Promise.resolve(method.call(service, wire.decode(info.event.arguments), api))
+                        return Promise.resolve(method.call(skill, wire.decode(info.event.arguments), api))
                             .then(result => wire.encode(locateTaskResults(result ?? null, info.taskReturn)));
                     }
                     const handler = globalThis.handlers?.[info.handler];

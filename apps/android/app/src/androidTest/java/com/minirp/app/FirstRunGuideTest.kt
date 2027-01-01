@@ -2,6 +2,7 @@ package com.minirp.app
 
 import android.content.ContextWrapper
 import android.view.KeyEvent
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -163,12 +164,15 @@ class FirstRunGuideTest {
                 try {
                     val title = text(R.string.setup_connect_provider)
                     val initialX = title.fetchSemanticsNode().positionInRoot.x
+                    val rtl = compose.activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                    val edge = if (rtl) NavigationEvent.EDGE_RIGHT else NavigationEvent.EDGE_LEFT
                     compose.runOnIdle {
-                        input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-                        input.backProgressed(NavigationEvent(progress = 0.3f, swipeEdge = NavigationEvent.EDGE_LEFT))
+                        input.backStarted(NavigationEvent(swipeEdge = edge))
+                        input.backProgressed(NavigationEvent(progress = 0.3f, swipeEdge = edge))
                     }
                     text(R.string.setup_welcome).assertIsDisplayed()
-                    assertTrue(title.fetchSemanticsNode().positionInRoot.x > initialX)
+                    val progressX = title.fetchSemanticsNode().positionInRoot.x
+                    assertTrue(if (rtl) progressX < initialX else progressX > initialX)
                     compose.runOnIdle { input.backCancelled() }
                     assertEquals(initialX, title.fetchSemanticsNode().positionInRoot.x, 1f)
                     text(R.string.setup_welcome).assertDoesNotExist()

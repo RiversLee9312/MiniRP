@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Dobro došli u MiniRP</string>
-    <string name="setup_welcome_detail">Povežite uslugu umjetne inteligencije pa odaberite model koji će MiniRP upotrebljavati za razgovore i postavljanje predložaka.</string>
+    <string name="setup_welcome_detail">Povežite uslugu umjetne inteligencije i odaberite modele. Zatim možete započeti razgovor ili izraditi predložak.</string>
     <string name="setup_begin">Započni</string>
     <string name="setup_download_notice">MiniRP je besplatna neprofitna aplikacija otvorenog koda. Preuzmite je sa službene stranice izdanja. Čuvajte se prijevara ako ste je nabavili drugdje ili platili.</string>
     <string name="setup_official_download">Službeno preuzimanje</string>
     <string name="setup_connect_provider">Poveži uslugu umjetne inteligencije</string>
-    <string name="setup_provider_detail">Pružatelj usluge pokreće model. Odaberite njegov predložak za unos podataka za povezivanje. Ako je potreban API ključ, uzmite ga na web-mjestu pružatelja.</string>
+    <string name="setup_provider_detail">Dodirnite „Dodaj pružatelja” i odaberite svoju uslugu umjetne inteligencije. MiniRP će unijeti adresu API-ja. Ako usluga zatraži API ključ, kopirajte ga s web-mjesta pružatelja.</string>
     <string name="setup_per_request_warning">Izbjegavajte tradicionalne RP API-je koji naplaćuju svaki zahtjev. Jedna radnja može pokrenuti više zahtjeva i brzo potrošiti kvotu.</string>
     <string name="setup_unsure">Ne znam</string>
     <string name="setup_choose_model">Odaberi model</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Nastavi</string>
     <string name="setup_media_title">Opisi slika i zvuka</string>
     <string name="setup_media_detail">Neobavezno. Odaberite zasebne modele za opis slika i zvuka ako ih model za razgovor ne može obraditi.</string>
-    <string name="setup_effort_title">Koliko bi model trebao razmišljati?</string>
-    <string name="setup_effort_detail">Razina razmišljanja određuje koliko će vremena umjetna inteligencija posvetiti zadatku prije odgovora. Za složenu priču ili dodatak počnite s najvišom razinom. Za brzi razgovor isprobajte nižu. Više razine mogu tražiti više vremena i potrošiti više dostupne kvote. Razinu možete promijeniti u Postavke → Modeli.</string>
+    <string name="setup_effort_title">Postavite razinu razmišljanja</string>
+    <string name="setup_effort_detail">Više razine daju modelu više vremena za razmišljanje. Odgovori mogu potrajati dulje ili potrošiti više vaše kvote. Ako niste sigurni, počnite sa zadanom razinom. Možete je promijeniti u „Postavke → Modeli i pružatelji usluga → Modeli”.</string>
     <string name="setup_help_title">Pomoć pri postavljanju MiniRP-a</string>
     <string name="setup_help_detail">Kopirajte upit u %1$s i slijedite predložene korake.</string>
     <string name="setup_assistants_china">DeepSeek ili Qwen</string>

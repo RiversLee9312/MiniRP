@@ -30,15 +30,15 @@ public sealed class SkillFlowActionTests
         Assert.AreEqual("action-flow", stateSchema.GetString("format"));
         Assert.AreEqual("state", stateSchema.GetString("flow"));
         PluginRpc.Schema(stateSchema, 0, native: true);
-        Assert.AreEqual("StateFlow<{ \"value\": string }>", CodeMode.TypeOf(stateSchema));
+        Assert.AreEqual("minirp.api.Hooks.StateFlow<{ \"value\": string }>", CodeMode.TypeOf(stateSchema));
         var stateSignature = CodeMode.ActionSignature(state);
-        StringAssert.Contains(stateSignature, "Promise<StateFlow<");
+        StringAssert.Contains(stateSignature, "Promise<minirp.api.Hooks.StateFlow<");
         Assert.AreEqual("state", CodeMode.DescribeTool(FlowProbeSkill.MethodState.Definition()).GetString("resultFlow"));
         var shared = FlowProbeSkill.MethodShared.Definition().GetObject("function");
         Assert.AreEqual("promise", shared.GetString("kind"));
         Assert.AreEqual("shared", shared.GetString("resultFlow"));
         Assert.AreEqual("shared", shared.GetObject("returns").GetString("flow"));
-        StringAssert.Contains(CodeMode.ActionSignature(shared), "Promise<SharedFlow<");
+        StringAssert.Contains(CodeMode.ActionSignature(shared), "Promise<minirp.api.Hooks.SharedFlow<");
         var handle = new JsonObject { ["type"] = "actionFlow", ["id"] = WorkspaceIds.New() };
         ToolArguments.ValidateResult(handle, stateSchema);
         foreach (var invalid in new JsonNode[]

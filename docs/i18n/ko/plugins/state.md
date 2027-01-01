@@ -11,16 +11,16 @@
 ## Library
 
 ```ts
-const volume = await api.Storage.getContainer("plugin")
+const volume = await api.Storage.getContainerAssetURL("plugin", {})
 const file = await api.ContainerFS.getFile(volume, "settings.library")
 const asset = await api.ContainerFS.open(file, ["read"])
 try {
     await using db = await api.Library.read(asset)
-    return await db.get("settings", "flag")
+    return (await Selector.where(Selector.key().eq("flag")).select(db.tables.settings).result())[0]
 } finally { await api.ContainerFS.close(asset) }
 ```
 
-동일한 패키지 ID와 서명 인증서로 업데이트하면 `api.Storage.getContainer("plugin", scope)`가 첫 접근 시 이전 `db` API 데이터를 마이그레이션합니다. `api.ContainerFS`로 `data.library`를 엽니다. `entries` 저장소는 원래 키를 유지하며 각 레코드에는 `content`, `revision`, `updatedAt`이 포함됩니다. 새 Library는 편집할 수 있습니다. 호스트는 마이그레이션 결과를 검증하고 복구용으로 이전 데이터베이스를 보관합니다.
+동일한 패키지 ID와 서명 인증서로 업데이트하면 `api.Storage.getContainerAssetURL("plugin", {scope:scope})`가 첫 접근 시 이전 `db` API 데이터를 마이그레이션합니다. `api.ContainerFS`로 `data.library`를 엽니다. `entries` 저장소는 원래 키를 유지하며 각 레코드에는 `content`, `revision`, `updatedAt`이 포함됩니다. 새 Library는 편집할 수 있습니다. 호스트는 마이그레이션 결과를 검증하고 복구용으로 이전 데이터베이스를 보관합니다.
 
 <a id="topic-3"></a>
 
@@ -30,19 +30,20 @@ try {
 
 | API | 인수 및 결과 |
 | --- | --- |
-| `await db.get("state", key)` | `{key,value,revision}` |
-| `await edit.put("state", {revision,value}, key); await edit.finish()` | `value: object` · ≤ 32,768 |
+| `await selected.result()` | `[{key,value,revision}]` |
+| `await Transform.set(Selector.value(), {revision,value}).apply(selected)` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | 새 값을 저장한 뒤 이 패키지의 Hook에 `{name:"state.changed",key,scope,value,previous,revision}`를 보냅니다. 같은 값을 쓰면 기존 리비전을 유지합니다. |
-| `skills[].stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
-| `skills[].cards` | 지정한 역할에 이 플러그인이 선언한 카드의 참조를 허용합니다. 카드에 바인딩된 상태는 현재 범위에서 읽습니다. |
+| `metadata/root.stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
+| `cards` | 지정한 역할에 이 플러그인이 선언한 카드의 참조를 허용합니다. 카드에 바인딩된 상태는 현재 범위에서 읽습니다. |
 
 `onChange`를 선언한 항목은 SQLite에 쓰기 전에 알림을 보낼 큐 공간을 확보합니다. 큐가 가득 차면 `finish()`는 오류를 반환하고 값과 리비전 번호를 그대로 유지합니다. 호출자는 나중에 현재 리비전 번호로 재시도할 수 있습니다.
 
 ```js
-const url = await api.Storage.getLibrary("state", "room")
-await using edit = await api.Library.transform(url)
-const {revision} = await edit.get("state", "station")
-await edit.put("state", {revision, value: {line: "Ready"}}, "station")
+const url = await api.Storage.getLibraryAssetURL("state", {scope:"room"})
+await using edit = await api.Library.modify(url)
+const selected = Selector.where(Selector.key().eq("station")).select(edit.tables.state)
+const [{revision}] = await selected.result()
+await Transform.set(Selector.value(), {revision, value: {line: "Ready"}}).apply(selected)
 await edit.finish()
 ```
 
@@ -52,17 +53,25 @@ await edit.finish()
 
 ### 카드 현지화
 
-`cards[].labels`에 번역할 문구를 선언합니다. 카드마다 문구 키 1~48개를 선언할 수 있습니다. 키는 영문자로 시작하며 영문자, 숫자, 밑줄을 포함해 최대 48자입니다. 각 문구는 최대 240자입니다.
+`cards/<id>.labels`에 번역할 문구를 선언합니다. 카드마다 문구 키 1~48개를 선언할 수 있습니다. 키는 영문자로 시작하며 영문자, 숫자, 밑줄을 포함해 최대 48자입니다. 각 문구는 최대 240자입니다.
+
+`cards/station`
 
 ```json
 {
-  "cards": [{
+    "desc": "Display station status.", "showable": true,
     "id": "station",
     "title": "Station status",
     "state": "station",
     "labels": { "current": "Latest report" },
     "program": "root = Col([Title($title, \"md\"), Text($labels.current), Text($line)])"
-  }],
+}
+```
+
+`manifest.i18n`
+
+```json
+{
   "i18n": {
     "locales": {
       "zh-Hans": {
@@ -80,4 +89,4 @@ await edit.finish()
 
 `labels`를 선언한 카드에는 `$labels`, `$title`, `$locale`가 자동으로 추가되므로 카드에 바인딩하는 상태에서는 이 세 키를 피하세요. 카드를 열거나 화면 언어를 바꾸면 호스트가 [매니페스트 현지화 규칙](runtime.md#topic-6)에 따라 문구를 다시 결정하고 저장된 상태와 같은 서명 프로그램을 사용합니다. 사용자 입력이나 보고서 내용 같은 상태 필드는 원문으로 표시합니다. [도구 추적 카드](skills-settings.md#topic-3)에도 이 선언을 사용할 수 있습니다.
 
-핸들러에서 언어별 콘텐츠를 생성하려면 SDK의 `defineI18n`를 사용할 수 있습니다. 예를 들어 도구가 반환값에 번역문을 추가하면 결과 카드가 `$data`로 참조합니다. 콜백마다 해당 호출의 언어에 맞춰 문구를 계산하세요. 화면 언어가 바뀔 때 즉시 갱신되어야 하는 독립 필드 레이블은 `cards[].labels`에 둡니다.
+핸들러에서 언어별 콘텐츠를 생성하려면 SDK의 `defineI18n`를 사용할 수 있습니다. 예를 들어 도구가 반환값에 번역문을 추가하면 결과 카드가 `$data`로 참조합니다. 콜백마다 해당 호출의 언어에 맞춰 문구를 계산하세요. 화면 언어가 바뀔 때 즉시 갱신되어야 하는 독립 필드 레이블은 `cards/<id>.labels`에 둡니다.

@@ -18,6 +18,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         internal readonly WorkspaceFile? Remote = remote;
         internal readonly ContainerFS.Handle File = file;
         internal readonly FileLease Lease = new(remote?.LockPath ?? file.Path, file.Access.HasFlag(ResourceAccess.Write));
+        internal LibraryAccessBinding? AccessBinding => Managed?.AccessBinding ?? Remote?.AccessBinding ?? GrantBinding(File);
         internal LibraryDb? Database;
         internal FileStream? Upload;
         internal int Readers;
@@ -48,6 +49,10 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
     }
 
     internal static bool Owns(string url) => url.StartsWith("minirp://assets/minirp.storage/", StringComparison.Ordinal);
+
+    private static LibraryAccessBinding? GrantBinding(ContainerFS.Handle? file) => file?.Context is { } grant
+        ? LibraryAccessBinding.Available("preset", grant.Preset) : null;
+
     internal FlowSession.Binding WatchLibrary(string url)
     {
         var opened = handles.GetValueOrDefault(url);
@@ -56,11 +61,14 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         if (opened is null && mountedFiles.TryGetValue(url, out var known) && known.Policy is not null) mounted = known;
         if (opened is null && mounted is null) file = fs.Resolve(owner, url, grantContext);
         var path = opened?.Remote?.LockPath ?? opened?.File.Path ?? mounted?.Path ?? file!.Path;
+        var source = opened?.File.Path ?? mounted?.Path ?? file!.Path;
+        var context = LibraryAccessContext.Capture(opened?.AccessBinding ?? mounted?.AccessBinding ?? GrantBinding(file));
         return LibraryChanges.Watch(url, path, () =>
         {
             if (opened is not null) Check(opened, ResourceAccess.Read);
             else if (mounted is not null) mounted.Authorize();
             else fs.Use(owner, file!, ResourceAccess.Read, () => true);
+            LibraryDb.RequireDeclaredWatch(source, context);
         });
     }
     private static ResourceAccess Rights(JsonObject args)
@@ -106,13 +114,17 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         if (SearchCache.IsManagedLibraryUrl(url) || AgentLibraryBridge.IsLocator(url))
             throw new UnauthorizedAccessException("This managed Library is only available through Library scopes.");
         if (outputs.TryGetValue(url, out var output))
+        {
+            LibraryDb.RequireRawAccess(output.Path);
             return new(output.Mime, new FileInfo(output.Path).Length, token => PluginAssetStore.ReadFile(output.Path, token));
+        }
         var opened = Resolve(url, ResourceAccess.Read);
         // Only a policy-managed Library forbids raw byte reads. Ordinary
         // mounted assets still stream through their revocable reader lease.
         if (opened.Managed?.Policy is not null)
             throw new UnauthorizedAccessException("This managed Library is only available through Library scopes.");
         if (opened.Database != null || opened.Upload != null) throw new IOException("File in use.");
+        LibraryDb.RequireRawAccess(opened.File.Path);
         return new("application/octet-stream", new FileInfo(opened.File.Path).Length, ct => ReadChunks(opened, ct));
     }
 
@@ -123,6 +135,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         Interlocked.Increment(ref opened.Readers);
         try
         {
+            LibraryDb.RequireRawAccess(opened.File.Path);
             await foreach (var chunk in PluginAssetStore.ReadFile(opened.File.Path, ct))
             {
                 Check(opened, ResourceAccess.Read);
@@ -188,8 +201,11 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
                 (file.Database ?? throw new InvalidOperationException("Open the library first.")).RequireInvocation(args, operation);
             try
             {
-                if (closeAfter) Check(file, ResourceAccess.Read);
-                var flush = operation == "commit" && file.Database?.IsWriting == true;
+                var writing = file.Database?.IsWriting == true || operation == "begin" && args.GetString("mode") != "readonly";
+                if (operation is not ("abort" or "close"))
+                    Check(file, writing ? ResourceAccess.Read | ResourceAccess.Write : ResourceAccess.Read);
+                var flush = operation == "commit" && file.Database is { IsWriting: true } database &&
+                    (!database.InvocationUpgrading || database.HasPendingChanges);
                 var result = await Library(operation, file, args, ct);
                 if (flush && file.Remote is { } remote)
                 {
@@ -228,6 +244,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         {
             case "assets.writeStart":
                 if (opened.Upload != null) throw new IOException("A write is already in progress.");
+                LibraryDb.RequireRawAccess(opened.File.Path, write: true);
                 opened.Upload = new FileStream(opened.File.Path + "." + WorkspaceIds.New() + ".tmp",
                     FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
                 break;
@@ -259,13 +276,15 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
             try
             {
                 opened.Managed?.Configure(database);
-                var schema = database.DescribeInvocation(args.GetString("scope"));
+                var schema = database.DescribeInvocation(args.GetString("scope"), opened.AccessBinding);
                 if (args.GetBoolean("begin"))
                 {
                     var begin = database.InvocationBeginArguments(schema, args.GetString("url"));
                     database.RequireInvocation(begin, "begin");
                     Check(opened, begin.GetString("mode") == "readwrite" ? ResourceAccess.Read | ResourceAccess.Write : ResourceAccess.Read);
                     Transaction("begin", database, begin, ct, opened);
+                    schema = database.Schema();
+                    schema["scopeId"] = database.InvocationScope;
                     schema["begun"] = true;
                 }
                 opened.Database = database;
@@ -321,18 +340,21 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         if (method == "open")
         {
             if (snapshots.ContainsKey(url)) throw new InvalidOperationException("Library already open.");
-            var library = await LibraryDb.ReadSnapshot(fs.TemporaryDirectory, resolve(url), ct);
+            var asset = resolve(url);
+            var library = await LibraryDb.ReadSnapshot(fs.TemporaryDirectory, asset, ct);
             try
             {
                 ct.ThrowIfCancellationRequested();
                 Recheck();
-                var schema = library.DescribeInvocation(args.GetString("scope"));
+                var schema = library.DescribeInvocation(args.GetString("scope"), asset.AccessBinding);
                 if (args.GetBoolean("begin"))
                 {
                     var begin = library.InvocationBeginArguments(schema, url);
                     Recheck();
                     library.RequireInvocation(begin, "begin");
                     Transaction("begin", library, begin, ct, null);
+                    schema = library.Schema();
+                    schema["scopeId"] = library.InvocationScope;
                     schema["begun"] = true;
                 }
                 snapshots.Add(url, library);
@@ -345,7 +367,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         try
         {
             ct.ThrowIfCancellationRequested();
-            Recheck();
+            if (method != "abort") Recheck();
         }
         catch
         {
@@ -385,40 +407,44 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
                 case "begin":
                     if (db.InvocationMode is { } expected && expected != args.GetString("mode"))
                         throw new UnauthorizedAccessException("The requested transaction does not match the Library scope.");
-                    if (opened?.Managed is not null && args.GetString("mode") == "versionchange")
+                    if (opened?.Managed is not null && (db.InvocationUpgrading || args.GetString("mode") == "versionchange"))
                         throw new UnauthorizedAccessException("The host manages this schema.");
                     db.Begin(args.GetArray("stores").Select(s => JsonValues.GetText(s)), args.GetString("mode"), args.GetInt32("version"),
                         allowEmpty: db.InvocationScope is not null, ct: ct);
-                    db.Invocation?.Start();
+                    db.StartInvocation();
                     break;
-                case "upgrade":
+                case "schemaEdit":
                     if (db.InvocationScope is null || opened?.Managed is not null)
                         throw new UnauthorizedAccessException("This scope does not own the schema.");
-                    db.Upgrade(args.GetInt32("version"));
-                    return db.Schema();
+                    return db.EditSchema(args, ct);
+                case "apply":
+                    return JsonValue.Create(db.ApplySelection(args, ct, (operation, change) =>
+                    {
+                        if (opened?.Managed is { Policy: null } managed &&
+                            (operation != "put" || !managed.Keys.Contains(change.GetString("key"))))
+                            throw new UnauthorizedAccessException("Only declared state keys can be updated.");
+                    }));
                 case "commit":
                     ct.ThrowIfCancellationRequested();
                     db.Invocation?.End();
                     if (opened is null || opened.Managed is not null || opened.Remote is not null)
                     {
-                        var writing = db.IsWriting;
-                        db.Commit();
+                        var writing = db.IsWriting && (!db.InvocationUpgrading || db.HasPendingChanges);
+                        db.Commit(ct);
                         if (writing && opened is not null && opened.Remote is null) LibraryChanges.Publish(opened.File.Path);
                         return db.Schema();
                     }
-                    return fs.Use(owner, opened.File, ResourceAccess.Read, () =>
+                    var access = db.IsWriting ? ResourceAccess.Read | ResourceAccess.Write : ResourceAccess.Read;
+                    return fs.Use(owner, opened.File, access, () =>
                     {
-                        var writing = db.IsWriting;
-                        db.Commit();
+                        var writing = db.IsWriting && (!db.InvocationUpgrading || db.HasPendingChanges);
+                        db.Commit(ct);
                         if (writing) LibraryChanges.Publish(opened.File.Path);
                         return db.Schema();
                     });
                 case "abort": db.Abort(); db.Invocation?.End(); break;
-                default:
-                    if (opened?.Managed is { } managed && managed.Policy is null && method is not ("get" or "scan" or "count") &&
-                        !(method == "put" && managed.Keys.Contains(args.GetString("key"))))
-                        throw new UnauthorizedAccessException("Update a declared state key with put.");
-                    return LibraryDb.Operation(db, method, args, ct);
+                case "select": return db.ReadSelection(args, ct);
+                default: throw new ArgumentException("Unknown Library operation.");
             }
             return null;
         }

@@ -3,7 +3,7 @@
     <string name="setup_welcome">欢迎使用 MiniRP</string>
     <string name="setup_welcome_detail">连好 AI 服务、选好模型，就能开始聊天或创建预设。</string>
     <string name="setup_begin">开始设置</string>
-    <string name="setup_download_notice">MiniRP 免费开源。请从官方下载页获取应用。如果有人向你收取下载费，请小心被骗。</string>
+    <string name="setup_download_notice">MiniRP 是免费、非营利的开源应用。请从官方发布页下载。如果你从其他渠道获取了应用，或有人向你收费，请警惕诈骗。</string>
     <string name="setup_official_download">官方下载</string>
     <string name="setup_connect_provider">连接 AI 服务</string>
     <string name="setup_provider_detail">点「添加提供商」，选你要用的 AI 服务，MiniRP 会填好 API 地址。如果这个服务需要 API 密钥，就从它的官网复制过来。</string>

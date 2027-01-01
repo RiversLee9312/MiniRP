@@ -11,38 +11,52 @@ public sealed partial class LocalizationTests
     private static readonly string Android = Path.Combine(Root, "apps", "android");
     private static readonly string Resources = Path.Combine(Android, "app", "src", "main", "res");
 
-    private static string[] SupportedLocales()
+    internal static string[] SupportedLocales()
     {
         var coverage = ReadJson(Path.Combine(Android, "locale-coverage.json"));
-        Assert.AreEqual(50, coverage.GetInt32("total"));
         Assert.AreEqual("en-US", coverage.GetString("default"));
         string[] locales = ["en", .. coverage.GetArray("additional").Select(item => JsonValues.GetText(item))];
-        Assert.HasCount(50, locales.Distinct(StringComparer.OrdinalIgnoreCase));
+        Assert.HasCount(coverage.GetInt32("total"), locales);
+        Assert.HasCount(locales.Length, locales.Distinct(StringComparer.OrdinalIgnoreCase));
+        CollectionAssert.IsSubsetOf(new[] { "ug", "ne", "lo", "bo", "my", "km" }, locales);
         return locales;
     }
 
+    private static string AndroidResourceLocale(string path) =>
+        Path.GetFileName(path)["values-b+".Length..].Replace('+', '-') switch
+        {
+            // Android resources use legacy qualifiers for these languages.
+            "iw" => "he",
+            "in" => "id",
+            var locale => locale
+        };
+
     [TestMethod]
-    public void FiftyAndroidLocalesMatchTheInventoryWithExactPlaceholderSignatures()
+    public void AndroidLocalesMatchTheInventoryWithExactPlaceholderSignatures()
     {
         var localized = Directory.GetDirectories(Resources, "values-b+*")
-            .ToDictionary(path => Path.GetFileName(path)["values-b+".Length..].Replace('+', '-'), StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(AndroidResourceLocale, StringComparer.OrdinalIgnoreCase);
         var expected = SupportedLocales();
         CollectionAssert.AreEquivalent(expected.Where(tag => tag != "en").ToArray(), localized.Keys.ToArray());
-        foreach (var file in new[] { "strings.xml", "core_messages.xml" })
+        foreach (var file in new[] { "strings.xml", "core_messages.xml", "first_run.xml" })
         {
             var source = ReadXml(Path.Combine(Resources, "values", file));
+            XNamespace tools = "http://schemas.android.com/tools";
+            var required = source.Where(pair => (string?)pair.Value.Attribute(tools + "ignore") != "MissingTranslation")
+                .Select(pair => pair.Key).ToArray();
             foreach (var (locale, folder) in localized)
             {
                 var translated = ReadXml(Path.Combine(folder, file));
-                CollectionAssert.AreEquivalent(source.Keys.ToArray(), translated.Keys.ToArray(), locale + "/" + file);
-                foreach (var (key, entry) in source)
-                    CheckResource(entry, translated[key], locale + "/" + key);
+                CollectionAssert.IsSubsetOf(required, translated.Keys.ToArray(), locale + "/" + file);
+                CollectionAssert.IsSubsetOf(translated.Keys.ToArray(), source.Keys.ToArray(), locale + "/" + file);
+                foreach (var (key, entry) in translated)
+                    CheckResource(source[key], entry, locale + "/" + key);
             }
         }
     }
 
     [TestMethod]
-    public void CoreToolAndDesktopCatalogsCoverTheSameFiftyLocales()
+    public void CoreAndGeneratedUiCatalogsCoverEverySupportedLocale()
     {
         var locales = SupportedLocales();
         foreach (var file in new[] { "AgentToolNames", "AgentSkillNames", "ToolCardLabels", "ConversationLabels" })
@@ -52,9 +66,9 @@ public sealed partial class LocalizationTests
             {
                 var localized = file == "AgentToolNames" ? entry.GetObject("names") : entry!.AsObject();
                 SameKeys(locales.Select(locale => locale.ToLowerInvariant()).ToArray(), localized, file + "/" + key);
-                var signature = BracePlaceholder().Matches(localized.GetString("en")).Select(match => match.Value).Order().ToArray();
+                var signature = Placeholders().Matches(localized.GetString("en")).Select(match => match.Value).Order().ToArray();
                 foreach (var (locale, text) in localized)
-                    CollectionAssert.AreEqual(signature, BracePlaceholder().Matches(JsonValues.GetText(text)).Select(match => match.Value).Order().ToArray(), locale + "/" + key);
+                    CollectionAssert.AreEqual(signature, Placeholders().Matches(JsonValues.GetText(text)).Select(match => match.Value).Order().ToArray(), locale + "/" + key);
             }
         }
 
@@ -70,6 +84,12 @@ public sealed partial class LocalizationTests
     [DataRow("zh-CN", "分支·Aurora")]
     [DataRow("zh-TW", "分支·Aurora")]
     [DataRow("ja-JP", "Auroraからの分岐")]
+    [DataRow("ug-Arab-CN", "\u2068Aurora\u2069 نىڭ تارمىقى")]
+    [DataRow("ne-Deva-NP", "Aurora को शाखा")]
+    [DataRow("lo-Laoo-LA", "ສາຂາຈາກ Aurora")]
+    [DataRow("bo-Tibt-CN", "Aurora ཡི་ཡན་ལག")]
+    [DataRow("my-Mymr-MM", "Aurora မှ ခွဲထွက်စကားဝိုင်း")]
+    [DataRow("km-Khmr-KH", "សាខាពី Aurora")]
     public void BranchTitleUsesTheLocaleAtCreation(string locale, string expected) =>
         Assert.AreEqual(expected, ConversationTitle.Branch("Aurora", locale));
 
@@ -105,6 +125,19 @@ public sealed partial class LocalizationTests
         Assert.AreEqual("List", AgentLanguage.Localized(labels, "zh-Latn"));
     }
 
+    [TestMethod]
+    [DataRow("ug-Latn", "ug-Arab-CN")]
+    [DataRow("ne-Latn", "ne-Deva-NP")]
+    [DataRow("lo-Latn", "lo-Laoo-LA")]
+    [DataRow("bo-Latn", "bo-Tibt-CN")]
+    [DataRow("my-Latn", "my-Mymr-MM")]
+    [DataRow("km-Latn", "km-Khmr-KH")]
+    public void ToolCardsFallBackWhenTheRequestedWritingSystemIsUnavailable(string unsupported, string supported)
+    {
+        Assert.AreEqual(BuiltInToolCards.Title("configure_date", "en"), BuiltInToolCards.Title("configure_date", unsupported));
+        Assert.AreNotEqual(BuiltInToolCards.Title("configure_date", "en"), BuiltInToolCards.Title("configure_date", supported));
+    }
+
     private static void CheckResource(XElement source, XElement translated, string location)
     {
         Assert.AreEqual(source.Name, translated.Name, location);
@@ -138,9 +171,6 @@ public sealed partial class LocalizationTests
         .Where(element => element.Attribute("translatable")?.Value != "false")
         .ToDictionary(element => (string)element.Attribute("name")!);
 
-    [GeneratedRegex(@"(?<!%)%\d+\$[ds]")]
+    [GeneratedRegex(@"(?<!%)%\d+\$[ds]|\{[0-9]+\}")]
     private static partial Regex Placeholders();
-
-    [GeneratedRegex(@"\{[0-9]+\}")]
-    private static partial Regex BracePlaceholder();
 }

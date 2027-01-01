@@ -1,10 +1,10 @@
 # Créer un scénario avec le joueur
 
-La documentation du Skill `PresetEditing` renvoie à l’entrée `topics/preset-creation` du manuel. Les exemples exécutables pour les [scénarios classiques](../../en/presets/preset-creation.md#regular-preset) et les [scénarios avec une distribution de personnages](../../en/presets/preset-creation.md#ensemble) figurent dans le manuel en anglais. La rubrique `schema` décrit les manifestes d’extension. Les réglages du scénario sont dans `preset.library`.
+La documentation du Skill `PresetEditing` renvoie à l’entrée `knowledge/preset-creation` du manuel. Les exemples exécutables pour les [scénarios classiques](../../en/presets/preset-creation.md#regular-preset) et les [scénarios avec une distribution de personnages](../../en/presets/preset-creation.md#ensemble) figurent dans le manuel en anglais. La rubrique `schema` décrit les manifestes d’extension. Les réglages du scénario sont dans `preset.library`.
 
 ## Entretien
 
-Pour un scénario vierge, posez une première question accueillante dans la langue du joueur afin de savoir ce qu’il veut vivre. Proposez d’importer un document d’univers ou une fiche de personnage, y compris depuis SillyTavern. Attendez sa réponse. Aucun outil n’est nécessaire pour cet accueil.
+Pour un scénario vierge, posez une première question accueillante dans la langue du joueur afin de savoir ce qu’il veut vivre. Dès ce premier message, proposez d’importer et d’adapter à MiniRP les préréglages, documents d’univers ou fiches de personnage exportés de SillyTavern, RisuAI, Talemate ou d’autres applications de jeu de rôle, et invitez le joueur à joindre les fichiers à la conversation. Attendez sa réponse. Aucun outil n’est nécessaire pour cet accueil.
 
 Tenez compte des documents transmis et des décisions déjà prises. Si le joueur demande de créer et de terminer immédiatement, respectez ses choix et les décisions qu’il vous délègue. Sinon, posez une question par réponse sur les choix restants. Expliquez les effets en termes courants et prenez en charge les détails techniques.
 
@@ -35,28 +35,28 @@ Pour des cartes rapides et économes en jetons, faites lire l’état de référ
 
 ## Écriture et connaissances
 
-Gardez les instructions courtes. Placez le canon, l’historique, les lieux et les règles détaillées dans le store `entries` de la Library renvoyée par `await api.Storage.getLibrary("knowledge")`. Utilisez des clés UUID en minuscules et des enregistrements avec `title`, `category` et `body`. Réutilisez les clés et des catégories cohérentes dans la langue du joueur. Repérez les passages avec `api.Ripgrep.search`. Dites aux personnages à quel moment consulter les faits utiles. Les connaissances du préréglage sont une graine : une nouvelle salle crée son propre instantané indépendant, EnvAgent met continuellement à jour la Library de cette salle, et modifier la graine du préréglage ne change pas les salles existantes.
+Gardez les instructions courtes. Placez le canon, l’historique, les lieux et les règles détaillées dans le store `entries` de la Library renvoyée par `await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"})`. Utilisez des clés UUID en minuscules et des enregistrements avec `title`, `category` et `body`. Réutilisez les clés et des catégories cohérentes dans la langue du joueur. Repérez les passages avec `api.Ripgrep.search`. Dites aux personnages à quel moment consulter les faits utiles. Les connaissances du préréglage sont une graine : une nouvelle salle crée son propre instantané indépendant, EnvAgent met continuellement à jour la Library de cette salle, et modifier la graine du préréglage ne change pas les salles existantes.
 
 Si vous êtes autorisé à observer la Library de connaissances du préréglage courant, utilisez `api.Library.watch(url)` avec `Communications.subscribeFlow({flow})` pour recevoir les changements validés et reprendre la distribution à la réouverture de la même session.
 
-Pour les exemples de voix et de dialogue, utilisez `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))`, puis lisez `(await db.get("topics", "roleplay-dialogue")).text`. Appliquez le [guide du dialogue naturel en jeu de rôle](roleplay-dialogue.md) aux consignes des personnages et du maître de jeu, à l’accueil et aux consignes touchant à la narration. Donnez à chaque voix des traits concrets et, au besoin, de courts exemples dans la langue du joueur. Repérez les formules toutes faites, les récapitulatifs superflus et les personnages qui parlent de la même façon. Respectez le ton choisi et celui des documents importés.
+Pour les exemples de voix et de dialogue, utilisez `await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))`, puis lisez `(await Selector.where(Selector.key().eq("roleplay-dialogue")).select(db.tables.knowledge).result())[0].content`. Appliquez le [guide du dialogue naturel en jeu de rôle](roleplay-dialogue.md) aux consignes des personnages et du maître de jeu, à l’accueil et aux consignes touchant à la narration. Donnez à chaque voix des traits concrets et, au besoin, de courts exemples dans la langue du joueur. Repérez les formules toutes faites, les récapitulatifs superflus et les personnages qui parlent de la même façon. Respectez le ton choisi et celui des documents importés.
 
 ## Modifier et terminer
 
-Si le Skill `Library` est actif, commencez directement avec `exec`. Le scénario est un conteneur qui ne liste que `preset.library`, `templates/<role>.library` et `catalog.library`. Ce sont de vraies Libraries SQLite gérées par l’hôte : le store `preset` de `preset.library` et le store `template` des fichiers de modèle contiennent la version de travail, tandis qu’un store `runnable` privé de l’hôte conserve la dernière version exécutable validée ; le fichier de catalogue est en lecture seule. Chaque fichier a un seul enregistrement à la clé `"root"`. Rouvrez les fichiers à chaque modification et validez avec l’appel standard `api.Library.transform(url)`. Fermez handles, transactions et bases avant la fin d’`exec` ; ne réécrivez pas directement les octets d’origine et ne modifiez pas le schéma de la Library. L’accès du handle, le rôle de Library fixé par l’hôte, les règles des stores et des champs et le schéma de l’enregistrement sont vérifiés ensemble ; les champs d’identité, la suppression de l’enregistrement racine et les changements de schéma ne sont pas autorisés.
+Si le Skill `Library` est actif, commencez directement avec `exec`. Le scénario est un conteneur qui ne liste que `preset.library`, `templates/<role>.library` et `catalog.library`. Ce sont de vraies Libraries SQLite gérées par l’hôte : le store `preset` de `preset.library` et le store `template` des fichiers de modèle contiennent la version de travail, tandis qu’un store `runnable` privé de l’hôte conserve la dernière version exécutable validée ; le fichier de catalogue est en lecture seule. Chaque fichier a un seul enregistrement à la clé `"root"`. Rouvrez les fichiers à chaque modification et validez avec l’appel standard `api.Library.modify(url)`. Fermez handles, transactions et bases avant la fin d’`exec` ; ne réécrivez pas directement les octets d’origine et ne modifiez pas le schéma de la Library. L’accès du handle, le rôle de Library fixé par l’hôte, les règles des stores et des champs et le schéma de l’enregistrement sont vérifiés ensemble ; les champs d’identité, la suppression de l’enregistrement racine et les changements de schéma ne sont pas autorisés.
 
 Voici l’exemple d’un scénario à personnage unique avec recherche web activée. Adaptez les valeurs aux décisions du joueur et conservez tous les champs de l’enregistrement.
 
 ```js
-const dir = await api.Storage.getContainer("preset")
+const dir = await api.Storage.getContainerAssetURL("preset", {})
 const fs = api.ContainerFS
 const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  await using db = await api.Library.transform(url)
-  const doc = await db.get("preset", "root")
+  await using db = await api.Library.modify(url)
+  const doc = (await Selector.where(Selector.key().eq("root")).select(db.tables.preset).result())[0]
   doc.chat_mode = "character"
   doc.search_enabled = true
-  await db.put("preset", doc, "root")
+  await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq("root")).select(db.tables.preset))
   await db.finish()
   return {mode: doc.chat_mode, search: doc.search_enabled, diagnostic: db.diagnostic}
 } finally { await fs.close(url) }

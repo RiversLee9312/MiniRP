@@ -2,9 +2,9 @@
 
 # ランタイム、マニフェスト、イベント
 
-プラグイン Action と Code Mode の Promise は同じ Execution 内で完了させます。ホストが `AbortController` を所有し、読み取り専用の `api.Harness.signal` で `AbortSignal` を提供します。C# では `CancellationToken` を受け取ります。通常の Action は `Promise<Result>` を返します。進捗 Action は `async *` で実装し、サービスの型に `AsyncIterable<Progress>` を宣言します。ホストが要求に応じて各要素を取得し、検証します。ライフサイクルは標準 Hooks の読み取り専用 `onXxx` で公開し、パッケージ内コールバックは `{handler}` で定義します。
+プラグイン Action と Code Mode の Promise は同じ Execution 内で完了させます。ホストが `AbortController` を所有し、読み取り専用の `api.Harness.signal` で `AbortSignal` を提供します。C# では `CancellationToken` を受け取ります。通常の Action は `Promise<Result>` を返します。進捗 Action は `async *` で実装し、 Skill の型に `AsyncIterable<Progress>` を宣言します。ホストが要求に応じて各要素を取得し、検証します。ライフサイクルは標準 Hooks の読み取り専用 `onXxx` で公開し、パッケージ内コールバックは `{handler}` で定義します。
 
-マニフェストと API の構造化 URL には `{type, href}` を使用します。API が返したオブジェクトを再利用します。SDK の `parseURL(text, type)` は文字列を検証します。チャット本文、Markdown リンク、コマンド文字列はテキストです。リソース権限は別に確認されます。署名済みマニフェストには `skillContractVersion: 3` が書き込まれます。
+マニフェストと API の構造化 URL には `{type, href}` を使用します。API が返したオブジェクトを再利用します。SDK の `parseURL(text, type)` は文字列を検証します。チャット本文、Markdown リンク、コマンド文字列はテキストです。リソース権限は別に確認されます。署名済みマニフェストには `skillContractVersion: 5` が書き込まれます。
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · [繁體中文](../../zh-TW/plugins/runtime.md) · [English](../../en/plugins/runtime.md) · **日本語** · [한국어](../../ko/plugins/runtime.md) · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · [Deutsch](../../de/plugins/runtime.md)
@@ -29,7 +29,7 @@
 入口スクリプトの同期初期化中も含め、グローバルの `crypto` を直接使えます。乱数や暗号演算に追加のマニフェスト権限は不要です。
 
 - `crypto.getRandomValues(view)` は安全なプラットフォーム乱数源で整数 TypedArray を同期的に埋め、同じビューを返します。1 回 65,536 バイトまでです。
-- `crypto.randomUUID()` はランダムな UUID v4 を同期的に返します。
+- `crypto.randomUUID()` はランダムな UUID v5 を同期的に返します。
 - `crypto.subtle` は非同期のダイジェスト、鍵の生成・インポート・エクスポート、暗号化・復号、署名・検証、鍵導出、ラップ・アンラップを提供します。デスクトップは同梱の Node.js、Android はシステム WebView の Web Crypto を使い、アルゴリズムと実験機能は各実装によります。[Web Crypto 仕様](https://www.w3.org/TR/webcrypto/)と [Node.js のアルゴリズム表](https://nodejs.org/dist/latest-v24.x/docs/api/webcrypto.html)を参照してください。
 
 `CryptoKey` は同じ isolate 内の後続の呼び出しで再利用できます。エクスポート可能な鍵だけを `exportKey` で取り出し永続化できます。削除、無効化、ランタイムの再構築でメモリ中の鍵は isolate とともに解放されます。TypeScript では `DOM` 型ライブラリで標準の `Crypto`、`CryptoKey` 型を使えます。
@@ -49,26 +49,26 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | フィールド | 型と意味 |
 | --- | --- |
 | `id` | UI、プラグインコマンド、スキルのツール接頭辞に使う短い ID。小文字で始まる英小文字、数字、ハイフン、アンダースコアで 48 文字まで。 |
-| `packageName` | URL と署名 ID に使う逆ドメイン名（例：`com.example.notes`）。各区切りは英小文字で始まり、英小文字、数字、アンダースコアを使用可能。全長 150 文字まで。`minirp.*` と旧接頭辞 `minichat.*` は予約済み。 |
+| `packageName` | URL と署名 ID に使うパッケージ名。ASCII の英小文字、数字、ピリオドを 1～150 文字使用し、先頭と末尾は英小文字または数字にします。予約名は[公開名](foundations.md#公開名)を参照してください。 |
 | `name` | インストール画面に表示する名前。1～120 文字。 |
 | `apiVersion` | ホスト契約のバージョン。現在は `2`。 |
 | `entry` | ZIP 内の UTF-8 入口パス。`.js` は最大 2 MiB の単一スクリプト。`.mjs` は ES モジュール入口で、パッケージ内の `.js` と `.mjs` の合計は最大 2 MiB。 |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | HTTP を使う場合は `{type:"web", href:"https://example.com/"}` など正確な HTTP(S) オリジンを列挙します。パス、ワイルドカード、自動リダイレクトは許可対象外です。 |
-| `actions` | `services` は Skill が公開する型付きサービスを登録します。`subscriptions` は Hook の購読 URL を自パッケージの Action を示す `{service, method}` に対応させます。旧マニフェストでは `handlers` はハンドラーのバインド、`events` はイベントソースの宣言です。 |
-| `hooks` | 旧形式のホストイベントハンドラーのバインド。Skill の Hook は所有するサービスの Stub 上のフィールドから読み取ります。 |
+| `actions` | `handlers` · `subscriptions: [{source: HookURL, target: {skill: SkillURL, method: string}}]` |
+| `hooks` | `{source: HookURL, target: {handler: string}}[]` |
 | `roomLoading` | 任意。群像劇の各人物の準備進捗の上限。 |
 | `assets` | リソース宣言の配列。Assets を参照。 |
-| `skills` | エージェントのスキル宣言の配列。Skills を参照。 |
+| `skills` | `AssetURL[]` · 各 Skill に対して、同じパッケージ内に公開の読み取り専用 Library を 1 つ用意します。`manifest.skills` にはその AssetURL だけを列挙します。各 Library には 6 個のテーブルが必要です。 |
 | `stateEntries` | プラグインが管理する構造化状態。役割ごとのスキルで会話 DB に読み取り専用として投影できます。 |
-| `cards` | エージェントが参照可能な OpenUI カードの宣言。 |
+| `dependencies` | `string[]` · 実行時に必要なパッケージ名の配列です。省略できます。 |
 | `attachments` | 添付形式の宣言配列。 |
 | `settings` | 設定ノードの配列。 |
 | `i18n` | 任意。宣言済みの翻訳可能なテキストを言語別に上書きします。 |
 
 ホストはローカルコールバックを `handlers[exportName](event, api)` として呼び出します。コールバックは Promise を返せます。ローカル登録には添付ファイルや動的 Asset のハンドラーが含まれます。静的な購読では受信側パッケージの Skill が公開する型付き Action を呼び出します。
 
-旧形式の `actions.handlers` では、`show-count` などの ID を `globalThis.handlers` 内の JavaScript 名（例：`showCount`）に対応させます。名前は ASCII 英数字、`_`、`$` で 64 文字までです。ハンドラーの第 2 引数は `api` です。型付きサービスと Hook フィールドは[プラグインと Skill](foundations.md)を参照してください。
+旧形式の `actions.handlers` では、`show-count` などの ID を `globalThis.handlers` 内の JavaScript 名（例：`showCount`）に対応させます。名前は ASCII 英数字、`_`、`$` で 64 文字までです。ハンドラーの第 2 引数は `api` です。型付き Skill と Hook フィールドは[プラグインと Skill](foundations.md)を参照してください。
 
 モジュールは isolate ごとにパッケージ内パスから読み込み、一つのファイルは一度だけ評価します。入口が `globalThis.handlers` にコールバックを登録します。静的な `import` と `export` を使い、`./` または `../` で同じ署名パッケージ内の `.js` または `.mjs` を参照します。拡張子と大文字小文字を保持します。外部依存はローカルで出力にバンドルできます。トップレベルは同期初期化に使い、非同期ホスト API はコールバック内で呼びます。[複数ファイルの JavaScript](getting-started.md#topic-4)を参照してください。
 
@@ -76,7 +76,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 プラグイン管理でプリセットのスコープを設定できます。サードパーティ製は既定で全プリセットに有効で、選択したものだけに限定するか、選択したものを除外できます。限定時はプリセットのないイベントも除外し、除外モードではコンテキストのないイベントも受け取ります。組み込みは常にグローバルです。設定はホストが保持し、署名パッケージとその `manifest.library` は読み取り専用です。
 
-スコープはイベント、スキル、添付、設定、URL 経由の Hook、Asset に適用します。Harness API でプリセットを明示すると対象も検証します。`api.Storage.getLibrary("sessions", {view: "presets"})` はスコープに従ってページ分けされます。プリセットが削除されてもスコープは自動拡張しません。
+スコープはイベント、スキル、添付、設定、URL 経由の Hook、Asset に適用します。Harness API でプリセットを明示すると対象も検証します。`api.Storage.getLibraryAssetURL("sessions", {view: "presets"})` はスコープに従ってページ分けされます。プリセットが削除されてもスコープは自動拡張しません。
 
 <a id="topic-5"></a>
 

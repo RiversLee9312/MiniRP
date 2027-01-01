@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Sveiki atvykę į MiniRP</string>
-    <string name="setup_welcome_detail">Prijunkite DI paslaugą ir pasirinkite modelį, kurį MiniRP naudos pokalbiams ir ruošiniams nustatyti.</string>
+    <string name="setup_welcome_detail">Prijunkite DI paslaugą ir pasirinkite modelius. Tada galėsite pradėti pokalbį arba sukurti išankstinę nuostatą.</string>
     <string name="setup_begin">Pradėti</string>
     <string name="setup_download_notice">MiniRP yra nemokama, ne pelno siekianti atvirojo kodo programėlė. Atsisiųskite ją iš oficialaus leidimų puslapio. Jei ją gavote kitur ar už ją mokėjote, saugokitės apgaulės.</string>
     <string name="setup_official_download">Oficialus atsisiuntimas</string>
     <string name="setup_connect_provider">Prijungti DI paslaugą</string>
-    <string name="setup_provider_detail">Teikėjas yra paslauga, kuri paleidžia modelį. Pasirinkite jo šabloną, kad įvestumėte ryšio duomenis. Jei reikia API rakto, gaukite jį teikėjo svetainėje.</string>
+    <string name="setup_provider_detail">Palieskite „Pridėti teikėją“ ir pasirinkite DI paslaugą. MiniRP įrašys API adresą. Jei paslaugai reikia API rakto, nukopijuokite jį iš teikėjo svetainės.</string>
     <string name="setup_per_request_warning">Venkite įprastų RP API, apmokestinamų už kiekvieną užklausą. Vienas veiksmas gali išsiųsti kelias užklausas ir greitai išnaudoti kvotą.</string>
     <string name="setup_unsure">Nežinau</string>
     <string name="setup_choose_model">Pasirinkti modelį</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Tęsti</string>
     <string name="setup_media_title">Vaizdų ir garso aprašymai</string>
     <string name="setup_media_detail">Pasirenkama. Pasirinkite atskirus modelius vaizdams ir garsui aprašyti, jei pokalbių modelis jų negali apdoroti.</string>
-    <string name="setup_effort_title">Kiek laiko modeliui skirti apmąstymams?</string>
-    <string name="setup_effort_detail">Samprotavimo lygis lemia, kiek laiko DI apgalvoja atsakymą. Sudėtingai istorijai ar papildiniui rinkitės aukščiausią lygį. Greitam pokalbiui išbandykite žemesnį. Aukštesnis lygis gali užtrukti ilgiau ir išnaudoti daugiau kvotos. Lygį galite keisti skiltyje Nuostatos → Modeliai.</string>
+    <string name="setup_effort_title">Nustatykite samprotavimo lygį</string>
+    <string name="setup_effort_detail">Aukštesnis lygis suteikia modeliui daugiau laiko pagalvoti. Atsakymų gali tekti laukti ilgiau arba jie gali išnaudoti daugiau kvotos. Jei nesate tikri, pradėkite nuo numatytojo lygio. Jį galite pakeisti skiltyje „Nuostatos → Modeliai ir teikėjai → Modeliai“.</string>
     <string name="setup_help_title">Pagalba konfigūruojant MiniRP</string>
     <string name="setup_help_detail">Nukopijuokite užklausą į %1$s ir atlikite siūlomus veiksmus.</string>
     <string name="setup_assistants_china">DeepSeek arba Qwen</string>

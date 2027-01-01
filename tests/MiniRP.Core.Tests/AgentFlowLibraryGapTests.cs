@@ -52,10 +52,10 @@ public sealed class AgentFlowLibraryGapTests
             ["code"] = $$"""
                 const id = {{JsonValues.Serialize(JsonValue.Create(notificationId))}};
                 const subscription = {{JsonValues.Serialize(JsonValue.Create(subscriptionId))}};
-                const url = await api.Storage.getLibrary("flows");
+                const url = await api.Storage.getLibraryAssetURL("flows", {});
                 await using db = await api.Library.read(url);
-                const value = await db.get("values", id);
-                const record = await db.get("notifications", id);
+                const [value] = await Selector.where(Selector.key().eq(id)).select(db.tables.values).result();
+                const [record] = await Selector.where(Selector.key().eq(id)).select(db.tables.notifications).result();
                 const inbox = await api.Communications.inboxStatus();
                 return {
                     hasValue: value !== undefined && value !== null,
@@ -113,7 +113,7 @@ public sealed class AgentFlowLibraryGapTests
                 ReplyTool(engine, await NextModel(engine, scripts), CodeMode.Name, new()
                 {
                     ["code"] = """
-                        const world = await api.Storage.getLibrary("world");
+                        const world = await api.Storage.getLibraryAssetURL("world", {});
                         const receipt = await api.Communications.subscribeFlow({flow: api.Library.watch(world)});
                         return {id: receipt.id, url: world.href};
                         """
@@ -260,7 +260,7 @@ public sealed class AgentFlowLibraryGapTests
                 ReplyTool(engine, await NextModel(engine, scripts), CodeMode.Name, new()
                 {
                     ["code"] = """
-                        const knowledge = await api.Storage.getLibrary("knowledge");
+                        const knowledge = await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"});
                         const receipt = await api.Communications.subscribeFlow({flow: api.Library.watch(knowledge)});
                         return {id: receipt.id, url: knowledge.href};
                         """

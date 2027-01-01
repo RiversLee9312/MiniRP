@@ -20,16 +20,30 @@ internal static class SkillUrl
 
     internal static string ReadTarget(JsonNode? value)
     {
-        if (value is JsonValue symbol && symbol.TryGetValue<string>(out var name) && name.Length is > 0 and <= 48 &&
-            name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return name;
+        if (value is JsonValue symbol && symbol.TryGetValue<string>(out var name) && SkillNaming.Skill(name)) return name;
         return Read(value);
+    }
+
+    private static string Href(JsonNode? value)
+    {
+        if (value is not JsonObject { Count: 2 } url || url.GetString("type") != "skill" ||
+            url["href"] is not JsonValue hrefNode || !hrefNode.TryGetValue<string>(out var href))
+            throw new ArgumentException("Expected a Skill URL object from api.Skills.list().");
+        return href;
     }
 
     internal static string Read(JsonNode? value)
     {
-        if (value is not JsonObject { Count: 2 } url || url.GetString("type") != "skill" ||
-            url["href"] is not JsonValue hrefNode || !hrefNode.TryGetValue<string>(out var href) ||
-            !href.StartsWith("minirp://skills/", StringComparison.Ordinal) ||
+        var href = Href(value);
+        _ = Parse(href);
+        return href;
+    }
+
+    internal static (string Package, string Name) ReadAddress(JsonNode? value) => Parse(Href(value));
+
+    internal static (string Package, string Name) Parse(string href)
+    {
+        if (!href.StartsWith("minirp://skills/", StringComparison.Ordinal) ||
             PluginUrls.Route(href, "skills").Split('/') is not [var owner, var id] || !SkillNaming.Skill(id))
             throw new ArgumentException("Expected a Skill URL object from api.Skills.list().");
         try { PluginPackage.PackageIdentifier(owner, allowReserved: true); }
@@ -37,6 +51,6 @@ internal static class SkillUrl
         {
             throw new ArgumentException("Expected a Skill URL object from api.Skills.list().");
         }
-        return href;
+        return (owner, id);
     }
 }

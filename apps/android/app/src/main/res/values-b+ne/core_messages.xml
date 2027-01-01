@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">कुराकानी बदलिएको छ।</string>
+    <string name="core_error_choose_chat">पहिले एउटा कुराकानी छान्नुहोस्।</string>
+    <string name="core_error_preset_changed">पूर्वसेट बदलिएको छ।</string>
+    <string name="core_error_choose_preset">पहिले एउटा पूर्वसेट छान्नुहोस्।</string>
+    <string name="core_error_no_run">रोकिएको कुनै कार्य फेरि सुरु गर्न बाँकी छैन।</string>
+    <string name="core_error_empty_reply">मोडेलले देखिने जवाफ नदिई काम सक्यो।</string>
+    <string name="core_error_prompt">समर्थित एजेन्ट छान्नुहोस् र बढीमा १६,००० वर्ण राख्नुहोस्।</string>
+    <string name="core_error_empty_message">सन्देशमा पाठ वा समर्थित संलग्नक राख्नुहोस्।</string>
+    <string name="core_error_copilot_unavailable">Copilot उपलब्ध छैन।</string>
+    <string name="core_error_room_paused">अर्को सन्देश पठाउनुअघि कोठा फेरि चलाउनुहोस्।</string>
+    <string name="core_error_interaction_unavailable">अन्तर्क्रियात्मक जवाफ अब उपलब्ध छैन।</string>
+    <string name="core_error_interaction_size">अन्तर्क्रियात्मक जवाफको डेटा धेरै ठूलो छ।</string>
+    <string name="core_error_preset_setup">कुराकानी सुरु गर्नुअघि PresetAgent सँग पूर्वसेटको सेटअप पूरा गर्नुहोस्।</string>
+    <string name="core_error_attachment_limit">बढीमा २० वटा संलग्नक छान्नुहोस्।</string>
+    <string name="core_error_request_expired">यो अनुरोधको म्याद सकिएको छ।</string>
+    <string name="core_error_language">एप देखाउने भाषा छान्नुहोस्।</string>
+    <string name="core_error_operation">MiniRP ले यो काम पूरा गर्न सकेन।</string>
+    <string name="provider_authorization_failed">प्रदायकले अनुरोध अस्वीकार गर्‍यो। API कुञ्जी र मोडेल प्रयोग गर्ने अनुमति जाँच्नुहोस्।</string>
+    <string name="compaction_failed">कुराकानीको इतिहास छोट्याउने काम सकिएन। मूल इतिहास सुरक्षित छ।</string>
+</resources>

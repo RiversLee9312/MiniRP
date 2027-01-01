@@ -79,9 +79,10 @@ const model = createServer(async (request, response) => {
            const items = await dev.projectList({});
            const project = items.find(item => item.name === ${JSON.stringify(name)});
            const {container} = await dev.projectOpen({id:project.id});
-           await using manual = await api.Library.read(await api.Storage.getLibrary("manual"));
-           const development = (await manual.get("topics", "development")).text;
-           const creation = (await manual.get("topics", "preset-creation")).text;
+           await using manual = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}));
+           const chapter = async id => (await Selector.where(Selector.key().eq(id)).select(manual.tables.knowledge).result())[0].content;
+           const development = await chapter("development");
+           const creation = await chapter("preset-creation");
            return {container, manualReady: development.includes("projectOpen({id})") &&
              creation.includes("Tell PresetAgent which plugin") && !creation.includes("project picker")};`;
       sse(response, { tool_calls: [{ index: 0, id: "probe-exec-" + sequence, type: "function",

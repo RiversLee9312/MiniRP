@@ -34,6 +34,7 @@
     <InternalsVisibleTo Include="MiniRP.Plugin.Tool" />
     <EmbeddedResource Include="Vendor/binary.js.br" LogicalName="MiniRP.Binary.br" />
     <EmbeddedResource Include="Storage/Binary.js" LogicalName="MiniRP.Binary.js" />
+    <EmbeddedResource Include="Storage/Expressions.js" LogicalName="MiniRP.Expressions.js" />
     <EmbeddedResource Include="Storage/Library.js" LogicalName="MiniRP.Library.js" />
     <EmbeddedResource Include="Flows.js" LogicalName="MiniRP.Flows.js" />
     <EmbeddedResource Include="Patch.js" LogicalName="MiniRP.Patch.js" />
@@ -52,9 +53,9 @@
     <EmbeddedResource Include="BasePlugin/licenses.zip" LogicalName="MiniRP.BasePlugin.licenses" />
     <EmbeddedResource Include="BasePlugin/app-info.openui" LogicalName="MiniRP.BasePlugin.appinfo" />
     <EmbeddedResource Include="BasePlugin/index.js" LogicalName="MiniRP.BasePlugin.index.js" />
+    <EmbeddedResource Include="../../sdk/javascript/skill-types.json" LogicalName="MiniRP.SkillTypes.json" />
     <EmbeddedResource Include="../../sdk/javascript/host-skills.json" LogicalName="MiniRP.HostSkills.json" />
     <EmbeddedResource Include="../../sdk/javascript/agent-client-skills.json" LogicalName="MiniRP.AgentClientSkills.json" />
-    <EmbeddedResource Include="../../sdk/javascript/skill-event-types.json" LogicalName="MiniRP.SkillEventTypes.json" />
     <EmbeddedResource Include="AgentSkillNames.json" LogicalName="MiniRP.AgentSkillNames.json" />
     <EmbeddedResource Include="AgentToolNames.json" LogicalName="MiniRP.AgentToolNames.json" />
     <EmbeddedResource Include="ConversationLabels.json" LogicalName="MiniRP.ConversationLabels.json" />

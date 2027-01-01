@@ -4,7 +4,6 @@ import { createInterface } from 'node:readline';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { once } from 'node:events';
 
 // Exercise the same sandboxed MCP CLI and disposable profile as BrowserHost.
 const root = resolve(process.argv[2]);
@@ -18,56 +17,72 @@ const child = spawn(process.execPath, [join(root, 'node_modules', '@playwright',
     '--no-webmcp', '--image-responses', 'omit', '--output-dir', output,
     '--headless', '--sandbox', '--browser', 'chromium', '--executable-path', executable,
     '--user-data-dir', profile], { stdio: ['pipe', 'pipe', 'inherit'] });
-const lines = createInterface({ input: child.stdout });
-const pending = new Map();
-let next = 1;
-function fail(error) {
-    for (const entry of pending.values()) entry.reject(error);
-    pending.clear();
-}
-child.on('error', fail);
-child.on('exit', code => fail(new Error(`MCP exited: ${code}`)));
-lines.on('line', line => {
-    let message;
-    try { message = JSON.parse(line); } catch { return; }
-    if (!pending.has(message.id)) return;
-    const entry = pending.get(message.id);
-    pending.delete(message.id);
-    if (message.error) entry.reject(new Error(message.error.message));
-    else entry.resolve(message.result);
-});
-function rpc(method, params) {
-    const id = next++;
-    return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-            pending.delete(id);
-            reject(new Error(`${method} timed out`));
-        }, 45_000);
-        pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value); },
-            reject: error => { clearTimeout(timer); reject(error); } });
-        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+// This probe sends one request at a time. Keep the terminal error even
+// between calls so a broken pipe cannot leave the next request waiting.
+function probeClient(child) {
+    const lines = createInterface({ input: child.stdout });
+    const closed = new Promise(resolve => child.once('close', resolve));
+    let failure, pending, next = 1;
+    function stop(error) {
+        failure ??= error;
+        pending?.reject(failure);
+    }
+    child.on('error', stop);
+    child.stdin.on('error', stop);
+    lines.on('error', stop);
+    lines.on('close', () => stop(new Error('MCP closed its output')));
+    lines.on('line', line => {
+        let message;
+        try { message = JSON.parse(line); } catch { return; }
+        if (!pending || message?.id !== pending.id) return;
+        if (message.error) pending.reject(new Error(message.error.message));
+        else pending.resolve(message.result);
     });
+    function send(method, params, id) {
+        if (failure) throw failure;
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    }
+    async function rpc(method, params) {
+        if (pending) throw new Error('MCP probe calls must be sequential');
+        const id = next++;
+        const request = Promise.withResolvers();
+        pending = { id, ...request };
+        const timer = setTimeout(() => stop(new Error(`${method} timed out`)), 45_000);
+        try {
+            send(method, params, id);
+            return await request.promise;
+        } finally {
+            clearTimeout(timer);
+            pending = null;
+        }
+    }
+    async function close() {
+        const timeout = setTimeout(() => child.kill('SIGKILL'), 5000);
+        try {
+            child.stdin.end();
+            await closed;
+        } finally {
+            clearTimeout(timeout);
+            lines.close();
+        }
+    }
+    return { rpc, notify: send, close };
 }
+const client = probeClient(child);
 async function tool(name, args) {
-    const result = await rpc('tools/call', { name, arguments: args });
+    const result = await client.rpc('tools/call', { name, arguments: args });
     const text = result.content.map(item => item.text ?? '').join('\n');
     assert.equal(result.isError ?? false, false, text);
     return text;
 }
 try {
-    await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'minirp-mac-probe', version: '1' } });
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+    await client.rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'minirp-mac-probe', version: '1' } });
+    client.notify('notifications/initialized');
     await tool('browser_navigate', { url: 'about:blank' });
     assert.match(await tool('browser_evaluate', { function: "() => 'MiniRP browser capability test'" }), /MiniRP browser capability test/);
     await tool('browser_close', {});
     console.log('Sandboxed Chromium MCP navigate/evaluate/close: PASS');
 } finally {
-    child.stdin.end();
-    if (child.exitCode === null && child.signalCode === null) {
-        const timeout = setTimeout(() => child.kill('SIGKILL'), 5000);
-        await once(child, 'exit').catch(() => {});
-        clearTimeout(timeout);
-    }
-    lines.close();
+    await client.close();
     rmSync(scratch, { recursive: true, force: true });
 }

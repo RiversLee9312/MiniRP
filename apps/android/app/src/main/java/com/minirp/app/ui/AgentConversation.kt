@@ -6,19 +6,19 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -28,7 +28,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.minirp.app.R
 import kotlinx.coroutines.flow.first
 import java.util.UUID
@@ -92,6 +94,7 @@ internal fun AgentConversation(
             }
         }
     val copilot = agent == AgentRole.Chat && state.copilot.enabled
+    val roomPaused = agent == AgentRole.Chat && state.roomPaused
     val question = environmentQuestion?.question ?: state.copilot.question.takeIf { copilot }
     val questionPanel = environmentQuestion?.let { CopilotState(question = it.question) } ?: state.copilot
     val draft = if (copilot) null else if (agent == AgentRole.Preset) state.presetBranchDraft else state.branchDraft?.takeIf {
@@ -189,9 +192,9 @@ internal fun AgentConversation(
                                 (state.replyError?.presetInterview == true || state.blocks.isNotEmpty() && state.blocks.none { it.replyEnd != null })
                         },
                     loadThumbnail = loadThumbnail,
-                    openUi = openUi.takeUnless { state.roomPaused && agent == AgentRole.Chat },
+                    openUi = openUi.takeUnless { roomPaused },
                     displayAssets = displayAssets,
-                    onQuote = addQuote.takeIf { showComposer && allowAttachments && !(agent == AgentRole.Chat && state.roomPaused) },
+                    onQuote = addQuote.takeIf { showComposer && allowAttachments && !roomPaused },
                     bottomOverlay = composerInset,
                     bottomBarHeight = composerBar,
                     connection = state.roomNetwork.takeIf { onRetryNetwork != null && agent != AgentRole.World }
@@ -235,28 +238,27 @@ internal fun AgentConversation(
                 label = "Chat footer",
             ) { compose ->
                 if (!compose) composerReplacement?.invoke()
-                else Column {
+                else ComposerFooter(status = {
                     if (agent == AgentRole.World && state.roomNetwork != RoomNetwork.Connected && onRetryNetwork != null) {
                         NetworkRecoveryCard(state.roomNetwork, onRetryNetwork, state.ensembleChats != null)
                     }
-                    if (state.readinessStalled && onRetryReadiness != null) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                            TextButton(onClick = onRetryReadiness, modifier = Modifier.testTag("retry-copilot-readiness")) {
-                                Text(stringResource(R.string.copilot_retry_readiness))
+                    if (!roomPaused) {
+                        if (state.readinessStalled && onRetryReadiness != null) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                TextButton(onClick = onRetryReadiness, modifier = Modifier.testTag("retry-copilot-readiness")) {
+                                    Text(stringResource(R.string.copilot_retry_readiness))
+                                }
                             }
                         }
+                        if (home && sending)
+                            ConversationStatus(R.string.sending, Modifier.padding(horizontal = 16.dp))
+                        composerStatus?.invoke()
                     }
-                    if (home && sending)
-                        ConversationStatus(R.string.sending, Modifier.padding(horizontal = 16.dp))
-                    if (state.roomPaused && agent == AgentRole.Chat && question == null &&
-                        !(copilot && onCopilotAnswer != null))
-                        ConversationStatus(R.string.core_error_room_paused, Modifier.padding(horizontal = 16.dp))
-                    composerStatus?.invoke()
-                    val locked = agent == AgentRole.Chat && state.roomPaused
-                    ComposerCard { fieldInteraction ->
+                }) {
+                    ComposerCard {
                         Composer(
                             state.busy && !copilot && environmentQuestion == null,
-                            state.submitting != null || (agent == AgentRole.Chat && state.roomPaused && question == null),
+                            state.submitting != null,
                             onCancel,
                             { draft -> environmentQuestion?.answer?.invoke(draft, null) ?: onSend(draft) },
                             allowAttachments = allowAttachments,
@@ -267,7 +269,7 @@ internal fun AgentConversation(
                             systemMessageMode = if (copilot || environmentQuestion != null) false else systemMessageMode,
                             filesState = filesState,
                             quotesState = quotesState,
-                            cardInputInteraction = fieldInteraction,
+                            inCard = true,
                             placeholder = if (question != null) R.string.copilot_answer_hint else R.string.copilot_message_hint.takeIf { copilot },
                             modelActions = if (copilot || environmentQuestion != null || state.professionalMode) { actionsModifier ->
                                 if (copilot || environmentQuestion != null) CopilotActivity(questionPanel, actionsModifier)
@@ -275,7 +277,15 @@ internal fun AgentConversation(
                             } else null,
                             pendingTypeState = pendingTypeState,
                             attachedTypeState = attachedTypeState,
-                            locked = locked || state.presetEditor == PresetEditorPhase.Opening,
+                            locked = roomPaused || state.presetEditor == PresetEditorPhase.Opening,
+                            contentReplacement = if (roomPaused) {
+                                {
+                                    CopilotActivity(questionPanel,
+                                        Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                                        paused = true,
+                                    )
+                                }
+                            } else null,
                             cardHeader = if (environmentQuestion != null || copilot && onCopilotAnswer != null) { headerModifier ->
                                 CopilotChoices(questionPanel, { question, optionId ->
                                     val files = filesState.value.filterNot { it in priorFiles }
@@ -290,7 +300,7 @@ internal fun AgentConversation(
                                         if (filesState.value.isEmpty()) attachedTypeState.value = ""
                                     }
                                     accepted
-                                }, headerModifier, speaker = environmentQuestion?.speaker.orEmpty(), paused = locked)
+                                }, headerModifier, speaker = environmentQuestion?.speaker.orEmpty())
                             } else null,
                             centerActions = copilot || environmentQuestion != null,
                         )
@@ -348,19 +358,48 @@ private fun AgentModelPickers(
 }
 
 @Composable
+private fun ComposerFooter(status: @Composable () -> Unit, card: @Composable () -> Unit) {
+    Layout(content = {
+        Column { status() }
+        card()
+    }) { (status, card), constraints ->
+        val available = constraints.copy(minHeight = 0)
+        val body = card.measure(available)
+        val controls = status.measure(available.offset(vertical = -body.height))
+        val height = constraints.constrainHeight(controls.height + body.height)
+        layout(body.width, height) {
+            controls.placeRelative(0, height - body.height - controls.height)
+            body.placeRelative(0, height - body.height)
+        }
+    }
+}
+
+@Composable
 private fun ComposerCard(
-    content: @Composable (MutableInteractionSource) -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val field = remember { MutableInteractionSource() }
-    val focused by field.collectIsFocusedAsState()
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("composer-card"),
-        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .layout { measurable, constraints ->
+                val top = ComposerControlGap.roundToPx()
+                val bottom = 16.dp.roundToPx()
+                // A docked keyboard can leave just enough room for the landscape input row.
+                val marginBudget = if (constraints.maxWidth >= InlineComposerMinWidth.roundToPx())
+                    (constraints.maxHeight - ComposerFieldMinHeight.roundToPx()).coerceAtLeast(0)
+                else top + bottom
+                val bottomMargin = minOf(bottom, marginBudget)
+                val topMargin = minOf(top, marginBudget - bottomMargin)
+                val card = measurable.measure(constraints.offset(vertical = -topMargin - bottomMargin))
+                layout(card.width, card.height + topMargin + bottomMargin) {
+                    card.placeRelative(0, topMargin)
+                }
+            }
+            .testTag("composer-card"),
+        shape = RoundedCornerShape(32.dp),
         color = scheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, if (focused) scheme.primary else scheme.outline),
         contentColor = scheme.onSurface,
-    ) {
-        content(field)
-    }
+        content = content,
+    )
 }

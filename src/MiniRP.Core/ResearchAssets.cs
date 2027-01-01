@@ -10,7 +10,6 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 {
     internal const string Area = "research-assets";
     internal const string Index = "research_assets";
-    internal const string Library = PresetKnowledge.Prefix + "research";
     internal static readonly string Prefix = "minirp://assets/minirp.base/research-";
     private static readonly UTF8Encoding Utf8 = ResearchLibrary.Utf8;
     internal sealed record Document(bool Page, JsonObject Metadata, byte[] Bytes);
@@ -139,7 +138,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         }
         var result = ReplaceBytes(url, item, Utf8.GetBytes(text), 1, ct);
         result["asset_url"] = url;
-        result["library"] = Library;
+        result["library"] = SearchCache.Library;
         return result;
     }
 

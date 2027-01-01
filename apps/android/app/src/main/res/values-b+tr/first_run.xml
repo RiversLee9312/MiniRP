@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">MiniRP’ye hoş geldiniz</string>
-    <string name="setup_welcome_detail">Bir yapay zekâ hizmeti bağlayın, ardından MiniRP’nin sohbetlerde ve ön ayarları yapılandırırken kullanacağı modeli seçin.</string>
+    <string name="setup_welcome_detail">Bir yapay zekâ hizmeti bağlayın ve modellerinizi seçin. Ardından sohbete başlayabilir veya bir ön ayar oluşturabilirsiniz.</string>
     <string name="setup_begin">Başlayın</string>
     <string name="setup_download_notice">MiniRP ücretsiz, kâr amacı gütmeyen, açık kaynaklı bir uygulamadır. Resmî sürüm sayfasından indirin. Başka bir yerden aldıysanız veya ücret ödediyseniz dolandırıcılığa karşı dikkatli olun.</string>
     <string name="setup_official_download">Resmî indirme</string>
     <string name="setup_connect_provider">Yapay zekâ hizmeti bağlayın</string>
-    <string name="setup_provider_detail">Sağlayıcı, modeli çalıştıran hizmettir. Bağlantı bilgilerini doldurmak için sağlayıcının şablonunu seçin. API anahtarı gerekiyorsa sağlayıcının sitesinden alın.</string>
+    <string name="setup_provider_detail">“Sağlayıcı ekle” seçeneğine dokunup yapay zekâ hizmetinizi seçin. MiniRP API adresini doldurur. Hizmet API anahtarı isterse anahtarı sağlayıcının sitesinden kopyalayın.</string>
     <string name="setup_per_request_warning">İstek başına ücret alan geleneksel RP API’lerinden kaçının. Tek bir işlem birden fazla istek gönderip kotanızı hızla tüketebilir.</string>
     <string name="setup_unsure">Bilmiyorum</string>
     <string name="setup_choose_model">Model seçin</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Devam edin</string>
     <string name="setup_media_title">Görsel ve ses betimlemeleri</string>
     <string name="setup_media_detail">İsteğe bağlı. Sohbet modeli görselleri veya sesi okuyamıyorsa bunları betimlemek için ayrı modeller seç.</string>
-    <string name="setup_effort_title">Model ne kadar düşünmeli?</string>
-    <string name="setup_effort_detail">Düşünme düzeyi yapay zekânın yanıt vermeden önce düşünmeye ayırdığı süreyi belirler. Karmaşık bir hikâye veya eklenti için en yüksek düzeyle başlayın. Hızlı sohbet için daha düşük bir düzey deneyin. Yüksek düzeyler daha uzun sürebilir ve kotanızın daha fazlasını kullanabilir. Ayarlar → Modeller bölümünden değiştirebilirsiniz.</string>
+    <string name="setup_effort_title">Düşünme düzeyini ayarla</string>
+    <string name="setup_effort_detail">Daha yüksek düzeyler modele düşünmesi için daha fazla süre verir. Yanıtlar daha uzun sürebilir veya kotanızdan daha çok harcayabilir. Emin değilseniz varsayılan düzeyden başlayın. Bunu “Ayarlar → Modeller ve sağlayıcılar → Modeller” bölümünden değiştirebilirsiniz.</string>
     <string name="setup_help_title">MiniRP kurulum yardımı</string>
     <string name="setup_help_detail">Bu istemi %1$s içine kopyalayın ve önerilen adımları uygulayın.</string>
     <string name="setup_assistants_china">DeepSeek veya Qwen</string>

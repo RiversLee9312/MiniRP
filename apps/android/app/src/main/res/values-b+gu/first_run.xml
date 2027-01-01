@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">MiniRP માં આપનું સ્વાગત છે</string>
-    <string name="setup_welcome_detail">AI સેવા જોડો, પછી ચેટ અને પ્રીસેટ ગોઠવવા MiniRP જે મોડેલ વાપરશે તે પસંદ કરો.</string>
+    <string name="setup_welcome_detail">AI સેવા જોડો અને તમારા મૉડલ પસંદ કરો. પછી તમે ચૅટ શરૂ કરી શકો છો અથવા પ્રીસેટ બનાવી શકો છો.</string>
     <string name="setup_begin">શરૂ કરો</string>
     <string name="setup_download_notice">MiniRP મફત, નફારહિત અને ખુલ્લા સ્રોતની ઍપ છે. તેને સત્તાવાર પ્રકાશન પાનેથી ડાઉનલોડ કરો. જો તે બીજે ક્યાંકથી મેળવી હોય કે તેના માટે પૈસા ચૂકવ્યા હોય તો છેતરપિંડીથી સાવધ રહો.</string>
     <string name="setup_official_download">સત્તાવાર ડાઉનલોડ</string>
     <string name="setup_connect_provider">AI સેવા જોડો</string>
-    <string name="setup_provider_detail">પ્રદાતા મોડેલ ચલાવતી સેવા છે. કનેક્શનની વિગતો ભરવા માટે તેનું નમૂનું પસંદ કરો. API કીની જરૂર હોય તો તે પ્રદાતાની વેબસાઇટ પરથી મેળવો.</string>
+    <string name="setup_provider_detail">“પ્રદાતા ઉમેરો” પર ટૅપ કરો અને તમારી AI સેવા પસંદ કરો. MiniRP API સરનામું ભરી આપશે. જો સેવા API કી માગે, તો તે પ્રદાતાની વેબસાઇટ પરથી કૉપી કરો.</string>
     <string name="setup_per_request_warning">દરેક વિનંતી દીઠ ચાર્જ લેતી પરંપરાગત RP API ટાળો. એક ક્રિયા અનેક વિનંતીઓ મોકલી શકે છે અને તમારો ક્વોટા ઝડપથી પૂરો થઈ શકે છે.</string>
     <string name="setup_unsure">મને ખબર નથી</string>
     <string name="setup_choose_model">મોડેલ પસંદ કરો</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">આગળ વધો</string>
     <string name="setup_media_title">છબી અને ઑડિયોનું વર્ણન</string>
     <string name="setup_media_detail">વૈકલ્પિક. ચેટ મોડેલ છબી કે ઑડિયો વાંચી ન શકે તો તેનું વર્ણન કરવા અલગ મોડેલ પસંદ કરો.</string>
-    <string name="setup_effort_title">મોડેલ કેટલું વિચારે?</string>
-    <string name="setup_effort_detail">વિચારનું સ્તર નક્કી કરે છે કે જવાબ પહેલાં AI કેટલો સમય વિચારે. જટિલ વાર્તા કે પ્લગઇન માટે સૌથી ઊંચા સ્તરથી શરૂ કરો. ઝડપી ચેટ માટે નીચું સ્તર અજમાવો. ઊંચા સ્તરે વધુ સમય અને ક્વોટા વપરાઈ શકે. સેટિંગ્સ → મૉડલમાં સ્તર બદલી શકો છો.</string>
+    <string name="setup_effort_title">વિચારનું સ્તર સેટ કરો</string>
+    <string name="setup_effort_detail">ઊંચા સ્તરે મૉડલને વિચારવા માટે વધુ સમય મળે છે. જવાબ આવવામાં વધુ સમય લાગી શકે છે અથવા તમારા કોટાનો વધુ ઉપયોગ થઈ શકે છે. ખાતરી ન હોય તો ડિફૉલ્ટ સ્તરથી શરૂઆત કરો. તમે “સેટિંગ્સ → મૉડલ અને પ્રદાતા → મૉડલ”માં તે બદલી શકો છો.</string>
     <string name="setup_help_title">MiniRP ગોઠવવામાં મદદ</string>
     <string name="setup_help_detail">આ પ્રોમ્પ્ટ %1$s માં કૉપી કરો અને જણાવેલા પગલાં અનુસરો.</string>
     <string name="setup_assistants_china">DeepSeek અથવા Qwen</string>

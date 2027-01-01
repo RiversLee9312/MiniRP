@@ -11,16 +11,14 @@ public sealed partial class AgentSession
         AgentSession session, AgentRun run, ContextBudget budget, bool checkpointBranch,
         Func<bool>? submitted, Func<bool>? finishAfterTool, InteractiveRun? interaction)
     {
-        private static readonly string[] LibraryKinds = ["memory", "history", "searchCache", "research", "catalog", "manual", "knowledge", "world", "chats", "flows"];
-
-        internal async Task<string> GetLibrary(AgentSkill.Turn enabled, string kind, JsonObject? scope, CancellationToken ct)
+        internal async Task<string> GetLibraryAssetURL(AgentSkill.Turn enabled, string kind, JsonObject scope, CancellationToken ct)
         {
             var (url, resource) = await ResolveLibrary(enabled, kind, scope, ct);
             if (resource is null) return url!;
             var locator = new JsonObject
             {
                 ["kind"] = kind,
-                ["scope"] = new JsonObject((resource.LocatorScope ?? scope ?? new()).OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                ["scope"] = new JsonObject((resource.LocatorScope ?? scope).OrderBy(pair => pair.Key, StringComparer.Ordinal)
                     .Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, pair.Value?.DeepClone())))
             };
             if (resource.RoomObservation is { } observation)
@@ -35,54 +33,60 @@ public sealed partial class AgentSession
             return AgentLibraryBridge.LocatorPrefix + id;
         }
 
-        internal async Task<JsonObject> ListLibraries(AgentSkill.Turn enabled, CancellationToken ct)
+        internal JsonObject ListLibraries(AgentSkill.Turn enabled, CancellationToken ct) =>
+            LibraryDiscovery.Directory(enabled.AllowsLibrary ? DiscoverLibraries(enabled, ct) : [], checkpointBranch);
+
+        private IEnumerable<LibraryDiscovery.Entry> DiscoverLibraries(AgentSkill.Turn enabled, CancellationToken ct)
         {
-            var libraries = new JsonArray();
-            var queries = new JsonArray();
-            if (!enabled.AllowsLibrary) return new() { ["libraries"] = libraries, ["queries"] = queries };
-            foreach (var kind in LibraryKinds)
+            ct.ThrowIfCancellationRequested();
+            var watchSession = session.Db.Path != ":memory:";
+            yield return new("memory", "Session memory", new(), Write: true, Watch: watchSession);
+            yield return new("history", "Session history", new(), Watch: watchSession);
+            yield return new("flows", "Flow values", new());
+            if (session.bindings.Assets is { } assets)
             {
-                ct.ThrowIfCancellationRequested();
-                try
-                {
-                    var (_, resource) = await ResolveLibrary(enabled, kind, null, ct);
-                    var writable = resource?.DirectWrite == true || kind == "memory" ||
-                        session.bindings.Assets?.CanTransformLibrary(kind) == true;
-                    var observable = resource?.WatchPath is not null || kind == "knowledge" ||
-                        kind is "research" or "searchCache" && session.Assets?.CanWatchResearch == true ||
-                        session.Db.Path != ":memory:" && kind is ("memory" or "history");
-                    libraries.AddNode(LibraryDiscovery.Describe(kind, read: true,
-                        write: !checkpointBranch && writable, watch: !checkpointBranch && observable));
-                    if (resource?.QuerySchema is { } schema)
-                    {
-                        var query = LibraryDiscovery.Describe(kind, read: true, write: !checkpointBranch && resource.DirectWrite,
-                            watch: !checkpointBranch && observable);
-                        query["scopeSchema"] = schema;
-                        queries.AddNode(query);
-                    }
-                }
-                catch (UnauthorizedAccessException) { }
+                yield return new("catalog", "Plugin library catalog", new());
+                if (assets.KnowledgeLibraryContext is { } knowledge)
+                    yield return new("knowledge", "Knowledge", ContextScope(knowledge),
+                        Write: assets.CanTransformLibrary("knowledge"), Watch: true);
+                if (!checkpointBranch && assets.SearchCacheLibraryContext is { } research)
+                    yield return new("searchCache", "Search cache", ContextScope(research), Watch: assets.CanWatchResearch);
+                if (assets.CanReadManual)
+                    yield return new("manual", "Development manual", new());
             }
-            return new() { ["libraries"] = libraries, ["queries"] = queries };
+            foreach (var entry in enabled.ListDataLibraries(ct)) yield return entry;
         }
 
+        private static JsonObject ContextScope(string context) => new() { ["context"] = context };
+
         private async Task<(string? Url, AgentLibraryBridge.Resource? Projection)> ResolveLibrary(
-            AgentSkill.Turn enabled, string kind, JsonObject? scope, CancellationToken ct)
+            AgentSkill.Turn enabled, string kind, JsonObject scope, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the Library Skill first.");
-            if (kind is "world" or "facts" or "chats")
+            if (kind is "world" or "chats")
             {
-                var resource = await enabled.TryGetDataLibrary(kind, scope ?? new(), ct) ??
+                if (kind == "chats" && scope.GetString("view") is not ("directory" or "manage" or "history"))
+                    throw new ArgumentException("Choose a chats view listed by Storage.listLibraries().");
+                var resource = await enabled.TryGetDataLibrary(kind, scope, ct) ??
                     throw new UnauthorizedAccessException("This Library is unavailable. Check Storage.listLibraries() for the current context.");
                 return (null, resource);
             }
-            if (scope is not null) throw new ArgumentException("This Library does not accept a scope. Check Storage.listLibraries().");
+            if (kind is "knowledge" or "searchCache")
+            {
+                if (scope.Count != 1 || scope.GetString("context") is not ("room" or "preset"))
+                    throw new ArgumentException("Choose a room or preset context from Storage.listLibraries().");
+                var assets = session.bindings.Assets;
+                var context = kind == "knowledge" ? assets?.KnowledgeLibraryContext : assets?.SearchCacheLibraryContext;
+                if (scope.GetString("context") != context)
+                    throw new UnauthorizedAccessException("This Library context is unavailable.");
+            }
+            else LibraryDiscovery.RequireFixedScope(scope);
             return (kind switch
             {
                 "knowledge" => KnowledgeLibrary(),
                 "manual" => ManualLibrary(),
-                "memory" or "history" or "research" or "searchCache" or "catalog" or "flows" or "flow" or "notifications" or "inbox" => SessionLibrary(kind),
+                "memory" or "history" or "searchCache" or "catalog" or "flows" => SessionLibrary(kind),
                 _ => throw new ArgumentException("Unknown Library kind. Check Storage.listLibraries().")
             }, null);
         }
@@ -100,10 +104,9 @@ public sealed partial class AgentSession
         {
             "catalog" when session.bindings.Assets is not null => "minirp://assets/minirp.session/catalog",
             "searchCache" when !checkpointBranch && session.bindings.Assets is { } assets => assets.SearchCacheLibrary(),
-            "research" when !checkpointBranch && session.bindings.Assets is { } assets => assets.ResearchLibrary(),
             "memory" => AgentSessionLibrary.MemoryUrl,
             "history" => AgentSessionLibrary.HistoryUrl,
-            "flows" or "flow" or "notifications" or "inbox" => AgentFlowLibrary.Url,
+            "flows" => AgentFlowLibrary.Url,
             _ => throw new UnauthorizedAccessException("This session library is unavailable.")
         };
         public AgentLibraryBridge Library(AgentSkill.Turn enabled, AgentFileBridge files) => Library(() => enabled, files);
@@ -124,7 +127,7 @@ public sealed partial class AgentSession
             if (await Projection(enabled, url, ct) is { } projection) return Restricted(projection);
             if (enabled.LibraryReference(url) is { } reference)
                 return Restricted(new(await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, ct),
-                    Authorize: _ => reference.Authorize?.Invoke()));
+                    Authorize: _ => reference.Authorize?.Invoke(), AccessBinding: reference.AccessBinding));
             if (await enabled.LibraryFile(url, ct) is { } file) return Restricted(file);
             var assets = session.bindings.Assets ?? throw new UnauthorizedAccessException("Asset access is unavailable.");
             var resource = await assets.LibraryResource(url, ct);
@@ -140,7 +143,8 @@ public sealed partial class AgentSession
         private async Task<AgentLibraryBridge.Resource?> Projection(AgentSkill.Turn enabled, string url, CancellationToken ct)
         {
             if (url == AgentFlowLibrary.Url)
-                return session.HookBus?.FlowValuesResource(session) ?? AgentFlowLibrary.Empty();
+                return (session.HookBus?.FlowValuesResource(session) ?? AgentFlowLibrary.Empty()) with
+                { AccessBinding = new("session", run.SessionId) };
             if (url == "minirp://assets/minirp.session/catalog") return (session.bindings.Assets ?? throw new UnauthorizedAccessException()).PluginLibraryCatalog();
             if (url == PluginDevelopmentDocs.Library && ManualLibrary() == url) return new(PluginDevelopmentDocs.LibraryImage());
             if (await enabled.StateResource(url, ct) is { } state) return state;
@@ -164,6 +168,7 @@ public sealed partial class AgentSession
                 var view = history ? SessionLibraryView.History : SessionLibraryView.Memory;
                 return AgentSessionLibrary.Open(session.Db, history, checkpointBranch) with
                 {
+                    AccessBinding = new("session", run.SessionId),
                     DurableChanges = !checkpointBranch && session.Db.Path != ":memory:" ? FlowOrigin.SessionChanges(run.Execution.Subject, view) : null
                 };
             }
@@ -172,8 +177,10 @@ public sealed partial class AgentSession
                 var id = url[AgentLibraryBridge.LocatorPrefix.Length..];
                 if (id.Length != 64 || !id.All(char.IsAsciiHexDigit) || session.Db.Get(LibraryLocators + id) is not { } saved)
                     throw new ToolFailure("This Library reference is unavailable in the current session.", "library_reference_expired",
-                        "availability", "Use Storage.getLibrary with the original kind and scope to obtain a new reference.");
+                        "availability", "Use Storage.getLibraryAssetURL with the original kind and scope to obtain a new reference.");
                 var locator = JsonValues.ParseObject(saved);
+                // Old room locators can still name the facts view. Resolve the saved scope
+                // against today's grants without allowing new lookups by the retired name.
                 var resource = await enabled.TryGetDataLibrary(locator.GetString("kind"), locator.GetObject("scope"), ct) ??
                     throw new UnauthorizedAccessException("This library is unavailable.");
                 if (locator.ContainsKey("room") && locator.GetString("room") != resource.RoomObservation?.Room)

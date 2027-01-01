@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">ཁ་བརྡ་བསྒྱུར་ཟིན།</string>
+    <string name="core_error_choose_chat">ཐོག་མར་ཁ་བརྡ་གཅིག་འདེམས།</string>
+    <string name="core_error_preset_changed">སྔོན་སྒྲིག་བསྒྱུར་ཟིན།</string>
+    <string name="core_error_choose_preset">ཐོག་མར་སྔོན་སྒྲིག་གཅིག་འདེམས།</string>
+    <string name="core_error_no_run">མུ་མཐུད་རྒྱུའི་བར་ཆད་བྱུང་བའི་ལས་ཀ་མེད།</string>
+    <string name="core_error_empty_reply">དཔེ་གཞིའི་ལས་ཀ་ཚར་ཡང་མཐོང་ཐུབ་པའི་ལན་མེད།</string>
+    <string name="core_error_prompt">རྒྱབ་སྐྱོར་བྱེད་པའི་ལས་ཚབ་གཅིག་འདེམས། ཡིག་རྟགས་ ༡༦,༠༠༠ ལས་མང་མི་ཆོག</string>
+    <string name="core_error_empty_message">འཕྲིན་ནང་ཡི་གེ་འབྲི་བའམ་རྒྱབ་སྐྱོར་བྱེད་པའི་མཉམ་སྦྱར་སྣོན།</string>
+    <string name="core_error_copilot_unavailable">Copilot སྤྱོད་མི་ཐུབ།</string>
+    <string name="core_error_room_paused">འཕྲིན་གཞན་གཏོང་སྔོན་ཁང་པ་མུ་མཐུད་བྱོས།</string>
+    <string name="core_error_interaction_unavailable">སྤྱོད་མཁན་གྱིས་བྱ་བ་བསྒྲུབ་ཐུབ་པའི་ལན་དེ་ད་ཆ་སྤྱོད་མི་ཐུབ།</string>
+    <string name="core_error_interaction_size">ལན་དེའི་གཞི་གྲངས་ཆེ་དྲགས།</string>
+    <string name="core_error_preset_setup">ཁ་བརྡ་མ་བྱས་གོང་ PresetAgent དང་མཉམ་དུ་སྔོན་སྒྲིག་བཟོས་ཚར་དགོས།</string>
+    <string name="core_error_attachment_limit">མཉམ་སྦྱར་ ༢༠ བར་འདེམས།</string>
+    <string name="core_error_request_expired">ཞུ་འབུལ་འདིའི་དུས་ཚོད་ཡོལ་ཟིན།</string>
+    <string name="core_error_language">མངོན་པའི་སྐད་ཡིག་འདེམས།</string>
+    <string name="core_error_operation">MiniRP ཡིས་བྱ་བ་འདི་མཇུག་སྐྱོང་མ་ཐུབ།</string>
+    <string name="provider_authorization_failed">ཞབས་ཞུ་མཁན་གྱིས་ཞུ་འབུལ་དང་ལེན་མ་བྱས། API ལྡེ་མིག་དང་དཔེ་གཞི་སྤྱོད་དབང་བརྟག</string>
+    <string name="compaction_failed">ཁ་བརྡའི་ལོ་རྒྱུས་བསྡུ་སྒྲིལ་མ་ཚར། སྔོན་མའི་ལོ་རྒྱུས་ཉར་ཡོད།</string>
+</resources>

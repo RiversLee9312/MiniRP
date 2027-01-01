@@ -35,19 +35,7 @@ internal static class PluginCompiler
 
     internal static async Task<JsonObject> Compile(Dictionary<string, string> inputs, JsonObject manifest, HostPort? port, CancellationToken ct)
     {
-        PluginSkillExports.ValidateDeclarations(manifest);
-        var result = new JsonObject();
-        var services = manifest.GetObject("actions").GetObject("services");
-        if (!inputs.Keys.Any(Source) && services.Count == 0)
-        {
-            PluginRpc.Validate(manifest);
-            return result;
-        }
-        foreach (var (_, spec) in services)
-        {
-            if (spec is not JsonObject service || service.ContainsKey("methods") || service.ContainsKey("hooks") || service.ContainsKey("access"))
-                throw new InvalidDataException("Declare access on the exporting Skill and let the compiler generate methods.");
-        }
+        if (!inputs.Keys.Any(Source)) return new();
         var entry = manifest.GetString("entry");
         if (!inputs.ContainsKey(entry)) throw new InvalidDataException("Missing plugin entry.");
         var files = new JsonObject();
@@ -62,21 +50,13 @@ internal static class PluginCompiler
         manifest["entry"] = Output(entry);
         var payload = JsonValues.Serialize(new JsonObject
         {
-            ["files"] = files, ["module"] = Output(entry).EndsWith(".mjs", StringComparison.Ordinal),
-            ["services"] = services.DeepClone()
+            ["files"] = files, ["module"] = Output(entry).EndsWith(".mjs", StringComparison.Ordinal)
         });
         var reply = port is null ? await CompileSdk(payload, ct) : await CompileDraft(port, payload, ct);
         if (reply.GetString("error") is { Length: > 0 } error) throw new InvalidDataException(error);
-        result = reply.GetObject("result");
+        var result = reply.GetObject("result");
         if (files.Any(pair => result[pair.Key] is not JsonValue))
             throw new InvalidDataException("Incomplete TypeScript compilation.");
-        foreach (var (id, spec) in services)
-        {
-            var contract = reply.GetObject("contracts").GetObject(id);
-            spec!["methods"] = contract["methods"]?.DeepClone() ?? throw new InvalidDataException("Missing service metadata.");
-            if (contract["hooks"] is JsonObject { Count: > 0 } hooks) spec["hooks"] = hooks.DeepClone();
-        }
-        PluginRpc.Validate(manifest);
         return result;
     }
 

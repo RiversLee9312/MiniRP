@@ -34,7 +34,7 @@ public sealed class PresetWorkingHeadTests
                 var schema = await scoped.Open("readwrite");
                 Assert.AreEqual(repair, schema.GetString("diagnostic").Length > 0);
                 await scoped.Begin("preset");
-                var entry = (await scoped.Call("get", new() { ["store"] = "preset", ["key"] = "root" }))!.AsObject();
+                var entry = (await scoped.ReadOne("preset", "root"))!.AsObject();
                 if (repair)
                 {
                     Assert.AreEqual("Unpublished work", entry.GetString("subtitle"));

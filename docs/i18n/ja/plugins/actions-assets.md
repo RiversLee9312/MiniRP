@@ -10,13 +10,13 @@
 
 ## Actions & Hooks
 
-公開結果には camelCase を使います。`api.Text.read` の `nextOffset` が `null` になるまで、その値を次の開始位置に指定します。`api.Pdf.renderPage` は元の寸法を `sourceWidth` と `sourceHeight` で返します。`api.Actions.publishOutput` はすべての入力について完全なテキストを `output` で返し、サイズによって Asset に変換しません。サイズに基づく Asset 保存は `exec` のモデル向け投影だけが行います。Code Mode の `api.Skills.inspect` は `displayName` を返します。
+公開結果には camelCase を使います。`api.Text.read` の `nextOffset` が `null` になるまで、その値を次の開始位置に指定します。`api.Pdf.renderPage` は元の寸法を `sourceWidth` と `sourceHeight` で返します。`api.Skills.publishOutput` はすべての入力について完全なテキストを `output` で返し、サイズによって Asset に変換しません。サイズに基づく Asset 保存は `exec` のモデル向け投影だけが行います。Code Mode の `api.Skills.inspect` は `displayName` を返します。
 
-プラグイン専用の場合も、ドキュメント付きの Skill を通じて TypeScript サービスを公開します。Stub は Promise を返すメソッドと、イベントの発生源となる読み取り専用の Hook を持ちます。ローカルハンドラーは非公開です。ホストは呼び出し時と配信時に権限を確認します。
+名前とアクセス権は `metadata/root`、呼び出し契約は `actions` と `hooks`、型の定義と参照は `exportedTypes` と `importedTypes`、カードは `cards` に格納します。`guide` に `{library,table}` を指定すると、別の Library の記事を参照できます。
 
 イベントを発行できるのは所有者だけです。購読側は `actions.subscriptions` で HookURL を自分の Skill の Action に対応付けます。通知には名前付きの Asset URL を 16 件まで含められます。結果とエラーはメソッドの Promise で受け取ります。
 
-サービスの ActionURL で Stub を取得し、その読み取り専用フィールドから Hook を読み取ります。Hook の URL は購読先を示します。Harness と組み込みプラグインも同じ登録・バインドの規則に従います。購読側は `actions.subscriptions` で自身の型付き Action をバインドします。
+`await api.Skills.open(nameOrURL)` で Skill を開きます。同名の Skill がある場合は完全な SkillURL を指定します。Hook はクライアントの読み取り専用フィールドです。
 
 ```ts
 import type { HookField } from "@minirp/plugin-sdk"
@@ -25,7 +25,7 @@ interface Reports {
     refresh(): Promise<void>
     readonly ready: HookField<number>
 }
-const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
+const reports = await api.Skills.open<Reports>("Reports")
 await reports.refresh()
 const latest = await reports.ready.current()
 const state = api.Hooks.stateFlow(reports.ready)
@@ -40,7 +40,7 @@ const events = api.Hooks.sharedFlow(reports.ready)
 
 ### 長いツール出力
 
-ページ本文やログをタイトル、終了コード、出典 URL と一緒に返せます。Code Mode スクリプトは結果全体を受け取り、返す前に絞り込みや結合ができます。`api.Actions.publishOutput` も完全なテキストを `{output}` で返し、サイズによって Asset に変換しません。`exec` の最終結果がモデルの予算を超えるとプレビューを返します。Asset にアクセスできるセッションには、`api.Ripgrep.search` で検索できる完全な結果の URL も返します。モデルに見える結果プレビューは永続化された `exec` 出力（exec output）とは別です。後者は生成順の JSONL（`log.verbose`、`log.err`、`err`、`result`）で、セッションデータベースに 7 日間保存されます。長すぎるブロックや区間は同じ投影から短いプレビューと読み取り専用 Asset URL を返します。完全な内容は既存の読み取り専用 `api.Ripgrep.search` または権限のある `api.Assets.openRead` で区間ごとに読め、所有セッション、確定済み範囲、権限、寿命を確認します。詳しくは [Code Mode ガイド](codemode.md) を参照してください。
+ページ本文やログをタイトル、終了コード、出典 URL と一緒に返せます。Code Mode スクリプトは結果全体を受け取り、返す前に絞り込みや結合ができます。`api.Skills.publishOutput` も完全なテキストを `{output}` で返し、サイズによって Asset に変換しません。`exec` の最終結果がモデルの予算を超えるとプレビューを返します。Asset にアクセスできるセッションには、`api.Ripgrep.search` で検索できる完全な結果の URL も返します。モデルに見える結果プレビューは永続化された `exec` 出力（exec output）とは別です。後者は生成順の JSONL（`log.verbose`、`log.err`、`err`、`result`）で、セッションデータベースに 7 日間保存されます。長すぎるブロックや区間は同じ投影から短いプレビューと読み取り専用 Asset URL を返します。完全な内容は既存の読み取り専用 `api.Ripgrep.search` または権限のある `api.Assets.openRead` で区間ごとに読め、所有セッション、確定済み範囲、権限、寿命を確認します。詳しくは [Code Mode ガイド](codemode.md) を参照してください。
 
 ```js
 return {
@@ -72,19 +72,12 @@ Asset 宣言で `listenable: true` を設定し、`changeEvent` に同じパッ�
 ```json
 {
   "actions": {
-    "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
     "subscriptions": [{
       "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
-      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+      "target": {"skill":{"type":"skill","href":"minirp://skills/com.example.notes/Notes"},"method":"refresh"}
     }]
   },
-  "skills": [{
-    "name": "Notes",
-    "description": "Watch note changes.",
-    "access": {"plugins": ["same-signer"]},
-    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
-    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
-  }],
+  "skills": [{"type":"asset","href":"minirp://assets/com.example.notes/guide"}],
   "assets": [{
     "id": "guide", "type": "file", "path": "guide.library",
     "mimeType": "application/vnd.sqlite3", "accessibility": "public"
@@ -96,15 +89,7 @@ Asset 宣言で `listenable: true` を設定し、`changeEvent` に同じパッ�
 }
 ```
 
-```ts
-interface Notes {
-    /** This Asset's committed revision changed. */
-    readonly notesChanged: HookField<AssetChangedEvent>;
-    /** Refresh the local notes view. */
-    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
-        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
-}
-```
+[`hooks/notesChanged` · `actions/refresh`](../../../../examples/stream-assets/plugin/)
 
 書き込み可能な Asset の新しい版を正常にコミットすると、ホストが `asset.changed` を配信します。動的 Asset の所有者はデータ更新後に `await api.Assets.notifyChanged(api.Assets.url("summary"))` を呼べます。手動通知は宣言済みの動的 Asset に限り、このイベントソースのイベントはホストが生成します。
 
@@ -143,7 +128,7 @@ globalThis.handlers = {
 
 許可済み Asset に Markdown 返信からリンクすると、タップでシステムの保存画面が開きます。OpenUI の `Link` も同様にダウンロードでき、`Image` は PNG、JPEG、GIF、WebP、AVIF などのラスター画像を読み込めます。読み取りは該当返信またはカードに限定されます。セッションで作ったファイルと共有したファイルの版は Room またはセーブと一緒にエクスポートされます。
 
-`Search` は取得ページや検索項目に、読み取り専用の管理対象検索キャッシュ Asset URL を提供します。本文は Markdown、項目は JSON です。キャッシュは現在の Room またはプリセットの `searchCache` 読み取り専用 Library に保存され、ホストが完全なレコードを標準 Library トランザクションで書き込みます。分岐と保存ファイルは対応するデータベースのスナップショットを保持します。旧 `research` アドレスと旧調査 Asset は引き続き読めます。キャッシュ済みリソースは Room またはプリセットのセーブと一緒にエクスポートされます。ホストは本文を内容ハッシュで保存し、インポート時に検証します。
+`Search` は取得ページや検索項目に、読み取り専用の管理対象検索キャッシュ Asset URL を提供します。本文は Markdown、項目は JSON です。キャッシュは現在の Room またはプリセットの `searchCache` 読み取り専用 Library に保存され、ホストが完全なレコードを標準 Library トランザクションで書き込みます。分岐と保存ファイルは対応するデータベースのスナップショットを保持します。キャッシュ済みリソースは Room またはプリセットのセーブと一緒にエクスポートされます。ホストは本文を内容ハッシュで保存し、インポート時に検証します。
 
 <a id="topic-7"></a>
 
@@ -158,7 +143,7 @@ globalThis.handlers = {
 ```js
 async function installBackgroundFile(src) {
   const fs = api.ContainerFS
-  const root = await api.Storage.getContainer("pluginDraft")
+  const root = await api.Storage.getContainerAssetURL("pluginDraft", {})
   const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
   const dst = await fs.open(file, ["read","write"])
   try {
@@ -168,11 +153,11 @@ async function installBackgroundFile(src) {
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    await using db = await api.Library.transform(url)
-    const m = await db.get("manifest","root")
+    await using db = await api.Library.modify(url)
+    const m = (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]
     const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
     m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-    await db.put("manifest",m,"root")
+    await Transform.set(Selector.value(), m).apply(Selector.where(Selector.key().eq("root")).select(db.tables.manifest))
     await db.finish()
     return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }
@@ -230,11 +215,11 @@ Picker は `{files:[{id,name,mime}]}` を返し、キャンセル時は `files` 
 
 ## 知識ライブラリ
 
-署名済みプラグインは公開 Library とエントリを宣言できます。`access.read` と `access.write` は Agent の役割を許可し、`"*"` は全役割、空配列は全拒否です。読み取りを省略すると読み取り可能、書き込みを省略すると読み取り専用です。書き込みには対象プリセットでの有効化と Asset の `"writable": true` も必要です。`api.Storage.getLibrary("catalog")` で許可された項目を探せます。
+署名済みプラグインは公開 Library とエントリを宣言できます。`access.read` と `access.write` は Agent の役割を許可し、`"*"` は全役割、空配列は全拒否です。読み取りを省略すると読み取り可能、書き込みを省略すると読み取り専用です。書き込みには対象プリセットでの有効化と Asset の `"writable": true` も必要です。`api.Storage.getLibraryAssetURL("catalog", {})` で許可された項目を探せます。
 
-`getLibrary("catalog")` で得られる公開知識カタログの `entries` ストアは AssetURL オブジェクトをキーに使います。各レコードには `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description`、`writable` が含まれます。読み取り、検索、権限のある編集にはエントリの `assetUrl` オブジェクトをそのまま渡します。`library` は所属 Library のインデックス Asset を指します。
+`getLibraryAssetURL("catalog", {})` で得られる公開知識カタログの `entries` ストアは AssetURL オブジェクトをキーに使います。各レコードには `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description`、`writable` が含まれます。読み取り、検索、権限のある編集にはエントリの `assetUrl` オブジェクトをそのまま渡します。`library` は所属 Library のインデックス Asset を指します。
 
-`searchCache` は検索で使う Room またはプリセットの範囲を維持し、Agent とプラグインからは読み取り専用です。`await api.Library.read(await api.Storage.getLibrary("searchCache"))` で開き、`queries` は検索語ごとに完全な結果レコードを、`pages` は WebURL ごとに完全なページレコードを保持します。各レコードの `assetUrl` は対応する調査 Asset を指します。旧 `research` アドレスも読み取り専用で利用できます。新しい検索結果はホストが標準 Library トランザクションで書き込みます。
+`searchCache` は検索で使う Room またはプリセットの範囲を維持し、許可された Agent は読み取れます。`await api.Library.read(await api.Storage.getLibraryAssetURL("searchCache", {context:"room"}))` で開き、`queries` は検索語ごとに完全な結果レコードを、`pages` は WebURL ごとに完全なページレコードを保持します。各レコードの `assetUrl` は対応する調査 Asset を指します。新しい検索結果はホストが標準 Library トランザクションで書き込みます。
 
 追加の指示は `api.Communications.sendMessage` の `to` に子 Agent ID を指定して送ります。チャットへの投稿には現在許可されている `chatSend` を使います。 `chatSend` と `sendMessage` の任意の `attachments` パラメーターには、許可済みの `AssetURL[]` を指定します。たとえば `[assetUrl]` の各要素は `{type:"asset",href:...}` オブジェクトで、受信者に読み取り権限を付与します。本文 `text` はテキストのままで、Markdown リンクには `assetUrl.href` を使用します。
 

@@ -545,7 +545,7 @@ public sealed class Workspace
     {
         ["preset"] = Config.GetString("name"),
         ["world"] = JsonValues.Clone(Config["world"]),
-        ["instruction"] = "The timeline and phase describe the current room. Use api.Storage.getLibrary('knowledge') and api.Library.read to consult the room knowledge Library. The brief introduction is only an index. Cached web documents are historical material.",
+        ["instruction"] = "The timeline and phase describe the current room. Use api.Storage.getLibraryAssetURL('knowledge', {context:'room'}) and api.Library.read to consult the room knowledge Library. The brief introduction is only an index. Cached web documents are historical material.",
         ["current_state"] = new JsonObject
         {
             ["sim_date"] = WorldDate,

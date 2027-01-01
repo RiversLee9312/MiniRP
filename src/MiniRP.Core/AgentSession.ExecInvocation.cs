@@ -174,47 +174,46 @@ public sealed partial class AgentSession
                 enabled.RequireClientMember("Storage", name);
                 async Task<JsonNode?> StorageCall(CancellationToken ct)
                 {
-                    if (name == "getContainer" && arguments.GetString("kind") is "session" or "workspace")
-                        return SkillUrlValue.Write(files.Root(arguments.GetString("kind")), "container");
-                    if (name == "listLibraries") return await tools.ListLibraries(enabled, ct);
-                    if (name == "getLibrary")
-                    {
-                        if (arguments["scope"] is not null and not JsonObject) throw new ArgumentException("Expected a Library scope object.");
-                        return SkillUrlValue.Write(await tools.GetLibrary(enabled, arguments.GetString("kind"), arguments["scope"] as JsonObject, ct), "asset");
-                    }
-                    if (arguments["scope"] is not null) throw new UnauthorizedAccessException("Cross-scope storage is unavailable.");
-                    var owner = arguments.GetString("kind") switch
+                    if (name == "listLibraries") return tools.ListLibraries(enabled, ct);
+                    if (name == "listContainers") return files.ListContainers(enabled, ct);
+                    var kind = arguments.GetString("kind");
+                    var scope = LibraryDiscovery.RequireScope(arguments);
+                    if (name == "getLibraryAssetURL")
+                        return SkillUrlValue.Write(await tools.GetLibraryAssetURL(enabled, kind, scope, ct), "asset");
+                    if (name != "getContainerAssetURL") throw new UnauthorizedAccessException();
+                    LibraryDiscovery.RequireFixedScope(scope);
+                    if (kind is "session" or "workspace") return SkillUrlValue.Write(files.Root(kind), "container");
+                    var owner = kind switch
                     {
                         "preset" => "PresetEditing",
                         "pluginDraft" => BuiltInSkillIds.PluginDev,
                         _ => throw new ArgumentException("Unknown storage kind.")
                     };
-                    if (name != "getContainer") throw new UnauthorizedAccessException();
-                    return GuestResourceUrls.WriteResult("storage.getContainer", await enabled.ManagedFile("getContainer", new(), ct, owner));
+                    return GuestResourceUrls.WriteResult("storage.getContainerAssetURL", await enabled.ManagedFile("getContainer", new(), ct, owner));
                 }
-                return name is "listLibraries" or "getLibrary" or "getContainer"
-                    ? await ObserveNative("Storage", name, token, StorageCall)
-                    : await StorageCall(token);
+                return await ObserveNative("Storage", name, token, StorageCall);
             }
             if (skill == "Library")
             {
                 var binding = PluginRuntime.ResolveHostOperation("library." + name);
                 enabled.RequireClientMember(AgentLibrary.Name, binding.Method);
-                if (name == "open" && arguments.GetString("scope") == "readwrite" || name == "begin" && arguments.GetString("mode") != "readonly")
-                    enabled.RequireClientMember(AgentLibrary.Name, "transform");
+                var scopeMode = arguments.GetString("scope");
+                if (name == "open" && scopeMode is ("readwrite" or "upgrade") || name == "begin" && arguments.GetString("mode") != "readonly")
+                    enabled.RequireClientMember(AgentLibrary.Name, "modify");
+                if (name == "open" && scopeMode == "upgrade") enabled.RequireClientMember(AgentLibrary.Name, "upgrade");
                 if (name == "embed")
                     return await ObserveNative("Library", "embed", token,
                         async ct => await enabled.EmbedText(inner => files.ReadEmbeddingText(arguments, inner), ct));
                 GuestResourceUrls.ReadArguments("library." + name, arguments);
                 AgentLibraryBridge.RequireGuestScope(name, arguments);
-                // One scope is one public Library.read or Library.transform call. Store operations,
+                // One scope is one public Library.read or Library.modify call. Store operations,
                 // commit and rollback are its transport and may carry private record values.
                 async Task<JsonNode?> Invoke(CancellationToken ct) =>
                     await Dispatch(false, () => files.IsWorkspace(arguments.GetString("url"))
                         ? files.Call("library." + name, arguments, ct) : libraries.Call(name, arguments, ct));
                 if (name == "open")
                 {
-                    var toolName = arguments.GetString("scope") == "readwrite" ? "transform" : "read";
+                    var toolName = scopeMode switch { "upgrade" => "upgrade", "readwrite" => "modify", _ => "read" };
                     var scopeTrace = new ScopeTrace(tools.ObserveNative("Library", toolName));
                     JsonNode? opened;
                     try { opened = await Invoke(token); }

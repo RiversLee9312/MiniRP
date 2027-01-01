@@ -1,0 +1,13 @@
+{"format":"minirp.library/1","version":1}
+{"store":"metadata","options":{},"indexes":{}}
+{"key":"root","value":{"name":"Updates","version":1,"title":"Sample updates","summary":"Publish and record sample changes.","access":{"plugins":["same-signer"]}}}
+{"store":"exportedTypes","options":{},"indexes":{}}
+{"store":"importedTypes","options":{},"indexes":{}}
+{"key":"minirp.api.Assets.AssetURL","value":{"id":"minirp.api.Assets.AssetURL"}}
+{"key":"minirp.api.Hooks.HookURL","value":{"id":"minirp.api.Hooks.HookURL"}}
+{"store":"actions","options":{},"indexes":{}}
+{"key":"announce","value":{"name":"announce","title":"Announce sample","arguments":[],"result":{"type":"void","desc":"Completes after notification."},"desc":"Invalidate the current sample and emit a fresh URL.","example":{"plugin":"const updates = await api.Skills.open(\"Updates\");\nawait updates.announce();"},"availableIn":["plugin"]}}
+{"key":"consume","value":{"name":"consume","title":"Record sample size","arguments":[{"name":"sample","type":"minirp.api.Assets.AssetURL","desc":"The generated sample.","optional":false}],"result":{"type":"void","desc":"Completes after recording."},"desc":"Record the byte length in the current chat.","example":{"plugin":"await updates.consume({sample});"},"availableIn":["plugin"]}}
+{"key":"sampleChanged","value":{"name":"sampleChanged","title":"Record the changed sample","arguments":[{"name":"name","type":"string","desc":"The event name.","optional":false},{"name":"url","type":"minirp.api.Assets.AssetURL","desc":"The changed Asset.","optional":false},{"name":"source","type":"minirp.api.Hooks.HookURL","desc":"The originating Hook.","optional":false},{"name":"sender","type":"string","desc":"The publisher package.","optional":false},{"name":"reason","type":"string","desc":"The reason for the change.","optional":false},{"name":"assets","type":"{asset: minirp.api.Assets.AssetURL}","desc":"The readable Asset.","optional":false},{"name":"size","type":"number","desc":"The new size in bytes, when known.","optional":true}],"result":{"type":"void","desc":"Completes after recording."},"desc":"Save the byte length of the changed Asset for this preset.","example":{"plugin":"await updates.sampleChanged(event);"},"availableIn":["plugin"]}}
+{"store":"hooks","options":{},"indexes":{}}
+{"store":"cards","options":{},"indexes":{}}

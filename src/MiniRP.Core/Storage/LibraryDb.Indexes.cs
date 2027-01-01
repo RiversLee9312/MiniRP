@@ -7,7 +7,7 @@ namespace MiniRP.Core;
 
 internal sealed partial class LibraryDb
 {
-    internal void CreateIndex(string store, string name, JsonObject options)
+    internal void CreateIndex(string store, string name, JsonObject options, CancellationToken ct = default)
     {
         Require(store, true, true);
         if (!HasStore(store) || name.Length is 0 or > 200 || options.GetString("keyPath").Length == 0)
@@ -29,8 +29,11 @@ internal sealed partial class LibraryDb
                 db.Execute(TermsByRecord);
             }
             db.Execute("INSERT INTO indexes VALUES(?,?,?)", store, name, JsonValues.Serialize(options));
-            foreach (var row in db.Query("SELECT key,value FROM records WHERE store=?", store))
+            foreach (var row in db.Query(ct, "SELECT key,value FROM records WHERE store=?", store))
+            {
+                ct.ThrowIfCancellationRequested();
                 Index(store, row["key"], JsonNode.Parse(row["value"]), name, options);
+            }
         });
     }
 
@@ -87,6 +90,10 @@ internal sealed partial class LibraryDb
         return vector;
     }
 
+    private static float[] NormalizeVector(JsonNode? input) => input is JsonArray { Count: > 0 } vector
+        ? NormalizeVector(vector, vector.Count)
+        : throw new ArgumentException("Expected a nonempty vector.");
+
     private static double Dot(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     {
         var i = 0;
@@ -106,38 +113,14 @@ internal sealed partial class LibraryDb
         return score;
     }
 
-    internal JsonArray Nearest(string store, string index, JsonNode? input, int limit, CancellationToken ct)
+    private static double IndexedDot(ReadOnlySpan<float> vector, ReadOnlySpan<byte> indexed, bool binary)
     {
-        Require(store);
-        RequireIndexKeyReadable(store, index);
-        RequireInlineKeyReadable(store);
-        var spec = IndexOptions(store, index);
-        var dimensions = spec.GetInt32("dimensions");
-        if (dimensions is < 1 or > 65536) throw new ArgumentException("Expected a vector index.");
-        var vector = NormalizeVector(input, dimensions);
-        var best = new PriorityQueue<string, double>();
-        limit = Math.Clamp(limit, 1, 1000);
-        db.ScanBinary("SELECT key,original FROM terms WHERE store=? AND name=? AND term='' ORDER BY key",
-            (key, bytes, binary) =>
-            {
-                // Existing Libraries may contain base64 text alongside newly indexed BLOBs.
-                if (!binary) bytes = Convert.FromBase64String(Encoding.UTF8.GetString(bytes));
-                if (bytes.Length != dimensions * sizeof(float)) throw new InvalidDataException("Damaged vector index.");
-                var score = Dot(vector, MemoryMarshal.Cast<byte, float>(bytes));
-                if (!double.IsFinite(score)) throw new InvalidDataException("Invalid vector score.");
-                if (best.Count == limit && best.TryPeek(out _, out var minimum) && score <= minimum) return;
-                best.Enqueue(Encoding.UTF8.GetString(key), score);
-                if (best.Count > limit) best.Dequeue();
-            }, ct, store, index);
-        var rows = new JsonArray();
-        while (best.TryDequeue(out var key, out var score))
-        {
-            ct.ThrowIfCancellationRequested();
-            var row = db.Query("SELECT original,value FROM records WHERE store=? AND key=?", store, key).Single();
-            rows.Insert(0, new JsonObject { ["key"] = JsonNode.Parse(row["original"]),
-                ["value"] = MaskValue(store, JsonNode.Parse(row["value"])), ["score"] = score });
-        }
-        return rows;
+        // Existing Libraries may contain base64 text alongside normalized BLOBs.
+        if (!binary) indexed = Convert.FromBase64String(Encoding.UTF8.GetString(indexed));
+        if (indexed.Length != vector.Length * sizeof(float)) throw new InvalidDataException("Damaged vector index.");
+        var score = Dot(vector, MemoryMarshal.Cast<byte, float>(indexed));
+        if (!double.IsFinite(score)) throw new InvalidDataException("Invalid vector score.");
+        return score;
     }
 
     private JsonObject IndexOptions(string store, string index)
@@ -146,6 +129,8 @@ internal sealed partial class LibraryDb
             ?? throw new ArgumentException("Unknown index.");
         return JsonValues.ParseObject(row["options"]);
     }
+
+    private static string FtsPhrase(string query) => "\"" + query.Replace("\"", "\"\"") + "\"";
 
     internal JsonArray Scan(string store, JsonObject options, bool count = false, CancellationToken ct = default)
     {
@@ -166,8 +151,9 @@ internal sealed partial class LibraryDb
         var storePolicy = policy is null ? null : RequirePolicyAccess(store, false);
         if (indexed) RequireIndexKeyReadable(store, index);
         RequireInlineKeyReadable(store);
-        if (storePolicy is not null && query.Length > 0 && storePolicy.HidesFields(policyRole!))
-            return ScanFiltered(store, options, count, indexed, index, query, direction, keysOnly, ct);
+        var storeOptions = StoreOptions(store);
+        if (RequiresDeclaredRowProjection(storeOptions) || storePolicy is not null && query.Length > 0 && storePolicy.HidesFields(policyRole!))
+            return ScanFiltered(store, options, storeOptions, count, indexed, index, query, direction, keysOnly, ct);
         // The shared JS get/getKey API uses a one-row scan to distinguish missing
         // records from stored null values. Session views can answer that lookup
         // directly, without copying every note or history key into the sort table.
@@ -188,7 +174,7 @@ internal sealed partial class LibraryDb
         var parameters = new List<object?>();
         if (indexed)
         {
-            if (IndexOptions(store, index).GetInt32("dimensions") != 0) throw new ArgumentException("Use nearest on a vector index.");
+            if (IndexOptions(store, index).GetInt32("dimensions") != 0) throw new ArgumentException("A vector index cannot be scanned.");
             sql += " JOIN terms t ON t.store=r.store AND t.key=r.key AND t.name=?";
             parameters.Add(index);
         }
@@ -200,7 +186,7 @@ internal sealed partial class LibraryDb
             if (query.EnumerateRunes().Count() >= 3)
             {
                 sql += " AND fulltext MATCH ?";
-                parameters.Add("\"" + query.Replace("\"", "\"\"") + "\"");
+                parameters.Add(FtsPhrase(query));
             }
             else
             {
@@ -266,7 +252,7 @@ internal sealed partial class LibraryDb
     // Full-text postings mix every string field. Roles that cannot read some
     // field must not query or count matches from hidden text, so search their
     // masked projection in key order instead of joining the shared fulltext table.
-    private JsonArray ScanFiltered(string store, JsonObject options, bool count, bool indexed, string index,
+    private JsonArray ScanFiltered(string store, JsonObject options, JsonObject storeOptions, bool count, bool indexed, string index,
         string query, string direction, bool keysOnly, CancellationToken ct)
     {
         var term = indexed ? "t.term" : "r.key";
@@ -274,9 +260,12 @@ internal sealed partial class LibraryDb
         var sql = $"SELECT {key} AS term,r.original,r.value";
         sql += " FROM records r";
         var parameters = new List<object?>();
+        string? indexField = null;
         if (indexed)
         {
-            if (IndexOptions(store, index).GetInt32("dimensions") != 0) throw new ArgumentException("Use nearest on a vector index.");
+            var indexOptions = IndexOptions(store, index);
+            if (indexOptions.GetInt32("dimensions") != 0) throw new ArgumentException("A vector index cannot be scanned.");
+            indexField = TopField(indexOptions.GetString("keyPath"));
             sql += " JOIN terms t ON t.store=r.store AND t.key=r.key AND t.name=?";
             parameters.Add(index);
         }
@@ -325,11 +314,15 @@ internal sealed partial class LibraryDb
         {
             ct.ThrowIfCancellationRequested();
             var primaryKey = JsonNode.Parse(row["original"])!;
-            var value = MaskValue(store, session is not null ? session.Read(store, primaryKey) :
-                row["value"] is { Length: > 0 } ? JsonNode.Parse(row["value"]) : null);
-            var body = new StringBuilder();
-            Text(value, body);
-            if (!Fold(body.ToString()).Contains(query, StringComparison.Ordinal)) continue;
+            var original = session is not null ? session.Read(store, primaryKey) :
+                row["value"] is { Length: > 0 } ? JsonNode.Parse(row["value"]) : null;
+            if (!TryProjectDeclaredRow(store, storeOptions, primaryKey, original, out var value, ct, indexField)) continue;
+            if (query.Length > 0)
+            {
+                var body = new StringBuilder();
+                Text(value, body);
+                if (!Fold(body.ToString()).Contains(query, StringComparison.Ordinal)) continue;
+            }
             if (count) { total++; continue; }
             if (skipped < offset) { skipped++; continue; }
             var item = new JsonObject { ["key"] = JsonNode.Parse(row["term"]), ["primaryKey"] = primaryKey };

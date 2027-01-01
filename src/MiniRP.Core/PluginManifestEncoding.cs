@@ -61,15 +61,10 @@ internal static class PluginManifestEncoding
             return encode ? new JsonObject { ["handler"] = handler } : JsonValue.Create($"minirp://hooks/{owner}/{handler}")!;
         }
 
-        foreach (var (key, kind) in new[] { ("agentTemplates", "asset"), ("network", "web") })
+        foreach (var (key, kind) in new[] { ("skills", "asset"), ("agentTemplates", "asset"), ("network", "web") })
             if (manifest[key] is JsonArray items)
                 for (var i = 0; i < items.Count; i++) items[i] = URL(items[i], kind);
 
-        foreach (var skill in manifest.GetArray("skills").OfType<JsonObject>())
-        {
-            Field(skill, "service", "action");
-            Field(skill, "documentation", "asset");
-        }
         foreach (var row in PluginPackage.Settings(manifest.GetArray("settings")))
         {
             Field(row, "assetUrl", "asset");
@@ -107,7 +102,7 @@ internal static class PluginManifestEncoding
         {
             if (value is not JsonObject { Count: 2 } listener)
                 throw new InvalidDataException("Expected a local listener Action.");
-            return new JsonObject { ["service"] = URL(listener["service"], "action"), ["method"] = JsonValues.Clone(listener["method"]) };
+            return new JsonObject { ["skill"] = URL(listener["skill"], "skill"), ["method"] = JsonValues.Clone(listener["method"]) };
         }
 
         JsonNode Bindings(JsonNode node, Func<JsonNode?, JsonNode> sourceUrl, Func<JsonNode?, JsonNode> target)

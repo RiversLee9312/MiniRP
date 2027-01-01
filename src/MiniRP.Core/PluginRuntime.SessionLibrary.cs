@@ -15,38 +15,65 @@ internal sealed partial class PluginRuntime
 
     private JsonObject DiscoverLibraries(PluginPackage package, JsonObject context)
     {
-        var libraries = new JsonArray();
-        var queries = new JsonArray();
-        if (preview || !(package.Signed || package.BuiltIn)) return new() { ["libraries"] = libraries, ["queries"] = queries };
+        if (preview || !(package.Signed || package.BuiltIn) || !WorkspaceIds.IsValid(context.GetString("preset")))
+            return LibraryDiscovery.Directory([]);
+        return LibraryDiscovery.Directory(AvailableLibraries(package, context));
+    }
 
-        foreach (var scope in package.Manifest.GetArray("stateEntries").OfType<JsonObject>()
-            .Select(entry => entry.GetString("scope")).Distinct(StringComparer.Ordinal))
-        {
-            if (context.GetString(scope).Length == 0) continue;
-            var library = LibraryDiscovery.Describe("state", read: true, write: true, watch: true);
-            library["scope"] = scope;
-            libraries.AddNode(library);
-        }
+    private static IEnumerable<string> DeclaredStateScopes(PluginPackage package) =>
+        package.Manifest.GetArray("stateEntries").OfType<JsonObject>()
+            .Select(entry => entry.GetString("scope")).Distinct(StringComparer.Ordinal);
+
+    private static string ScopeTitle(string scope) => scope switch
+    {
+        "session" => "Session", "chat" => "Chat", "room" => "Room", "preset" => "Preset",
+        _ => throw new ArgumentException("Unknown plugin scope.")
+    };
+
+    private static IEnumerable<LibraryDiscovery.Entry> AvailableLibraries(PluginPackage package, JsonObject context)
+    {
+        foreach (var scope in DeclaredStateScopes(package))
+            if (DatabaseScope(context, scope).Length != 0)
+                yield return new("state", ScopeTitle(scope) + " plugin state", new() { ["scope"] = scope }, Write: true, Watch: true);
 
         var read = package.Has("harness.read");
         var write = package.Has("harness.write");
-        if (read || write)
+        var readViews = SessionLibraryViews.Where(pair => !write || pair.Value.Write is null).Select(pair => pair.Key);
+        var writeViews = SessionLibraryViews.Where(pair => pair.Value.Write is not null).Select(pair => pair.Key);
+        if (read)
+            yield return new("sessions", "Session directory and records", SessionsScope(readViews, false), Query: true);
+        if (read && write)
+            yield return new("sessions", "Editable session records", SessionsScope(writeViews, false), Write: true, Query: true);
+        if (write)
+            yield return new("sessions", "Write-only session updates", SessionsScope(writeViews, true), Write: true, Query: true, Read: false);
+    }
+
+    private static JsonObject SessionsScope(IEnumerable<string> views, bool writeOnly)
+    {
+        var schema = JsonValues.ParseObject("""
+            {"type":"object","additionalProperties":false,"required":["view"],"properties":{"view":{"type":"string"},"preset":{"type":"string"},"room":{"type":"string"},"chat":{"type":"string"},"participant":{"type":"string"},"agent":{"type":"string"},"id":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"writeOnly":{"type":"boolean"}}}
+            """);
+        var properties = schema.GetObject("properties");
+        properties.GetObject("view")["enum"] = new JsonArray(views.Select(view => (JsonNode?)JsonValue.Create(view)).ToArray());
+        properties.GetObject("writeOnly")["const"] = writeOnly;
+        if (writeOnly) schema.GetArray("required").AddNode(JsonValue.Create("writeOnly"));
+        return schema;
+    }
+
+    private static void RequireSessionsScope(JsonObject scope)
+    {
+        foreach (var (name, value) in scope)
         {
-            var query = LibraryDiscovery.Describe("sessions", read, write);
-            var schema = JsonValues.ParseObject("""
-                {"type":"object","required":["view"],"properties":{"view":{"type":"string"},"preset":{"type":"string"},"room":{"type":"string"},"chat":{"type":"string"},"participant":{"type":"string"},"agent":{"type":"string"},"id":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"writeOnly":{"type":"boolean"}}}
-                """);
-            schema.GetObject("properties").GetObject("view")["enum"] = new JsonArray(SessionLibraryViews
-                .Where(pair => read || pair.Value.Write is not null).Select(pair => (JsonNode?)JsonValue.Create(pair.Key)).ToArray());
-            if (!read)
+            var valid = name switch
             {
-                schema.GetArray("required").AddNode(JsonValue.Create("writeOnly"));
-                schema.GetObject("properties").GetObject("writeOnly")["const"] = true;
-            }
-            query["scopeSchema"] = schema;
-            queries.AddNode(query);
+                "view" or "preset" or "room" or "chat" or "participant" or "agent" or "id" =>
+                    value is JsonValue text && text.TryGetValue<string>(out _),
+                "offset" or "limit" => value is JsonValue number && number.TryGetValue<int>(out _),
+                "writeOnly" => value is JsonValue flag && flag.TryGetValue<bool>(out _),
+                _ => false
+            };
+            if (!valid) throw new ArgumentException("Invalid sessions Library scope. Check Storage.listLibraries().");
         }
-        return new() { ["libraries"] = libraries, ["queries"] = queries };
     }
 
     private JsonObject LibraryReference(Invocation invocation, string kind, JsonObject scope)
@@ -58,14 +85,15 @@ internal sealed partial class PluginRuntime
         RequireScope(package, preset);
         if (kind == "sessions")
         {
+            RequireSessionsScope(scope);
             if (!SessionLibraryViews.TryGetValue(scope.GetString("view"), out var view))
                 throw new ArgumentException("Unknown sessions Library view.");
             Require(package, scope.GetBoolean("writeOnly") ? "harness.write" : "harness.read");
             if (scope.GetBoolean("writeOnly") && view.Write is null) throw new UnauthorizedAccessException("This projection is read-only.");
             RequireScope(package, WorkspaceIds.Require(scope.GetString("preset", preset)));
         }
-        else if (kind != "state" || scope.Count != 1 || !package.Manifest.GetArray("stateEntries").Any(entry =>
-            entry.GetString("scope") == scope.GetString("scope") && context.GetString(scope.GetString("scope")).Length > 0))
+        else if (kind != "state" || scope.Count != 1 || !DeclaredStateScopes(package).Contains(scope.GetString("scope"), StringComparer.Ordinal) ||
+            DatabaseScope(context, scope.GetString("scope")).Length == 0)
             throw new UnauthorizedAccessException("No declared state Library exists in this invocation.");
         var binding = new JsonObject();
         foreach (var key in new[] { "preset", "chat", "room", "session", "agent", "participant", "conversation", "locale",
@@ -96,7 +124,7 @@ internal sealed partial class PluginRuntime
         RequireScope(package, preset);
         using var db = SettingsDb(package);
         if (db.Get(LibraryReferenceRecords + id) is not { } stored)
-            throw new UnauthorizedAccessException("Use Storage.getLibrary to obtain an authorized Library reference.");
+            throw new UnauthorizedAccessException("Use Storage.getLibraryAssetURL to obtain an authorized Library reference.");
         var locator = JsonValues.ParseObject(stored);
         var context = locator.GetObject("environment");
         if (context.GetString("preset") != preset ||
@@ -122,11 +150,14 @@ internal sealed partial class PluginRuntime
     {
         var locator = AuthorizedLibraryReference(invocation, url);
         var scope = StateReferenceScope(invocation, locator);
-        var path = ScopedDatabase("structured", invocation.Package.StorageKey, locator.GetObject("environment"), scope);
+        var binding = locator.GetObject("environment");
+        var path = ScopedDatabase("structured", invocation.Package.StorageKey, binding, scope);
+        var context = LibraryAccessContext.Capture(LibraryAccessBinding.Available(scope, DatabaseScope(binding, scope)));
         return LibraryChanges.Watch(url, path, () =>
         {
             RequireInvocation(invocation);
             _ = StateReferenceScope(invocation, AuthorizedLibraryReference(invocation, url));
+            LibraryDb.RequireDeclaredWatch(path, context);
         });
     }
 
@@ -155,7 +186,7 @@ internal sealed partial class PluginRuntime
         string url, JsonObject args, CancellationToken token)
     {
         var opening = method == "library.open";
-        var handle = opening ? await ReopenLibraryReference(invocation, session, url, args.GetString("scope") == "readwrite", token) :
+        var handle = opening ? await ReopenLibraryReference(invocation, session, url, args.GetString("scope") is "readwrite" or "upgrade", token) :
             session.LibraryHandle(url, args.GetString("scopeId"));
         var request = (JsonObject)args.DeepClone();
         request["url"] = handle;
@@ -196,7 +227,7 @@ internal sealed partial class PluginRuntime
         var writeOnly = request.GetBoolean("writeOnly");
         if (writeOnly && !writable) throw new UnauthorizedAccessException("This projection is not writable.");
         if (writing && !writable) throw new UnauthorizedAccessException("This projection is read-only.");
-        if (!writing && writeOnly) throw new UnauthorizedAccessException("This projection requires Library.transform.");
+        if (!writing && writeOnly) throw new UnauthorizedAccessException("This projection requires Library.modify.");
         var target = args.ContainsKey("preset") ? WorkspaceIds.Require(args.GetString("preset")) : context.GetString("preset");
         void Authorize(bool write)
         {

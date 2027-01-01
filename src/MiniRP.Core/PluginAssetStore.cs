@@ -29,25 +29,33 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
         var checkLibrary = agentRead || (caller is not null && role.Length > 0);
         if (checkLibrary && !CanUseLibraryAsset(package, asset.Id, role))
             throw new UnauthorizedAccessException("The library restricts read access for this Agent.");
-        if (asset.Type == "file" && PluginSkillExports.DocumentationBindings(package, asset.Path) is { Length: > 0 } documentation)
-            return OpenSkillReference(package, asset, documentation, caller, preset, role, agentRead, activeSkill);
+        if (asset.Type == "file")
+        {
+            if (PluginSkillExports.DocumentationBindings(package, asset.Path) is { Length: > 0 } documentation)
+                return OpenSkillReference(package, asset, documentation, caller, preset, role, agentRead, activeSkill, guides: false);
+            if (PluginSkillExports.DocumentationBindings(package, asset.Path, guides: true) is { Length: > 0 } guides)
+                return OpenSkillReference(package, asset, guides, caller, preset, role, agentRead, activeSkill, guides: true);
+        }
         if (JsonValues.Serialize(options).Length > 8192) throw new InvalidDataException("Asset options exceed 8 KiB.");
         var library = asset.Type == "file" && asset.Path.EndsWith(".library", StringComparison.OrdinalIgnoreCase);
         var hasWritableStorage = asset.Writable && WorkspaceIds.IsValid(preset);
+        var binding = AssetBinding(asset, preset);
         var writable = hasWritableStorage && (!checkLibrary || CanUseLibraryAsset(package, asset.Id, role, write: true));
         if (hasWritableStorage)
         {
             var path = WritableAssetPath(package, preset, asset.Id);
             if (File.Exists(path))
                 return new(asset.MimeType, new FileInfo(path).Length,
-                    token => ReadWritableAsset(package, preset, path, token), package.Generation, Writable: writable, ChangeEvent: asset.ChangeEvent, LibraryFile: library);
+                    token => ReadWritableAsset(package, preset, path, token), package.Generation, Writable: writable,
+                    ChangeEvent: asset.ChangeEvent, LibraryFile: library, Authorize: () => requireScope(package, preset), AccessBinding: binding);
         }
         if (asset.Type == "file")
         {
             if (package.BuiltIn)
-                return new(asset.MimeType, null, token => ReadResource(package.Resources![asset.Path], token), Writable: writable, ChangeEvent: asset.ChangeEvent, LibraryFile: library);
+                return new(asset.MimeType, null, token => ReadResource(package.Resources![asset.Path], token), Writable: writable,
+                    ChangeEvent: asset.ChangeEvent, LibraryFile: library, AccessBinding: binding);
             return new(asset.MimeType, null, token => ReadScopedArchive(package, preset, asset.Path, token), package.Generation,
-                Writable: writable, ChangeEvent: asset.ChangeEvent, LibraryFile: library);
+                Writable: writable, ChangeEvent: asset.ChangeEvent, LibraryFile: library, Authorize: () => requireScope(package, preset), AccessBinding: binding);
         }
         var next = (JsonObject)environment.DeepClone();
         var depth = next.GetInt32("_asset_depth");
@@ -60,13 +68,22 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
             Writable: writable, ChangeEvent: asset.ChangeEvent);
     }
 
+    internal static LibraryAccessBinding? AssetBinding(PluginAsset asset, string preset) =>
+        asset.Writable && WorkspaceIds.IsValid(preset) ? new("preset", preset) : null;
+
     private AssetContent OpenSkillReference(PluginPackage owner, PluginAsset asset, PluginSkillExports.Binding[] bindings,
-        PluginPackage? caller, string preset, string role, bool agentRead, Func<string, bool>? activeSkill)
+        PluginPackage? caller, string preset, string role, bool agentRead, Func<string, bool>? activeSkill, bool guides)
     {
         var group = HarnessExecution.AgentGroup;
-        bool Allowed(PluginSkillExports.Binding skill) => agentRead
-            ? activeSkill?.Invoke(skill.Name) == true && PluginRpc.AllowsAgent(skill.Access, role, owner, group)
-            : caller is not null && PluginRpc.AllowsPlugin(skill.Access, caller, owner);
+        bool Allowed(PluginSkillExports.Binding skill)
+        {
+            if (AssetUrl(owner, asset.Id) != (guides ? skill.GuideLibrary : skill.Documentation)) return false;
+            if (guides && (agentRead || role.Length > 0) &&
+                !CanUseLibraryAsset(owner, ParseAssetUrl(skill.Documentation).Id, role)) return false;
+            return agentRead
+                ? activeSkill?.Invoke(skill.Name) == true && PluginRpc.AllowsAgent(skill.Access, role, owner, group)
+                : caller is not null && PluginRpc.AllowsPlugin(skill.Access, caller, owner);
+        }
         var selected = bindings.Where(Allowed).ToArray();
         if (selected.Length == 0) throw new UnauthorizedAccessException("Skill documentation is unavailable.");
 
@@ -81,21 +98,9 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
         {
             Authorize();
             var raw = owner.BuiltIn ? ReadResource(owner.Resources![asset.Path], ct) : ReadScopedArchive(owner, preset, asset.Path, ct);
-            if (selected.Length == bindings.Length)
-            {
-                await foreach (var chunk in raw)
-                {
-                    Authorize();
-                    yield return chunk;
-                }
-                yield break;
-            }
             var image = await LibraryDb.ReadBytes(new(asset.MimeType, null, _ => raw), MessageAttachments.MaxAssetBytes, ct);
-            var actions = selected.SelectMany(binding => binding.Methods.Select(method => method.Key)).ToHashSet(StringComparer.Ordinal);
-            var hooks = selected.SelectMany(binding => binding.Contract.GetObject("hooks").Select(hook => hook.Key))
-                .ToHashSet(StringComparer.Ordinal);
-            var filtered = LibraryDb.ProjectSkillReferenceV3(image,
-                new(actions, hooks, new HashSet<string>(StringComparer.Ordinal)));
+            var filtered = guides ? ProjectGuides(image, selected, ct)
+                : SkillDocumentation.Project(image, agentRead ? "codemode" : "plugin");
             await foreach (var chunk in ReadBytes(filtered, ct))
             {
                 Authorize();
@@ -103,7 +108,38 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
             }
         }
 
+        Authorize();
         return new(asset.MimeType, null, Read, owner.Generation, Name: asset.Id + ".library", LibraryFile: true, Authorize: Authorize);
+    }
+
+    // Build a fresh image so neither unrelated tables nor stale SQLite pages
+    // and full-text terms can accompany an authorized article.
+    private static byte[] ProjectGuides(byte[] image, PluginSkillExports.Binding[] selected, CancellationToken ct)
+    {
+        using var source = LibraryDb.ReadImage(image);
+        using var result = new LibraryDb(":memory:", true);
+        var tables = selected.Select(skill => skill.GuideTable).Distinct(StringComparer.Ordinal).ToArray();
+        var stores = source.Schema().GetObject("stores");
+        source.Begin(tables, "readonly");
+        result.Begin([], "versionchange", source.Version);
+        foreach (var table in tables)
+        {
+            ct.ThrowIfCancellationRequested();
+            var options = stores.GetObject(table);
+            var indexes = options.GetObject("indexes");
+            options.Remove("indexes");
+            result.CreateStore(table, options);
+            foreach (var (name, index) in indexes) result.CreateIndex(table, name, index!.AsObject());
+            var inline = options.GetString("keyPath").Length > 0;
+            foreach (var row in source.AllRows(table))
+            {
+                ct.ThrowIfCancellationRequested();
+                result.Put(table, inline ? null : row["key"], row["value"], add: true);
+            }
+        }
+        source.Commit();
+        result.Commit();
+        return result.Image();
     }
 
     public (PluginPackage Owner, PluginAsset Asset) ResolveAssetDeclaration(string url, PluginPackage? caller, string preset)
@@ -217,6 +253,56 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
 
     internal static AssetContent OpenSample(string path, string mime, string name) =>
         new(mime, new FileInfo(path).Length, token => ReadFile(path, token), Name: name);
+
+    internal void RequireLibraryWatch(PluginPackage package, string preset, PluginAsset asset, LibraryAccessContext context)
+    {
+        if (asset.Writable && WorkspaceIds.IsValid(preset))
+        {
+            var path = WritableAssetPath(package, preset, asset.Id);
+            if (File.Exists(path))
+            {
+                LibraryDb.RequireDeclaredWatch(path, context);
+                return;
+            }
+        }
+        CheckPackagedLibrary(package, asset, library => library.RequireDeclaredLibraryAction("watch", context));
+    }
+
+    private static void CheckPackagedLibrary(PluginPackage package, PluginAsset asset, Action<LibraryDb> check)
+    {
+        if (asset.Type != "file") return;
+        if (package.BuiltIn)
+        {
+            using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream(package.Resources![asset.Path])
+                ?? throw new FileNotFoundException("Embedded asset is unavailable.");
+            Check(source, null);
+        }
+        else
+        {
+            using var file = new FileStream(package.ArchivePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var archive = new ZipArchive(file, ZipArchiveMode.Read);
+            var entry = archive.GetEntry(asset.Path) ?? throw new FileNotFoundException("Asset file is unavailable.");
+            using var source = entry.Open();
+            Check(source, () =>
+            {
+                if (entry.Length > PluginPackage.MaxPackageBytes || PluginSignature.Hash(entry) != package.Hashes![asset.Path])
+                    throw new IOException("Asset file changed after signature verification.");
+            });
+        }
+
+        void Check(Stream source, Action? verify)
+        {
+            Span<byte> header = stackalloc byte[72];
+            if (source.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) != header.Length ||
+                !LibraryDb.IsLibraryHeader(header)) return;
+            verify?.Invoke();
+            using var image = new MemoryStream();
+            image.Write(header);
+            source.CopyTo(image);
+            using var library = LibraryDb.ReadImage(image.ToArray());
+            check(library);
+        }
+    }
 
     internal static JsonObject Describe(string url, AssetContent asset)
     {
@@ -408,6 +494,9 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
         try
         {
             requireScope(package, preset);
+            if (File.Exists(path)) LibraryDb.RequireRawAccess(path, write: true);
+            else if (package.Assets?.GetValueOrDefault(id) is { } source)
+                CheckPackagedLibrary(package, source, library => library.RequireRawAccess(write: true));
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var staging = path + "." + JsonValues.NewId() + ".tmp";
             try

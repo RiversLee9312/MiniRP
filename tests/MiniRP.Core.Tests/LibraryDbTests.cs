@@ -155,7 +155,7 @@ public sealed class LibraryDbTests
         Assert.AreEqual("index.ts", LibraryDb.ReadDocument("manifest", bytes).GetString("entry"));
         await edit.Start("readwrite", "manifest");
         await edit.Call("put", Put("module.mts"));
-        var reply = await edit.Call("get", new() { ["store"] = "manifest", ["key"] = "root" });
+        var reply = await edit.ReadOne("manifest", "root");
         await edit.Finish();
         Assert.AreEqual(1, writes);
         Assert.AreEqual("module.mts", reply.GetString("entry"));
@@ -163,7 +163,7 @@ public sealed class LibraryDbTests
     }
 
     [TestMethod]
-    public void VectorIndexReadsLegacyTextAndBinaryRowsInOneScan()
+    public void VectorSelectionRanksLegacyTextAndBinaryIndexRowsTogether()
     {
         var folder = Directory.CreateTempSubdirectory();
         try
@@ -204,12 +204,18 @@ public sealed class LibraryDbTests
             using var reopened = new LibraryDb(path, false);
             reopened.Begin(["items"], "readonly");
             Assert.HasCount(1, reopened.Scan("items", new() { ["index"] = "label", ["only"] = "legacy" }));
-            var matches = reopened.Nearest("items", "similar", Values(), 2, default);
+            var ranking = LibraryProjectionFixture.VectorRanking("items", "v", Values(), 2);
+            var matches = reopened.ReadSelection(ranking, default);
+            Assert.HasCount(2, matches);
             Assert.AreEqual("second", matches[0].GetString("key"));
             Assert.AreEqual("first", matches[1].GetString("key"));
             Assert.AreEqual(1d, matches[0]!["score"]!.GetValue<double>());
             Assert.AreEqual(0d, matches[1]!["score"]!.GetValue<double>());
-            Assert.ThrowsExactly<OperationCanceledException>(() => reopened.Nearest("items", "similar", Values(), 2, new(true)));
+            Assert.ThrowsExactly<OperationCanceledException>(() => reopened.ReadSelection(ranking, new(true)));
+            vector[0] = 1;
+            vector[^1] = 0;
+            var legacyTop = reopened.ReadSelection(LibraryProjectionFixture.VectorRanking("items", "v", Values()), default);
+            Assert.AreEqual("first", legacyTop.Single().GetString("key"));
             reopened.Commit();
         }
         finally { folder.Delete(true); }
@@ -247,7 +253,8 @@ public sealed class LibraryDbTests
             Assert.HasCount(2, reopened.Scan("notes", new() { ["query"] = "東京" }));
             Assert.AreEqual("東京物語", reopened.Scan("notes", new() { ["query"] = "東京物" })[0]!["value"].GetString("title"));
             Assert.AreEqual(2, reopened.Scan("notes", new() { ["index"] = "title", ["only"] = "東京の夜" })[0]!["primaryKey"]!.GetValue<int>());
-            Assert.AreEqual(2, reopened.Nearest("notes", "embedding", JsonNode.Parse("[0,1]"), 1, default)[0]!["key"]!.GetValue<int>());
+            var ranked = reopened.ReadSelection(LibraryProjectionFixture.VectorRanking("notes", "vector", new JsonArray(0, 1)), default);
+            Assert.AreEqual(2, ranked.Single().GetInt32("key"));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => reopened.Clear("notes"));
             reopened.Commit();
         }
@@ -284,7 +291,7 @@ public sealed class LibraryDbTests
                 CollectionAssert.AreEquivalent(schemaStores.ToArray(),
                     db.Schema().GetObject("stores").Select(item => item.Key).ToArray());
                 Assert.IsFalse(db.IsWriting);
-                Assert.ThrowsExactly<InvalidOperationException>(db.Commit);
+                Assert.ThrowsExactly<InvalidOperationException>(() => db.Commit());
                 Assert.ThrowsExactly<UnauthorizedAccessException>(() => db.Get("notes", "root"));
                 Assert.ThrowsExactly<ArgumentException>(() => db.Begin(["missing"], "readwrite"));
                 Assert.ThrowsExactly<ArgumentException>(() => db.Begin([], "versionchange", version));

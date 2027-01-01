@@ -60,8 +60,8 @@ public sealed class CodeModeRecoveryTests
             Assert.AreEqual("42", await session.Exec("""
                 const marker = 41;
                 const increment = () => marker + 1;
-                await using db = await api.Library.transform(await api.Storage.getLibrary("memory"));
-                await db.put("notes", { content: "Persisted observation" }, "fixture");
+                await using db = await api.Library.modify(await api.Storage.getLibraryAssetURL("memory", {}));
+                await Transform.insert({ content: "Persisted observation" }, "fixture").apply(db.tables["notes"]);
                 await db.finish();
                 return increment();
                 """));
@@ -95,8 +95,8 @@ public sealed class CodeModeRecoveryTests
                 Assert.IsNull(database.Get(CodeMode.SessionKey));
             }
             Assert.AreEqual("undefined:undefined:Persisted observation", await session.Exec("""
-                await using db = await api.Library.read(await api.Storage.getLibrary("memory"));
-                const row = await db.get("notes", "fixture");
+                await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("memory", {}));
+                const [row] = await Selector.where(Selector.key().eq("fixture")).select(db.tables.notes).result();
                 return typeof marker + ":" + typeof increment + ":" + row.content;
                 """));
             Assert.IsNotNull(database.Get(CodeMode.SessionKey));
@@ -118,7 +118,7 @@ public sealed class CodeModeRecoveryTests
         {
             using var signer = Certificate();
             using var scripts = new PluginScripts();
-            var path = PackService(root.FullName, "observer", signer, "read(): Promise<string>", "read", """
+            var path = PackSkill(root.FullName, "observer", signer, "read(): Promise<string>", "read", """
                 {"id":"observer","packageName":"test.observer","name":"Observer","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"read":"read"}},
                  "skills":[{"name":"Observe","description":"Read a fixture value.","access":{"agents":["preset"]}}]}

@@ -68,10 +68,7 @@ async function run(program, cadence) {
         } else if (destination) delta = codeCall(active, "chatSend", {chat: destination, text: "Opening acknowledged."}, "openingPost");
         else {
           openingProbes++;
-          const code = dialogue.includes("api.Library.read") ? libraryScript("chats", "", false) : `
-            const db = await api.Library.openDB(await api.Storage.getLibrary("chats"));
-            try { return (await db.get("chats", "root")).chats; } finally { await db.close(); }
-          `;
+          const code = libraryScript("chats", "", false);
           delta = execCall(code, "openingDirectory");
         }
       } else if (isActor) {

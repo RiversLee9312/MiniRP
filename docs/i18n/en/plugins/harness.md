@@ -18,7 +18,7 @@ Queue receipts include `request`. Use `watchCommand`, `waitCommand` and `cancelC
 
 A queued response confirms receipt only. Before execution the host checks access to both the originating and target presets. Revoking either permission invalidates the queued request. Submit a new request after access is restored.
 
-Plugins see only authorized methods on `api.Sessions`. The host checks permissions again at invocation. Use `api.Storage.getLibrary("sessions", scope)` to read authorized views.
+Plugins see only authorized methods on `api.Sessions`. The host checks permissions again at invocation. Use `api.Storage.getLibraryAssetURL("sessions", scope)` to read authorized views.
 
 Every function returns a Promise. Optional target IDs default to those in `environment`. Calls reject if the required context is missing. Read methods accept `offset` (zero-based) and `limit` (default 30, range 1–100). Messages have the shape `{role,agent,text}`. Only user, assistant and system messages are returned. Paging is controlled only by `offset` and `limit`; message text is not truncated.
 
@@ -48,7 +48,7 @@ Writes generally return `{queued:true,request}`. This means the workspace queued
 
 ### Advance an ensemble room
 
-During an ensemble Room story event, use `api.Sessions.send` to send EnvAgent instructions to advance the story. EnvAgent can inspect group chats and membership, create groups, replace members and archive chats that have left the story. Describe the story events that have occurred and the group changes desired. Verify the result with `api.Storage.getLibrary("sessions", {view: "chats"})`. Archived chats remain in the Room save. Active lists and ordinary chat reads use the currently active chats.
+During an ensemble Room story event, use `api.Sessions.send` to send EnvAgent instructions to advance the story. EnvAgent can inspect group chats and membership, create groups, replace members and archive chats that have left the story. Describe the story events that have occurred and the group changes desired. Verify the result with `api.Storage.getLibraryAssetURL("sessions", {view: "chats"})`. Archived chats remain in the Room save. Active lists and ordinary chat reads use the currently active chats.
 
 ```js
 async function closeStation(event, api) {
@@ -69,15 +69,15 @@ To pause or reintroduce a character, the plugin guides EnvAgent through the same
 
 The date is stored per Room. To set the next date for a story event, read the current date first, then submit the update. Confirm applied changes using `world.changed` and its `calendar` and `request` fields.
 
-Use `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` to open a scope- and permission-filtered page, then open its `records` store with `api.Library.read`. Views are `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate`, and `session`. Use `getAll()` for lists and `get("value")` for a single record. Pages contain at most 100 entries in page order. Only a single record’s `name` or clock `date` can be changed; the host queues the change and rechecks it before execution. Stale pages are rejected. A write-only plugin can specify `writeOnly: true` on a single-record view and write `name` or `date` without reading the existing value.
+Use `api.Storage.getLibraryAssetURL("sessions", {view, ...target, offset, limit})` to open a scope- and permission-filtered page, then open its `records` store with `api.Library.read`. Views are `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate`, and `session`. Use `Selector.all().select(db.tables.records).result()` for lists and `Selector.where(Selector.key().eq("value")).select(db.tables.records).result()` for a single record. Pages contain at most 100 entries in page order. Only a single record’s `name` or clock `date` can be changed; the host queues the change and rechecks it before execution. Stale pages are rejected. A write-only plugin can specify `writeOnly: true` on a single-record view and write `name` or `date` without reading the existing value.
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
-  await using edit = await api.Library.transform(url)
-  const clock = await edit.get("records", "value")
+  const url = await api.Storage.getLibraryAssetURL("sessions", { view: "worldDate" })
+  await using edit = await api.Library.modify(url)
+  const clock = (await Selector.where(Selector.key().eq("value")).select(edit.tables.records).result())[0]
   if (clock.mode === "plugin" && clock.date !== nextDate) {
-    await edit.put("records", {...clock, date: nextDate}, "value")
+    await Transform.set(Selector.value(), {...clock, date: nextDate}).apply(Selector.where(Selector.key().eq("value")).select(edit.tables.records))
     await edit.finish()
   }
 }

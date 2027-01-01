@@ -21,7 +21,7 @@
 | `eng` | NativeAOT、デスクトップ、Android のビルド入口。 |
 | `assets/branding` | ブランド画像とアイコンの出典。 |
 
-組み込み Skill 契約を変更したメンテナーは、リポジトリのルートで `npm run generate --prefix sdk/javascript` を実行します。TypeScript から宿主と Agent のクライアント契約を生成し、C# の登録カタログから SDK のネイティブおよび組み込みサービス宣言を更新します。`npm run check --prefix sdk/javascript` と Core の回帰テストで生成物を検証します。
+型宣言は `sdk/javascript/declarations/` で管理し、各型の所属先の Skill は `skill-types.mjs` で指定します。組み込み契約を変更したら、リポジトリのルートで `npm run generate --prefix sdk/javascript` を実行し、`index.d.ts`、Skill 別の `skill-types.json` と C# プロジェクションを更新します。`npm run check --prefix sdk/javascript` と Core の回帰テストで契約を検証します。
 
 エージェントは HarnessCore のセッションとツール実行機構を共有する。UI は C ABI で JSON コマンドとイベントを送受信し、大容量リソースは専用のバイト転送経路を使う。プラグイン宣言はコアが解析し、Android とデスクトップは V8 とプラットフォーム I/O を提供する。
 

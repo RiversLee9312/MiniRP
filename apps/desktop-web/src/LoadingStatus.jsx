@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { loadingMorphs } from "./loading-morphs.js";
+import { localizedNumberFormatter } from "./locale-format.js";
 import { advanceRoomProgress, retargetRoomProgress } from "./roomMotion.js";
 import "./loading-status.css";
 
@@ -136,7 +137,7 @@ export function LoadingStatus({ title, subtitle, progress, locale, compact = fal
   const confirmed = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : null;
   const Title = compact ? "p" : "h2";
   const description = subtitle ?? (confirmed === null ? null :
-    new Intl.NumberFormat(locale || document.documentElement.lang || undefined, { style: "percent" }).format(confirmed));
+    localizedNumberFormatter(locale || document.documentElement.lang, { style: "percent" }).format(confirmed));
   return <div className={"loading-status " + className} data-compact={compact || undefined} role="status">
     {confirmed === null ? <><LoadingIndicator /><progress className="sr-only" aria-label={title} max={1} /></>
       : <DeterminateIndicator {...{ progress: confirmed, compact, title }} />}

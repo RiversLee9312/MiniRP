@@ -10,13 +10,14 @@
 
 在 `index.ts` 或 `index.mts` 模块中使用 TypeScript。插件开发工具会在调试和签名时把草稿编译成 JavaScript。相对导入使用 `.js` 或 `.mjs` 扩展名。类型检查是独立的开发步骤。
 
-从正在运行的应用读取以下文件，获取类型、清单模板和辅助函数。
+用 `await api.Skills.inspect("CodeMode")` 获取公共类型的文档 Library。对其他已授权的 Skill 调用 `inspect`，在对应库的 `exportedTypes` 按 `package.Skill.Type` 查找记录。`importedTypes` 使用相同的标识，第三方类型还带签名者、版本和摘要。TypeScript 的 `import ... as ...` 可为本地代码起别名。签名契约仍使用完整 Type Identifier。
 
-- [TypeScript 声明](minirp://assets/minirp.library/sdk-types)
+以下文件由应用随附。
+
 - [JavaScript 辅助函数](minirp://assets/minirp.library/sdk-runtime)
 - [清单 JSON Schema](minirp://assets/minirp.library/schema)
 - [本地 SDK 包信息](minirp://assets/minirp.library/sdk-package)
 
 如果插件使用辅助函数，请打开 `sdk-runtime` 资产，通过已授权的 ContainerFS 和 Assets 接口把字节复制到 `lib/minirp-sdk.mjs`。使用 `.mjs` 入口时从 `./lib/minirp-sdk.mjs` 导入。内置模块没有外部依赖。
 
-需要在本地检查 TypeScript 类型时，可在 `api.Storage.getContainer('workspace')` 返回的工作区内使用 `api.Assets.openWrite`。把上述文件依次保存为 `index.d.ts`、`index.js`、`manifest.schema.json`、`package.json`，放在项目的同一 SDK 目录下。类型检查文件应留在插件草稿之外。
+需要在本地检查 TypeScript 类型时，可在 `api.Storage.getContainerAssetURL('workspace', {})` 返回的工作区内使用 `api.Assets.openWrite`。把上述文件依次保存为 `index.js`、`manifest.schema.json`、`package.json`，放在项目的同一 SDK 目录下。类型检查文件应留在插件草稿之外。

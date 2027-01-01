@@ -2,56 +2,42 @@
 {"store":"actions","options":{},"indexes":{}}
 {"key":"grant","value":{}}
 {"path":["name"],"value":"grant"}
-{"path":["signature"],"value":"grant(): Promise<AssetURL>;"}
-{"path":["parameters"],"value":{"type":"object","properties":{},"required":[],"additionalProperties":false}}
-{"path":["returns"],"value":{"type":"object","format":"typed-url","kind":"asset"}}
-{"path":["description"],"value":"Return the current Asset."}
-{"path":["usage"],"value":"Return the current Asset URL from the watch fixture for this authorized call."}
-{"path":["examples"],"value":["const url = await updates.grant();"]}
+{"path":["title"],"value":"Grant access"}
+{"path":["arguments"],"value":[]}
+{"path":["result"],"value":{"type":"minirp.api.Assets.AssetURL","desc":"The current Asset."}}
+{"path":["desc"],"value":"Return the current Asset."}
+{"path":["example"],"value":{"codemode":"const updates = await api.Skills.open(\"Updates\");\nconst url = await updates.grant();","plugin":"const updates = await api.Skills.open(\"Updates\");\nconst url = await updates.grant();"}}
+{"path":["assetResult"],"value":true}
 {"key":"listen","value":{}}
 {"path":["name"],"value":"listen"}
-{"path":["signature"],"value":"listen(event: {name: string; url: AssetURL; source: HookURL; reason: string; sender: string; size?: number; assets: {asset: AssetURL}}): Promise<void>;"}
-{"path":["parameters"],"value":{}}
-{"path":["parameters","type"],"value":"object"}
-{"path":["parameters","properties"],"value":{}}
-{"path":["parameters","properties","name"],"value":{"type":"string"}}
-{"path":["parameters","properties","url"],"value":{"type":"object","format":"typed-url","kind":"asset"}}
-{"path":["parameters","properties","source"],"value":{"type":"object","format":"typed-url","kind":"hook"}}
-{"path":["parameters","properties","reason"],"value":{"type":"string"}}
-{"path":["parameters","properties","sender"],"value":{"type":"string"}}
-{"path":["parameters","properties","size"],"value":{"type":"number"}}
-{"path":["parameters","properties","assets"],"value":{"type":"object","properties":{"asset":{"type":"object","format":"typed-url","kind":"asset"}},"required":["asset"],"additionalProperties":false}}
-{"path":["parameters","required"],"value":["name","url","source","reason","sender","assets"]}
-{"path":["parameters","additionalProperties"],"value":false}
-{"path":["returns"],"value":{"type":"null"}}
-{"path":["description"],"value":"Record the Asset change."}
-{"path":["usage"],"value":"Receive an AssetChangedEvent from the current-changed subscription and record it in the fixture receipt."}
-{"path":["examples"],"value":["await updates.listen(event);"]}
-{"store":"documentation","options":{},"indexes":{}}
-{"key":"root","value":{}}
-{"path":["title"],"value":"Asset watch fixture"}
-{"path":["sections"],"value":{"updates":{"body":"Return the Asset to watch.","grant":"Grant access to the watch fixture."}}}
-{"path":["locales"],"value":{}}
-{"path":["description"],"value":"Return the Asset to watch and record its changes."}
+{"path":["title"],"value":"Record change"}
+{"path":["arguments"],"value":[]}
+{"path":["arguments",0],"value":{"name":"name","type":"string","desc":"The event name.","optional":false}}
+{"path":["arguments",1],"value":{"name":"url","type":"minirp.api.Assets.AssetURL","desc":"The changed Asset.","optional":false}}
+{"path":["arguments",2],"value":{"name":"source","type":"minirp.api.Hooks.HookURL","desc":"The originating Hook.","optional":false}}
+{"path":["arguments",3],"value":{"name":"sender","type":"string","desc":"The publisher package.","optional":false}}
+{"path":["arguments",4],"value":{"name":"reason","type":"string","desc":"The reason for the change.","optional":false}}
+{"path":["arguments",5],"value":{"name":"assets","type":"{asset: minirp.api.Assets.AssetURL}","desc":"The readable Asset.","optional":false}}
+{"path":["arguments",6],"value":{"name":"size","type":"number","desc":"The new size in bytes, when known.","optional":true}}
+{"path":["result"],"value":{"type":"void","desc":"Completes when recorded."}}
+{"path":["desc"],"value":"Record the Asset change."}
+{"path":["example"],"value":{"plugin":"await updates.listen(event);","codemode":"await updates.listen(event);"}}
+{"store":"cards","options":{},"indexes":{}}
+{"store":"exportedTypes","options":{},"indexes":{}}
 {"store":"hooks","options":{},"indexes":{}}
 {"key":"currentChanged","value":{}}
 {"path":["name"],"value":"currentChanged"}
-{"path":["kind"],"value":"event"}
-{"path":["url"],"value":{"type":"hook","href":"minirp://hooks/test.asset_watch/current-changed"}}
-{"path":["signature"],"value":"readonly currentChanged: HookField<AssetChangedEvent>;"}
-{"path":["data"],"value":{}}
-{"path":["data","type"],"value":"object"}
-{"path":["data","properties"],"value":{}}
-{"path":["data","properties","name"],"value":{"type":"string","const":"asset.changed"}}
-{"path":["data","properties","url"],"value":{"type":"object","format":"typed-url","kind":"asset"}}
-{"path":["data","properties","source"],"value":{"type":"object","format":"typed-url","kind":"hook"}}
-{"path":["data","properties","sender"],"value":{"type":"string"}}
-{"path":["data","properties","reason"],"value":{"type":"string","enum":["write","invalidate"]}}
-{"path":["data","properties","size"],"value":{"type":"number"}}
-{"path":["data","properties","assets"],"value":{"type":"object","properties":{"asset":{"type":"object","format":"typed-url","kind":"asset"}},"required":["asset"],"additionalProperties":false}}
-{"path":["data","required"],"value":["name","url","source","sender","reason","assets"]}
-{"path":["data","additionalProperties"],"value":false}
-{"path":["description"],"value":"The current Asset changed."}
-{"path":["usage"],"value":"Subscribe to the current-changed Hook or bind it as the listenable current Asset change event."}
-{"path":["examples"],"value":["const event = await updates.currentChanged.next();"]}
-{"store":"properties","options":{},"indexes":{}}
+{"path":["type"],"value":"minirp.api.Assets.AssetChangedEvent"}
+{"path":["summary"],"value":"The current Asset changed."}
+{"path":["desc"],"value":"Observe changes to the current Asset."}
+{"store":"importedTypes","options":{},"indexes":{}}
+{"key":"minirp.api.Assets.AssetChangedEvent","value":{"id":"minirp.api.Assets.AssetChangedEvent"}}
+{"key":"minirp.api.Assets.AssetURL","value":{"id":"minirp.api.Assets.AssetURL"}}
+{"key":"minirp.api.Hooks.HookURL","value":{"id":"minirp.api.Hooks.HookURL"}}
+{"store":"metadata","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["name"],"value":"Updates"}
+{"path":["title"],"value":"Asset watch fixture"}
+{"path":["summary"],"value":"Return the Asset to watch."}
+{"path":["access"],"value":{"agents":["chat"]}}
+{"path":["version"],"value":1}

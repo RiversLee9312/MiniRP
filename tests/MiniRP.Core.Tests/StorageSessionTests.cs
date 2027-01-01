@@ -73,12 +73,12 @@ public sealed class StorageSessionTests
             {
                 ["url"] = asset, ["scope"] = "readwrite", ["scopeId"] = suppliedScope ?? scope,
                 ["mode"] = "readwrite", ["stores"] = new JsonArray("entry"),
-                ["store"] = "entry", ["key"] = "root", ["value"] = new JsonObject { ["state"] = "saved" }
+                ["store"] = "entry", ["key"] = "root", ["all"] = true, ["steps"] = LibraryProjectionFixture.Replace(new JsonObject { ["state"] = "saved" })
             }, default);
             scope = WorkspaceIds.Require((await Operation("open")).GetString("scopeId"));
             var firstScope = scope;
             await Operation("begin");
-            await Operation("put");
+            await Operation("apply");
             await Operation("commit");
             Assert.AreEqual("saved", LibraryDb.ReadDocument("entry", bytes).GetString("state"));
             CollectionAssert.AreEqual(new[] { 2 }, notifiedVersions);
@@ -90,8 +90,8 @@ public sealed class StorageSessionTests
             scope = WorkspaceIds.Require((await Operation("open")).GetString("scopeId"));
             Assert.AreNotEqual(firstScope, scope);
             await Operation("begin");
-            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Operation("put", firstScope));
-            await Operation("put");
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Operation("apply", firstScope));
+            await Operation("apply");
             bytes = LibraryDb.Document("entry", new() { ["state"] = "shell" });
             version++;
             await Assert.ThrowsExactlyAsync<IOException>(() => Operation("commit"));
@@ -182,22 +182,43 @@ public sealed class StorageSessionTests
                  "actions":{"handlers":{"test":"test"}}}
                 """, """
                 globalThis.handlers = { async test(event, {Storage, ContainerFS: fs, Assets: assets, Library}) {
-                    const root = await Storage.getContainer("plugin");
+                    const root = await Storage.getContainerAssetURL("plugin", {});
                     const file = await fs.getFile(root, "notes.library", {create:true});
                     const url = await fs.open(file, event.write ? ["read", "write"] : ["read"]);
                     if (event.write) {
+                        const allowed = {status:"allowed"};
+                        const access = {read:allowed, modify:allowed, upgrade:allowed, watch:allowed};
+                        const tableAccess = {read:allowed, insert:allowed, update:allowed, remove:allowed, removeAll:allowed, rows:Selector.all()};
+                        const field = (type, unique = false) => ({type, optional:false, unique, constraints:null,
+                            access:{read:allowed, insert:allowed, update:allowed}});
+                        const fields = {id:field("string", true), title:field("string"), vector:field("array"),
+                            data:field("json"), bytes:field("json")};
                         {
-                            await using write = await Library.transform(url);
-                            const schema = await write.upgrade(1);
-                            await schema.createStore("notes", {keyPath:"id"});
-                            await schema.createIndex("notes", "title", "title", {unique:true});
-                            await write.put("notes", {id:"n", title:"星空物語", data:new Blob(["世界"]), bytes:new Uint8Array([0,255])});
+                            await using write = await Library.init(url, {version:1, access,
+                                tables:{notes:{primaryKey:"id", fields, indexes:{}, access:tableAccess}}});
+                            await Transform.insert({id:"n", title:"星空物語", vector:[0,1], data:new Blob(["世界"]), bytes:new Uint8Array([0,255])})
+                                .apply(write.tables.notes);
+                        }
+                        {
+                            await using upgraded = await Library.upgrade(url);
+                            upgraded.mutableSchema().tables.notes.indexes = {
+                                title:{kind:"key", keyPath:"title", unique:true, multiEntry:false},
+                                semantic:{kind:"vector", keyPath:"vector", dimensions:2}
+                            };
+                            if (upgraded.schema().version !== 2) throw new Error("Library upgrade failed");
+                        }
+                        {
+                            await using cancelled = await Library.modify(url);
+                            const pending = Transform.delete().apply(Selector.where(Selector.key().eq("n")).select(cancelled.tables.notes));
+                            await Promise.all([pending, cancelled.cancel()]);
+                            await cancelled.finish();
                         }
                         let rolledBack = false;
                         try {
-                            await using discarded = await Library.transform(url);
-                            await discarded.delete("notes", "n");
-                            await discarded.put("notes", {id:null, title:"invalid"});
+                            await using discarded = await Library.modify(url);
+                            const notes = discarded.tables.notes;
+                            await Transform.delete().apply(Selector.where(Selector.key().eq("n")).select(notes));
+                            await Transform.insert({id:null, title:"invalid"}).apply(notes);
                         } catch { rolledBack = true; }
                         if (!rolledBack) throw new Error("A failed scoped write must roll back");
                         await fs.close(url);
@@ -207,9 +228,14 @@ public sealed class StorageSessionTests
                     }
                     try {
                         await using read = await Library.read(url);
-                        const store = read.store("notes");
-                        const record = await store.index("title").get("星空物語");
-                        return {text:await record.data.text(), byte:record.bytes[1], hits:(await store.search("星空物")).length};
+                        const notes = read.tables.notes;
+                        const [record] = await Selector.where(Selector.field("title").eq("星空物語")).select(notes).result();
+                        const hits = await Selector.where(Selector.value().matchesText("星空物")).select(notes).result();
+                        const score = Selector.field("vector").cosineSimilarity([0,1]);
+                        const [top] = await Selector.all().orderBy(score, "desc").limit(1).select(notes)
+                            .result({key: Selector.key(), score});
+                        if (top.key !== "n") throw new Error("Vector ranking missed the matching binary record.");
+                        return {text:await record.data.text(), byte:record.bytes[1], hits:hits.length, score:top.score};
                     } finally { await fs.close(url); }
                 } };
                 """);
@@ -225,6 +251,7 @@ public sealed class StorageSessionTests
             Assert.AreEqual("世界", result.GetString("text"));
             Assert.AreEqual(255, result.GetInt32("byte"));
             Assert.AreEqual(1, result.GetInt32("hits"));
+            Assert.AreEqual(1d, result!["score"]!.GetValue<double>());
         }
         finally { folder.Delete(true); }
     }

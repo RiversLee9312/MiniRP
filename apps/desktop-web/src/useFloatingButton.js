@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
+import { isRightToLeft } from "./locale-format.js";
 
 // Shared edge docking, pointer capture and keyboard movement for the two
 // floating controls in the conversation viewport.
-export function useFloatingButton(open, end = false) {
+export function useFloatingButton(open, end = false, locale) {
   const frameMargin = 16;
-  const [corner, setCorner] = useState(() => ({
-    right: document.documentElement.dir === "rtl" ? !end : end, bottom: true,
-  }));
+  const [dockedCorner, setCorner] = useState(null);
+  const rtl = locale ? isRightToLeft(locale) : document.documentElement.dir === "rtl";
+  const corner = dockedCorner ?? { right: rtl ? !end : end, bottom: true };
   const [position, setPosition] = useState(null);
   const drag = useRef(null);
   const ignoreClick = useRef(false);
@@ -76,10 +77,10 @@ export function useFloatingButton(open, end = false) {
     onKeyDown(event) {
       if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
       event.preventDefault();
-      setCorner(current => ({
-        right: event.key === "ArrowLeft" ? false : event.key === "ArrowRight" ? true : current.right,
-        bottom: event.key === "ArrowUp" ? false : event.key === "ArrowDown" ? true : current.bottom,
-      }));
+      setCorner({
+        right: event.key === "ArrowLeft" ? false : event.key === "ArrowRight" ? true : corner.right,
+        bottom: event.key === "ArrowUp" ? false : event.key === "ArrowDown" ? true : corner.bottom,
+      });
     },
   };
 }

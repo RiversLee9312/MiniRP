@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace MiniRP.Core.Tests;
 
@@ -18,35 +19,45 @@ public sealed class LibrarySourceTests
             using var stream = assembly.GetManifestResourceStream(name)!;
             using var bytes = new MemoryStream();
             stream.CopyTo(bytes);
-            using var library = LibraryDb.ReadImage(bytes.ToArray());
-            library.BeginSkillReferenceV3();
-            foreach (var store in new[] { "actions", "hooks" })
-                foreach (var record in library.Scan(store, new()).Select(row => row.GetObject("value")))
-                {
-                    var context = name + "/" + store + "/" + record.GetString("name");
-                    if (record["parameters"] is JsonObject parameters) Check(parameters, context);
-                    if (record["returns"] is JsonObject returns) Check(returns, context);
-                    if (record["data"] is JsonObject data) Check(data, context);
-                }
-        }
-
-        static void Check(JsonObject schema, string context)
-        {
-            foreach (var (field, value) in schema.GetObject("properties"))
+            if (name == "MiniRP.BasePlugin.skills.knowledge.library")
             {
-                var child = value as JsonObject ?? new();
-                if (field.EndsWith("url", StringComparison.OrdinalIgnoreCase))
-                    Assert.IsFalse(Textual(child), context + "/" + field);
-                if (field.EndsWith("urls", StringComparison.OrdinalIgnoreCase))
-                    Assert.IsFalse(Textual(child.GetObject("items")), context + "/" + field);
-                Check(child, context + "/" + field);
+                using var db = LibraryDb.ReadImage(bytes.ToArray());
+                foreach (var (table, _) in db.Schema().GetObject("stores"))
+                    SkillLibraries.Knowledge(bytes.ToArray(), table);
+                continue;
             }
-            if (schema["items"] is JsonObject items) Check(items, context + "/items");
-            foreach (var variant in schema.GetArray("oneOf").OfType<JsonObject>()) Check(variant, context + "/variant");
+            var doc = SkillDocumentation.Read(bytes.ToArray());
+            Assert.AreEqual("minirp://assets/minirp.base/knowledge",
+                AssetUrlValue.Read(doc.Metadata.GetObject("guide")["library"]));
+            foreach (var action in doc.Actions)
+                CheckMethod(action, name + "/" + action.GetString("name"));
+            foreach (var hook in doc.Hooks)
+                Check(hook.GetString("name"), hook.GetString("type"), name);
+            foreach (var type in doc.ExportedTypes)
+            {
+                var context = name + "/" + type.GetString("name");
+                if (type.GetString("kind") == "alias") Check("", type.GetString("type"), context);
+                foreach (var (field, value) in type.GetObject("fields"))
+                    Check(field, value.GetString("type"), context);
+                foreach (var (method, overloads) in type.GetObject("methods"))
+                    foreach (var overload in overloads!.AsArray().OfType<JsonObject>()) CheckMethod(overload, context + "/" + method);
+            }
         }
 
-        static bool Textual(JsonObject schema) => schema.GetString("type") == "string" ||
-            schema.GetArray("type").Any(item => JsonValues.GetText(item) == "string");
+        static void CheckMethod(JsonObject method, string context)
+        {
+            foreach (var argument in method.GetArray("arguments"))
+                Check(argument.GetString("name"), argument.GetString("type"), context);
+            Check("", method.GetObject("result").GetString("type"), context);
+        }
+
+        static void Check(string field, string type, string context)
+        {
+            Assert.IsNotEmpty(type, context);
+            Assert.IsFalse(Regex.IsMatch(field + ": " + type,
+                """\b\w*urls?["']?\s*\??\s*:\s*(?:ReadonlyArray\s*<|Array\s*<)?\s*string\b""",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)), context + "/" + field);
+        }
     }
 
     [TestMethod]
@@ -143,6 +154,32 @@ public sealed class LibrarySourceTests
             copy.Commit();
         }
         finally { scratch.Delete(true); }
+    }
+
+    [TestMethod]
+    public void VerificationAcceptsCanonicalRoundTripsAndRejectsStaleBuilds()
+    {
+        var scratch = Directory.CreateTempSubdirectory();
+        try
+        {
+            var source = Path.Combine(scratch.FullName, "items.jsonl");
+            var output = Path.Combine(scratch.FullName, "items.library");
+            File.WriteAllLines(source,
+            [
+                """{"format":"minirp.library/1","version":1}""",
+                """{"store":"zeta","options":{},"indexes":{}}""",
+                new JsonObject { ["key"] = "long", ["value"] = new string('x', 1200) }.ToJsonString(),
+                """{"store":"alpha","options":{},"indexes":{}}""",
+                """{"key":"short","value":"current"}"""
+            ]);
+            LibrarySource.Compile(source, output);
+            LibrarySource.Verify(source, output);
+
+            File.WriteAllText(source, File.ReadAllText(source).Replace("current", "changed", StringComparison.Ordinal));
+            var error = Assert.ThrowsExactly<InvalidDataException>(() => LibrarySource.Verify(source, output));
+            StringAssert.Contains(error.Message, "Library rebuild failed");
+        }
+        finally { scratch.Delete(recursive: true); }
     }
 
     [TestMethod]

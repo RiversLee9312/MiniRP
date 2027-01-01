@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">စကားဝိုင်း ပြောင်းသွားပါပြီ။</string>
+    <string name="core_error_choose_chat">စကားဝိုင်းတစ်ခု အရင်ရွေးပါ။</string>
+    <string name="core_error_preset_changed">ကြိုတင်ဆက်တင် ပြောင်းသွားပါပြီ။</string>
+    <string name="core_error_choose_preset">ကြိုတင်ဆက်တင်တစ်ခု အရင်ရွေးပါ။</string>
+    <string name="core_error_no_run">ပြန်ဆက်ရန် ရပ်သွားသော လုပ်ဆောင်မှု မရှိပါ။</string>
+    <string name="core_error_empty_reply">မော်ဒယ် ပြီးဆုံးသော်လည်း မြင်နိုင်သည့် အဖြေ မပေးခဲ့ပါ။</string>
+    <string name="core_error_prompt">ပံ့ပိုးထားသော အေးဂျင့် ရွေးပါ။ စာလုံးရေ ၁၆,၀၀၀ ထက် မကျော်ပါစေနှင့်။</string>
+    <string name="core_error_empty_message">စာသား သို့မဟုတ် ပံ့ပိုးထားသော ပူးတွဲဖိုင်ကို စာထဲတွင် ထည့်ပါ။</string>
+    <string name="core_error_copilot_unavailable">Copilot ကို သုံး၍မရပါ။</string>
+    <string name="core_error_room_paused">နောက်ထပ် စာမပို့မီ အခန်းကို ပြန်ဆက်ပါ။</string>
+    <string name="core_error_interaction_unavailable">အပြန်အလှန် အသုံးပြုနိုင်သည့် အဖြေ မရနိုင်တော့ပါ။</string>
+    <string name="core_error_interaction_size">အပြန်အလှန် အသုံးပြုနိုင်သည့် အဖြေအချက်အလက် အရွယ်အစား ကြီးလွန်းပါသည်။</string>
+    <string name="core_error_preset_setup">စကားဝိုင်း မစမီ PresetAgent နှင့် ကြိုတင်ဆက်တင်ကို ပြီးအောင် စီစဉ်ပါ။</string>
+    <string name="core_error_attachment_limit">ပူးတွဲဖိုင် ၂၀ ခုအထိ ရွေးပါ။</string>
+    <string name="core_error_request_expired">ဤတောင်းဆိုမှု သက်တမ်းကုန်သွားပါပြီ။</string>
+    <string name="core_error_language">ပြသမည့် ဘာသာစကား ရွေးပါ။</string>
+    <string name="core_error_operation">MiniRP သည် ဤလုပ်ဆောင်ချက်ကို မပြီးမြောက်နိုင်ပါ။</string>
+    <string name="provider_authorization_failed">ဝန်ဆောင်မှုပေးသူက တောင်းဆိုမှုကို ငြင်းပယ်ခဲ့သည်။ API သော့နှင့် မော်ဒယ်သုံးခွင့်ကို စစ်ဆေးပါ။</string>
+    <string name="compaction_failed">စကားဝိုင်းမှတ်တမ်း ချုံ့ခြင်း မပြီးမြောက်ပါ။ မူလမှတ်တမ်းကို ထိန်းထားပါသည်။</string>
+</resources>

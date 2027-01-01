@@ -11,6 +11,7 @@ internal sealed partial class StorageSession
         var opened = Resolve(url, ResourceAccess.Write);
         if (opened.Managed != null || opened.Database != null || opened.Upload != null || opened.Readers != 0)
             throw new IOException("File in use.");
+        LibraryDb.RequireRawAccess(opened.File.Path, write: true);
         return async (contents, token) =>
         {
             await WriteVersion(opened, contents.CopyToAsync, token);

@@ -186,13 +186,16 @@ public sealed class RoomLibraryObservationTests
     }
 
     [TestMethod]
-    public async Task RoomLibrarySubscriptionsWakeAfterReopenAndDoNotRedeliverConsumedChanges()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RoomLibrarySubscriptionsWakeAfterReopenAndDoNotRedeliverConsumedChanges(bool savedFactsLocator)
     {
         var root = Directory.CreateTempSubdirectory("minirp-room-library-reopen-");
         try
         {
             string preset;
             string room;
+            string knowledgeUrl;
             using var scripts = new PluginScripts();
             await using (var engine = new Engine(root.FullName))
             {
@@ -200,20 +203,32 @@ public sealed class RoomLibraryObservationTests
                 preset = engine.Workspace.PresetId;
                 engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
                 room = (await Until(engine, "loaded", scripts)).GetObject("chat").GetString("id");
+                knowledgeUrl = KnowledgeLibrary.LibraryUrl(preset);
+                if (savedFactsLocator)
+                {
+                    // Before the knowledge migration, the environment saved a scoped facts locator.
+                    using var session = new MemoryDb(SessionFiles.Conversation(engine.Workspace.ChatRoot, "env"));
+                    var id = new string('a', 64);
+                    var locator = new JsonObject { ["kind"] = "facts", ["scope"] = new JsonObject(), ["room"] = room };
+                    session.WriteInternal((AgentSession.LibraryLocators + id, locator.ToJsonString()));
+                    knowledgeUrl = AgentLibraryBridge.LocatorPrefix + id;
+                }
                 engine.Dispatch(new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Subscribe to the room Libraries." });
                 ReplyTool(engine, await NextModel(engine, scripts), CodeMode.Name, new()
                 {
-                    ["code"] = """
+                    ["code"] = $$"""
                         const roomSkill = (await api.Skills.list()).find(skill => skill.name === "EnsembleChats");
-                        if (!roomSkill.active || roomSkill.callable || !roomSkill.important.includes('chats Library') ||
+                        if (!roomSkill.active || roomSkill.callable || !roomSkill.important.includes('Storage.listLibraries()') ||
                             !roomSkill.important.includes('Communications'))
                             throw new Error("The single-chat Skill must explain its Library role in discovery.");
                         if (typeof api.Communications.sendMessage !== "function")
                             throw new Error("Ordinary agent messaging is unavailable.");
-                        const world = await api.Storage.getLibrary("world");
-                        const research = await api.Storage.getLibrary("research");
-                        const knowledge = await api.Storage.getLibrary("knowledge");
-                        const chats = await api.Storage.getLibrary("chats", {view:"history", current:true});
+                        const world = await api.Storage.getLibraryAssetURL("world", {});
+                        const research = await api.Storage.getLibraryAssetURL("searchCache", {context:"room"});
+                        const knowledge = {{(savedFactsLocator
+                            ? $"parseURL({JsonValues.Serialize(knowledgeUrl)}, 'asset')"
+                            : "await api.Storage.getLibraryAssetURL('knowledge', {context:'room'})")}};
+                        const chats = await api.Storage.getLibraryAssetURL("chats", {view:"history", current:true});
                         const chatReceipt = await api.Communications.subscribeFlow({flow:api.Library.watch(chats)});
                         const worldReceipt = await api.Communications.subscribeFlow({flow:api.Library.watch(world)});
                         const researchReceipt = await api.Communications.subscribeFlow({flow:api.Library.watch(research)});
@@ -265,8 +280,6 @@ public sealed class RoomLibraryObservationTests
             }, new Dictionary<string, JsonArray>(StringComparer.Ordinal));
             var researchCommit = SearchCache.ReadObservation(offlineCache.FilePath)!.Events.Last();
             Assert.AreNotEqual(worldCommit.Revision, researchCommit.Revision);
-            var knowledgeUrl = KnowledgeLibrary.LibraryUrl(preset);
-
             await using (var reopened = new Engine(root.FullName, false, TimeProvider.System, preset))
             {
                 Configure(reopened);
@@ -281,7 +294,7 @@ public sealed class RoomLibraryObservationTests
                     AssetUrlValue.Read(item.GetObject("source")["url"]) == knowledgeUrl).ToArray());
                 var addresses = events.Select(item => AssetUrlValue.Read(item.GetObject("source")["url"])).ToArray();
                 Assert.HasCount(4, addresses.Distinct().ToArray());
-                CollectionAssert.Contains(addresses, ResearchAssets.Library);
+                CollectionAssert.Contains(addresses, SearchCache.Library);
                 Reply(reopened, delivery, "All changes were received.");
                 await Until(reopened, "completed", scripts);
                 using var saved = new MemoryDb(SessionFiles.Conversation(offline.ChatRoot, "env"));
@@ -328,7 +341,9 @@ public sealed class RoomLibraryObservationTests
     }
 
     [TestMethod]
-    public async Task PresetResearchSubscriptionSurvivesReopenAndIgnoresUnreferencedDrafts()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task PresetResearchSubscriptionSurvivesReopenAndIgnoresUnreferencedDrafts(bool savedLegacyUrl)
     {
         var root = Directory.CreateTempSubdirectory("minirp-preset-research-observation-");
         try
@@ -344,8 +359,10 @@ public sealed class RoomLibraryObservationTests
                 engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Watch the research cache." });
                 ReplyTool(engine, await NextModel(engine, scripts), CodeMode.Name, new()
                 {
-                    ["code"] = """
-                        const research = await api.Storage.getLibrary("research");
+                    ["code"] = $$"""
+                        const research = {{(savedLegacyUrl
+                            ? $"parseURL({JsonValues.Serialize(SearchCache.LegacyLibrary)}, 'asset')"
+                            : "await api.Storage.getLibraryAssetURL('searchCache', {context:'preset'})")}};
                         const flow = api.Library.watch(research);
                         const first = await api.Communications.subscribeFlow({flow});
                         const second = await api.Communications.subscribeFlow({flow:api.Library.watch(research)});
@@ -393,7 +410,8 @@ public sealed class RoomLibraryObservationTests
                 var notifications = Notifications(request);
                 Assert.HasCount(1, notifications);
                 Assert.AreEqual(revision, notifications[0].GetObject("value").GetString("revision"));
-                Assert.AreEqual(ResearchAssets.Library, AssetUrlValue.Read(notifications[0].GetObject("source")["url"]));
+                Assert.AreEqual(savedLegacyUrl ? SearchCache.LegacyLibrary : SearchCache.Library,
+                    AssetUrlValue.Read(notifications[0].GetObject("source")["url"]));
                 Reply(reopened, request, "Research cache change seen.");
                 await Until(reopened, "completed", scripts);
             }
@@ -426,7 +444,7 @@ public sealed class RoomLibraryObservationTests
                 ReplyTool(engine, await NextModel(engine, scripts), CodeMode.Name, new()
                 {
                     ["code"] = """
-                        const history = await api.Storage.getLibrary("history");
+                        const history = await api.Storage.getLibraryAssetURL("history", {});
                         const receipt = await api.Communications.subscribeFlow({flow: api.Library.watch(history)});
                         if ((await api.Communications.subscribeFlow({flow: api.Library.watch(history)})).id !== receipt.id)
                             throw new Error("History subscription was duplicated.");

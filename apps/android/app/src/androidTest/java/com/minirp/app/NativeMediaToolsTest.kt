@@ -183,7 +183,7 @@ class NativeMediaToolsTest {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val directory = temporary.newFolder()
         val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
-        val variant = "test.temporary_media"
+        val variant = "test.temporarymedia"
         val files = mapOf(
             "manifest.library" to fixtureManifest(directory, """
                 {

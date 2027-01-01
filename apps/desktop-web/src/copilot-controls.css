@@ -50,7 +50,6 @@
 .copilot-choice:disabled { opacity: .48; cursor: default; }
 .copilot-choice:focus-visible { outline-offset: -3px; }
 .copilot-choice small { color: var(--variant); font-size: .875rem; }
-.copilot-paused-hint { margin: 0; padding: .5rem 1rem; color: var(--variant); font-size: .8125rem; line-height: 1.45; }
 .copilot-paced-line { display: grid; grid-template-columns: minmax(0, 1fr); }
 .copilot-paced-line > span { grid-area: 1 / 1; }
 .copilot-paced-line > span:first-child { visibility: hidden; }

@@ -21,7 +21,7 @@
 | `eng` | Points d’entrée des builds NativeAOT, bureau et Android. |
 | `assets/branding` | Visuels de marque et sources des icônes. |
 
-Après une modification du contrat d’un Skill intégré, exécutez `npm run generate --prefix sdk/javascript` depuis la racine du dépôt. Cette commande génère les contrats de l’hôte et du client Agent à partir de TypeScript et actualise les déclarations natives et les services intégrés du SDK à partir du registre C#. `npm run check --prefix sdk/javascript` et les tests de régression du Core vérifient les fichiers générés.
+Gérez les déclarations de types dans `sdk/javascript/declarations/` et associez chaque type à un Skill dans `skill-types.mjs`. Après avoir modifié un contrat intégré, exécutez `npm run generate --prefix sdk/javascript` à la racine du dépôt pour mettre à jour `index.d.ts`, les entrées par Skill de `skill-types.json` et les projections C#. Vérifiez les contrats avec `npm run check --prefix sdk/javascript` et les tests de régression de Core.
 
 Les agents partagent les sessions et outils de HarnessCore. L’interface échange commandes et événements JSON via l’ABI C. Les grandes ressources passent par un canal d’octets distinct. Le noyau analyse les déclarations d’extensions. Android et bureau fournissent V8 et les E/S.
 

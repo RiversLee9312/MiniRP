@@ -2,10 +2,10 @@
 {"store":"manifest","options":{},"indexes":{}}
 {"key":"root","value":{}}
 {"path":["id"],"value":"web-crypto-probe"}
-{"path":["packageName"],"value":"test.web_crypto"}
+{"path":["packageName"],"value":"test.webcrypto"}
 {"path":["name"],"value":"Web Crypto probe"}
 {"path":["apiVersion"],"value":2}
-{"path":["skillContractVersion"],"value":3}
+{"path":["skillContractVersion"],"value":5}
 {"path":["entry"],"value":"index.js"}
 {"path":["actions"],"value":{"handlers":{"probe":"probe"}}}
 {"path":["assets"],"value":[{"id":"probe","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":{"handler":"probe"}}]}

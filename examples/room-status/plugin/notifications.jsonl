@@ -1,0 +1,9 @@
+{"format":"minirp.library/1","version":1}
+{"store":"metadata","options":{},"indexes":{}}
+{"key":"root","value":{"name":"Notifications","title":"Station notifications","summary":"Send a verified station update to the current regular conversation.","access":{"agents":["env"]},"version":1}}
+{"store":"exportedTypes","options":{},"indexes":{}}
+{"store":"importedTypes","options":{},"indexes":{}}
+{"store":"actions","options":{},"indexes":{}}
+{"key":"notifyStatus","value":{"name":"notifyStatus","title":"Send station notification","arguments":[{"name":"text","type":"string","desc":"The verified message.","optional":false}],"result":{"type":"{queued?: boolean, request?: string, accepted?: boolean}","desc":"Delivery acknowledgement."},"desc":"Give the current regular conversation a verified update as a system message.","example":{"codemode":"const notifications = await api.Skills.open(\"Notifications\");\nawait notifications.notifyStatus({text: \"Line 2 is running normally.\"});"},"availableIn":["codemode"]}}
+{"store":"hooks","options":{},"indexes":{}}
+{"store":"cards","options":{},"indexes":{}}

@@ -55,7 +55,7 @@ const dev = await api.Skills.open("PluginDev")
 return await dev.pluginDebug({})
 ```
 
-この呼び出しは草稿に署名し、検証して読み込みます。読み込みに成功しても入口が読み込めることを示すだけで、実際にサービスを呼んで動作を確認します。内部ハンドラーを試すには、草稿が宣言した Hook URL を `handler` に指定し、必要なフィールドを `event` に渡します。イベント名の既定値は `actions.invoke` です。戻る `result` は直接呼び出した結果です。サービス API は認可されたプラグインから Stub を呼ぶか、ロールが一致する Agent で Skill を有効化して Code Mode から呼び出して検証します。[プリセットのプラグインプロジェクトで開発する](getting-started.md#topic-2)を参照してください。
+この呼び出しは草稿に署名し、検証して読み込みます。読み込みに成功しても入口が読み込めることを示すだけで、実際に Skill を呼んで動作を確認します。内部ハンドラーを試すには、草稿が宣言した Hook URL を `handler` に指定し、必要なフィールドを `event` に渡します。イベント名の既定値は `actions.invoke` です。戻る `result` は直接呼び出した結果です。 Skill API は認可されたプラグインから Skill クライアント を呼ぶか、ロールが一致する Agent で Skill を有効化して Code Mode から呼び出して検証します。[プリセットのプラグインプロジェクトで開発する](getting-started.md#topic-2)を参照してください。
 
 デバッグ呼び出しの任意の `handler` は、自分のパッケージで宣言したハンドラーの HookURL です。`parseURL("minirp://hooks/<owner>/<handler>", "hook")` の部分を実際のパッケージ名とハンドラー ID に置き換えるか、すでに取得した対応する HookURL オブジェクトを使います。ホストはデバッグイベントの `event.url` に HookURL オブジェクトを設定します。
 
@@ -91,7 +91,7 @@ DB スコープが利用できない場合、結果には要求したスコー�
 
 ## 旧プラグインのアップグレード
 
-パッケージャーは常に署名済みマニフェストへ `skillContractVersion: 3` を書き込みます。通常のランタイムとパッケージ読み込みは、旧 guide を読んだり JavaScript を実行したりする前に旧バージョンを拒否します。元の署名パッケージと署名者の識別は変更されません。真正な旧署名パッケージから編集可能な v3 の草稿を作るには、旧プラグインを無効のまま明示的なオフライン移行コマンドを使います。
+パッケージャーは常に署名済みマニフェストへ `skillContractVersion: 5` を書き込みます。通常のランタイムとパッケージ読み込みは、旧 guide を読んだり JavaScript を実行したりする前に旧バージョンを拒否します。元の署名パッケージと署名者の識別は変更されません。真正な旧署名パッケージから編集可能な v5 の草稿を作るには、旧プラグインを無効のまま明示的なオフライン移行コマンドを使います。
 
 ```sh
 dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]

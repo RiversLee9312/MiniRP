@@ -282,12 +282,13 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
     setPresence, settings, showDetails: () => openDetails(conversationScope(scope, ensembleRoom, camera)),
   });
   const emptyAgent = role !== "chat" && !mainBlocks.length && !history?.before;
-  const canQuote = canCompose && connected && !sending && (!busy || Boolean(generating[role]) || framedComposer);
-  const composer = canCompose && <WorkspaceComposer
+  const pausedComposer = role === "chat" && ensembleRoom && roomPaused;
+  const canQuote = canCompose && !pausedComposer && connected && !sending && (!busy || Boolean(generating[role]) || framedComposer);
+  const composer = (canCompose || pausedComposer) && <WorkspaceComposer
     {...{ t, role, scope, draft, changeDraft, chooseFiles, connected, sending, busy, privateChat, ensembleRoom,
       framedComposer, copilotInput, question, questionPanel, roomQuestion, sendRoomAnswer, sendCopilot, submit,
       pluginTypes, attachmentType, setAttachmentType, settings, saveSettings, run, setDialog }}
-    roomPaused={roomPaused} generating={Boolean(generating[role])} professionalMode={preferences.professionalMode}
+    roomPaused={pausedComposer} generating={Boolean(generating[role])} professionalMode={preferences.professionalMode}
     stop={() => run(() => send("cancel", context({ agent: role })))} />;
 
   return <ReadingAnimationSince value={readingSince}><DetailsContext value={openDetails}><div className="app-layout">
@@ -320,7 +321,7 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
         home, preset, config, requiresStart, roomPreset, wallpaper, dark, navigationBusy, openHomePreset, createPreset,
         startConversation, opening, openScene, thinking, worldNetworkRecovery, loadedEnsemble, retryNetwork,
         roomQuestion, copilot, copilotInput, retryReadiness, joinChat, presenceUpdating, setPresence, composer, showRoomActivity,
-        openCopilot }} transcript={{ emptyAgent, inlineNetworkRecovery, canResumeRun, presetWorking, role,
+        openCopilot }} roomPaused={pausedComposer} transcript={{ emptyAgent, inlineNetworkRecovery, canResumeRun, presetWorking, role,
           transcriptKey, mainBlocks, mainHistory, pane, addHistory, onError, canQuote, quoteReply, retryRun, privateChat,
           openAction, scope, locale, theme, preferences, busy, branch, retryAnchor, canExportTranscript, runExport }} />
     </main>

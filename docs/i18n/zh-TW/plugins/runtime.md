@@ -2,9 +2,9 @@
 
 # 執行時、清單與事件
 
-在外掛 Action 和 Code Mode 中，Promise 在同一次 Execution 中完成。主機持有 `AbortController`，以唯讀 `api.Harness.signal` 提供 `AbortSignal`，C# 接收 `CancellationToken`。一般 Action 回傳 `Promise<Result>`。進度 Action 用 `async *` 實作，服務介面聲明 `AsyncIterable<Progress>`，主機按需拉取並逐項驗證。生命週期從標準 Hooks Skill 的唯讀 `onXxx` 欄位發送，本套件回呼用 `{handler}` 綁定。
+在外掛 Action 和 Code Mode 中，Promise 在同一次 Execution 中完成。主機持有 `AbortController`，以唯讀 `api.Harness.signal` 提供 `AbortSignal`，C# 接收 `CancellationToken`。一般 Action 回傳 `Promise<Result>`。進度 Action 用 `async *` 實作， Skill 介面聲明 `AsyncIterable<Progress>`，主機按需拉取並逐項驗證。生命週期從標準 Hooks Skill 的唯讀 `onXxx` 欄位發送，本套件回呼用 `{handler}` 綁定。
 
-清單及 API 的結構化 URL 採用 `{type, href}`，優先保留 API 傳回的 URL 物件。SDK 的 `parseURL(text, type)` 會驗證純文字 URL。聊天內容、Markdown 連結和命令文字仍是文字，主機另外檢查資源權限。打包器會為簽署清單寫入 `skillContractVersion: 3`。
+清單及 API 的結構化 URL 採用 `{type, href}`，優先保留 API 傳回的 URL 物件。SDK 的 `parseURL(text, type)` 會驗證純文字 URL。聊天內容、Markdown 連結和命令文字仍是文字，主機另外檢查資源權限。打包器會為簽署清單寫入 `skillContractVersion: 5`。
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · **繁體中文** · [English](../../en/plugins/runtime.md) · [日本語](../../ja/plugins/runtime.md) · [한국어](../../ko/plugins/runtime.md) · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · [Deutsch](../../de/plugins/runtime.md)
@@ -49,26 +49,26 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | 欄位 | 型別和含義 |
 | --- | --- |
 | `id` | 宿主 UI、外掛指令和技能工具字首使用的短 ID。小寫字母開頭，允許小寫字母、數字、連字元和下劃線，至多 48 字元。 |
-| `packageName` | URL 和簽章身分使用的反域名，如 `com.example.notes`。各段以小寫字母開頭，允許小寫字母、數字和下劃線。總長至多 150 字元。`minirp.*` 與舊字首 `minichat.*` 均保留。 |
+| `packageName` | 用於 URL 與簽署身分的套件名稱。使用 1 至 150 個 ASCII 小寫字母、數字或點，首尾須為字母或數字。保留名稱見[公開名稱](foundations.md#公開名稱)。 |
 | `name` | 安裝介面顯示的名稱，1–120 字元。 |
 | `apiVersion` | 宿主契約版本，目前為 `2`。 |
 | `entry` | ZIP 內的 UTF-8 入口路徑。`.js` 是單指令碼，最大 2 MiB。`.mjs` 是 ES 模組入口，包內 `.js` 和 `.mjs` 檔案合計至多 2 MiB。 |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | 使用 HTTP 時列出精確 HTTP(S) origin，例如 `{type:"web", href:"https://example.com/"}`。路徑、萬用字元和自動重定向不參與授權。 |
-| `actions` | `services` 註冊 Skill 匯出的具型別服務。`subscriptions` 將 Hook 的訂閱網址繫結至本套件 Action 的 `{service, method}`。舊版資訊清單的 `handlers` 和 `events` 分別描述處理函式繫結與事件來源。 |
-| `hooks` | 舊版宿主事件處理函式的繫結。請從所屬服務 Stub 的欄位讀取 Skill Hook。 |
+| `actions` | `handlers` · `subscriptions: [{source: HookURL, target: {skill: SkillURL, method: string}}]` |
+| `hooks` | `{source: HookURL, target: {handler: string}}[]` |
 | `roomLoading` | 可選。宣告群像角色的準備進度上限。 |
 | `assets` | 資源宣告陣列，詳見 Assets。 |
-| `skills` | 智能體技能宣告陣列，詳見 Skills。 |
+| `skills` | `AssetURL[]` · 每個 Skill 對應同一套件中的一個公開唯讀 Library。`manifest.skills` 只列出這些 Library 的 AssetURL。每個 Library 都要建立六張表。 |
 | `stateEntries` | 外掛維護的結構化狀態宣告，可按角色技能投影為會話 DB 的只讀項。 |
-| `cards` | 可由智能體引用的 OpenUI 卡片宣告。 |
+| `dependencies` | `string[]` · 選填的執行階段相依套件名稱陣列。 |
 | `attachments` | 附件型別宣告陣列。 |
 | `settings` | 設定節點陣列。 |
 | `i18n` | 可選。按語言覆蓋清單中已宣告的可翻譯文字。 |
 
 宿主透過 `handlers[exportName](event, api)` 呼叫本機回呼，可傳回 Promise。本機註冊包含附件和動態 Asset 處理函式。靜態訂閱呼叫接收套件的 Skill 所匯出的具型別 Action。
 
-舊版 `actions.handlers` 將 `show-count` 等處理函式 ID 對應至 `globalThis.handlers` 的 JavaScript 名稱，例如 `showCount`。名稱最多 64 個 ASCII 字母、數字、`_` 或 `$`。處理函式的第二個參數為 `api`。具型別服務和 Hook 欄位請參閱[外掛與 Skill](foundations.md)。
+舊版 `actions.handlers` 將 `show-count` 等處理函式 ID 對應至 `globalThis.handlers` 的 JavaScript 名稱，例如 `showCount`。名稱最多 64 個 ASCII 字母、數字、`_` 或 `$`。處理函式的第二個參數為 `api`。具型別 Skill 和 Hook 欄位請參閱[外掛與 Skill](foundations.md)。
 
 模組在各自的 isolate 中按包內路徑載入。同一檔案在一個 isolate 中只求值一次，入口負責將回呼登記到 `globalThis.handlers`。使用靜態 `import` 和 `export`，用 `./` 或 `../` 指向同一簽名包內的 `.js` 或 `.mjs` 檔案，保留副檔名和大小寫。包外依賴可在本地打包進輸出。模組頂層用於同步初始化，非同步宿主 API 放在回呼裡呼叫。見[多檔案 JavaScript](getting-started.md#topic-4)。
 
@@ -76,7 +76,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 使用者可在外掛管理中設定預設作用域。第三方外掛預設在所有預設中執行，可僅啟用所選預設，也可排除所選預設。僅啟用所選預設時，外掛也會跳過無預設上下文的事件。排除模式仍接收無預設上下文的事件。內建外掛固定為全域。宿主儲存此配置，簽名包及其 `manifest.library` 保持只讀。
 
-作用域適用於事件、技能、附件、設定和透過 URL 呼叫的 Hook 與 Asset。外掛使用 Harness API 顯式指定預設時，宿主也檢查目標預設。`api.Storage.getLibrary("sessions", {view: "presets"})` 按作用域分頁。預設刪除後，外掛的作用域不會自動擴大。
+作用域適用於事件、技能、附件、設定和透過 URL 呼叫的 Hook 與 Asset。外掛使用 Harness API 顯式指定預設時，宿主也檢查目標預設。`api.Storage.getLibraryAssetURL("sessions", {view: "presets"})` 按作用域分頁。預設刪除後，外掛的作用域不會自動擴大。
 
 <a id="topic-5"></a>
 

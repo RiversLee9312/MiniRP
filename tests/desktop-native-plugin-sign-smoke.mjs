@@ -85,15 +85,16 @@ function scriptCall(id, code) {
 function stepCode(step, plan) {
   if (step === "prepare") return `
     const fs = api.ContainerFS;
-    const container = await api.Storage.getContainer("pluginDraft");
+    const container = await api.Storage.getContainerAssetURL("pluginDraft", {});
     const manifestFile = await fs.getFile(container, "manifest.library");
     const manifestUrl = await fs.open(manifestFile, ["read", "write"]);
     try {
-      await using edit = await api.Library.transform(manifestUrl);
-      const manifest = await edit.get("manifest", "root");
+      await using edit = await api.Library.modify(manifestUrl);
+      const root = Selector.where(Selector.key().eq("root")).select(edit.tables.manifest);
+      const [manifest] = await root.result();
       manifest.name = "Fresh signed report";
       manifest.actions = { handlers: { echo: "echo" } };
-      await edit.put("manifest", manifest, "root");
+      await Transform.set(Selector.value(), manifest).apply(root);
       await edit.finish();
     } finally { await fs.close(manifestUrl); }
     const entryFile = await fs.getFile(container, "index.ts");

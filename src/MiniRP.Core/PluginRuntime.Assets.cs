@@ -7,7 +7,7 @@ internal sealed partial class PluginRuntime
 {
     internal sealed record AssetContent(string MimeType, long? Length, Func<CancellationToken, IAsyncEnumerable<byte[]>> Chunks,
         string Generation = "", string Name = "", string Text = "", bool Writable = false, string ChangeEvent = "",
-        bool LibraryFile = false, Action? Authorize = null)
+        bool LibraryFile = false, Action? Authorize = null, LibraryAccessBinding? AccessBinding = null)
     {
         internal bool IsLibrary => LibraryFile || Name.EndsWith(".library", StringComparison.OrdinalIgnoreCase) ||
             MimeType.Equals("application/vnd.sqlite3", StringComparison.OrdinalIgnoreCase);
@@ -17,9 +17,7 @@ internal sealed partial class PluginRuntime
 
     internal static (string Package, string Id) ParseAssetUrl(string url)
     {
-        if (PluginUrls.Route(url, "assets").Split('/') is not [var package, var id] ||
-            package.Length is < 1 or > 150 || !package.All(character => char.IsAsciiLetterLower(character) ||
-                char.IsAsciiDigit(character) || character is '.' or '_'))
+        if (PluginUrls.Route(url, "assets").Split('/') is not [var package, var id] || !PluginPackageName.IsValid(package))
             throw new ArgumentException("Invalid Asset URL.");
         var owner = PluginUrls.CanonicalPackage(package);
         if (owner == "minirp.licenses" && id is "dependencies" or "project-license") owner = "minirp.base";

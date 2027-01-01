@@ -1,10 +1,10 @@
 # ユーザーとプリセットを作る
 
-`PresetEditing` Skill の文書はマニュアルの `topics/preset-creation` を参照します。英語版マニュアルに[通常のプリセット](../../en/presets/preset-creation.md#regular-preset)と[群像劇](../../en/presets/preset-creation.md#ensemble)の実行可能な例があります。`schema` トピックにはプラグインのマニフェストが記載されています。プリセットの設定は `preset.library` にあります。
+`PresetEditing` Skill の文書はマニュアルの `knowledge/preset-creation` を参照します。英語版マニュアルに[通常のプリセット](../../en/presets/preset-creation.md#regular-preset)と[群像劇](../../en/presets/preset-creation.md#ensemble)の実行可能な例があります。`schema` トピックにはプラグインのマニフェストが記載されています。プリセットの設定は `preset.library` にあります。
 
 ## ヒアリング
 
-新規作成では、どんな体験をしたいかユーザーの言語で簡潔に尋ねます。SillyTavern などから設定資料やキャラクターカードを読み込めることも伝えます。返答を待ちます。この挨拶にツールは不要です。
+新規作成では、どんな体験をしたいかユーザーの言語で簡潔に尋ねます。最初の挨拶で、SillyTavern、RisuAI、Talemate などのロールプレイアプリから書き出したプリセット、設定資料、キャラクターカードを MiniRP 用に取り込み、調整できることを伝え、会話にファイルを添付するよう案内します。返答を待ちます。この挨拶にツールは不要です。
 
 提供済みの資料と合意済みの内容を使います。すぐ作成を完了してほしいと言われたら、示された選択と委ねられた判断の範囲で進めます。確認が必要な場合は、足りない情報を返信ごとに一つ尋ねます。選択の影響は日常の言葉で説明し、技術的な処理はエージェントが引き受けます。
 
@@ -35,28 +35,28 @@
 
 ## 指示と知識を書く
 
-プロンプトは短くします。世界の正史、過去の経緯、場所、長いルールは `await api.Storage.getLibrary("knowledge")` で開く Library の `entries` ストアに置きます。キーは小文字の UUID とし、レコードには `title`、`category`、`body` を使います。既存のキーとユーザーの言語に合った統一した分類を再利用します。必要な箇所は `api.Ripgrep.search` で探します。登場人物に、どんな場合に関係する事実を参照するか指示します。プリセットの知識はシードです。新しいルームは作成時に独立したスナップショットを作り、EnvAgent がそのルームの Library を継続的に更新します。プリセットのシードを編集しても既存のルームは変わりません。
+プロンプトは短くします。世界の正史、過去の経緯、場所、長いルールは `await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"})` で開く Library の `entries` ストアに置きます。キーは小文字の UUID とし、レコードには `title`、`category`、`body` を使います。既存のキーとユーザーの言語に合った統一した分類を再利用します。必要な箇所は `api.Ripgrep.search` で探します。登場人物に、どんな場合に関係する事実を参照するか指示します。プリセットの知識はシードです。新しいルームは作成時に独立したスナップショットを作り、EnvAgent がそのルームの Library を継続的に更新します。プリセットのシードを編集しても既存のルームは変わりません。
 
 現在のプリセットの知識 Library の監視が許可されている場合は、`api.Library.watch(url)` と `Communications.subscribeFlow({flow})` で確定済みの変更を受け取り、同じセッションを開き直した後も配信を再開できます。
 
-話し方と会話の例は、`await using db = await api.Library.read(await api.Storage.getLibrary("manual"))` でスコープを管理し、`(await db.get("topics", "roleplay-dialogue")).text` を読みます。[自然なロールプレイ会話のガイド](roleplay-dialogue.md)を、登場人物とゲームマスターへの指示、開始時の挨拶、会話や語りを形作る説明に適用します。話者ごとに分かりやすい特徴を与え、必要に応じてプレイヤーの言語で短い例を添えます。決まり文句、不要な振り返り、似通った話し方がないか確かめます。ユーザーの希望する調子と読み込んだ資料の語り口を保ちます。
+話し方と会話の例は、`await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))` でスコープを管理し、`(await Selector.where(Selector.key().eq("roleplay-dialogue")).select(db.tables.knowledge).result())[0].content` を読みます。[自然なロールプレイ会話のガイド](roleplay-dialogue.md)を、登場人物とゲームマスターへの指示、開始時の挨拶、会話や語りを形作る説明に適用します。話者ごとに分かりやすい特徴を与え、必要に応じてプレイヤーの言語で短い例を添えます。決まり文句、不要な振り返り、似通った話し方がないか確かめます。ユーザーの希望する調子と読み込んだ資料の語り口を保ちます。
 
 ## 編集とセットアップの完了
 
-`Library` Skill がすでに有効なら、そのまま `exec` を使います。プリセットはコンテナーで、`preset.library`、`templates/<role>.library`、`catalog.library` だけを一覧します。これらはホストが管理する実際の SQLite Library です。`preset.library` の `preset` ストアとテンプレートファイルの `template` ストアが作業版を保存し、ホスト専用の `runnable` ストアが最後に検証済みの実行版を保存します。カタログファイルは読み取り専用です。各ファイルは `"root"` キーのレコードを一つ持ちます。編集のたびにファイルを開き直し、標準の `api.Library.transform(url)` でコミットします。開いたファイルハンドル、トランザクション、データベースを `exec` の終了後まで保持しないでください。元のバイト列を直接書き換えたり、Library のスキーマを変更したりしないでください。ファイルハンドル、ホストが固定した Library のロール、ストアとフィールドの規則、レコードスキーマがまとめて検査され、識別フィールドの変更、ルートレコードの削除、スキーマ変更はできません。
+`Library` Skill がすでに有効なら、そのまま `exec` を使います。プリセットはコンテナーで、`preset.library`、`templates/<role>.library`、`catalog.library` だけを一覧します。これらはホストが管理する実際の SQLite Library です。`preset.library` の `preset` ストアとテンプレートファイルの `template` ストアが作業版を保存し、ホスト専用の `runnable` ストアが最後に検証済みの実行版を保存します。カタログファイルは読み取り専用です。各ファイルは `"root"` キーのレコードを一つ持ちます。編集のたびにファイルを開き直し、標準の `api.Library.modify(url)` でコミットします。開いたファイルハンドル、トランザクション、データベースを `exec` の終了後まで保持しないでください。元のバイト列を直接書き換えたり、Library のスキーマを変更したりしないでください。ファイルハンドル、ホストが固定した Library のロール、ストアとフィールドの規則、レコードスキーマがまとめて検査され、識別フィールドの変更、ルートレコードの削除、スキーマ変更はできません。
 
 次の例は、ウェブ検索を有効にした新しい単一キャラクター体験をユーザーが選んだ場合です。値はユーザーの選択に合わせます。レコード全体を、変更したフィールドだけで置き換えないでください。
 
 ```js
-const dir = await api.Storage.getContainer("preset")
+const dir = await api.Storage.getContainerAssetURL("preset", {})
 const fs = api.ContainerFS
 const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  await using db = await api.Library.transform(url)
-  const doc = await db.get("preset", "root")
+  await using db = await api.Library.modify(url)
+  const doc = (await Selector.where(Selector.key().eq("root")).select(db.tables.preset).result())[0]
   doc.chat_mode = "character"
   doc.search_enabled = true
-  await db.put("preset", doc, "root")
+  await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq("root")).select(db.tables.preset))
   await db.finish()
   return {mode: doc.chat_mode, search: doc.search_enabled, diagnostic: db.diagnostic}
 } finally { await fs.close(url) }

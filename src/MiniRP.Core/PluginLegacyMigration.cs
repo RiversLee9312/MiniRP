@@ -8,9 +8,9 @@ namespace MiniRP.Core;
 internal sealed record LegacyDraftMigration(string Id, string PackageName, string Signer, string SourceSha256);
 
 // Explicit, offline conversion of an authentic legacy signed archive into an
-// editable v3 draft. Only the signed manifest contract and author prose are
+// editable draft using the current Skill contract. Only the signed declarations and author prose are
 // read; archived JavaScript is copied as text and is never executed.
-internal static class PluginLegacyMigration
+internal static partial class PluginLegacyMigration
 {
     internal const string MarkerFile = ".minirp-migration.json";
     private const int MarkerFormat = 1;
@@ -48,6 +48,7 @@ internal static class PluginLegacyMigration
         using (var probe = new MemoryStream(archiveBytes, writable: false))
             identity = PluginPackage.ReadArchivedIdentity(probe, null);
         if (identity is null) throw new InvalidDataException("The plugin archive must be signed.");
+        PluginPackage.PackageIdentifier(identity.PackageName);
         if (expectedSigner is { Length: > 0 })
         {
             if (expectedSigner.Length != 64 || !expectedSigner.All(char.IsAsciiHexDigit))
@@ -132,16 +133,19 @@ internal static class PluginLegacyMigration
             catch (JsonException error) { throw new InvalidDataException("Invalid legacy plugin manifest.", error); }
         }
 
-        JsonObject manifest;
-        try { manifest = PluginManifestEncoding.Decode(rawManifest, legacyDraft: true); }
-        catch (Exception error) when (error is InvalidDataException or ArgumentException)
-        {
-            throw new InvalidDataException("The legacy plugin manifest cannot be converted.", error);
-        }
+        // These legacy keys are decoded solely at the offline repair boundary.
+        var legacy = rawManifest.GetArray("skills").DeepClone().AsArray();
+        rawManifest.Remove("skills");
+        var manifest = PluginManifestEncoding.Decode(rawManifest, legacyDraft: true);
+        foreach (var item in legacy.OfType<JsonObject>())
+            foreach (var key in new[] { "service", "documentation" })
+                if (item[key] is JsonObject typed) item[key] = typed.GetString("href");
+        manifest["skills"] = legacy;
         if (manifest.GetString("id") != identity.Id || manifest.GetString("packageName") != identity.PackageName)
             throw new InvalidDataException("The plugin manifest identity does not match the verified signer identity.");
         var assets = ValidateLegacyManifest(manifest, archive);
         var packageName = manifest.GetString("packageName");
+        var v4 = manifest.GetInt32("skillContractVersion") == 4;
         var services = manifest.GetObject("actions").GetObject("services");
 
         var serviceSources = new Dictionary<string, List<(string Interface, string Declaration)>>(StringComparer.Ordinal);
@@ -173,7 +177,12 @@ internal static class PluginLegacyMigration
             foreach (var (hookName, hookNode) in hookSpecs)
             {
                 if (hookNode is not JsonObject hook) throw new InvalidDataException("Invalid Hook contract.");
-                var data = NormalizeSchema(PluginRpc.HookData(hook), 0);
+                // Only the offline reader for old signed packages recognizes
+                // the SDK event that v2 emitted without its state schema.
+                var legacyAssetEvent = !hook.ContainsKey("data") &&
+                    string.Concat(hook.GetString("signature").Where(c => !char.IsWhiteSpace(c)))
+                        == $"readonly{hookName}:HookField<AssetChangedEvent>";
+                var data = NormalizeSchema(legacyAssetEvent ? PluginRpc.AssetChangedEventSchema : PluginRpc.HookData(hook), 0);
                 var signature = HookSignature(hookName, data);
                 lines.Add(signature);
                 hooks.Add(new(hookName, signature, data));
@@ -190,17 +199,45 @@ internal static class PluginLegacyMigration
             contracts.Add(serviceId, new(methods, hooks));
         }
 
-        var expectedGuides = BuildExpectedGuides(manifest, services, contracts, assets, packageName);
         var guides = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        var references = new List<SkillReferenceV3>();
-        foreach (var (path, expected) in expectedGuides)
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var references = new JsonArray();
+        if (v4)
+            foreach (var item in legacy)
+            {
+                ct.ThrowIfCancellationRequested();
+                var url = AssetUrlValue.Read(item);
+                var (owner, id) = PluginRuntime.ParseAssetUrl(url);
+                if (owner != packageName || !assets.TryGetValue(id, out var asset) || archive.GetEntry(asset.Path) is not { } source)
+                    throw new InvalidDataException("A legacy Skill must name a local Library.");
+                if (!guides.TryAdd(asset.Path, UpgradeV4Types(ReadEntry(source, PluginPackage.MaxPackageBytes), packageName)))
+                    throw new InvalidDataException("A legacy Skill Library is referenced twice.");
+                references.AddNode(url);
+            }
+        foreach (var item in v4 ? Enumerable.Empty<JsonObject>() : legacy.OfType<JsonObject>())
         {
             ct.ThrowIfCancellationRequested();
-            var entry = archive.GetEntry(path) ?? throw new InvalidDataException("Missing Skill documentation: " + path);
-            var oldBytes = ReadEntry(entry, PluginPackage.MaxPackageBytes);
-            guides.Add(path, MigrateGuide(path, oldBytes, expected, ct));
-            references.Add(expected);
+            var name = item.GetString("name");
+            var url = item.GetString("documentation");
+            var (package, id) = PluginRuntime.ParseAssetUrl(url);
+            if (PluginUrls.Route(item.GetString("service"), "actions").Split('/') is not [var owner, var key] ||
+                owner != packageName || !contracts.TryGetValue(key, out var contract) || !names.TryAdd(key, name) ||
+                package != owner || !assets.TryGetValue(id, out var asset))
+                throw new InvalidDataException("A legacy Skill must bind a local implementation and reference.");
+            var input = archive.GetEntry(asset.Path) ?? throw new InvalidDataException("Missing Skill guide.");
+            var knowledge = "guide-" + references.Count;
+            var path = knowledge + ".library";
+            var guide = UpgradeGuide(ReadEntry(input, PluginPackage.MaxPackageBytes), item, contract,
+                AssetUrlValue.Write($"minirp://assets/{owner}/{knowledge}"));
+            if (!guides.TryAdd(asset.Path, guide.Skill) || !guides.TryAdd(path, guide.Knowledge))
+                throw new InvalidDataException("Separate shared or overlapping Skill guides before migrating.");
+            manifest.GetArray("assets").AddNode(new JsonObject { ["id"] = knowledge, ["path"] = path, ["type"] = "file",
+                ["accessibility"] = "public", ["mimeType"] = "application/vnd.sqlite3" });
+            references.AddNode(url);
         }
+        if (names.Count != contracts.Count) throw new InvalidDataException("Unbound legacy Action.");
+        manifest["skills"] = references;
+        manifest.GetObject("actions").Remove("services");
 
         var oldEntry = manifest.GetString("entry");
         var generatedSources = new Dictionary<string, byte[]>(StringComparer.Ordinal);
@@ -226,7 +263,12 @@ internal static class PluginLegacyMigration
                 var compiledEntry = archive.GetEntry(compiledOutput) ??
                     throw new InvalidDataException("Missing compiled source for " + source + ".");
                 var code = DecodeUtf8(ReadEntry(compiledEntry, PluginPackage.MaxScriptBytes), compiledOutput).TrimEnd();
-                var builder = new StringBuilder(code);
+                var builder = new StringBuilder(code.Replace("globalThis.services", "globalThis.skills", StringComparison.Ordinal));
+                if (source == entrySource)
+                    foreach (var (old, name) in names)
+                        builder.AppendLine().Append("globalThis.skills.").Append(name)
+                            .Append(" = globalThis.skills[").Append(JsonValues.Serialize(JsonValue.Create(old))).AppendLine("];")
+                            .Append("delete globalThis.skills[").Append(JsonValues.Serialize(JsonValue.Create(old))).AppendLine("];");
                 foreach (var (_, declaration) in declarations.OrderBy(item => item.Interface, StringComparer.Ordinal))
                 {
                     if (builder.Length > 0) builder.Append("\n\n");
@@ -238,14 +280,8 @@ internal static class PluginLegacyMigration
             }
         }
 
-        foreach (var (_, serviceNode) in services)
-        {
-            var spec = serviceNode!.AsObject();
-            foreach (var key in spec.Select(pair => pair.Key).Where(key => key is not ("source" or "interface")).ToArray())
-                spec.Remove(key);
-        }
         manifest["skillContractVersion"] = PluginPackage.SkillContractVersion;
-        var draftManifest = (JsonObject)manifest.DeepClone();
+        var draftManifest = PluginManifestEncoding.Encode(manifest);
         var manifestDocument = LibraryDb.Document("manifest", draftManifest);
         TryVerifyManifest(manifestDocument, identity);
 
@@ -298,12 +334,10 @@ internal static class PluginLegacyMigration
             using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             CopyBounded(input, output, entry.Length, ct);
         }
-        foreach (var reference in references)
-        {
-            if (!files.TryGetValue(reference.Path, out var bytes))
-                throw new InvalidDataException("Missing migrated Skill documentation: " + reference.Path);
-            SkillDocumentation.ValidateV3(bytes, reference);
-        }
+        var projection = manifest.DeepClone().AsObject();
+        SkillLibraries.Load(projection, PluginPackage.ReadAssets(projection, path => files.ContainsKey(path) || copied.ContainsKey(path)),
+            path => files.TryGetValue(path, out var bytes) ? bytes : ReadEntry(copied[path], PluginPackage.MaxPackageBytes));
+        PluginActions.Validate(projection);
 
         var marker = new JsonObject
         {
@@ -324,7 +358,7 @@ internal static class PluginLegacyMigration
         if (manifest.ContainsKey("tools") || manifest.ContainsKey("routes"))
             throw new InvalidDataException("The legacy plugin cannot be converted automatically. Repair its manifest first.");
         if (manifest.ContainsKey("groupId"))
-            PluginPackage.PackageIdentifier(manifest.GetString("groupId"));
+            PluginPackage.GroupIdentifier(manifest.GetString("groupId"));
         if (manifest.ContainsKey("presetId")) WorkspaceIds.Require(manifest.GetString("presetId"));
         var entry = manifest.GetString("entry");
         if (!PluginPackage.SafePath(entry) ||
@@ -343,106 +377,67 @@ internal static class PluginLegacyMigration
             using var input = new MemoryStream(bytes, writable: false);
             AgentTemplate.Read(url, input, bytes.Length);
         }
-        PluginSkillExports.ValidateDeclarations(manifest);
-        PluginRpc.Validate(manifest);
-        PluginRuntime.ValidateStateDeclarations(manifest, true);
-        PluginRuntime.ValidateToolPresentations(manifest, true);
         return assets;
     }
 
-    private static Dictionary<string, SkillReferenceV3> BuildExpectedGuides(JsonObject manifest, JsonObject services,
-        Dictionary<string, ServiceContract> contracts, Dictionary<string, PluginAsset> assets, string packageName)
+    private static (byte[] Skill, byte[] Knowledge) UpgradeGuide(byte[] bytes, JsonObject skill,
+        ServiceContract contract, JsonObject url)
     {
-        var guides = new Dictionary<string, GuideBuilder>(StringComparer.Ordinal);
-        foreach (var skill in manifest.GetArray("skills").OfType<JsonObject>())
+        using var old = LibraryDb.ReadImage(bytes);
+        var v2 = old.Schema().GetObject("stores").ContainsKey("methods");
+        old.Begin(v2 ? ["documentation", "methods"] : ["documentation", "actions", "hooks"], "readonly");
+        if (old.Get("documentation", "root") is not JsonObject root || !root.Any(p => p.Value is JsonValue value &&
+            value.TryGetValue<string>(out var prose) && !string.IsNullOrWhiteSpace(prose)))
+            throw new InvalidDataException("Missing legacy guide text.");
+        var name = skill.GetString("name");
+        var meta = new JsonObject { ["name"] = name, ["title"] = skill.GetString("title", name),
+            ["summary"] = skill.GetString("description"), ["access"] = skill["access"]?.DeepClone(),
+            ["guide"] = new JsonObject { ["library"] = url, ["table"] = "articles" } };
+        if (skill.ContainsKey("important")) meta["important"] = skill["important"]!.DeepClone();
+        JsonObject Read(string key, bool hook)
         {
-            if (!PluginSkillExports.Public(skill)) continue;
-            var (owner, serviceId) = PluginRpc.Parse(skill.GetString("service"));
-            if (owner != packageName || !contracts.TryGetValue(serviceId, out var contract))
-                throw new InvalidDataException("Each exported Skill must bind a local legacy Action service.");
-            var docsUrl = skill.GetString("documentation");
-            if (PluginUrls.Route(docsUrl, "assets").Split('/') is not [var docsPackage, var assetId] ||
-                docsPackage != packageName || !assets.TryGetValue(assetId, out var asset))
-                throw new InvalidDataException("A Skill documentation Library is missing.");
-            if (!guides.TryGetValue(asset.Path, out var guide)) guides.Add(asset.Path, guide = new());
-            foreach (var method in contract.Methods)
+            var record = old.Get(v2 ? "methods" : hook ? "hooks" : "actions", v2 && hook ? "event:" + key : key);
+            if (record is not JsonObject row || string.IsNullOrWhiteSpace(row.GetString("description")))
+                throw new InvalidDataException($"Missing legacy contract guide description for {key}.");
+            var doc = new JsonObject { ["name"] = key, ["summary"] = row.GetString("description"),
+                ["desc"] = row.GetString("usage", row.GetString("description")) };
+            var example = row.GetArray("examples").FirstOrDefault();
+            if (example is not null || !hook)
             {
-                var record = new JsonObject
-                {
-                    ["name"] = method.Name, ["signature"] = method.Signature,
-                    ["parameters"] = method.Parameters.DeepClone(), ["returns"] = method.Returns.DeepClone()
-                };
-                if (method.Stream) record["kind"] = "stream";
-                Add(guide.Actions, record, "Action");
+                var text = example is null ? $"await skill.{key}(input)" : JsonValues.GetText(example);
+                doc["example"] = new JsonObject { ["plugin"] = text, ["codemode"] = text };
             }
-            foreach (var hook in contract.Hooks)
-            {
-                var record = new JsonObject
-                {
-                    ["name"] = hook.Name, ["kind"] = "event",
-                    ["url"] = SkillUrlValue.Write($"minirp://hooks/{packageName}/{PluginSkillExports.EventId(hook.Name)}", "hook"),
-                    ["signature"] = hook.Signature, ["data"] = hook.Data.DeepClone()
-                };
-                Add(guide.Hooks, record, "Hook");
-            }
+            return doc;
         }
-        return guides.ToDictionary(pair => pair.Key, pair =>
+        var actions = contract.Methods.Select(method =>
         {
-            var actions = pair.Value.Actions.Values.Select(item => (JsonObject)item.DeepClone()).ToArray();
-            var hooks = pair.Value.Hooks.Values.Select(item => (JsonObject)item.DeepClone()).ToArray();
-            return (SkillReferenceV3)new(pair.Key, actions, hooks, []);
-        }, StringComparer.Ordinal);
-
-        static void Add(Dictionary<string, JsonObject> members, JsonObject record, string kind)
+            var doc = Read(method.Name, false);
+            doc["title"] = method.Name;
+            if (method.Stream) doc["kind"] = "stream";
+            var args = new JsonArray();
+            foreach (var (key, schema) in method.Parameters.GetObject("properties"))
+                args.AddNode(new JsonObject { ["name"] = key, ["desc"] = key, ["type"] = TypeSource(schema!.AsObject()),
+                    ["optional"] = !method.Parameters.GetArray("required").Any(item => JsonValues.GetText(item) == key) });
+            doc["arguments"] = args;
+            doc["result"] = new JsonObject { ["type"] = TypeSource(method.Returns), ["desc"] = doc.GetString("summary") };
+            return doc;
+        }).ToArray();
+        var hooks = contract.Hooks.Select(hook =>
         {
-            var memberName = record.GetString("name");
-            if (members.TryGetValue(memberName, out var prior) && !JsonNode.DeepEquals(prior, record))
-                throw new InvalidDataException($"Conflicting {kind} definitions need separate documentation Libraries.");
-            members[memberName] = record;
-        }
-    }
-
-    private static byte[] MigrateGuide(string path, byte[] source, SkillReferenceV3 expected, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        using var old = LibraryDb.ReadImage(source);
-        old.BeginSkillReference();
-        if (old.Get("documentation", "root") is not JsonObject oldRoot)
-            throw new InvalidDataException("The legacy Skill documentation has no root guide: " + path);
-        var root = (JsonObject)oldRoot.DeepClone();
-        var oldKeys = old.Scan("methods", new JsonObject { ["limit"] = 1000 }).Select(row => row.GetString("key"))
-            .ToHashSet(StringComparer.Ordinal);
-        var wanted = expected.Actions.Select(item => item.GetString("name"))
-            .Concat(expected.Hooks.Select(item => "event:" + item.GetString("name"))).ToHashSet(StringComparer.Ordinal);
-        if (!oldKeys.SetEquals(wanted))
-            throw new InvalidDataException("The legacy Skill documentation does not match the contract in " + path + ".");
-        JsonObject[] Merge(IEnumerable<JsonObject> records, bool hook)
-        {
-            var result = new List<JsonObject>();
-            foreach (var compiled in records)
-            {
-                ct.ThrowIfCancellationRequested();
-                var member = compiled.GetString("name");
-                var oldKey = hook ? "event:" + member : member;
-                if (old.Get("methods", oldKey) is not JsonObject author)
-                    throw new InvalidDataException($"The legacy Skill documentation is missing {oldKey} in {path}.");
-                var merged = (JsonObject)compiled.DeepClone();
-                if (author["description"] is not JsonValue description || !description.TryGetValue<string>(out var text) ||
-                    string.IsNullOrWhiteSpace(text) || text.Length > 2048)
-                    throw new InvalidDataException($"Legacy Skill documentation {path} {oldKey} needs a nonempty author description.");
-                merged["description"] = text;
-                if (author.TryGetPropertyValue("usage", out var usage) && usage is not null)
-                    merged["usage"] = usage.DeepClone();
-                if (author.TryGetPropertyValue("examples", out var examples) && examples is not null)
-                    merged["examples"] = examples.DeepClone();
-                result.Add(merged);
-            }
-            return result.ToArray();
-        }
-        var actions = Merge(expected.Actions, hook: false);
-        var hooks = Merge(expected.Hooks, hook: true);
+            var row = Read(hook.Name, true);
+            row["type"] = TypeSource(hook.Data);
+            return row;
+        }).ToArray();
+        if ((v2 ? old.Scan("methods", new()).Count : old.Scan("actions", new()).Count + old.Scan("hooks", new()).Count)
+            != actions.Length + hooks.Length) throw new InvalidDataException("Unexpected legacy guide members.");
         old.Commit();
-        return SkillDocumentation.CreateV3(root, actions, hooks, []);
+        using var knowledge = new LibraryDb(":memory:", true);
+        knowledge.Begin([], "versionchange", 1);
+        knowledge.CreateStore("articles", new());
+        knowledge.Put("articles", "overview", new JsonObject { ["id"] = "overview", ["title"] = root.GetString("title", name),
+            ["summary"] = meta.GetString("summary"), ["content"] = root.GetString("body", JsonValues.Serialize(root)) });
+        knowledge.Commit();
+        return (UpgradeTypes(new(meta, actions, hooks, [], [], []), ""), knowledge.Image());
     }
 
     private static string MethodSignature(string name, JsonObject parameters, JsonObject returns, bool stream)
@@ -582,12 +577,7 @@ internal static class PluginLegacyMigration
         if (manifest.GetString("id") != identity.Id || manifest.GetString("packageName") != identity.PackageName ||
             manifest.GetInt32("skillContractVersion") != PluginPackage.SkillContractVersion)
             throw new InvalidDataException("The migrated manifest failed verification.");
-        var decoded = PluginManifestEncoding.Decode(manifest, legacyDraft: true);
-        foreach (var (_, service) in decoded.GetObject("actions").GetObject("services"))
-        {
-            if (service is not JsonObject spec || spec.Any(pair => pair.Key is not ("source" or "interface")))
-                throw new InvalidDataException("The migrated manifest service contract failed verification.");
-        }
+        _ = PluginManifestEncoding.Decode(manifest);
     }
 
     private static byte[] ReadEntry(ZipArchiveEntry entry, int limit)
@@ -687,9 +677,4 @@ internal static class PluginLegacyMigration
     private sealed record HookContract(string Name, string Signature, JsonObject Data);
     private sealed record ServiceContract(List<MethodContract> Methods, List<HookContract> Hooks);
 
-    private sealed class GuideBuilder
-    {
-        internal Dictionary<string, JsonObject> Actions { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, JsonObject> Hooks { get; } = new(StringComparer.Ordinal);
-    }
 }

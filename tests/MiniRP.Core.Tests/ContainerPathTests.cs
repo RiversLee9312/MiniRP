@@ -25,11 +25,11 @@ public sealed class ContainerPathTests
                 session.Call("library." + method, new()
                 {
                     ["url"] = url, ["store"] = "records", ["stores"] = new JsonArray("records"),
-                    ["mode"] = "readwrite", ["key"] = "value", ["value"] = new JsonObject { ["name"] = "updated" }
+                    ["mode"] = "readwrite", ["key"] = "value", ["all"] = true, ["steps"] = LibraryProjectionFixture.Replace(new JsonObject { ["name"] = "updated" })
                 }, token);
             await Call("open");
             await Call("begin");
-            await Call("put");
+            await Call("apply");
             var pending = Call("commit", stop.Token);
             await entered.Task.WaitAsync(stop.Token);
             Assert.IsFalse(pending.IsCompleted);
@@ -37,7 +37,7 @@ public sealed class ContainerPathTests
             await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
             await Call("begin");
             Assert.AreEqual("original", (await Call("get")).GetString("name"));
-            await Call("put");
+            await Call("apply");
             await Call("commit");
             await Call("begin");
             Assert.AreEqual("updated", (await Call("get")).GetString("name"));

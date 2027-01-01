@@ -10,9 +10,10 @@ import { createSmokeWorkspace } from "./smoke-storage.mjs";
 const binary = resolve(process.argv[2] ?? ("artifacts/desktop/" +
   (process.platform === "win32" ? "win-x64/minirp.exe" : "linux-x64/minirp")));
 const workspace = await createSmokeWorkspace("minirp-web-locales-");
-const preset = randomUUID(), room = randomUUID(), trace = randomUUID();
+const preset = randomUUID(), room = randomUUID(), trace = randomUUID(), assetTrace = randomUUID();
 const fixtureTitle = "Language audit fixture";
 const toolCatalog = JSON.parse(await readFile(new URL("../src/MiniRP.Core/AgentToolNames.json", import.meta.url), "utf8"));
+const coverage = JSON.parse(await readFile(new URL("../apps/android/locale-coverage.json", import.meta.url), "utf8"));
 const titles = toolCatalog.db_list.names;
 assert.ok(titles.fr && titles.fr !== titles.en, "The native fixture needs a French title.");
 
@@ -24,6 +25,9 @@ await writeFile(join(workspace, "conversations", preset, `${room}.json`), JSON.s
     { id: randomUUID(), agent: "ChatAgent", kind: "user", content: "Check the fixture." },
     { id: trace, agent: "ChatAgent", tool: "db_list", arguments: "{}", result: '{"entries":[]}' },
     { id: randomUUID(), agent: "ChatAgent", content: "Fixture checked." },
+    { id: randomUUID(), agent: "ChatAgent", kind: "user", content: "Check this image description." },
+    { id: assetTrace, agent: "ChatAgent", tool: "viewImage", arguments: '{"url":"minirp://assets/fixture/sample"}', result: '{"name":"Sample"}' },
+    { id: randomUUID(), agent: "ChatAgent", content: "Image checked." },
   ],
 }));
 await writeFile(join(workspace, ".minirp-desktop.json"), JSON.stringify({ preferences: {
@@ -52,7 +56,8 @@ try {
   const context = await browser.newContext({ baseURL: new URL(connect).origin, locale: "en", viewport: { width: 1100, height: 760 } });
   const french = await context.newPage();
   const traditional = await context.newPage();
-  for (const page of [french, traditional]) {
+  const uyghur = await context.newPage();
+  for (const page of [french, traditional, uyghur]) {
     page.setDefaultTimeout(12000);
     await page.goto(connect);
     await page.getByRole("heading", { name: fixtureTitle, exact: true }).waitFor();
@@ -80,7 +85,7 @@ try {
     const updated = localeRequest(page, locale);
     const picker = settings.getByRole("combobox", { name: "Language", exact: true });
     const languages = await picker.locator("option").evaluateAll(options => options.filter(o => o.lang).map(o => o.value));
-    assert.equal(new Set(languages).size, 50);
+    assert.deepEqual(languages.toSorted(), ["en", ...coverage.additional].toSorted());
     await picker.selectOption(locale);
     await updated;
     await page.locator(`html[lang="${locale}"]`).waitFor({ state: "attached" });
@@ -96,6 +101,31 @@ try {
   await selectLocale(traditional, "zh-Hant");
   await expectTrace(traditional, titles["zh-hant"]);
   await expectTrace(french, titles.fr);
+  await selectLocale(uyghur, "ug");
+  assert.equal(await uyghur.locator("html").getAttribute("dir"), "rtl");
+  const editor = uyghur.locator(".composer textarea");
+  const direction = () => editor.evaluate(element => getComputedStyle(element).direction);
+  assert.equal(await direction(), "rtl");
+  await editor.fill("Aurora 7");
+  assert.equal(await direction(), "ltr");
+  await editor.clear();
+  assert.equal(await direction(), "rtl");
+  await expectTrace(uyghur, titles.ug);
+  const asset = uyghur.locator(`[data-trace-step="${assetTrace}"]`);
+  await asset.getByText("رەسىمنى كۆرۈش", { exact: true }).waitFor();
+  await asset.locator(":scope > summary").click();
+  const card = asset.getByTitle("ماتېرىيال تەپسىلاتى", { exact: true });
+  await card.waitFor();
+  await card.contentFrame().getByText("Sample", { exact: true }).waitFor();
+  if (process.env.MINIRP_VISUAL_CAPTURE) {
+    await card.evaluate(element => element.scrollIntoView({ block: "center", behavior: "instant" }));
+    await uyghur.waitForFunction(() => {
+      const result = document.querySelector('.open-ui[title="ماتېرىيال تەپسىلاتى"]');
+      const composer = document.querySelector(".composer");
+      return result.getBoundingClientRect().bottom <= composer.getBoundingClientRect().top;
+    });
+    await uyghur.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-uyghur-plugin-card.png"), animations: "disabled" });
+  }
 
   async function replay(page, locale, title) {
     const resumed = localeRequest(page, locale);
@@ -110,8 +140,9 @@ try {
   const frenchClient = await replay(french, "fr", titles.fr);
   await expectTrace(traditional, titles["zh-hant"]);
   const traditionalClient = await replay(traditional, "zh-Hant", titles["zh-hant"]);
+  const uyghurClient = await replay(uyghur, "ug", titles.ug);
   await expectTrace(french, titles.fr);
-  assert.notEqual(frenchClient, traditionalClient);
+  assert.equal(new Set([frenchClient, traditionalClient, uyghurClient]).size, 3);
 
   async function resumeWithoutRun(page, client, expected) {
     const response = await page.request.post("/api/command", {

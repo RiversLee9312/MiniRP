@@ -14,7 +14,7 @@ public sealed class PluginCommandReceiptTests
         try
         {
             using var signer = Certificate();
-            var archive = PackService(root.FullName, "callback", signer,
+            var archive = PackSkill(root.FullName, "callback", signer,
                 "advance(input: {request?: string}): Promise<{blocked:boolean,request:string,status:string}>", "advance", """
                 {"id":"callback","packageName":"test.callback","name":"Callback","apiVersion":2,"entry":"index.js",
                  "permissions":["harness.write"],"actions":{"handlers":{"advance":"advance"}},

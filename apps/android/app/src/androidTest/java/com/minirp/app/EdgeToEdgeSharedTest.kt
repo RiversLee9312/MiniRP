@@ -53,11 +53,40 @@ class EdgeToEdgeSharedTest {
             val content = bounds("content")
             assertEquals(frame.left + 38, content.left, 1f)
             assertEquals(frame.right - 52, content.right, 1f)
+            assertEquals(frame.top + 24 + 64, content.top, 1f)
             assertEquals(frame.bottom - 28, content.bottom, 1f)
             val icon = compose.onNodeWithContentDescription(compose.activity.getString(R.string.open_menu))
-                .fetchSemanticsNode().boundsInRoot
-            assertTrue(icon.left >= frame.left + 38 && icon.right <= frame.right - 52)
-            assertTrue(icon.top >= frame.top + 24)
+                .fetchSemanticsNode()
+            assertTrue(icon.touchBoundsInRoot.width >= 47f && icon.touchBoundsInRoot.height >= 47f)
+            assertEquals(frame.top + 24 + 32, icon.boundsInRoot.center.y, 1f)
+            if (layoutDirection == LayoutDirection.Ltr) assertEquals(frame.left + 38 + 28, icon.boundsInRoot.center.x, 1f)
+            else assertEquals(frame.right - 52 - 28, icon.boundsInRoot.center.x, 1f)
         }
+    }
+
+    @Test fun sheetHeadingUsesAppBarHeightInsideTheConsumedInsets() {
+        compose.setContent {
+            MiniRPTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalLayoutDirection provides LayoutDirection.Ltr,
+                    LocalAppSafeInsetsOverride provides WindowInsets(left = 30, top = 40, right = 20, bottom = 24),
+                ) {
+                    Box(Modifier.size(300.dp, 220.dp).testTag("frame")) {
+                        Column(Modifier.windowInsetsPadding(appSafeInsets)) {
+                            SheetHeading("Settings", onBack = null, actions = {}, close = {})
+                            Box(Modifier.fillMaxWidth().height(1.dp).testTag("content"))
+                        }
+                    }
+                }
+            }
+        }
+        val frame = compose.onNodeWithTag("frame").fetchSemanticsNode().boundsInRoot
+        val content = compose.onNodeWithTag("content").fetchSemanticsNode().boundsInRoot
+        val close = compose.onNodeWithContentDescription(compose.activity.getString(R.string.close))
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(frame.top + 40 + 64, content.top, 1f)
+        assertEquals(frame.right - 20 - 28, close.center.x, 1f)
+        assertEquals(frame.top + 40 + 32, close.center.y, 1f)
     }
 }

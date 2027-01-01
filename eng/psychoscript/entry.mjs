@@ -35,13 +35,12 @@ const __flows = (() => {
             const {source, mode} = f.describe(input?.flow);
             return subscribe(proof, source, mode);
         },
-        bindService(client, url, contracts) {
+        bindSkill(client, href, contracts) {
             for (const contract of contracts) if (contract.source === "registered") {
-                client[contract.name] = f.registeredAction(url.href, contract.name)
+                client[contract.name] = f.registeredAction(href, contract.name)
             }
         },
         field: f.field,
-        actions: { stub: url => __resolveService(url) },
         hooks: { stateFlow: f.stateFlow, sharedFlow: f.sharedFlow }
     }
 })()

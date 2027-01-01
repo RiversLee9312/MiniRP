@@ -308,8 +308,7 @@ public sealed class AgentCapabilityTests
             using var library = new AgentLibraryBridge(draft.OpenLibrary);
             var transaction = new LibraryProjectionFixture.Invocation(library, libraryUrl);
             await transaction.Start("readwrite");
-            await transaction.Call("upgrade", new() { ["version"] = 1 });
-            await transaction.Call("createStore", new() { ["store"] = "records" });
+            await transaction.Call("schemaEdit", LibraryProjectionFixture.Initialize("records"));
             Assert.IsFalse(observer.Read(out _));
             await transaction.Finish();
             Assert.IsTrue(observer.Read(out var committed));
@@ -374,7 +373,7 @@ public sealed class AgentCapabilityTests
                 Assert.IsFalse(turn.Offers("grep"));
                 Assert.IsFalse(turn.Offers("watch_asset"));
                 var restored = Turn(true, legacy);
-                CollectionAssert.AreEquivalent(new[] { "Assets", CodeMode.Skill, "Harness", "Actions", "Hooks", "Storage", "ContainerFS", "Text", "Ripgrep" }, restored.ActiveNames.ToArray());
+                CollectionAssert.AreEquivalent(new[] { "Assets", CodeMode.Skill, "Harness", "Hooks", "Storage", "ContainerFS", "Text", "Ripgrep" }, restored.ActiveNames.ToArray());
                 Assert.IsFalse(restored.Offers("grep"));
                 Assert.IsFalse(restored.Offers("text_edit"));
                 Assert.IsTrue(restored.Files("Assets").OwnFiles);
@@ -605,7 +604,7 @@ public sealed class AgentCapabilityTests
         File.WriteAllText(Path.Combine(source, "file.txt"), "Fixture");
         File.WriteAllText(Path.Combine(source, "index.js"),
             "globalThis.handlers = { provide() { return parseURL('minirp://assets/test.agentcaps/file', 'asset'); } };");
-        ExtensionTestFixtures.WriteService(source, "provide(): Promise<AssetURL>", "provide");
+        ExtensionTestFixtures.WriteSkill(source, "provide(): Promise<AssetURL>", "provide");
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Agent capability fixture", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));

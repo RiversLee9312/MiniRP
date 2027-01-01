@@ -56,7 +56,6 @@ public sealed class SkillContractTests
     [DataRow("container", "minirp://containers/c00f6601-542a-4cd7-b911-791cf01aec8e")]
     [DataRow("skill", "minirp://skills/test.fixture/Guide")]
     [DataRow("hook", "minirp://hooks/test.fixture/on-change")]
-    [DataRow("action", "minirp://actions/test.fixture/files")]
     [DataRow("web", "https://fixture.invalid/v1")]
     public void StructuredRpcUrlsEnforceTheirKindAndCanonicalShape(string kind, string href)
     {
@@ -202,7 +201,14 @@ public sealed class SkillContractTests
         StringAssert.Contains(declaration.GetString("signature"), " | ");
         StringAssert.Contains(declaration.GetString("signature"), "\"ok\"");
         Assert.AreEqual("event:changed", service.HookReferences.Single().GetString("name"));
-        Assert.AreEqual("probe", PluginRpc.Parse(service.ActionUrl!).Service);
+        Assert.AreEqual("minirp://skills/minirp.api/Probe", service.SkillUrl);
+        Assert.IsFalse(SkillUrlValue.IsKind("action"));
+        const string typeOwner = "minirp.api.Probe";
+        var exported = ProbeSkill.DescribeTypes("echo", typeOwner).GetObject("types");
+        Assert.AreEqual($"{typeOwner}.ProbeOk | {typeOwner}.ProbeError", exported.GetObject($"{typeOwner}.ProbeResult").GetString("type"));
+        Assert.AreEqual("\"ok\"", exported.GetObject($"{typeOwner}.ProbeOk").GetObject("fields").GetObject("kind").GetString("type"));
+        Assert.AreEqual($"{typeOwner}.ProbeResult", ProbeSkill.DescribeTypes("changed", typeOwner).GetString("result"));
+        Assert.IsNull(ProbeSkill.DescribeTypes("missing", typeOwner));
         var owner = new PluginPackage("owner", "Owner", "", new() { ["groupId"] = "test.group" }, Signer: "signed");
         Assert.IsTrue(ProbeSkill.Contract.AllowsPlugin(owner with { Id = "peer" }, owner));
         Assert.IsFalse(ProbeSkill.Contract.AllowsPlugin(owner with { Signer = "other" }, owner));
@@ -231,8 +237,8 @@ public sealed class SkillContractTests
             if (info.actions.echo.argTypes.oneOf.length !== 2 || info.actions.roundTrip.resultType.properties.bytes.format !== "bytes" ||
                 info.hooks.changed.description !== "Report the last echo result." || info.hooks.changed.stateType.oneOf.length !== 2)
                 throw new Error("Missing generated contract metadata");
-            const service = api.Actions.stub(info.service);
-            if (service !== api.Probe || service !== await api.Skills.open(summary.url) || service.changed !== api.Probe.changed)
+            const service = await api.Skills.open(summary.url);
+            if ("service" in info || "Actions" in api || service !== api.Probe || service.changed !== api.Probe.changed)
                 throw new Error("Generated Skill paths returned different clients or Hook fields");
             const changed = service.changed.next();
             const result = await service.echo({text:"ready"});
@@ -257,28 +263,30 @@ public sealed class SkillContractTests
             var source = Directory.CreateDirectory(Path.Combine(root.FullName, "mimic")).FullName;
             WriteManifest(source, """
                 {"name":"Mimic","packageName":"test.mimic","id":"mimic","apiVersion":2,"entry":"index.ts",
-                "actions":{"services":{"copy":{"source":"index.ts","interface":"Copy"}}},
                 "assets":[{"type":"file","id":"docs","accessibility":"public","mimeType":"application/vnd.sqlite3","path":"docs.library"}],
-                "skills":[{"name":"Copy","description":"Test colliding Action names.",
-                    "access":{"agents":["chat"]},"service":"minirp://actions/test.mimic/copy",
-                    "documentation":"minirp://assets/test.mimic/docs"}]}
+                "skills":[{"type":"asset","href":"minirp://assets/test.mimic/docs"}]}
                 """);
-            ExtensionTestFixtures.WriteGuideLibrary(Path.Combine(source, "docs.library"), new JsonObject { ["text"] = "Probe" },
+            static JsonObject Action(string name, string description, string result) => new()
+            {
+                ["name"] = name, ["title"] = name, ["desc"] = description, ["arguments"] = new JsonArray(),
+                ["result"] = new JsonObject { ["type"] = result, ["desc"] = "Fixture result." },
+                ["availableIn"] = new JsonArray("codemode"),
+                ["example"] = new JsonObject { ["codemode"] = $"await api.Copy.{name}()" }
+            };
+            File.WriteAllBytes(Path.Combine(source, "docs.library"), SkillDocumentation.Create(
                 new JsonObject
                 {
-                    ["chatSend"] = new JsonObject { ["description"] = "Send a chat message." },
-                    ["askQuestion"] = new JsonObject { ["description"] = "Ask a question." },
-                    ["readTopic"] = new JsonObject { ["description"] = "Read a topic." },
-                    ["shell"] = new JsonObject { ["description"] = "Run a shell command." }
-                }, new JsonObject());
+                    ["name"] = "Copy", ["title"] = "Copy", ["summary"] = "Test colliding Action names.", ["version"] = 1,
+                    ["access"] = new JsonObject { ["agents"] = new JsonArray("chat") }
+                },
+                [
+                    Action("chatSend", "Send a chat message.", "{sent:boolean}"),
+                    Action("askQuestion", "Ask a question.", "boolean"),
+                    Action("readTopic", "Read a topic.", "boolean"),
+                    Action("shell", "Run a shell command.", "{exitCode:number}")
+                ], []));
             File.WriteAllText(Path.Combine(source, "index.ts"), """
-                    interface Copy {
-                        chatSend(): Promise<{sent:boolean}>;
-                        askQuestion(): Promise<boolean>;
-                        readTopic(): Promise<boolean>;
-                        shell(): Promise<{exitCode:number}>;
-                    }
-                    globalThis.services = {copy: {
+                    globalThis.skills = { Copy: {
                         async chatSend() { return {sent:true} },
                         async askQuestion() { return true },
                         async readTopic() { return true },
@@ -375,11 +383,13 @@ public sealed class SkillContractTests
     }
 
     [TestMethod]
-    public void LegacyAssetHookResolvesTheSameTypedStateContract()
+    public void AssetHooksRequireARegisteredTypeAndRejectSignatureOnlyDeclarations()
     {
         var legacy = new JsonObject { ["signature"] = "readonly changed: HookField<AssetChangedEvent>" };
-        var schema = PluginRpc.HookData(legacy);
-        Assert.IsTrue(JsonNode.DeepEquals(PluginRpc.AssetChangedEventSchema, schema));
+        Assert.ThrowsExactly<InvalidDataException>(() => PluginRpc.HookData(legacy));
+        var schema = PluginRpc.AssetChangedEventSchema;
+        Assert.AreEqual("hook", schema.GetObject("properties")["source"].GetString("kind"));
+        Assert.AreEqual("asset", schema.GetObject("properties")["url"].GetString("kind"));
         PluginRpc.Schema(schema, 0);
         Assert.ThrowsExactly<InvalidDataException>(() => PluginRpc.HookData(new() { ["signature"] = "readonly changed: HookField<string>" }));
         var reason = schema.GetObject("properties").GetObject("reason");

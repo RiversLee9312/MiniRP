@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Boas-vindas ao MiniRP</string>
-    <string name="setup_welcome_detail">Conecte um serviço de IA e escolha o modelo que o MiniRP usará em conversas e na configuração de predefinições.</string>
+    <string name="setup_welcome_detail">Conecte um serviço de IA e escolha seus modelos. Depois, você pode começar a conversar ou criar uma predefinição.</string>
     <string name="setup_begin">Começar</string>
     <string name="setup_download_notice">O MiniRP é um aplicativo gratuito, sem fins lucrativos e de código aberto. Baixe-o na página oficial de lançamentos. Se você o recebeu de outra fonte ou pagou por ele, tome cuidado com golpes.</string>
     <string name="setup_official_download">Download oficial</string>
     <string name="setup_connect_provider">Conectar serviço de IA</string>
-    <string name="setup_provider_detail">O provedor é o serviço que executa o modelo. Selecione o modelo de configuração dele para preencher os dados de conexão. Se for necessária uma chave de API, obtenha-a no site do provedor.</string>
+    <string name="setup_provider_detail">Toque em “Adicionar provedor” e escolha o serviço de IA. O MiniRP preencherá o endereço da API. Se o serviço pedir uma chave de API, copie-a do site do provedor.</string>
     <string name="setup_per_request_warning">Evite APIs tradicionais de RP que cobram por solicitação. Uma ação pode disparar várias solicitações e consumir rapidamente sua cota.</string>
     <string name="setup_unsure">Não sei</string>
     <string name="setup_choose_model">Escolher modelo</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Continuar</string>
     <string name="setup_media_title">Descrições de imagens e áudio</string>
     <string name="setup_media_detail">Opcional. Escolha modelos separados para descrever imagens e áudio quando o modelo de chat não puder lê-los.</string>
-    <string name="setup_effort_title">Quanto deve raciocinar?</string>
-    <string name="setup_effort_detail">O nível de raciocínio define quanto tempo a IA dedica a pensar antes de responder. Para uma história complexa ou um plug-in, comece pelo nível mais alto. Para uma conversa rápida, experimente um nível mais baixo. Níveis altos podem demorar e consumir mais da sua cota. Altere quando quiser em Configurações → Modelos.</string>
+    <string name="setup_effort_title">Defina o nível de raciocínio</string>
+    <string name="setup_effort_detail">Níveis mais altos dão ao modelo mais tempo para pensar. As respostas podem demorar mais ou consumir mais da sua cota. Se tiver dúvidas, comece pelo nível padrão. Você pode alterá-lo em “Configurações → Modelos e provedores → Modelos”.</string>
     <string name="setup_help_title">Ajuda para configurar o MiniRP</string>
     <string name="setup_help_detail">Copie este prompt no %1$s e siga as etapas apresentadas.</string>
     <string name="setup_assistants_china">DeepSeek ou Qwen</string>

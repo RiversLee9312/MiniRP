@@ -55,7 +55,7 @@ const dev = await api.Skills.open("PluginDev")
 return await dev.pluginDebug({})
 ```
 
-Dieser Aufruf signiert, prüft und lädt den Entwurf. Ein erfolgreicher Ladevorgang zeigt nur, dass sich der Einstiegspunkt laden lässt; rufe den Dienst auf, um das Verhalten zu prüfen. Zum Testen eines internen Handlers übergib die im Entwurf deklarierte Hook-URL als `handler` und die nötigen Felder in `event`. Das Standardereignis ist `actions.invoke`. `result` enthält das Ergebnis des direkten Aufrufs. Prüfe einen Dienst durch einen Stub-Aufruf aus einem zugelassenen Plugin oder aktiviere den Skill mit einer passenden Agent-Rolle und rufe ihn im Code Mode auf. Siehe [In einem Plugin-Projekt der Vorlage entwickeln](getting-started.md#topic-2).
+Dieser Aufruf signiert, prüft und lädt den Entwurf. Ein erfolgreicher Ladevorgang zeigt nur, dass sich der Einstiegspunkt laden lässt; rufe den Skill auf, um das Verhalten zu prüfen. Zum Testen eines internen Handlers übergib die im Entwurf deklarierte Hook-URL als `handler` und die nötigen Felder in `event`. Das Standardereignis ist `actions.invoke`. `result` enthält das Ergebnis des direkten Aufrufs. Prüfe einen Skill durch einen Aufruf des Skill-Clients aus einem zugelassenen Plugin oder aktiviere den Skill mit einer passenden Agent-Rolle und rufe ihn im Code Mode auf. Siehe [In einem Plugin-Projekt der Vorlage entwickeln](getting-started.md#topic-2).
 
 Der optionale `handler` eines Debug-Aufrufs ist eine HookURL eines im eigenen Paket deklarierten Handlers. Verwende `parseURL("minirp://hooks/<owner>/<handler>", "hook")` mit tatsächlichem Paketnamen und Handler-ID oder ein bereits erhaltenes entsprechendes HookURL-Objekt. Der Host setzt `event.url` des Debug-Ereignisses als HookURL-Objekt.
 
@@ -91,7 +91,7 @@ Bei Fehlern meldet der Host `plugin_error` mit Plugin-Kurz-ID und Fehlertext. Be
 
 ## Alte Plugins aktualisieren
 
-Das Paketwerkzeug schreibt immer `skillContractVersion: 3` in das signierte Manifest; normale Laufzeiten und Paketleser lehnen ältere Versionen ab, bevor sie den alten Guide lesen oder JavaScript ausführen. Der ursprüngliche signierte Paketinhalt und die Signer-Identität bleiben unverändert. Um aus einem authentischen alten signierten Paket einen bearbeitbaren v3-Entwurf zu erhalten, nutze bei deaktiviertem altem Plugin den ausdrücklichen Offline-Migrationsbefehl:
+Das Paketwerkzeug schreibt immer `skillContractVersion: 5` in das signierte Manifest; normale Laufzeiten und Paketleser lehnen ältere Versionen ab, bevor sie den alten Guide lesen oder JavaScript ausführen. Der ursprüngliche signierte Paketinhalt und die Signer-Identität bleiben unverändert. Um aus einem authentischen alten signierten Paket einen bearbeitbaren v5-Entwurf zu erhalten, nutze bei deaktiviertem altem Plugin den ausdrücklichen Offline-Migrationsbefehl:
 
 ```sh
 dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]

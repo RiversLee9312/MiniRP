@@ -99,7 +99,7 @@ public sealed class PresetStoreTests
                 {
                     var edit = new LibraryProjectionFixture.Invocation(bridge, asset);
                     await edit.Start("readwrite", PresetStore.Store);
-                    var entry = (await edit.Call("get", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key }))!.AsObject();
+                    var entry = (await edit.ReadOne(PresetStore.Store, PresetStore.Key))!.AsObject();
                     Assert.AreEqual(preset, entry.GetString("id"));
                     entry["subtitle"] = "First write";
                     await edit.Call("put", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key, ["value"] = entry.DeepClone() });
@@ -122,7 +122,7 @@ public sealed class PresetStoreTests
                     using var bridge = editor.Bridge();
                     var attempt = new LibraryProjectionFixture.Invocation(bridge, asset);
                     await attempt.Start("readwrite", PresetStore.Store);
-                    var entry = (await attempt.Call("get", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key }))!.AsObject();
+                    var entry = (await attempt.ReadOne(PresetStore.Store, PresetStore.Key))!.AsObject();
                     edit(entry);
                     Exception? failure = null;
                     try
@@ -141,10 +141,10 @@ public sealed class PresetStoreTests
                 {
                     var attempt = new LibraryProjectionFixture.Invocation(bridge, asset);
                     await attempt.Start("readwrite", PresetStore.Store);
-                    var entry = (await attempt.Call("get", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key }))!.AsObject();
+                    var entry = (await attempt.ReadOne(PresetStore.Store, PresetStore.Key))!.AsObject();
                     entry.Remove("id");
                     await attempt.Call("put", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key, ["value"] = entry.DeepClone() });
-                    var kept = (await attempt.Call("get", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key }))!.AsObject();
+                    var kept = (await attempt.ReadOne(PresetStore.Store, PresetStore.Key))!.AsObject();
                     Assert.AreEqual(preset, kept.GetString("id"));
                     await attempt.Call("abort", new() { ["close"] = true });
                 }
@@ -175,7 +175,7 @@ public sealed class PresetStoreTests
                 {
                     var edit = new LibraryProjectionFixture.Invocation(bridge, asset);
                     await edit.Start("readwrite", PresetStore.Store);
-                    var entry = (await edit.Call("get", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key }))!.AsObject();
+                    var entry = (await edit.ReadOne(PresetStore.Store, PresetStore.Key))!.AsObject();
                     entry["name"] = "";
                     entry["subtitle"] = "Unpublished work";
                     await edit.Call("put", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key, ["value"] = entry.DeepClone() });
@@ -205,7 +205,7 @@ public sealed class PresetStoreTests
                 var schema = await edit.Open("readwrite");
                 Assert.IsTrue(schema.GetString("diagnostic").Length > 0);
                 await edit.Begin(PresetStore.Store);
-                var entry = (await edit.Call("get", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key }))!.AsObject();
+                var entry = (await edit.ReadOne(PresetStore.Store, PresetStore.Key))!.AsObject();
                 Assert.AreEqual("Unpublished work", entry.GetString("subtitle"));
                 Assert.AreEqual("Independent change", entry.GetString("phase"));
                 entry["name"] = "Repaired";
@@ -277,7 +277,7 @@ public sealed class PresetStoreTests
                 using var bridge = editor.Bridge();
                 var edit = new LibraryProjectionFixture.Invocation(bridge, asset);
                 await edit.Start("readwrite", PresetStore.Store);
-                var entry = (await edit.Call("get", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key }))!.AsObject();
+                var entry = (await edit.ReadOne(PresetStore.Store, PresetStore.Key))!.AsObject();
                 entry["subtitle"] = "After migration";
                 await edit.Call("put", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key, ["value"] = entry.DeepClone() });
                 var committed = await edit.Call("commit");
@@ -328,7 +328,7 @@ public sealed class PresetStoreTests
             using var bridge = editor.Bridge();
             var edit = new LibraryProjectionFixture.Invocation(bridge, asset);
             await edit.Start("readwrite", PresetStore.Store);
-            var entry = (await edit.Call("get", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key }))!.AsObject();
+            var entry = (await edit.ReadOne(PresetStore.Store, PresetStore.Key))!.AsObject();
             entry["subtitle"] = "Other preset still edits";
             await edit.Call("put", new() { ["store"] = PresetStore.Store, ["key"] = PresetStore.Key, ["value"] = entry.DeepClone() });
             await edit.Finish();
@@ -355,7 +355,7 @@ public sealed class PresetStoreTests
                 {
                     var edit = new LibraryProjectionFixture.Invocation(bridge, template);
                     await edit.Start("readwrite", "template");
-                    var document = (await edit.Call("get", new() { ["store"] = "template", ["key"] = "root" }))!.AsObject();
+                    var document = (await edit.ReadOne("template", "root"))!.AsObject();
                     document["instructions"] = "Keep the voice through the managed preset store.";
                     await edit.Call("put", new() { ["store"] = "template", ["key"] = "root", ["value"] = document.DeepClone() });
                     await edit.Finish();

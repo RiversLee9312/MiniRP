@@ -7,7 +7,7 @@
 可以从 [航站状态示例](../../examples/room-status/plugin/) 开始。它在房间内维护一条值班状态，并演示如下流程。
 
 1. ChatAgent 或 EnvAgent 激活 `minirp://skills/example.minichat.roomstatus/Status` 后，可读取授权状态、展示卡片，并用 `report` 报告变化。
-2. 智能体调用 `report`，传入一段简短的新状态。JavaScript 处理器读取当前修订，校验输入，再用 `Library.transform` 和 `finish()` 提交。
+2. 智能体调用 `report`，传入一段简短的新状态。JavaScript 处理器读取当前修订，校验输入，再用 `Library.modify` 和 `finish()` 提交。
 3. 保存成功后，宿主安排 `state.changed`。处理器用事件里的上一版和当前值判断变化，通过 `api.Sessions.send` 请 EnvAgent 检查是否要推进世界。这个 API 返回排队回执。
 4. EnvAgent 按世界规则决定实际更新。在普通对话中启用示例插件的 `minirp://skills/example.minichat.roomstatus/Notifications`，调用 `notifyStatus`，由插件通过 `api.Sessions.insertSystemMessage` 给 ChatAgent 送达系统消息。群像中可用 `Communications` 的 `api.Communications.chatSend` 通知群聊，或用 `Communications` 的 `api.Communications.sendMessage` 向同一 Room 的 Agent 发消息。示例采用 Room scope，同一 Room 的多条 Chat 可以读到同一份航站状态。
 5. 智能体调用 `api.OpenUI.show({skill: parseURL("minirp://skills/example.minichat.roomstatus/Status", "skill"), id: "station"})`，支持该卡片的客户端显示一张 OpenUI 卡。以后底层状态改动，打开的卡片会更新。重新打开旧聊天时，卡片也会从插件读取当前状态。
@@ -22,27 +22,24 @@
 
 `manifest.library` 顶层的 `stateEntries` 逐项声明 `key`、`scope`、`description`、`initial` 和可选的 `onChange`。 `initial` 是 JSON 对象，读取初始值时修订为 0。描述告诉智能体这项状态是什么、何时需要参考。把状态变更的验证写在业务处理器里。
 
-`cards` 逐项声明 `id`、`title`、`program` 和可选的 `state`、`labels`。`state` 填状态条目的 `key` 字符串。OpenUI Lang 程序用 `$line` 引用该条目值中的 `line` 字段。示例通过 [卡片本地化](state.md#卡片本地化)提供 `$title` 和 `$labels.current`。
+在 Skill 的 `metadata/root` 中填写 `"stateEntries":["station"]`，并将以下记录写入 `cards/station`。`state` 引用状态条目的键。OpenUI 通过 `$line` 读取对应字段。
 
 ```json
 {
-  "stateEntries": [
-    {"key":"station","scope":"room","description":"最新值班状态","initial":{"line":"尚无变化。"}}
-  ],
-  "cards": [
-    {"id":"station","title":"值班状态","state":"station","program":"root = Col([Title(\"值班状态\", \"md\"), Text($line)])\n$line = \"尚无变化。\""}
-  ]
+  "id":"station", "title":"Station status", "state":"station",
+  "showable":true, "desc":"Show the latest station status.",
+  "program":"root = Col([Title($title, \"md\"), Text($line)])"
 }
 ```
 
 使用 renderer 已支持的组件。表单和按钮可用 OpenUI 的继续对话操作把用户选择交回智能体，智能体再调用插件业务工具。表单的临时状态由 renderer 管理，长期状态由插件确认和持久化。
 
-`skills[].stateEntries` 与 `skills[].cards` 限定可用的状态和卡片。激活后，在 Code Mode 里用 `api.Skills.inspect` 获取只读 `stateLibrary` 与 `cards`。每个 `state` 记录包含 `value`、`revision`、`scope`、`description`。通过 `skills[].service` 导出的业务方法修改状态。
+`metadata/root.stateEntries` 与 `cards` 限定可用的状态和卡片。激活后，在 Code Mode 里用 `api.Skills.inspect` 获取只读 `stateLibrary` 与 `cards`。每个 `state` 记录包含 `value`、`revision`、`scope`、`description`。通过 `actions` 导出的业务方法修改状态。
 
 ```ts
 const info = await api.Skills.inspect({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })
 await using db = await api.Library.read(info.stateLibrary)
-return await db.get("state", "station")
+return (await Selector.where(Selector.key().eq("station")).select(db.tables.state).result())[0]
 ```
 
 ## 在草稿中调试卡片
@@ -54,14 +51,14 @@ PresetAgent 在当前插件项目中激活 `PluginDev` 后，可以在 Android �
 3. 将 `handler` 设为本包处理器的 HookURL（例如 `parseURL("minirp://hooks/<owner>/<handler>", "hook")`，替换实际标识）并传入 `event`，可先执行草稿回调并写入测试数据。 普通会话使用相同的虚拟 Chat 和 Room ID，`ensemble: true` 使用不同的 ID。每次预览从独立的临时存储开始。
 4. 从预览结果取控件标签，用 `steps` 重放最多六个步骤。省略 `value` 时点击控件，支持直接赋值的原生输入也可传入 `value`。逐项核对交互结果、渲染内容和状态。提交表单或打开链接时，预览记录操作和参数，以便检查实际载荷。
 5. 支持图像输入的模型可以传 `screenshot: true`。宿主截取交互结束后的卡片，把 PNG 作为下一次模型请求的图片附件。长卡片截取首屏，结果包含 `cropped`。
-6. 用 `await api.Storage.getContainer("pluginDraft")` 定位当前插件项目，再用 `api.ContainerFS.getFile` 取得源码的 PathURL，按需用 `api.Ripgrep.search` 和 `api.Ripgrep.replace` 定位、修改并重跑同一组预览。需要发布时，把能独立运行的 Action 测试随 `pluginPublish` 一起提交。在目标预设的聊天中用对应 Skill 显示卡片，再观察一次真实交互。测试角色和入口见[验证已部署的插件](packaging.md#验证已部署的插件)。
+6. 用 `await api.Storage.getContainerAssetURL("pluginDraft", {})` 定位当前插件项目，再用 `api.ContainerFS.getFile` 取得源码的 PathURL，按需用 `api.Ripgrep.search` 和 `api.Ripgrep.replace` 定位、修改并重跑同一组预览。需要发布时，把能独立运行的 Action 测试随 `pluginPublish` 一起提交。在目标预设的聊天中用对应 Skill 显示卡片，再观察一次真实交互。测试角色和入口见[验证已部署的插件](packaging.md#验证已部署的插件)。
 
 预览复用聊天中的 Android WebView 和 OpenUI 组件。它在离线环境中返回结构化结果，远程图片和地图底图依赖正式使用时的网络加载。桌面 WebUI 在浏览器中打开交互预览。
 
 ## 读取、更新、订阅
 
-- `await api.Storage.getLibrary("state", scope)` → `await api.Library.read(url)` → `await db.get("state", key)` → `{key,value,revision}`
-- [`await edit.put("state", {revision,value}, key); await edit.finish()`](state.md)
+- `await api.Storage.getLibraryAssetURL("state", {scope:scope})` → `await api.Library.read(url)` → `(await Selector.where(Selector.key().eq(key)).select(db.tables.state).result())[0]` → `{key,value,revision}`
+- [`await Transform.set(Selector.value(), {revision,value}).apply(selected)`](state.md)
 - 可选的 `onChange` 使用本包的 `{handler}` 回调绑定。事件含 `name:"state.changed"`、`key`、`scope`、`revision`、`value` 和 `previous`。事件发生在持久化成功后。对相同动作保持幂等；外部副作用用处理过的修订或业务 ID 去重。
 - `current()` 查看最新状态，首次发射前返回 `undefined`。用 `next()` 等待新值、用 `api.Hooks.stateFlow(field)` 取得现有状态和合并后的更新，或用 `api.Hooks.sharedFlow(field)` 收集包含重复值的新事件。跨回合接收时，把受信 Flow 交给 `api.Communications.subscribeFlow({flow})`，保留 `id`，用 `unsubscribeFlow({id})` 取消。宿主会恢复同一会话的订阅，并在通知到达后请求唤醒。暂停和权限仍照常生效。
 - 智能体用插件业务工具提交写入请求。插件验证条件后通过自己的存储保存。会话 DB 投影参与读取和订阅，插件状态是权威数据。
@@ -81,7 +78,7 @@ PresetAgent 在当前插件项目中激活 `PluginDev` 后，可以在 Android �
 
 ## 做成可维护的联动
 
-给事件取业务含义明确的名字，例如「交接已确认」「嫌疑线索已核实」。让触发它的工具验证输入和权限。把只有 EnvAgent 知道的规则放在环境层。通知角色时写它需要知道的后果和来源。使用 `api.Hooks.source<T>(service).ready.emit(value)` 和签名 Asset 交换跨插件事件及内容。将 UI 按钮映射到已有的业务操作，让选择、展示和智能体调用复用同一份规则。
+给事件取业务含义明确的名字，例如「交接已确认」「嫌疑线索已核实」。让触发它的工具验证输入和权限。把只有 EnvAgent 知道的规则放在环境层。通知角色时写它需要知道的后果和来源。使用 `api.Hooks.source<T>(skillUrl).ready.emit(value)` 和签名 Asset 交换跨插件事件及内容。将 UI 按钮映射到已有的业务操作，让选择、展示和智能体调用复用同一份规则。
 
 测试至少覆盖一次正常更新、重复输入、并发写入、无房间上下文、同一 Room 的两条 Chat 同名状态键、撤销插件作用域，以及已有聊天重新打开。验证实际状态和可见结果，避免把「已排队」当成「已执行」。涉及群像时，用同一 Room 下的两条 Chat 和至少一个只加入其中一条的角色检验边界。
 

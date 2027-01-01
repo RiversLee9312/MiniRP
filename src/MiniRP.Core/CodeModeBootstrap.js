@@ -8,6 +8,7 @@
     const pending = new Map();
     let lifecycle;
     const diagnostics = new Map();
+    const thrown = [];
     const flowRequests = [];
     const reads = new Map();
     const read = __minirpAsync(([source, mode, reader]) => new Promise((resolve, reject) => {
@@ -58,6 +59,7 @@
 
     function clearExecution() {
         requests.length = flowRequests.length = 0;
+        thrown.length = 0;
         pending.clear();
         reads.clear();
         diagnostics.clear();
@@ -73,6 +75,26 @@
         id = 0;
     }
 
+    function errorHeader(message) {
+        const text = message.split(/[\r\n\u2028\u2029]/, 1)[0];
+        const sensitive = /\b(?:authorization|bearer|password|secret|token|api[_-]?key|access[_-]?token|refresh[_-]?token|cookie|private key)\b|\bsk-[A-Za-z0-9_-]{12,}|:\/\/[^/\s]*@/i;
+        return sensitive.test(text) ? "[redacted]" : text;
+    }
+
+    function recordThrow(name, message) {
+        // Host diagnostics can carry private details. Only the public error
+        // code belongs in a caught failure, never the tool result or stack.
+        const host = diagnostics.get(name);
+        if (host) {
+            const code = host.result.diagnostic?.code ?? host.result.code;
+            thrown.push({ name: "SkillError", message: typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code)
+                ? code : "Skill invocation failed." });
+            return;
+        }
+        if (!/^(?:[A-Za-z]{0,32}Error|ThrownValue)$/.test(name)) name = "Error";
+        thrown.push({ name, message: errorHeader(message) });
+    }
+
     async function call(skill, name, args) {
         if (key === undefined || done) throw new Error("This program has already finished.");
         const request = parse(stringify({ id: ++id, skill, name, args }));
@@ -85,15 +107,14 @@
     function createEnvironment({skills: docs, liveSkills, previous, executionInfo, callerInfo, flowProof}) {
         handlers = makeObject();
         const skills = makeObject();
-        const services = new Map();
         const clientInfo = [];
         const skillStreams = new Map();
         for (const [id, skill] of Object.entries(docs)) {
             clientInfo.push({id, name:skill.name ?? id, url:skill.url?.href ?? id,
-                binding:skill.binding ?? id, service:skill.service, local:skill.clientMethods ?? [],
+                binding:skill.binding ?? id, local:skill.clientMethods ?? [],
                 contracts:skill.methods ?? skill.tools ?? [], hooks:skill.hooks ?? {},
                 hasHooks:Object.keys(skill.hooks ?? {}).length !== 0,
-                shape:stringify([skill.binding ?? id, skill.methods ?? skill.tools, skill.hooks ?? {}, skill.clientMethods ?? [], skill.service])});
+                shape:stringify([skill.binding ?? id, skill.methods ?? skill.tools, skill.hooks ?? {}, skill.clientMethods ?? []])});
             if (id === "CodeMode") continue;
             const functions = makeObject();
             const streams = [];
@@ -106,29 +127,26 @@
             const binding = skill.binding ?? id;
             skills[binding] = freeze(functions);
             skillStreams.set(id, streams);
-            if (skill.service) {
-                services.set(skill.service.href, skills[binding]);
-            }
         }
-        const actions = freeze({ stub: bindHost("__stub", ([url]) => {
-            if (url?.type !== "action" || Object.keys(url).length !== 2)
-                throw new TypeError("Expected an Action URL object.");
-            if (!services.has(url.href)) throw new Error("Activate an authorized Skill for this service.");
-            return services.get(url.href);
-        }) });
         const describe = id => {
-            if (id?.type === "skill") id = Object.keys(docs).find(key => docs[key].url?.href === id.href);
-            if (typeof id !== "string" || !id) throw new TypeError("Choose a Skill from list() or listActive().");
-            if (!Object.hasOwn(docs, id)) throw new Error("Activate the skill before inspecting it: " + id);
             const info = parse(stringify(docs[id]));
             info.name ??= id;
-            info.callable = !!info.service || !!info.methods?.length;
+            info.callable = !!info.methods?.length || !!Object.keys(info.hooks ?? {}).length;
             delete info.binding;
             delete info.methods;
             delete info.hooks;
             return info;
         };
-        const inspect = bindHost("__inspect", ([url]) => liveSkills ? call("Skills", "inspect", {url}) : describe(url), true);
+        const inspect = bindHost("__inspect", ([url]) => {
+            if (liveSkills) return call("Skills", "inspect", {url});
+            const byName = typeof url === "string";
+            if (!byName && (url?.type !== "skill" || typeof url.href !== "string" || Object.keys(url).length !== 2))
+                throw new TypeError("Choose a Skill name or URL from list().");
+            const matches = clientInfo.filter(item => byName ? item.name === url : item.url === url.href);
+            if (matches.length > 1) throw new Error("Several Skills have this name. Use a Skill URL from api.Skills.list().");
+            if (!matches.length) throw new Error("Activate the skill before inspecting it.");
+            return describe(matches[0].id);
+        }, true);
         const list = bindHost("__listSkills", async ([onlyActive]) => {
             if (liveSkills) return call("Skills", "list", {active: onlyActive});
             return Object.keys(docs).map(id => ({...describe(id), active: true}));
@@ -144,7 +162,6 @@
             skills[id] = freeze(functions);
         }
         for (const [id, methods] of Object.entries(skills)) bindings[id] = Object.keys(methods);
-        const fields = new Map(Object.values(docs).filter(s => s.service).map(s => [s.service.href, s.hooks ?? {}]));
         const surface = { __skills: freeze(skills), __inspect: inspect, require: undefined,
             __parseURL: bindHost("__parseURL", ([text, type]) => __minirpParseURL(text, type)),
             __listSkills: list,
@@ -170,7 +187,6 @@
                     throw new Error("Flow subscriptions are unavailable for this execution.");
                 return call("Communications", "subscribeFlow", {proof, source, mode});
             }, true),
-              __stub: actions.stub, __fields: bindHost("__fields", ([url]) => fields.get(url?.href) ?? {}),
             __read: read };
         return {surface, bindings};
     }
@@ -274,7 +290,6 @@
                     open: __openAssetRead,
                 });
                 const __localSkills = Object.freeze({
-                    Actions: Object.freeze(__flows.actions),
                     Hooks: Object.freeze(__flows.hooks),
                     Skills: createSkillClient(() => __listSkills(false), __inspect, info => {
                         const client = __clients[info.url?.href ?? info.name];
@@ -300,11 +315,12 @@
                     }
                 }), Storage: Object.freeze({
                     listLibraries: () => __storageCall({method:"listLibraries"}),
-                    getContainer: (kind, scope) => __storageCall({method:"getContainer", args:{kind, scope}}),
-                    getLibrary: (kind, scope) => __storageCall({method:"getLibrary", args:{kind, scope}})
+                    listContainers: () => __storageCall({method:"listContainers"}),
+                    getContainerAssetURL: (kind, scope) => __storageCall({method:"getContainerAssetURL", args:{kind, scope}}),
+                    getLibraryAssetURL: (kind, scope) => __storageCall({method:"getLibraryAssetURL", args:{kind, scope}})
                 }), ContainerFS: __storageApi.containerFS, Assets: __assets, Library: Object.freeze({
                     read: __library.read,
-                    transform: __library.transform,
+                    modify: __library.modify, init: __library.init, upgrade: __library.upgrade,
                     watch: __flows.watchLibrary,
                     embed: __library.embed
                 }),
@@ -322,14 +338,7 @@
                     __wire.wrap(method === "search" ? __ripgrepSearch : __ripgrepReplace)(args))});
                 let __clients = Object.create(null);
                 let __clientShapes = Object.create(null);
-                let __serviceClients = Object.create(null);
                 let api;
-                function __resolveService(url) {
-                    __stub(url);
-                    const client = __serviceClients[url.href];
-                    if (!client) throw new Error("Activate an authorized Skill for this service.");
-                    return client;
-                }
                 const __bindSkills = (() => {
                     ${__minirpTaskSource}
                     const tasks = createTaskClient(__taskRequest, __wire, __flows);
@@ -338,12 +347,11 @@
                     const {clients, live} = __clientInfo();
                     const byUrl = Object.create(null);
                     const shapes = Object.create(null);
-                    const byService = Object.create(null);
                     const aliases = Object.create(null);
                     const ambiguous = new Set();
                     const management = Object.create(null);
                     for (const info of clients) {
-                        const {id, name, url, binding, service, local, shape, hasHooks, contracts, hooks} = info;
+                        const {id, name, url, binding, local, shape, hasHooks, contracts, hooks} = info;
                         const methods = id === "Skills" || id === "CodeMode" ? {} : __skills[binding];
                         const rpc = Object.create(null);
                         const streams = __skillStreams(id);
@@ -363,7 +371,7 @@
                             }
                         }
                         if (id === "Communications" && rpc.subscribeFlow) rpc.subscribeFlow = __flows.subscribe;
-                        if (service) __flows.bindService(rpc, service, contracts);
+                        __flows.bindSkill(rpc, url, contracts);
                         const localClient = __localSkills[id];
                         const names = localClient ? (!live ? Object.keys(localClient) : local) : [];
                         const stub = !hasHooks && __clientShapes[url] === shape ? __clients[url] :
@@ -371,8 +379,7 @@
                                 Object.getOwnPropertyDescriptor(localClient, member), hooks, __flows.field);
                         byUrl[url] = stub;
                         shapes[url] = shape;
-                        if (service) byService[service.href] = stub;
-                        if (id === "Skills" || id === "Actions") management[id] = stub;
+                        if (id === "Skills") management[id] = stub;
                         if (Object.hasOwn(aliases, name) || ambiguous.has(name)) {
                             delete aliases[name];
                             ambiguous.add(name);
@@ -384,7 +391,6 @@
                     Object.assign(aliases, management);
                     __clients = Object.freeze(byUrl);
                     __clientShapes = Object.freeze(shapes);
-                    __serviceClients = Object.freeze(byService);
                     api = Object.freeze(aliases);
                     };
                 })();
@@ -397,7 +403,13 @@
             const setup = await vm.eval(setupCode + '\n__flows.bindSubscriptionProof(' + stringify(flowProof ?? null) + '); __bindSkills();',
                 { runId: key + "-setup", signal: lifecycle.signal });
             if (!setup.ok) throw new Error(setup.error.message);
-            const outcome = await vm.eval(code, { runId: key, signal: lifecycle.signal });
+            let outcome;
+            globalThis.__minirpThrowSink = recordThrow;
+            try {
+                outcome = await vm.eval(code, { runId: key, signal: lifecycle.signal });
+            } finally {
+                delete globalThis.__minirpThrowSink;
+            }
             if (lifecycle.signal.aborted)
                 await vm.eval("__releaseExecutionSignal(true)", { runId: key + "-cancel-handlers" });
             if (!outcome.ok) {
@@ -408,6 +420,11 @@
                 const name = error.split(":", 1)[0];
                 const diagnostic = diagnostics.get(name);
                 if (diagnostic && error.startsWith(name + ": " + diagnostic.message)) failure = diagnostic.result;
+                else if (thrown.length) {
+                    const last = thrown.at(-1);
+                    error = last.name === "ThrownValue" && last.message === "Non-primitive value."
+                        ? "Uncaught non-primitive value." : errorHeader(error) || "Script error.";
+                }
                 return;
             }
             result = outcome.value;
@@ -500,6 +517,7 @@
         } else {
             try {
                 text = stringify({ done, result, error, failure, snapshot,
+                    ...(thrown.length ? { thrown } : {}),
                     ...(resultUndefined ? { resultUndefined: true } : {}),
                     ...(errorCode !== undefined ? { errorCode } : {}),
                     ...(runVm ? { hot_eligible: reusable } : {}) });
@@ -511,7 +529,7 @@
                 result = snapshot = failure = undefined;
                 resultUndefined = false;
                 reusable = false;
-                return stringify({ done: true, error, errorCode });
+                return stringify({ done: true, error, errorCode, ...(thrown.length ? { thrown } : {}) });
             }
         }
         return emitOutput(text);

@@ -37,7 +37,7 @@ public sealed class PluginSearchFlowTests
             ["data"] = """{"results":[{"url":"https://example.com/signal","title":"Harbor signals","snippet":"Blue lanterns mark safe passage."}]}""" });
         var result = await NextModel(engine, scripts);
         StringAssert.Contains(result.GetString("body"), "Blue lanterns mark safe passage.");
-        ReplyTool(engine, result, "exec", new() { ["code"] = "const u=await api.Storage.getLibrary('knowledge'); await using d=await api.Library.transform(u); await d.put('entries',{title:'Harbor signals',category:'World facts',body:'Blue lanterns mark safe passage.'},'7d63ff44-cd10-466e-903b-4f6ac6e58b44'); await d.finish(); return 'saved';" });
+        ReplyTool(engine, result, "exec", new() { ["code"] = "const u=await api.Storage.getLibraryAssetURL('knowledge', {context:'room'}); await using d=await api.Library.modify(u); await Transform.insert({title:'Harbor signals',category:'World facts',body:'Blue lanterns mark safe passage.'}, '7d63ff44-cd10-466e-903b-4f6ac6e58b44').apply(d.tables['entries']); await d.finish(); return 'saved';" });
         var staged = await NextModel(engine, scripts);
         StringAssert.Contains(staged.GetString("body"), "saved");
         Assert.AreEqual("Blue lanterns mark safe passage.", new RoomFacts(engine.Workspace).Entries().Single().Body);
@@ -203,8 +203,8 @@ public sealed class PluginSearchFlowTests
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Check the research cache." });
         ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "Assets" });
         var code = $$"""
-            const oldLib = await api.Storage.getLibrary("research");
-            const cacheLib = await api.Storage.getLibrary("searchCache");
+            const oldLib = parseURL({{JsonValues.Serialize(SearchCache.LegacyLibrary)}}, "asset");
+            const cacheLib = await api.Storage.getLibraryAssetURL("searchCache", {context:"room"});
             const pageAsset = parseURL({{JsonValues.Serialize(pageAsset)}}, "asset");
             const resultAsset = parseURL({{JsonValues.Serialize(resultAsset)}}, "asset");
             const pageUrl = parseURL({{JsonValues.Serialize(pageUrl)}}, "web");
@@ -216,8 +216,8 @@ public sealed class PluginSearchFlowTests
             const check = {};
             for (const [name, url] of [["old", oldLib], ["cache", cacheLib]]) {
                 check[name + "Transform"] = await denied(async () => {
-                    await using edit = await api.Library.transform(url);
-                    await edit.put("queries", [{ title: "Tampered", url: parseURL("https://fixture.invalid/tampered", "web"), snippet: "Tampered" }], "locked query");
+                    await using edit = await api.Library.modify(url);
+                    await Transform.insert([{ title: "Tampered", url: parseURL("https://fixture.invalid/tampered", "web"), snippet: "Tampered" }], "locked query").apply(edit.tables["queries"]);
                     await edit.finish();
                 });
                 check[name + "Write"] = await writeDenied(url);
@@ -233,14 +233,14 @@ public sealed class PluginSearchFlowTests
                 }));
             }
             await using oldRead = await api.Library.read(oldLib);
-            const oldPage = await oldRead.get("pages", pageUrl);
-            const oldResults = await oldRead.get("queries", "locked query");
+            const [oldPage] = await Selector.where(Selector.key().eq(pageUrl)).select(oldRead.tables.pages).result();
+            const [oldResults] = await Selector.where(Selector.key().eq("locked query")).select(oldRead.tables.queries).result();
             if (oldPage.content !== {{JsonValues.Serialize(pageBody)}} || oldResults.length !== 1 ||
                 oldResults[0].snippet !== {{JsonValues.Serialize(snippet)}} ||
                 oldResults[0].assetUrl.href !== {{JsonValues.Serialize(resultAsset)}})
-                throw new Error("The legacy Library alias changed or became unreadable.");
+                throw new Error("A previously saved Library URL changed or became unreadable.");
             await using cacheRead = await api.Library.read(cacheLib);
-            const cachePage = await cacheRead.get("pages", pageUrl);
+            const [cachePage] = await Selector.where(Selector.key().eq(pageUrl)).select(cacheRead.tables.pages).result();
             if (cachePage.content !== {{JsonValues.Serialize(pageBody)}} ||
                 cachePage.assetUrl.href !== {{JsonValues.Serialize(pageAsset)}})
                 throw new Error("The managed cache changed.");
@@ -312,14 +312,13 @@ public sealed class PluginSearchFlowTests
         var directory = Path.Combine(root, "attachments");
         var envAssets = new AgentAssets(runtime, envDb, directory, () => config, () => world, role: "env");
         var searchAssets = new AgentAssets(runtime, searchDb, directory, () => config, () => world, role: "search");
-        var env = new AgentSkill.Turn([new WorldStateSkill(world, null).Create()]);
-        using var facts = new AgentLibraryBridge(async (_, ct) => await env.TryGetDataLibrary("facts", new(), ct) ?? throw new UnauthorizedAccessException());
+        using var facts = new AgentLibraryBridge((_, ct) => envAssets.LibraryResource(envAssets.KnowledgeLibrary(), ct));
         var edit = new LibraryProjectionFixture.Invocation(facts, "fixture-facts");
         await edit.Start("readwrite", RoomFacts.Store);
-        var rows = (await edit.Call("scan", new() { ["store"] = RoomFacts.Store, ["options"] = new JsonObject() }))!.AsArray();
+        var rows = await edit.Select(RoomFacts.Store, includeKeys: true);
         Assert.HasCount(2, rows);
-        var first = rows[0]!.GetString("primaryKey");
-        var second = rows[1]!.GetString("primaryKey");
+        var first = rows[0]!.GetString("key");
+        var second = rows[1]!.GetString("key");
         Assert.AreNotEqual(first, second);
         var revised = rows[0]!.GetObject("value").DeepClone().AsObject();
         revised["body"] = "The eastern bridge reopened.";
@@ -328,7 +327,7 @@ public sealed class PluginSearchFlowTests
         Assert.AreEqual("The eastern bridge reopened.", new RoomFacts(world).Entries().First(e => e.Url.EndsWith(first)).Body);
         Assert.AreEqual("The eastern bridge is closed.", new RoomFacts(world).Entries().First(e => e.Url.EndsWith(second)).Body);
 
-        var resource = await searchAssets.LibraryResource(searchAssets.ResearchLibrary(), default);
+        var resource = await searchAssets.LibraryResource(searchAssets.SearchCacheLibrary(), default);
         Assert.IsEmpty(resource.Image);
         using var research = resource.Open();
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => research.Begin(["pages"], "readwrite"));

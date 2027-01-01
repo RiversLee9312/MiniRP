@@ -16,7 +16,7 @@
 
 대기열에 추가되면 요청이 접수된 것입니다. 실행 전에 호스트가 요청을 보낸 프리셋과 대상 프리셋의 접근 권한을 모두 확인합니다. 어느 한쪽의 권한이라도 취소되면 요청이 무효화됩니다. 권한이 복구된 후 다시 요청하세요.
 
-플러그인의 `api.Sessions`에는 허용된 메서드만 표시되고 호출 시 권한을 다시 확인합니다. `api.Storage.getLibrary("sessions", scope)`로 허용된 뷰를 읽으세요.
+플러그인의 `api.Sessions`에는 허용된 메서드만 표시되고 호출 시 권한을 다시 확인합니다. `api.Storage.getLibraryAssetURL("sessions", scope)`로 허용된 뷰를 읽으세요.
 
 모든 함수는 Promise를 반환합니다. 생략 가능한 대상 ID는 기본적으로 `environment`를 사용하며 필요한 컨텍스트가 없으면 거부됩니다. 읽기 API는 `offset` (0부터 시작)와 `limit` (기본 30, 범위 1~100)를 사용합니다. 메시지 형식은 `{role,agent,text}`이며 사용자, 어시스턴트, 시스템 메시지만 반환합니다. 페이징은 `offset`과 `limit`으로만 제어하며 본문은 자르지 않습니다.
 
@@ -46,7 +46,7 @@ Preset, Room, Chat은 표준 소문자 UUID(예: `7844467a-14ae-48eb-8ef7-9c34d2
 
 ### 군상극 방 진행
 
-군상극 Room의 이야기 이벤트에서 `api.Sessions.send`로 EnvAgent에 진행 지침을 보냅니다. EnvAgent는 그룹 및 구성원을 확인하고 그룹을 생성하거나 구성원을 교체하거나 퇴장한 그룹을 보관할 수 있습니다. 플러그인은 실제 사건과 조정할 그룹을 설명하고 `api.Storage.getLibrary("sessions", {view: "chats"})`로 결과를 확인합니다. 보관된 그룹은 Room 저장 파일에 남고 활성 목록과 일반 채팅 읽기에서는 현재 유효한 그룹을 사용합니다.
+군상극 Room의 이야기 이벤트에서 `api.Sessions.send`로 EnvAgent에 진행 지침을 보냅니다. EnvAgent는 그룹 및 구성원을 확인하고 그룹을 생성하거나 구성원을 교체하거나 퇴장한 그룹을 보관할 수 있습니다. 플러그인은 실제 사건과 조정할 그룹을 설명하고 `api.Storage.getLibraryAssetURL("sessions", {view: "chats"})`로 결과를 확인합니다. 보관된 그룹은 Room 저장 파일에 남고 활성 목록과 일반 채팅 읽기에서는 현재 유효한 그룹을 사용합니다.
 
 ```js
 async function closeStation(event, api) {
@@ -67,15 +67,15 @@ async function closeStation(event, api) {
 
 날짜는 Room별로 저장합니다. 이야기 이벤트에서 다음 날짜를 지정하려면 먼저 현재 날짜를 읽고 갱신합니다. `world.changed`의 `calendar` 및 `request`로 반영된 변경을 확인할 수 있습니다.
 
-`api.Storage.getLibrary("sessions", {view, ...target, offset, limit})`로 권한과 범위에 따라 필터링된 페이지를 열고 `api.Library.read`로 `records`를 사용합니다. 뷰는 `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate`, `session`입니다. 목록에는 `getAll()`, 단일 항목에는 `get("value")`를 사용합니다. 페이지당 최대 100개입니다. `name` 또는 날짜 `date`만 수정할 수 있으며 호스트가 실행 전에 다시 검사하고 오래된 페이지는 거부합니다. 쓰기 권한만 있는 경우 `writeOnly: true`로 기존 값을 읽지 않고 기록합니다.
+`api.Storage.getLibraryAssetURL("sessions", {view, ...target, offset, limit})`로 권한과 범위에 따라 필터링된 페이지를 열고 `api.Library.read`로 `records`를 사용합니다. 뷰는 `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate`, `session`입니다. 목록은 `Selector.all().select(db.tables.records).result()`로 읽습니다. 단일 항목을 읽으려면 `Selector.where(Selector.key().eq("value")).select(db.tables.records).result()`의 첫 번째 항목을 사용합니다. 페이지당 최대 100개입니다. `name` 또는 날짜 `date`만 수정할 수 있으며 호스트가 실행 전에 다시 검사하고 오래된 페이지는 거부합니다. 쓰기 권한만 있는 경우 `writeOnly: true`로 기존 값을 읽지 않고 기록합니다.
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
-  await using edit = await api.Library.transform(url)
-  const clock = await edit.get("records", "value")
+  const url = await api.Storage.getLibraryAssetURL("sessions", { view: "worldDate" })
+  await using edit = await api.Library.modify(url)
+  const clock = (await Selector.where(Selector.key().eq("value")).select(edit.tables.records).result())[0]
   if (clock.mode === "plugin" && clock.date !== nextDate) {
-    await edit.put("records", {...clock, date: nextDate}, "value")
+    await Transform.set(Selector.value(), {...clock, date: nextDate}).apply(Selector.where(Selector.key().eq("value")).select(edit.tables.records))
     await edit.finish()
   }
 }

@@ -205,11 +205,11 @@ Android 的供應商設定和桌面 WebUI 的供應商設定 都可以選擇 [Co
 
 ChatAgent 和 EnvAgent 的會話與 SQLite DB 分別儲存在 `conversations/<preset>/<chat>/agents`，彼此獨立。PresetAgent 的會話和 DB 儲存在 `preset_sessions/<preset>`，供該預設的所有聊天共享。
 
-用 `api.Storage.getLibrary("memory")` 取得目前智能體的記憶庫位址，再用 `api.Library.read(url)` 開啟 `notes`。`history` 庫的 `messages` 僅供讀取。優先用 `api.Ripgrep.search` 尋找記錄，用 `api.Ripgrep.replace` 局部修改可寫欄位。交易提交後，即使停止生成或重設程式碼環境，修改也會保留。
+用 `api.Storage.getLibraryAssetURL("memory", {})` 取得目前智能體的記憶庫位址，再用 `api.Library.read(url)` 開啟 `notes`。`history` 庫的 `messages` 僅供讀取。優先用 `api.Ripgrep.search` 尋找記錄，用 `api.Ripgrep.replace` 局部修改可寫欄位。交易提交後，即使停止生成或重設程式碼環境，修改也會保留。
 
-所有智能體都會被提示主動記錄值得保留的資訊，並及時更新過期筆記。`api.Library.read(await api.Storage.getLibrary("history"))` 用於在自己的會話中搜尋和分頁讀取原始訊息，無需依賴模型的上下文。壓縮會持續更新工作、事實、參照資料與 DB key 的摘要。套用背景檢查點時，會用摘要取代該檢查點涵蓋的全部歷程，並保留其後新增的訊息。前景壓縮會保留尚未處理的輸入。套用摘要時會封存被取代的歷程及前一個檢查點。世界進度和搜尋快取按聊天隔離，分支時恢復對應版本。
+所有智能體都會被提示主動記錄值得保留的資訊，並及時更新過期筆記。`api.Library.read(await api.Storage.getLibraryAssetURL("history", {}))` 用於在自己的會話中搜尋和分頁讀取原始訊息，無需依賴模型的上下文。壓縮會持續更新工作、事實、參照資料與 DB key 的摘要。套用背景檢查點時，會用摘要取代該檢查點涵蓋的全部歷程，並保留其後新增的訊息。前景壓縮會保留尚未處理的輸入。套用摘要時會封存被取代的歷程及前一個檢查點。世界進度和搜尋快取按聊天隔離，分支時恢復對應版本。
 
-各智能體透過同一會話路徑建置請求、估算輸入和應用壓縮。輸入估算基於協議實際會傳送的指令、訊息、附件和工具定義。供應商返回輸入 token 數時，後續請求沿用仍然匹配的用量基準，只估算新增內容。壓縮、歷史改寫和模型切換會使舊用量基準失效。PresetAgent 用 `api.Storage.getContainer("preset")` → `preset.library` 讀取目前配置，預設快照留在預設儲存中。
+各智能體透過同一會話路徑建置請求、估算輸入和應用壓縮。輸入估算基於協議實際會傳送的指令、訊息、附件和工具定義。供應商返回輸入 token 數時，後續請求沿用仍然匹配的用量基準，只估算新增內容。壓縮、歷史改寫和模型切換會使舊用量基準失效。PresetAgent 用 `api.Storage.getContainerAssetURL("preset", {})` → `preset.library` 讀取目前配置，預設快照留在預設儲存中。
 
 非同步壓縮預設開啟。用量到上下文視窗的 70% 時在背景產生檢查點，到 80% 時可套用已完成的檢查點，並接回這期間新增的訊息。檢查點仍在產生時，預設會繼續回覆，直到用量達到 95% 才等待。同步和非同步壓縮都從目前會話分支，用會話所選的模型續跑，並在分支末尾附加生成檢查點的系統訊息。分支保留模型視窗能容納的原始訊息字首，可只讀檢索會話筆記和歸檔，生成的檢查點會提示後續智能體關注相關事實和準確的 DB key。字首能否命中快取取決於模型供應商。
 

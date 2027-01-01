@@ -230,9 +230,9 @@ public sealed class RoomMembershipFlowTests
         var preset = WriteEnsemblePreset(root);
         using var signer = Certificate();
         var manager = Pack(root, "scene-manager", signer, """
-            {"id":"scene-manager","packageName":"test.scene_manager","name":"Scene manager","apiVersion":2,"entry":"index.js",
+            {"id":"scene-manager","packageName":"test.scenemanager","name":"Scene manager","apiVersion":2,"entry":"index.js",
              "permissions":["harness.write"],"actions":{"handlers":{"advance":"advance"}},
-             "hooks":{"plugin.command":"minirp://actions/test.scene_manager/hooks/advance"}}
+             "hooks":{"plugin.command":"minirp://hooks/test.scenemanager/advance"}}
             """, """
             globalThis.handlers = {
               advance(_, api) {

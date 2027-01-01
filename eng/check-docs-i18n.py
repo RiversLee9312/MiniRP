@@ -55,7 +55,9 @@ def anchors(page):
 
 def check_skill_index(body, label, catalog, problems):
     expected = {(skill["name"], skill["name"], key, key) for key, skill in catalog.items()
-                if skill["visibility"] == "public"}
+                if skill["visibility"] == "public" and key != "CodeMode"}
+    if not re.search(r'^\| `CodeMode` \| `CodeMode` \|[^\n]*`api\.Skills\.inspect\("CodeMode"\)`', body, re.M):
+        problems.append(f"{label}: missing CodeMode type Library lookup")
     rows = re.findall(
         r"^\| `api\.(\w+)` \| `(\w+)` \|[^\n]*?\[`(\w+)\.library`\]\(minirp://assets/minirp\.api/(\w+)\)",
         body, re.M)

@@ -383,7 +383,7 @@
     <string name="details_output">Output</string>
     <string name="details_cached">Naka-cache na input</string>
     <string name="details_reasoning">Pangangatwiran</string>
-    <string name="details_context">Context window</string>
+    <string name="details_context">Saklaw ng konteksto</string>
     <string name="details_last_input">Input ng huling kahilingan</string>
     <string name="details_estimated">Tantiya</string>
     <string name="details_partial">Hindi naitala ang ilang paggamit.</string>

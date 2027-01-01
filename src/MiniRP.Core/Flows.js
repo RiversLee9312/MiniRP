@@ -113,17 +113,18 @@ function createFlows(read, decode = value => value) {
     const watchCommand = input => watchRequest(input, "sessionCommand");
     const watchLifecycle = input => watchRequest(input, "roomLifecycle");
     // Registered Action streams are bound through the same adapters in both
-    // guests. The owning service and its authorized projection select them.
+    // guests. The owning Skill and its authorized projection select them.
     const registered = {
-        "minirp://actions/minirp.app/sessions": {watchCommand},
-        "minirp://actions/minirp.base/subagents": {watchRun},
-        "minirp://actions/minirp.app/ensemble-management": {watchLifecycle},
-        "minirp://actions/minirp.app/assets": {watch: watchAsset},
-        "minirp://actions/minirp.base/assets": {watch: watchAsset},
-        "minirp://actions/minirp.app/library": {watch: watchLibrary},
+        "minirp://skills/minirp.api/Sessions": {watchCommand},
+        "minirp://skills/minirp.base/Subagents": {watchRun},
+        "minirp://skills/minirp.api/EnsembleManagement": {watchLifecycle},
+        "minirp://skills/minirp.api/Assets": {watch: watchAsset},
+        "minirp://skills/minirp.base/Assets": {watch: watchAsset},
+        "minirp://skills/minirp.api/Library": {watch: watchLibrary},
+        "minirp://skills/minirp.base/Library": {watch: watchLibrary},
     };
-    function registeredAction(service, member) {
-        const adapter = registered[service]?.[member];
+    function registeredAction(skill, member) {
+        const adapter = registered[skill]?.[member];
         if (!adapter) throw new Error("Missing registered Flow adapter: " + member);
         return adapter;
     }

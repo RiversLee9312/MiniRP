@@ -64,7 +64,7 @@ public sealed class PluginStreamingActionTests
         }
     }
 
-    private static string ProgressPackage(string root, X509Certificate2 signer) => PackService(root, "progress", signer,
+    private static string ProgressPackage(string root, X509Certificate2 signer) => PackSkill(root, "progress", signer,
         "progress(input: {mode: string}): globalThis.AsyncIterable<{step: number}>; readAudit(): Promise<string[]>",
         "progress", """
         {"id":"progress","name":"Progress","packageName":"test.progress","apiVersion":2,"entry":"index.js",
@@ -85,7 +85,7 @@ public sealed class PluginStreamingActionTests
           }
           async readAudit() { return audit.slice(); }
         }
-        globalThis.services = {fixture:new Progress()};
+        globalThis.skills = {Progress:new Progress()};
         """));
 
     [TestMethod]

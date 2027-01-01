@@ -2,9 +2,9 @@
 
 # Laufzeit, Manifest und Ereignisse
 
-Promises der Plugin-Actions und von Code Mode bleiben in derselben Execution. Der Host hält den `AbortController` und liefert dessen `AbortSignal` über das schreibgeschützte `api.Harness.signal`. C# erhält `CancellationToken`. Eine gewöhnliche Action liefert `Promise<Result>`. Fortschritts-Actions verwenden `async *` und die Dienstsignatur `AsyncIterable<Progress>`. Der Host zieht und validiert jedes Element auf Anforderung. Standard-Lebenszyklus-Hooks sind schreibgeschützte `onXxx`-Felder. Paketinterne Callbacks verwenden `{handler}`.
+Promises der Plugin-Actions und von Code Mode bleiben in derselben Execution. Der Host hält den `AbortController` und liefert dessen `AbortSignal` über das schreibgeschützte `api.Harness.signal`. C# erhält `CancellationToken`. Eine gewöhnliche Action liefert `Promise<Result>`. Fortschritts-Actions verwenden `async *` und die Skill-Signatur `AsyncIterable<Progress>`. Der Host zieht und validiert jedes Element auf Anforderung. Standard-Lebenszyklus-Hooks sind schreibgeschützte `onXxx`-Felder. Paketinterne Callbacks verwenden `{handler}`.
 
-Strukturierte URLs in API und Manifest verwenden `{type, href}`. Nutze bevorzugt das URL-Objekt aus der API. Im SDK prüft `parseURL(text, type)` eine Text-URL. Chatinhalte, Markdown-Links und Befehlstext bleiben Text. Der Host prüft die Ressourcenrechte gesondert. Das signierte Manifest enthält `skillContractVersion: 3`.
+Strukturierte URLs in API und Manifest verwenden `{type, href}`. Nutze bevorzugt das URL-Objekt aus der API. Im SDK prüft `parseURL(text, type)` eine Text-URL. Chatinhalte, Markdown-Links und Befehlstext bleiben Text. Der Host prüft die Ressourcenrechte gesondert. Das signierte Manifest enthält `skillContractVersion: 5`.
 
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · [繁體中文](../../zh-TW/plugins/runtime.md) · [English](../../en/plugins/runtime.md) · [日本語](../../ja/plugins/runtime.md) · [한국어](../../ko/plugins/runtime.md) · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · **Deutsch**
@@ -49,26 +49,26 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | Feld | Typ und Bedeutung |
 | --- | --- |
 | `id` | Kurz-ID für Host-Oberfläche, Plugin-Befehle und Präfixe von Skill-Werkzeugen. Beginnt mit einem Kleinbuchstaben und erlaubt Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche, maximal 48 Zeichen. |
-| `packageName` | Umgekehrter Domänenname für URLs und Signaturidentität, etwa `com.example.notes`. Jeder Abschnitt beginnt mit einem Kleinbuchstaben und erlaubt Kleinbuchstaben, Ziffern und Unterstriche. Maximale Gesamtlänge 150 Zeichen. `minirp.*` und das frühere Präfix `minichat.*` sind reserviert. |
+| `packageName` | Der Name in URLs und der signierten Identität. Verwende 1 bis 150 ASCII-Kleinbuchstaben, Ziffern oder Punkte. Anfang und Ende sind Kleinbuchstaben oder Ziffern. Die reservierten Namen stehen unter [Öffentliche Namen](foundations.md#öffentliche-namen). |
 | `name` | Bei der Installation angezeigter Name, 1–120 Zeichen. |
 | `apiVersion` | Version des Host-Vertrags, derzeit `2`. |
 | `entry` | UTF-8-Pfad zum Einstieg im ZIP. `.js` ist ein einzelnes Skript bis 2 MiB. `.mjs` ist ein ES-Modul-Einstieg. Paketinterne Dateien mit `.js` und `.mjs` dürfen zusammen höchstens 2 MiB umfassen. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | Für HTTP-Zugriff die genauen HTTP(S)-Origins aufführen, etwa `{type:"web", href:"https://example.com/"}`. Pfade, Wildcards und automatische Weiterleitungen gewähren keine Freigabe. |
-| `actions` | `services` registriert typisierte Dienste, die Skills exportieren. `subscriptions` ordnet Hook-Abonnement-URLs einer lokalen Action `{service, method}` zu. Ältere Manifeste verwenden `handlers` für Handler-Bindungen und `events` für Ereignisquellen. |
-| `hooks` | Ältere Bindungen für Host-Ereignisse. Lies Skill-Hooks als Felder am Stub des zuständigen Dienstes. |
+| `actions` | `handlers` · `subscriptions: [{source: HookURL, target: {skill: SkillURL, method: string}}]` |
+| `hooks` | `{source: HookURL, target: {handler: string}}[]` |
 | `roomLoading` | Optional. Deklariert Höchstwerte für den Vorbereitungsfortschritt von Ensemble-Figuren. |
 | `assets` | Liste der Ressourcendeklarationen, siehe Assets. |
-| `skills` | Liste der Agenten-Skill-Deklarationen, siehe Skills. |
+| `skills` | `AssetURL[]` · Jeder Skill hat eine eigene öffentliche, schreibgeschützte Library im Paket. In `manifest.skills` stehen nur ihre AssetURLs. Die Library enthält sechs Tabellen. |
 | `stateEntries` | Deklarationen strukturierter Plugin-Zustände, die über Rollen-Skills als schreibgeschützte Einträge in die Sitzungs-DB projiziert werden können. |
-| `cards` | Von Agenten referenzierbare OpenUI-Karten. |
+| `dependencies` | `string[]` · Optionale Liste der zur Laufzeit benötigten Paketnamen. |
 | `attachments` | Liste der Deklarationen von Anhangtypen. |
 | `settings` | Liste der Einstellungsknoten. |
 | `i18n` | Optional. Überschreibt deklarierte übersetzbare Manifesttexte je Sprache. |
 
 Der Host ruft lokale Callbacks mit `handlers[exportName](event, api)` auf. Sie können ein Promise zurückgeben. Zu den lokalen Registrierungen zählen die Verarbeitung von Anhängen und dynamischen Assets. Statische Abonnements rufen eine typisierte Action eines Skills im Empfängerpaket auf.
 
-Im älteren `actions.handlers` verweist eine Handler-ID wie `show-count` auf ihren JavaScript-Namen in `globalThis.handlers`, etwa `showCount`. Der Name umfasst höchstens 64 ASCII-Buchstaben, Ziffern, `_` oder `$`. Der Handler erhält `api` als zweites Argument. Typisierte Dienste und Hook-Felder sind unter [Plugins und Skills](foundations.md) beschrieben.
+Im älteren `actions.handlers` verweist eine Handler-ID wie `show-count` auf ihren JavaScript-Namen in `globalThis.handlers`, etwa `showCount`. Der Name umfasst höchstens 64 ASCII-Buchstaben, Ziffern, `_` oder `$`. Der Handler erhält `api` als zweites Argument. Typisierte Skills und Hook-Felder sind unter [Plugins und Skills](foundations.md) beschrieben.
 
 Module werden im jeweiligen Isolate nach Paketpfad geladen. Jede Datei wird je Isolate einmal ausgewertet, der Einstieg registriert Callbacks in `globalThis.handlers`. Verwende statisches `import` und `export` und verweise mit `./` oder `../` auf `.js`- oder `.mjs`-Dateien desselben signierten Pakets. Behalte Endungen und Groß- und Kleinschreibung bei. Externe Abhängigkeiten können lokal eingebündelt werden. Die Modulebene dient zur synchronen Initialisierung, asynchrone Host-APIs gehören in Callbacks. Siehe [JavaScript mit mehreren Dateien](getting-started.md#topic-4).
 
@@ -76,7 +76,7 @@ Module werden im jeweiligen Isolate nach Paketpfad geladen. Jede Datei wird je I
 
 Nutzer konfigurieren den Vorlagenbereich in der Plugin-Verwaltung. Drittanbieter-Plugins gelten standardmäßig für alle Vorlagen. Man kann sie auf ausgewählte Vorlagen beschränken oder ausgewählte Vorlagen ausschließen. Im Einschlussmodus entfallen Ereignisse ohne Vorlagenkontext. Der Ausschlussmodus empfängt diese weiterhin. Integrierte Plugins gelten stets global. Der Host speichert die Konfiguration. Signierte Pakete und ihr `manifest.library` bleiben schreibgeschützt.
 
-Der Scope gilt für Ereignisse, Skills, Anhänge, Einstellungen sowie über URLs aufgerufene Hooks und Assets. Explizite Zielvorlagen in Harness-Aufrufen werden ebenfalls geprüft. `api.Storage.getLibrary("sessions", {view: "presets"})` liefert Seiten innerhalb des Scopes. Beim Löschen einer Vorlage erweitert sich der Plugin-Scope nicht automatisch.
+Der Scope gilt für Ereignisse, Skills, Anhänge, Einstellungen sowie über URLs aufgerufene Hooks und Assets. Explizite Zielvorlagen in Harness-Aufrufen werden ebenfalls geprüft. `api.Storage.getLibraryAssetURL("sessions", {view: "presets"})` liefert Seiten innerhalb des Scopes. Beim Löschen einer Vorlage erweitert sich der Plugin-Scope nicht automatisch.
 
 <a id="topic-5"></a>
 

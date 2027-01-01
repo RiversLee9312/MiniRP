@@ -8,6 +8,8 @@ import { createContext, runInContext } from "node:vm"
 import { deepStrictEqual } from "node:assert"
 import { resourceCompiler, resourcePrelude } from "./resource-management.mjs"
 import { codecOutputSource, consoleOutputSource, executeOutputSource, interpreterOutputSource, optionsOutputSource, sessionOutputSource } from "./output-runtime.mjs"
+import { asyncErrorOutputSource, errorOutputSource, vmErrorOutputSource } from "./output-runtime.mjs"
+import { mutableRecordGlobals, mutableRecordObjects, mutableRecordObjectMethods, mutableRecordVm } from "./mutable-record.mjs"
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)))
 const output = "../../src/MiniRP.Core/Vendor"
@@ -110,6 +112,11 @@ const symbolGlobal = (ctx) => {`);
             case "s":
                 return symbols.get`);
 }
+function adaptGuestGlobals(path, source) {
+    const name = path.split(/[\\/]/).pop();
+    const adapted = guestSymbols(disposableSymbols[name](source), name);
+    return name === "globals.js" ? mutableRecordGlobals(adapted, replaceOnce) : adapted;
+}
 function executionBoundaryCodec(source) {
     source = 'import { isLiveStreamResource } from "../runtime/references.js";\n' + source;
     source = replaceOnce(source, '    record(object, id) {', `    record(object, id) {
@@ -163,15 +170,17 @@ const portablePatterns = {
         builder.onLoad({ filter: /psychoscript[\\/]dist[\\/](?:runtime[\\/](?:model|globals)|snapshot[\\/]codec)\.js$/ }, async ({ path }) => ({
             contents: path.endsWith("codec.js")
                 ? codecOutputSource(executionBoundaryCodec(guestSymbols(disposableSymbols["codec.js"](await readFile(path, "utf8")), "codec.js")))
-                : guestSymbols(disposableSymbols[path.split(/[\\/]/).pop()](await readFile(path, "utf8")), path.split(/[\\/]/).pop()), loader: "js"
+                : adaptGuestGlobals(path, await readFile(path, "utf8")), loader: "js"
         }))
         builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]stdlib[\\/]object\.js$/ }, async ({ path }) => ({
-            contents: replaceOnce(await readFile(path, "utf8"), 'typeof value === "symbol" && wellKnownSymbols.has(value) ? value : coerceToString(value)',
-                'typeof value === "symbol" ? value : coerceToString(value)'), loader: "js"
+            contents: mutableRecordObjectMethods(replaceOnce(await readFile(path, "utf8"),
+                'typeof value === "symbol" && wellKnownSymbols.has(value) ? value : coerceToString(value)',
+                'typeof value === "symbol" ? value : coerceToString(value)'), replaceOnce), loader: "js"
         }))
         builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]runtime[\\/]objects\.js$/ }, async ({ path }) => ({
-            contents: replaceOnce(await readFile(path, "utf8"), '(typeof key === "string" || wellKnownSymbols.has(key)) && enumerable(target, key)',
-                'enumerable(target, key)'), loader: "js"
+            contents: mutableRecordObjects(replaceOnce(await readFile(path, "utf8"),
+                '(typeof key === "string" || wellKnownSymbols.has(key)) && enumerable(target, key)',
+                'enumerable(target, key)'), replaceOnce), loader: "js"
         }))
         builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]runtime[\\/]references\.js$/ }, async ({ path }) => ({
             contents: replaceOnce(replaceOnce(await readFile(path, "utf8"), 'export const hasCircularReference = (container, value, seen) => {', `// Stream controllers and their streams have bidirectional references by design.
@@ -216,8 +225,13 @@ export const hasCircularReference = (container, value, seen) => {
         });
     }]]);`), loader: "js"
         }))
-        builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]runtime[\\/](?:intrinsics|errors)\.js$/ }, async ({ path }) => ({
-            contents: suppressedError[path.split(/[\\/]/).pop()](await readFile(path, "utf8")), loader: "js"
+        builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]runtime[\\/](?:intrinsics|errors)\.js$/ }, async ({ path }) => {
+            const source = suppressedError[path.split(/[\\/]/).pop()](await readFile(path, "utf8"))
+            return { contents: path.endsWith("errors.js") ? errorOutputSource(source) : source, loader: "js" }
+        })
+        builder.onLoad({ filter: /psychoscript[\\/]dist[\\/](?:async|vm)\.js$/ }, async ({ path }) => ({
+            contents: path.endsWith("async.js") ? asyncErrorOutputSource(await readFile(path, "utf8")) :
+                mutableRecordVm(vmErrorOutputSource(await readFile(path, "utf8")), replaceOnce), loader: "js"
         }))
         builder.onLoad({ filter: /psychoscript[\\/]dist[\\/]compiler[\\/]compile\.js$/ }, async ({ path }) => ({
             contents: resourceCompiler((await readFile(path, "utf8")).replaceAll("\r\n", "\n"), replaceOnce), loader: "js"

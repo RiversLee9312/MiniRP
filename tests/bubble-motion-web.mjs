@@ -27,7 +27,7 @@ function App() {
     picture:avatar=>setScenes(s=>s.map(x=>x.id==='Lab'?{...x,avatar}:x)),
     incoming:()=>setScenes(s=>s.map(x=>x.id==='Lab'?{...x,recent_messages:[...x.recent_messages,{id:'new',role:'assistant',speaker:'Bryn',content:'New synthetic update.'}]}:x)), pause:setPaused, copilot:setCopilot};
   const workspace={preset:'test',chat:'room',ensemble:scenes,config:{},copilot:{enabled:copilot},roomPause:{room:'room',paused}};
-  const labels={latest_message:'Latest message',chat_bubbles:'Chat bubbles',bubble_quick_reply:'Quick reply',bubble_paused:'Paused',bubble_unread:'Unread',send:'Send',close:'Close'};
+  const labels={latest_message:'Latest message',chat_bubbles:'Chat bubbles',bubble_quick_reply:'Quick reply',core_error_room_paused:'Paused',bubble_unread:'Unread',send:'Send',close:'Close'};
   return <main style={{position:'relative',height:'100vh'}}><ChatBubbles workspace={workspace} visible={visible} connected locale='en' t={s=>labels[s]||s} openScene={()=>{}} onError={console.error}/></main>;
 }
 createRoot(document.getElementById('app')).render(<App/>);`;
@@ -93,9 +93,10 @@ await withWebFixture(fixture, async page => {
     assert.equal(await panel.getByRole("textbox", { name: "Quick reply" }).inputValue(), "Synthetic draft");
     await page.evaluate(() => window.fixture.pause(true));
     await panel.getByText("Paused", { exact: true }).waitFor();
-    assert.equal(await panel.getByRole("button", { name: "Send", exact: true }).isDisabled(), true);
-    assert.equal(await panel.getByRole("textbox", { name: "Quick reply" }).inputValue(), "Synthetic draft");
+    assert.equal(await panel.getByRole("button", { name: "Send", exact: true }).count(), 0);
+    assert.equal(await panel.getByRole("textbox", { name: "Quick reply" }).count(), 0);
     await page.evaluate(() => window.fixture.pause(false));
+    assert.equal(await panel.getByRole("textbox", { name: "Quick reply" }).inputValue(), "Synthetic draft");
     await panel.getByRole('button', { name: 'Send', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('.bubble-panel input')?.value);
     assert.equal(submissions.at(-1).text, 'Synthetic draft');

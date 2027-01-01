@@ -40,6 +40,7 @@ internal sealed partial class StorageSession
     private static void SearchRecords(LibraryDb db, string file, JsonObject request, bool replace,
         Results results, Mount? mount, CancellationToken ct, Action<string, JsonObject>? validate = null)
     {
+        if (db.HasRestrictedAccess(replace)) throw new UnauthorizedAccessException("Use an authorized Library scope for this Library.");
         var schema = db.Schema().GetObject("stores");
         var stores = request.GetArray("stores").Select(n => JsonValues.GetText(n)).Distinct().ToArray();
         if (stores.Length == 0) stores = schema.Select(s => s.Key).ToArray();

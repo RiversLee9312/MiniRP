@@ -7,10 +7,10 @@ public sealed partial class AgentSkill
     internal bool IsLibrary { get; init; }
     private const string LibraryBulletin = """
 
-        - For room evidence, use relevant authorized sources: api.Storage.getLibrary("knowledge") (entries: title and body), api.Storage.getLibrary("history") (this session's messages: content), or attachments. Pass the Library's AssetURL to api.Library.read(url). Use api.Storage.listLibraries() for unfamiliar Libraries or scopes. Look up specific gaps and deliver once the evidence is sufficient.
-        - Prefer Explicit Resource Management: use await using scope = await api.Library.read(url) or await using edit = await api.Library.transform(url). Read individual records with await scope.get(store,key). Leaving either scope calls finish(), commits successful edits and releases resources. A failed Library operation rolls back the transaction. You can also call finish() manually.
-        - Use api.Library.read for documentation Libraries. Read documentation/root for the guide, then actions/<name>, hooks/<name> and properties/<name> for member contracts and examples. Search large Libraries with api.Ripgrep.search({asset:url,pattern}).
-        - Flow notifications carry only locator IDs, sources and revisions or statuses. Read the complete authorized original value from api.Storage.getLibrary("flows") with api.Library.read: use scope.get("values", id) or scope.get("notifications", id).value. Do not expect payloads in Inbox notifications.
+        - For room evidence, look up specific gaps in the authorized knowledge entries, history messages or attachments. Use api.Storage.listLibraries() for the available kind, scope and modes. Pass kind and scope to api.Storage.getLibraryAssetURL(kind, scope). Pass {} for an unparameterized Library.
+        - Open with await using scope = await api.Library.read(url) or await using edit = await api.Library.modify(url). Inspect scope.schema() for definitions and access. Read a record with (await Selector.where(Selector.key().eq(key)).select(scope.tables[table]).result())[0]. finish() or scope exit commits successful changes. To discard an edit before scope exit, await edit.cancel().
+        - Read a Skill Library with api.Library.read. Start at metadata/root. Look up actions and hooks by name and exportedTypes and importedTypes by their full package.Skill.Type identifiers. If a guide is linked, open guide.library and read guide.table by id. Search large Libraries with api.Ripgrep.search({asset:url,pattern}).
+        - Flow notifications carry only locator IDs, sources and revisions or statuses. Read the complete authorized original value from api.Storage.getLibraryAssetURL("flows", {}) with api.Library.read: use Selector.where(Selector.key().eq(id)).select(scope.tables.values).result() or the notifications table. Do not expect payloads in Inbox notifications.
         """;
 
     // Each projected endpoint keeps its original implementation and policy. In
@@ -101,13 +101,13 @@ public sealed partial class AgentSkill
                 IsLibrary = id == AgentLibrary.Name,
                 PublicUrl = sources.Select(skill => skill.PublicUrl).FirstOrDefault(url => url is not null) ??
                     (id != AgentLibrary.Name ? PluginRuntime.NativeSkillUrl(id) : null),
-                ActionUrl = PluginRuntime.HostServiceUrl(id),
                 Streams = sources.SelectMany(source => source.Streams).ToArray(),
                 HookReferences = hooks,
                 HookUrls = new SkillReflection.Members([], hooks).HookBindings(),
                 Flow = url => hookOwners.TryGetValue(url, out var owner) && owner.Visible?.Invoke() != false && owner.Flow is { } flow
                     ? flow(url) : throw new UnauthorizedAccessException("The Hook is unavailable."),
                 DataLibrary = sources.Select(s => s.DataLibrary).SingleOrDefault(method => method is not null),
+                DataLibraryDirectory = sources.Select(s => s.DataLibraryDirectory).SingleOrDefault(method => method is not null),
                 Embed = sources.Select(s => s.Embed).SingleOrDefault(method => method is not null),
                 Behavior = name => owners[name].Behavior(name),
                 ObserveArguments = (name, args) => owners[name].ObserveArguments?.Invoke(name, args),

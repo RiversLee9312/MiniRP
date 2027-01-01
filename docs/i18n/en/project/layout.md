@@ -21,7 +21,7 @@
 | `eng` | NativeAOT, desktop and Android build entry points. |
 | `assets/branding` | Brand images and icon source records. |
 
-After changing a built-in Skill contract, maintainers run `npm run generate --prefix sdk/javascript` from the repository root. It generates the host and Agent client contracts from TypeScript and updates the SDK native and built-in service declarations from the C# registry. `npm run check --prefix sdk/javascript` and the Core regression tests verify the generated files against their sources.
+Maintain type declarations in `sdk/javascript/declarations/` and assign each type to a Skill in `skill-types.mjs`. After changing a built-in contract, run `npm run generate --prefix sdk/javascript` from the repository root to update `index.d.ts`, the per-Skill records in `skill-types.json` and the C# projections. Run `npm run check --prefix sdk/javascript` and the Core regression tests to verify the contracts.
 
 Agents share HarnessCore’s session and tool runtime. The UI exchanges JSON commands and events over the C ABI. Large resources use a separate raw-byte channel. The core parses plugin declarations. Android and desktop supply V8 and platform I/O.
 

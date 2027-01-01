@@ -7,7 +7,6 @@
     "test": "node --test test.mjs"
   },
   "dependencies": {
-    "@babel/parser": "7.29.20",
     "@exodus/bytes": "1.16.0",
     "@jsr/std__streams": "1.2.0",
     "abort-controller": "3.0.0",

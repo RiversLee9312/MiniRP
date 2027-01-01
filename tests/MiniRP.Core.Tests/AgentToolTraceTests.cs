@@ -26,28 +26,28 @@ public sealed class AgentToolTraceTests
                 var first = await NextModel(engine, scripts);
                 var pathLiteral = JsonValue.Create(fixturePath)!.ToJsonString();
                 ReplyTool(engine, first, CodeMode.Name, new() { ["code"] = $$"""
-                    const container = await api.Storage.getContainer("session");
+                    const container = await api.Storage.getContainerAssetURL("session", {});
                     const path = await api.ContainerFS.getFile(container, {{pathLiteral}}, {create:true, mime:"text/plain"});
                     const stat = await api.ContainerFS.stat(path);
                     if (stat.path !== {{pathLiteral}}) throw Error("Unexpected session filename");
                     const file = await api.ContainerFS.open(path, ["read","write"]);
                     await api.Assets.write(file, await api.Text.encode("CODE_MODE_CODEC_NOISE"));
                     await api.ContainerFS.close(file);
-                    const memory = await api.Storage.getLibrary("memory");
+                    const memory = await api.Storage.getLibraryAssetURL("memory", {});
                     {
                         await using read = await api.Library.read(memory);
-                        await read.get("notes", "missing");
+                        (await Selector.where(Selector.key().eq("missing")).select(read.tables.notes).result())[0];
                         await read.finish();
                     }
                     {
-                        await using write = await api.Library.transform(memory);
-                        await write.put("notes", {content:"PRIVATE_RECORD_SECRET"}, "trace-private");
-                        await api.Storage.getContainer("session");
+                        await using write = await api.Library.modify(memory);
+                        await Transform.insert({content:"PRIVATE_RECORD_SECRET"}, "trace-private").apply(write.tables["notes"]);
+                        await api.Storage.getContainerAssetURL("session", {});
                         await write.finish();
                     }
                     try {
-                        await using write = await api.Library.transform(memory);
-                        await write.put("notes", {value:"PRIVATE_RECORD_SECRET"}, "must-rollback");
+                        await using write = await api.Library.modify(memory);
+                        await Transform.insert({value:"PRIVATE_RECORD_SECRET"}, "must-rollback").apply(write.tables["notes"]);
                         await write.finish();
                     } catch {}
                     const found = await api.Ripgrep.search({asset:memory, pattern:"PRIVATE_SEARCH_PATTERN", limit:1});
@@ -62,7 +62,7 @@ public sealed class AgentToolTraceTests
 
             var starts = events.Where(item => item.GetString("kind") == "tool_start").ToArray();
             var ends = events.Where(item => item.GetString("kind") == "tool_end").ToArray();
-            string[] names = ["exec", "getFile", "stat", "open", "close", "getLibrary", "read", "openWrite", "search"];
+            string[] names = ["exec", "getFile", "stat", "open", "close", "getLibraryAssetURL", "read", "openWrite", "search"];
             foreach (var name in names)
             {
                 var start = starts.Single(item => item.GetString("name") == name);
@@ -79,8 +79,8 @@ public sealed class AgentToolTraceTests
                 Assert.IsFalse(starts.Any(item => item.GetString("name") == hidden), hidden);
             Assert.AreEqual(starts.Length, ends.Length);
             Assert.IsTrue(starts.All(item => ends.Any(end => end.GetString("block") == item.GetString("block"))));
-            Assert.HasCount(2, starts.Where(item => item.GetString("name") == "getContainer"));
-            CollectionAssert.AreEquivalent(new[] { "completed", "failed" }, ends.Where(item => item.GetString("name") == "transform")
+            Assert.HasCount(2, starts.Where(item => item.GetString("name") == "getContainerAssetURL"));
+            CollectionAssert.AreEquivalent(new[] { "completed", "failed" }, ends.Where(item => item.GetString("name") == "modify")
                 .Select(item => JsonValues.ParseObject(item.GetString("text")).GetString("status")).ToArray());
             foreach (var item in starts.Concat(ends))
             {
@@ -110,7 +110,7 @@ public sealed class AgentToolTraceTests
                     Assert.IsFalse(block.ToJsonString().Contains("PRIVATE_RECORD_SECRET", StringComparison.Ordinal));
                     Assert.IsFalse(block.ToJsonString().Contains(fixturePath, StringComparison.Ordinal));
                 }
-                CollectionAssert.AreEquivalent(new[] { "completed", "failed" }, blocks.Where(item => item.GetString("tool") == "transform")
+                CollectionAssert.AreEquivalent(new[] { "completed", "failed" }, blocks.Where(item => item.GetString("tool") == "modify")
                     .Select(item => JsonValues.ParseObject(item.GetString("result")).GetString("status")).ToArray());
             }
         }

@@ -18,70 +18,76 @@ Angenommen, eine Figur soll ihren Schichtstatus im Vorlagengespräch melden. Pr�
 2. **Den Quellcode des aktuellen Plugin-Projekts öffnen.** `PluginDev` + `Assets` + `Library`
 
    ```js
-   const container = await api.Storage.getContainer("pluginDraft")
+   const container = await api.Storage.getContainerAssetURL("pluginDraft", {})
    const fs = api.ContainerFS
    const files = await fs.entries(container)
    const url = await fs.open(await fs.getFile(container, "manifest.library"), ["read"])
    try {
      await using db = await api.Library.read(url)
-     return {files, manifest: await db.get("manifest", "root")}
+     return {files, manifest: (await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result())[0]}
    } finally { await fs.close(url) }
    ```
 
-3. **Dienst schreiben.** Deklariere die Schnittstelle in `index.ts`, dokumentiere jede Methode mit JSDoc und registriere die Implementierung. Hinweise zur Kurzbeschreibung im Manifest findest du unter [Skill-Beschreibungen schreiben](skills-settings.md#skill-description).
+3. Registriere den Code unter `globalThis.skills.Reports` und lokale Rückrufe unter `globalThis.handlers`. Der Eigentümer veröffentlicht Hooks über `api.Hooks.source(skillUrl)`.
 
    ```ts
-   interface Reports {
-       /** Leerzeichen an den Rändern entfernen und leere Meldungen ablehnen. */
-       report(input: {line: string}): Promise<{line: string}>
-   }
-   const reports: Reports = {
-       async report({line}) {
-           line = line.trim()
-           if (!line) throw new Error("Gib den Schichtstatus ein.")
-           return {line}
+   globalThis.skills = {
+     Reports: {
+       async report({line}: {line: string}) {
+         if (!line.trim()) throw new Error("A report needs text.")
+         return {line: line.trim()}
        }
+     }
    }
-   globalThis.services = {reports}
    ```
 
-4. **Anleitung schreiben.** Lege `guide.library` mit `api.ContainerFS.getFile(container,"guide.library",{create:true})` an. Öffne die Datei und übergib ihren AssetURL an die folgende Transaktion. Lege den Speicher nur bei einer neuen Datei an. Verwende bei vorhandenen Dokumenten `readwrite` und `put`. Schließe anschließend das Handle.
+4. Jeder Skill hat eine eigene öffentliche, schreibgeschützte Library im Paket. In `manifest.skills` stehen nur ihre AssetURLs. Die Library enthält sechs Tabellen.
 
    ```js
    const file = await fs.getFile(container, "guide.library", {create:true})
-   const url = await fs.open(file, ["read", "write"])
+   const guideUrl = await fs.open(file, ["read","write"])
    try {
-     await using edit = await api.Library.transform(url)
-     if (edit.version === 0) await (await edit.upgrade(1)).createStore("documentation")
-     await edit.put("documentation", {body: "Use report to submit a status line."}, "root")
+     const allow = {status:"allowed"}
+     const access = {read:allow, modify:allow, upgrade:allow, watch:allow}
+     const table = {
+       access:{read:allow, insert:allow, update:allow, remove:allow, removeAll:allow, rows:Selector.all()},
+       fields:{}, indexes:{}
+     }
+     const tables = Object.fromEntries(
+       ["metadata","exportedTypes","importedTypes","actions","hooks","cards"].map(name => [name, table]))
+     await using edit = await api.Library.init(guideUrl, {version:1, access, tables})
+     await Transform.insert({
+       name:"Reports", version:1, title:"Reports", summary:"Validate a shift report.",
+       access:{plugins:["protected"]}
+     }, "root").apply(edit.tables.metadata)
+     await Transform.insert({
+       name:"report", title:"Check report", desc:"Trim the report and reject blank lines.",
+       arguments:[{name:"line",type:"string",optional:false,desc:"The report text."}],
+       result:{type:"{line: string}",desc:"The trimmed report."},
+       availableIn:["plugin"],
+       example:{plugin:'const reports = await api.Skills.open("Reports"); await reports.report({line:"Ready"})'}
+     }, "report").apply(edit.tables.actions)
      await edit.finish()
-   } finally { await fs.close(url) }
+   } finally { await fs.close(guideUrl) }
    ```
 
 5. **Export und Zugriff deklarieren.** Übernimm diese Felder in `manifest/root`, behalte Identität und Einstiegspunkt und ersetze `example.duty` durch den Paketnamen des Entwurfs. Das Beispiel erlaubt Plugins derselben Vertrauensgruppe: Aufrufer müssen dieselbe `groupId` im signierten Manifest angeben und mit demselben Zertifikat signieren. Für ChatAgent ergänze `"agents":["chat"]` in `access`.
 
    ```json
    {
-     "groupId": "example.duty",
-     "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
-     "assets": [{"id":"guide","type":"file","path":"guide.library",
-                 "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
-     "skills": [{
-       "name":"Reports", "description":"Schichtstatus melden.",
-       "service":{ "type": "action", "href": "minirp://actions/example.duty/reports" },
-       "documentation":{ "type": "asset", "href": "minirp://assets/example.duty/guide" },
-       "access":{"plugins":["protected"]}
-     }]
+     "assets":[{"id":"guide","type":"file","path":"guide.library",
+                "accessibility":"public","mimeType":"application/vnd.sqlite3"}],
+     "skills":[{"type":"asset","href":"minirp://assets/example.duty/guide"}]
    }
    ```
 
-6. **Installiertes Plugin prüfen.** Schließe Projekthandles mit `api.ContainerFS.close(url)`. Prüfe Kompilierung, Manifest, Dokumentation und Einstiegspunkt mit `await (await api.Skills.open("PluginDev")).pluginDebug({})`. Nach ausdrücklicher Freigabe durch den Nutzer rufe `pluginPublish` auf; es liefert die Bereitstellungsbeschreibung und `verification`. `verification.ok:false` bedeutet, dass die Installation gelang, aber die Prüfung danach fehlschlug; teste die aktuell installierte Version mit `pluginVerify` erneut. Öffne danach `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` aus einem zugelassenen Plugin. Rufe `report` am Stub mit einer gültigen Eingabe und mit Leerzeichen auf. Prüfe mit einem anders signierten Plugin, dass dieses den Skill nicht finden oder aufrufen kann. Siehe [Paketierung und Bereitstellung](packaging.md).
+6. **Installiertes Plugin prüfen.** Schließe Projekthandles mit `api.ContainerFS.close(url)`. Prüfe Kompilierung, Manifest, Dokumentation und Einstiegspunkt mit `await (await api.Skills.open("PluginDev")).pluginDebug({})`. Nach ausdrücklicher Freigabe durch den Nutzer rufe `pluginPublish` auf; es liefert die Bereitstellungsbeschreibung und `verification`. `verification.ok:false` bedeutet, dass die Installation gelang, aber die Prüfung danach fehlschlug; teste die aktuell installierte Version mit `pluginVerify` erneut. Öffne danach `api.Skills.open({ type: "skill", href: "minirp://skills/example.duty/Reports" })` aus einem zugelassenen Plugin. Rufe `report` am Skill-Client mit einer gültigen Eingabe und mit Leerzeichen auf. Prüfe mit einem anders signierten Plugin, dass dieses den Skill nicht finden oder aufrufen kann. Siehe [Paketierung und Bereitstellung](packaging.md).
 
 <a id="topic-3"></a>
 
 ## Integrierte Referenz nach Aufgabe
 
-Das Thema `skills` in `api.Storage.getLibrary("manual")` enthält [Export und Zugriff](foundations.md) sowie das [Verzeichnis eingebauter Skills](host-skills.md). `schema` liefert das Manifest-Schema, `sdk-types` TypeScript-Deklarationen und `sdk` die mitgelieferten Hilfen. Methodensignaturen und Typen stehen in der Dokumentations-Library des jeweiligen Skills.
+Das Handbuch verwendet die Tabelle `knowledge`. Suche Kapitel anhand von `id`. Jede Zeile enthält `id`, `title`, `summary`, `content` und optional `order`. Öffne die Dokumentation über `await api.Skills.inspect("CodeMode")` für gemeinsame SDK-Typen oder mit dem Namen eines autorisierten Skills. Suche den Eintrag in `exportedTypes` oder `importedTypes` mit dem vollständigen Schlüssel `package.Skill.Type`.
 
 <a id="topic-5"></a>
 
@@ -96,13 +102,15 @@ Neue Entwürfe verwenden `index.ts`. Skripte verwenden `.ts`, Module `.mts`. Deb
 
 ### Ein Beispiel als Ausgangspunkt
 
-Das [kürzeste TypeScript-Beispiel](../../../../examples/typed-actions/plugin/) enthält einen typisierten Dienst, einen Hook und eine Dokumentations-Library. Das [Streaming-Beispiel](../../../../examples/stream-assets/plugin/) zeigt eine dynamische Ressource und ein statisches Abonnement.
+[`Reports`](../../../../examples/typed-actions/plugin/) · [`Resources` / `Updates`](../../../../examples/stream-assets/plugin/)
 
 <a id="topic-4"></a>
 
 ## JavaScript auf mehrere Dateien verteilen
 
-Importiere `format.ts` aus `index.mts` über `import {format} from "./format.js"`. Das signierte Paket enthält `index.mjs` und das kompilierte Modul. Importpfade beachten Groß- und Kleinschreibung. Registriere Dienste unter `globalThis.services` und interne Hook-Handler unter `globalThis.handlers`. Deklariere zum Export eines Hooks ein schreibgeschütztes Ereignisfeld und konfiguriere `access` des Skills. Siehe [Plugins und Skills](foundations.md).
+`index.mts` → `index.mjs` · `import {format} from "./format.js"`
+
+Registriere den Code unter `globalThis.skills.Reports` und lokale Rückrufe unter `globalThis.handlers`. Der Eigentümer veröffentlicht Hooks über `api.Hooks.source(skillUrl)`.
 
 <a id="topic-7"></a>
 
@@ -131,11 +139,11 @@ for await (const update of await task.watch()) {
 
 `task.id` ist die Lauf-ID. Die zuerst empfangene `SubagentOutput.id` gibt die Worker-ID für Nachrichten an; `SubagentOutput.run` ist die Lauf-ID. Die Worker-ID ist auch über `subagentList` verfügbar.
 
-PresetAgent ruft `api.Storage.getContainer("preset")` auf. Lies `catalog/root` in der schreibgeschützten `catalog.library` und trage den gewählten URL in `agentTemplates[role]` im Datensatz `preset/root` von `preset.library` ein. Der Store `preset` in `preset.library` und der Store `template` in `templates/<role>.library` sind hostverwaltete echte Arbeitsversionen, die mit dem Standard `api.Library.transform` bestätigt werden; beim Bearbeiten einer Vorlage speichert der Host eine Kopie in der aktuellen Vorlage, geprüfte Bestätigungen wirken ab dem nächsten Zug, und unveröffentlichte Diagnosen bleiben zur weiteren Reparatur in `db.diagnostic`. PresetAgent liest die integrierte Dokumentation über `api.Storage.getLibrary("manual")` in `Library`. `api.Outbox.getTask({id})` liefert dieselbe Aufgabenreferenz und `api.Outbox.listTasks()` die vollständige Liste. Lies Fortschritt und Berichte mit `task.watch()` oder `task.readHistory({cursor?,limit?})`; die Inbox stellt nur Benachrichtigungen zu, keine parallele Aufgabenverfolgung.
+PresetAgent ruft `api.Storage.getContainerAssetURL("preset", {})` auf. Lies `catalog/root` in der schreibgeschützten `catalog.library` und trage den gewählten URL in `agentTemplates[role]` im Datensatz `preset/root` von `preset.library` ein. Der Store `preset` in `preset.library` und der Store `template` in `templates/<role>.library` sind hostverwaltete echte Arbeitsversionen, die mit dem Standard `api.Library.modify` bestätigt werden; beim Bearbeiten einer Vorlage speichert der Host eine Kopie in der aktuellen Vorlage, geprüfte Bestätigungen wirken ab dem nächsten Zug, und unveröffentlichte Diagnosen bleiben zur weiteren Reparatur in `db.diagnostic`. PresetAgent liest die integrierte Dokumentation über `api.Storage.getLibraryAssetURL("manual", {})` in `Library`. `api.Outbox.getTask({id})` liefert dieselbe Aufgabenreferenz und `api.Outbox.listTasks()` die vollständige Liste. Lies Fortschritt und Berichte mit `task.watch()` oder `task.readHistory({cursor?,limit?})`; die Inbox stellt nur Benachrichtigungen zu, keine parallele Aufgabenverfolgung.
 
 Sende Folgeanweisungen mit `api.Communications.sendMessage` und der Subagent-ID als `to`. Veröffentliche Chatnachrichten mit der aktuell erlaubten Funktion `chatSend`. Der optionale Parameter `attachments` von `chatSend` und `sendMessage` ist ein berechtigtes `AssetURL[]`, zum Beispiel `[assetUrl]`. Jeder Eintrag ist ein Objekt `{type:"asset",href:...}` und gewährt dem Empfänger Lesezugriff. Der Nachrichtentext `text` bleibt Text. Verwende darin `assetUrl.href` für einen Markdown-Link.
 
-Lege neue Dateien direkt im geöffneten Entwurf an. `const container = await api.Storage.getContainer("pluginDraft")` liefert den Projektcontainer, `const file = await api.ContainerFS.getFile(container, path, {create:true})` die PathURL. Mit `const url = await api.ContainerFS.open(file, ["read","write"])` erhältst du die AssetURL. Schließe sie nach dem Schreiben in `finally` mit `await api.ContainerFS.close(url)`. Zum Löschen der Datei übergib die PathURL an `await api.ContainerFS.remove(file)`.
+Lege neue Dateien direkt im geöffneten Entwurf an. `const container = await api.Storage.getContainerAssetURL("pluginDraft", {})` liefert den Projektcontainer, `const file = await api.ContainerFS.getFile(container, path, {create:true})` die PathURL. Mit `const url = await api.ContainerFS.open(file, ["read","write"])` erhältst du die AssetURL. Schließe sie nach dem Schreiben in `finally` mit `await api.ContainerFS.close(url)`. Zum Löschen der Datei übergib die PathURL an `await api.ContainerFS.remove(file)`.
 
 PresetAgent nutzt den gemeinsamen Arbeitsbereich der Vorlage (`/workspace`) und autorisierte Assets und kann im aktiven Plugin-Projekt Entwurfsdateien lesen oder erstellen. Er kann Downloads mit dem Host-Skill `Curl` als Asset speichern oder `search` und `openUrl` des Skills `Search` mit den eingerichteten Such- und Abrufdiensten sowie lokalem Browser als Ausweichweg verwenden.
 

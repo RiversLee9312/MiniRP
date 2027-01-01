@@ -1,10 +1,10 @@
 # 사용자와 프리셋 만들기
 
-`PresetEditing` Skill 문서는 매뉴얼의 `topics/preset-creation`을 가리킵니다. 영어 매뉴얼에 [일반 프리셋](../../en/presets/preset-creation.md#regular-preset)과 [군상극](../../en/presets/preset-creation.md#ensemble)을 위한 실행 가능한 예제가 있습니다. `schema` 주제는 플러그인 매니페스트를 설명합니다. 프리셋 설정은 `preset.library`에 있습니다.
+`PresetEditing` Skill 문서는 매뉴얼의 `knowledge/preset-creation`을 가리킵니다. 영어 매뉴얼에 [일반 프리셋](../../en/presets/preset-creation.md#regular-preset)과 [군상극](../../en/presets/preset-creation.md#ensemble)을 위한 실행 가능한 예제가 있습니다. `schema` 주제는 플러그인 매니페스트를 설명합니다. 프리셋 설정은 `preset.library`에 있습니다.
 
 ## 사용자에게 묻기
 
-빈 프리셋을 시작할 때는 사용자가 어떤 경험을 원하는지 사용하는 언어로 친근하게 한 가지를 묻습니다. SillyTavern의 자료를 비롯해 설정 문서나 캐릭터 카드를 가져올 수 있다고 알려 주세요. 답을 기다립니다. 첫 인사에는 도구가 필요하지 않습니다.
+빈 프리셋을 시작할 때는 사용자가 어떤 경험을 원하는지 사용하는 언어로 친근하게 한 가지를 묻습니다. 첫 인사에서 SillyTavern, RisuAI, Talemate 등 롤플레잉 앱에서 내보낸 프리셋, 설정 문서, 캐릭터 카드를 MiniRP에 맞게 가져올 수 있다고 알리고 대화에 파일을 첨부하도록 안내합니다. 답을 기다립니다. 첫 인사에는 도구가 필요하지 않습니다.
 
 제공된 자료와 앞서 결정한 내용을 활용합니다. 바로 만들고 완료해 달라는 요청이 있으면 사용자가 정한 선택과 맡긴 판단에 따라 진행합니다. 추가로 정할 내용이 있으면 응답마다 한 가지씩 묻습니다. 선택에 따라 무엇이 달라지는지 일상적인 말로 설명하고 기술적인 처리는 직접 합니다.
 
@@ -35,28 +35,28 @@
 
 ## 지침과 지식 작성
 
-프롬프트는 짧게 유지합니다. 정식 설정, 연혁, 장소, 긴 규칙은 `await api.Storage.getLibrary("knowledge")`로 얻은 Library의 `entries` 스토어에 둡니다. 키는 소문자 UUID를 쓰고 레코드는 `title`, `category`, `body`를 포함합니다. 기존 키와 사용자의 언어로 일관된 분류를 재사용합니다. 특정 구절은 `api.Ripgrep.search`로 찾으세요. 관련 사실을 언제 조회해야 하는지 인물에게 알려 주세요. 프리셋 지식은 시드입니다. 새 Room은 생성 시 독립 스냅샷을 만들고 EnvAgent가 해당 Room의 Library를 계속 갱신하며, 프리셋 시드를 편집해도 기존 Room은 바뀌지 않습니다.
+프롬프트는 짧게 유지합니다. 정식 설정, 연혁, 장소, 긴 규칙은 `await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"})`로 얻은 Library의 `entries` 스토어에 둡니다. 키는 소문자 UUID를 쓰고 레코드는 `title`, `category`, `body`를 포함합니다. 기존 키와 사용자의 언어로 일관된 분류를 재사용합니다. 특정 구절은 `api.Ripgrep.search`로 찾으세요. 관련 사실을 언제 조회해야 하는지 인물에게 알려 주세요. 프리셋 지식은 시드입니다. 새 Room은 생성 시 독립 스냅샷을 만들고 EnvAgent가 해당 Room의 Library를 계속 갱신하며, 프리셋 시드를 편집해도 기존 Room은 바뀌지 않습니다.
 
 현재 프리셋 지식 Library를 관찰할 권한이 있으면 `api.Library.watch(url)`와 `Communications.subscribeFlow({flow})`로 확정된 변경을 받고 같은 세션을 다시 열어도 알림을 받을 수 있습니다.
 
-말투와 대화의 예시는 `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))`로 범위를 관리하고 `(await db.get("topics", "roleplay-dialogue")).text`를 읽습니다. [자연스러운 역할극 대화 가이드](roleplay-dialogue.md)를 인물과 게임 마스터 지침, 첫 인사, 대화와 내레이션을 만드는 지침에 적용하세요. 화자마다 구체적인 말투 특징을 주고, 도움이 된다면 플레이어의 언어로 짧은 예시를 넣으세요. 뻔한 표현과 불필요한 요약, 서로 닮은 말투가 없는지 검토합니다. 사용자가 고른 분위기를 따르고 가져온 자료의 말투를 보존하세요.
+말투와 대화의 예시는 `await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))`로 범위를 관리하고 `(await Selector.where(Selector.key().eq("roleplay-dialogue")).select(db.tables.knowledge).result())[0].content`를 읽습니다. [자연스러운 역할극 대화 가이드](roleplay-dialogue.md)를 인물과 게임 마스터 지침, 첫 인사, 대화와 내레이션을 만드는 지침에 적용하세요. 화자마다 구체적인 말투 특징을 주고, 도움이 된다면 플레이어의 언어로 짧은 예시를 넣으세요. 뻔한 표현과 불필요한 요약, 서로 닮은 말투가 없는지 검토합니다. 사용자가 고른 분위기를 따르고 가져온 자료의 말투를 보존하세요.
 
 ## 편집하고 설정 완료하기
 
-`Library` Skill이 이미 활성화되었다면 바로 `exec`로 작업합니다. 프리셋은 컨테이너이며 `preset.library`, `templates/<role>.library`, `catalog.library`만 표시합니다. 모두 호스트가 관리하는 실제 SQLite Library입니다. `preset.library`의 `preset` 스토어와 템플릿 파일의 `template` 스토어는 작업 버전을 저장하고, 호스트 전용 `runnable` 스토어는 마지막으로 검증된 실행 버전을 저장합니다. 카탈로그 파일은 읽기 전용입니다. 각 파일은 `"root"` 키 하나로 레코드를 관리합니다. 편집할 때마다 파일을 다시 열고 표준 `api.Library.transform(url)`으로 커밋합니다. 파일 핸들, 열린 트랜잭션, 데이터베이스는 `exec`가 끝나기 전에 닫으세요. 원시 바이트를 직접 덮어쓰거나 Library 스키마를 바꾸지 마세요. 파일 핸들, 호스트가 고정한 Library 역할, 스토어와 필드 규칙, 레코드 스키마를 함께 검사하며 신원 필드 수정, 루트 레코드 삭제, 스키마 변경은 허용되지 않습니다.
+`Library` Skill이 이미 활성화되었다면 바로 `exec`로 작업합니다. 프리셋은 컨테이너이며 `preset.library`, `templates/<role>.library`, `catalog.library`만 표시합니다. 모두 호스트가 관리하는 실제 SQLite Library입니다. `preset.library`의 `preset` 스토어와 템플릿 파일의 `template` 스토어는 작업 버전을 저장하고, 호스트 전용 `runnable` 스토어는 마지막으로 검증된 실행 버전을 저장합니다. 카탈로그 파일은 읽기 전용입니다. 각 파일은 `"root"` 키 하나로 레코드를 관리합니다. 편집할 때마다 파일을 다시 열고 표준 `api.Library.modify(url)`으로 커밋합니다. 파일 핸들, 열린 트랜잭션, 데이터베이스는 `exec`가 끝나기 전에 닫으세요. 원시 바이트를 직접 덮어쓰거나 Library 스키마를 바꾸지 마세요. 파일 핸들, 호스트가 고정한 Library 역할, 스토어와 필드 규칙, 레코드 스키마를 함께 검사하며 신원 필드 수정, 루트 레코드 삭제, 스키마 변경은 허용되지 않습니다.
 
 다음은 웹 검색을 켠 새 단일 캐릭터 경험을 고른 사용자의 예제입니다. 값은 사용자 선택에 맞추세요. 전체 레코드를 변경된 필드만 남긴 객체로 덮어쓰지 마세요.
 
 ```js
-const dir = await api.Storage.getContainer("preset")
+const dir = await api.Storage.getContainerAssetURL("preset", {})
 const fs = api.ContainerFS
 const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  await using db = await api.Library.transform(url)
-  const doc = await db.get("preset", "root")
+  await using db = await api.Library.modify(url)
+  const doc = (await Selector.where(Selector.key().eq("root")).select(db.tables.preset).result())[0]
   doc.chat_mode = "character"
   doc.search_enabled = true
-  await db.put("preset", doc, "root")
+  await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq("root")).select(db.tables.preset))
   await db.finish()
   return {mode: doc.chat_mode, search: doc.search_enabled, diagnostic: db.diagnostic}
 } finally { await fs.close(url) }

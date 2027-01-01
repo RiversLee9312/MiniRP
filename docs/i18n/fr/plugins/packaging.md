@@ -55,7 +55,7 @@ const dev = await api.Skills.open("PluginDev")
 return await dev.pluginDebug({})
 ```
 
-Cet appel signe, vérifie et charge le brouillon. Un chargement réussi prouve seulement que le point d’entrée se charge ; appelez le service pour vérifier le comportement. Pour tester un gestionnaire interne, passez son URL Hook déclarée dans le brouillon comme `handler` et fournissez les champs nécessaires dans `event`. Le nom d’événement par défaut est `actions.invoke`. `result` contient le résultat de l’appel direct. Vérifiez un service depuis son Stub dans une extension autorisée ou activez le Skill dans un agent de rôle compatible et appelez-le en Code Mode. Voir [développer dans un projet d’extension du scénario](getting-started.md#topic-2).
+Cet appel signe, vérifie et charge le brouillon. Un chargement réussi prouve seulement que le point d’entrée se charge ; appelez le Skill pour vérifier le comportement. Pour tester un gestionnaire interne, passez son URL Hook déclarée dans le brouillon comme `handler` et fournissez les champs nécessaires dans `event`. Le nom d’événement par défaut est `actions.invoke`. `result` contient le résultat de l’appel direct. Vérifiez un Skill depuis son client de Skill dans une extension autorisée ou activez le Skill dans un agent de rôle compatible et appelez-le en Code Mode. Voir [développer dans un projet d’extension du scénario](getting-started.md#topic-2).
 
 Le paramètre facultatif `handler` d’un appel de débogage est une HookURL d’un gestionnaire déclaré dans le même paquet. Utilisez `parseURL("minirp://hooks/<owner>/<handler>", "hook")` avec le nom du paquet et l’identifiant réels, ou réutilisez l’objet HookURL correspondant déjà obtenu. L’hôte renseigne `event.url` de l’événement de débogage avec un objet HookURL.
 
@@ -91,7 +91,7 @@ L’hôte signale les échecs par `plugin_error`, avec l’identifiant court de 
 
 ## Mettre à niveau les anciennes extensions
 
-L’empaqueteur écrit toujours `skillContractVersion: 3` dans le manifeste signé ; les runtimes et lecteurs de paquets ordinaires refusent les versions antérieures avant de lire l’ancien guide ou d’exécuter du JavaScript. L’archive signée d’origine et l’identité du signataire ne changent pas. Pour obtenir un brouillon v3 modifiable à partir d’une authentique archive signée ancienne, utilisez la commande explicite de migration hors ligne tant que l’ancien plugin reste désactivé :
+L’empaqueteur écrit toujours `skillContractVersion: 5` dans le manifeste signé ; les runtimes et lecteurs de paquets ordinaires refusent les versions antérieures avant de lire l’ancien guide ou d’exécuter du JavaScript. L’archive signée d’origine et l’identité du signataire ne changent pas. Pour obtenir un brouillon v5 modifiable à partir d’une authentique archive signée ancienne, utilisez la commande explicite de migration hors ligne tant que l’ancien plugin reste désactivé :
 
 ```sh
 dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]

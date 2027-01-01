@@ -4,11 +4,11 @@
 [简体中文](../../../presets/preset-creation.md) · **繁體中文** · [English](../../en/presets/preset-creation.md) · [日本語](../../ja/presets/preset-creation.md) · [한국어](../../ko/presets/preset-creation.md) · [Español](../../es/presets/preset-creation.md) · [Français](../../fr/presets/preset-creation.md) · [Deutsch](../../de/presets/preset-creation.md)
 <!-- /doc-languages -->
 
-`PresetEditing` Skill 文件指向手冊的 `topics/preset-creation` 記錄。可在英文手冊中找到[一般預設](../../en/presets/preset-creation.md#regular-preset)及[群像](../../en/presets/preset-creation.md#ensemble)的可執行範例。外掛清單的結構見 `schema`，預設設定儲存在 `preset.library`。
+`PresetEditing` Skill 文件指向手冊的 `knowledge/preset-creation` 記錄。可在英文手冊中找到[一般預設](../../en/presets/preset-creation.md#regular-preset)及[群像](../../en/presets/preset-creation.md#ensemble)的可執行範例。外掛清單的結構見 `schema`，預設設定儲存在 `preset.library`。
 
 ## 瞭解使用者的想法
 
-從空白開始時，用使用者的語言友好地問一句想體驗什麼。可以邀請對方匯入設定文件或角色卡，包括 SillyTavern 的素材。開場不需要工具，先等使用者回答。
+從空白開始時，用使用者的語言友好地問一句想體驗什麼。在首次問候中說明，可以將 SillyTavern、RisuAI、Talemate 等角色扮演應用程式匯出的預設、設定文件或角色卡匯入並轉換為 MiniRP 預設，並邀請對方在對話中附上檔案。開場不需要工具，先等使用者回答。
 
 沿用已有素材和決定。使用者要求直接完成時，按明確的選擇和授權自行處理細節。否則每次只問一個尚未確定的問題，用日常語言解釋選擇的影響，技術細節由你處理。
 
@@ -37,28 +37,28 @@
 
 ## 寫作與知識
 
-持久提示詞保持簡短。把世界觀、歷史、地點和長規則寫入 `await api.Storage.getLibrary("knowledge")` 對應庫的 `entries`。使用小寫 UUID 鍵及 `title`、`category`、`body` 欄位。複用已有鍵，按使用者語言統一分類。用 `api.Ripgrep.search` 定位段落，告訴角色需要在何時查資料。預設裡的知識是種子：新房間建立時會建立自己的獨立快照，EnvAgent 在該房間的庫中持續更新，修改預設種子不會改動已有房間。
+持久提示詞保持簡短。把世界觀、歷史、地點和長規則寫入 `await api.Storage.getLibraryAssetURL("knowledge", {context:"preset"})` 對應庫的 `entries`。使用小寫 UUID 鍵及 `title`、`category`、`body` 欄位。複用已有鍵，按使用者語言統一分類。用 `api.Ripgrep.search` 定位段落，告訴角色需要在何時查資料。預設裡的知識是種子：新房間建立時會建立自己的獨立快照，EnvAgent 在該房間的庫中持續更新，修改預設種子不會改動已有房間。
 
 獲准觀察目前預設的知識庫時，可用 `api.Library.watch(url)` 與 `Communications.subscribeFlow({flow})` 在提交後收到變更通知，重新開啟同一工作階段後繼續接收。
 
-用 `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))` 管理讀取範圍，再讀取 `(await db.get("topics", "roleplay-dialogue")).text`。按[自然對白指南](roleplay-dialogue.md)設計角色、主持人和開場。給出具體語氣提示和玩家語言的短例子，檢查套話、無意義的複述和雷同聲線。保留使用者指定的風格及匯入素材原有的語氣。
+用 `await using db = await api.Library.read(await api.Storage.getLibraryAssetURL("manual", {}))` 管理讀取範圍，再讀取 `(await Selector.where(Selector.key().eq("roleplay-dialogue")).select(db.tables.knowledge).result())[0].content`。按[自然對白指南](roleplay-dialogue.md)設計角色、主持人和開場。給出具體語氣提示和玩家語言的短例子，檢查套話、無意義的複述和雷同聲線。保留使用者指定的風格及匯入素材原有的語氣。
 
 ## 編輯與完成
 
-如果 `Library` 已啟用，直接使用 `exec`。預設是容器，只列出 `preset.library`、`templates/<role>.library` 和 `catalog.library`。它們都是主機管理的真實 SQLite Library：`preset.library` 的 `preset` 倉庫和範本檔案的 `template` 倉庫儲存工作版，主機私有的 `runnable` 倉庫儲存最近驗證通過的執行版；目錄檔案唯讀。每個檔案使用一條鍵為 `"root"` 的記錄。每次編輯重新開啟檔案，用標準 `api.Library.transform(url)` 提交；不要跨呼叫保留活動事務或控制代碼，也不要直接改寫原始位元組或變更庫結構。檔案控制代碼、主機固定的 Library 角色、倉庫和欄位規則以及記錄模式會一起校驗權限，不能修改身分欄位、刪除根記錄或變更庫結構。
+如果 `Library` 已啟用，直接使用 `exec`。預設是容器，只列出 `preset.library`、`templates/<role>.library` 和 `catalog.library`。它們都是主機管理的真實 SQLite Library：`preset.library` 的 `preset` 倉庫和範本檔案的 `template` 倉庫儲存工作版，主機私有的 `runnable` 倉庫儲存最近驗證通過的執行版；目錄檔案唯讀。每個檔案使用一條鍵為 `"root"` 的記錄。每次編輯重新開啟檔案，用標準 `api.Library.modify(url)` 提交；不要跨呼叫保留活動事務或控制代碼，也不要直接改寫原始位元組或變更庫結構。檔案控制代碼、主機固定的 Library 角色、倉庫和欄位規則以及記錄模式會一起校驗權限，不能修改身分欄位、刪除根記錄或變更庫結構。
 
 下面的使用者選擇了單角色並啟用網頁搜尋，實際寫入時按使用者選擇修改。
 
 ```js
-const dir = await api.Storage.getContainer("preset")
+const dir = await api.Storage.getContainerAssetURL("preset", {})
 const fs = api.ContainerFS
 const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  await using db = await api.Library.transform(url)
-  const doc = await db.get("preset", "root")
+  await using db = await api.Library.modify(url)
+  const doc = (await Selector.where(Selector.key().eq("root")).select(db.tables.preset).result())[0]
   doc.chat_mode = "character"
   doc.search_enabled = true
-  await db.put("preset", doc, "root")
+  await Transform.set(Selector.value(), doc).apply(Selector.where(Selector.key().eq("root")).select(db.tables.preset))
   await db.finish()
   return {mode: doc.chat_mode, search: doc.search_enabled, diagnostic: db.diagnostic}
 } finally { await fs.close(url) }

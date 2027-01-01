@@ -35,7 +35,7 @@ public sealed class PluginLegacyMigrationTests
         finally { Directory.Delete(root, true); }
     }
 
-    private const string Package = "test.legacy_v2";
+    private const string Package = "test.legacyv2";
     private const string Entry = """
         interface Guide {
             /** Echo a line. */
@@ -106,7 +106,7 @@ public sealed class PluginLegacyMigrationTests
                      ["event:onLine"] = new JsonObject
                      {
                          ["name"] = "event:onLine", ["kind"] = "event", ["description"] = "Announce a saved line.",
-                         ["url"] = new JsonObject { ["type"] = "hook", ["href"] = "minirp://hooks/test.legacy_v2/on-line" },
+                         ["url"] = new JsonObject { ["type"] = "hook", ["href"] = "minirp://hooks/test.legacyv2/on-line" },
                          ["signature"] = "readonly onLine: HookField<{line: string}>",
                          ["data"] = JsonValues.ParseObject("""{"type":"object","properties":{"line":{"type":"string"}},"required":["line"],"additionalProperties":false}""")
                      }
@@ -124,7 +124,7 @@ public sealed class PluginLegacyMigrationTests
         using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
         {
             WriteZipEntry(zip, PluginPackage.ManifestFile,
-                LibraryDb.Document("manifest", PluginManifestEncoding.Encode(manifest)));
+                LibraryDb.Document("manifest", manifest));
             WriteZipEntry(zip, "guide.library", OldGuide());
             WriteZipEntry(zip, "index.js", Encoding.UTF8.GetBytes(EntryScript));
             configure?.Invoke(archive);
@@ -187,7 +187,7 @@ public sealed class PluginLegacyMigrationTests
     }
 
     [TestMethod]
-    public void LegacySignedArchiveBecomesEditableV3DraftAndRequiresItsOriginalSigner()
+    public void LegacySignedArchiveBecomesEditableV4DraftAndRequiresItsOriginalSigner()
     {
         var root = Directory.CreateTempSubdirectory("minirp-legacy-draft-").FullName;
         try
@@ -207,29 +207,30 @@ public sealed class PluginLegacyMigrationTests
             var manifest = LibraryDb.ReadDocument("manifest", File.ReadAllBytes(Path.Combine(draft, "manifest.library")));
             Assert.AreEqual(PluginPackage.SkillContractVersion, manifest.GetInt32("skillContractVersion"));
             Assert.AreEqual("index.ts", manifest.GetString("entry"));
-            var service = manifest.GetObject("actions").GetObject("services").GetObject("guide");
-            Assert.AreEqual("index.ts", service.GetString("source"));
-            Assert.AreEqual("Guide", service.GetString("interface"));
-            Assert.IsFalse(service.ContainsKey("methods"));
-            Assert.IsFalse(service.ContainsKey("hooks"));
+            Assert.IsFalse(manifest.GetObject("actions").ContainsKey("services"));
+            Assert.AreEqual("asset", manifest.GetArray("skills")[0].GetString("type"));
             var entry = File.ReadAllText(Path.Combine(draft, "index.ts"));
             StringAssert.Contains(entry, "interface Guide");
-            StringAssert.Contains(entry, "globalThis.services");
+            StringAssert.Contains(entry, "globalThis.skills");
             Assert.IsFalse(File.Exists(Path.Combine(draft, "index.js")));
             Assert.IsFalse(File.Exists(Path.Combine(draft, "manifest.json")));
             Assert.IsFalse(File.Exists(Path.Combine(draft, PluginSignature.EntryName)));
 
             using (var docs = LibraryDb.ReadImage(File.ReadAllBytes(Path.Combine(draft, "guide.library"))))
             {
-                docs.BeginSkillReferenceV3();
-                CollectionAssert.AreEquivalent(new[] { "documentation", "actions", "hooks", "properties" },
+                docs.BeginSkillReference();
+                CollectionAssert.AreEquivalent(SkillDocumentation.Stores,
                     docs.Schema().GetObject("stores").Select(pair => pair.Key).ToArray());
-                Assert.AreEqual("Legacy guide", docs.Get("documentation", "root").GetString("title"));
-                Assert.AreEqual("Root prose.", docs.Get("documentation", "root").GetString("body"));
-                Assert.AreEqual("Echo a line.", docs.Get("actions", "echo").GetString("description"));
-                Assert.AreEqual("Announce a saved line.", docs.Get("hooks", "onLine").GetString("description"));
+                Assert.AreEqual("Guide", docs.Get("metadata", "root").GetString("name"));
+                var table = docs.Get("metadata", "root").GetObject("guide").GetString("table");
+                using var knowledge = LibraryDb.ReadImage(File.ReadAllBytes(Path.Combine(draft, "guide-0.library")));
+                knowledge.Begin([table], "readonly");
+                Assert.AreEqual("Root prose.", knowledge.Get(table, "overview").GetString("content"));
+                knowledge.Commit();
+                Assert.AreEqual("Echo a line.", docs.Get("actions", "echo").GetString("summary"));
+                Assert.AreEqual("Announce a saved line.", docs.Get("hooks", "onLine").GetString("summary"));
                 Assert.AreEqual("onLine", docs.Get("hooks", "onLine").GetString("name"));
-                Assert.AreEqual(0, docs.Scan("properties", new() { ["limit"] = 100 }).Count);
+                Assert.AreEqual(0, docs.Scan("exportedTypes", new() { ["limit"] = 100 }).Count);
                 docs.Commit();
             }
 
@@ -257,9 +258,9 @@ public sealed class PluginLegacyMigrationTests
                 Assert.IsNull(zip.GetEntry("manifest.json"));
                 Assert.IsNull(zip.GetEntry(PluginLegacyMigration.MarkerFile));
                 using var docs = LibraryDb.ReadImage(ReadEntry(upgraded, "guide.library"));
-                docs.BeginSkillReferenceV3();
-                Assert.AreEqual("Echo a line.", docs.Get("actions", "echo").GetString("description"));
-                StringAssert.Contains(docs.Get("actions", "echo").GetString("signature"), "echo(input: ");
+                docs.BeginSkillReference();
+                Assert.AreEqual("Echo a line.", docs.Get("actions", "echo").GetString("summary"));
+                Assert.AreEqual("line", docs.Get("actions", "echo").GetArray("arguments")[0].GetString("name"));
                 Assert.IsNotNull(docs.Get("hooks", "onLine"));
                 docs.Commit();
             }
@@ -294,7 +295,7 @@ public sealed class PluginLegacyMigrationTests
                     ["event:onLine"] = new JsonObject
                     {
                         ["name"] = "event:onLine", ["kind"] = "event", ["description"] = "Author hook description.",
-                        ["url"] = new JsonObject { ["type"] = "hook", ["href"] = "minirp://hooks/test.legacy_v2/stale" },
+                        ["url"] = new JsonObject { ["type"] = "hook", ["href"] = "minirp://hooks/test.legacyv2/stale" },
                         ["signature"] = "stale hook signature", ["data"] = new JsonObject { ["type"] = "string" }
                     }
                 });
@@ -308,25 +309,18 @@ public sealed class PluginLegacyMigrationTests
             PluginLegacyMigration.Migrate(archive, draft);
             using (var docs = LibraryDb.ReadImage(File.ReadAllBytes(Path.Combine(draft, "guide.library"))))
             {
-                docs.BeginSkillReferenceV3();
+                docs.BeginSkillReference();
                 var action = docs.Get("actions", "echo")!.AsObject();
                 var hook = docs.Get("hooks", "onLine")!.AsObject();
-                Assert.AreEqual("Author echo description.", action.GetString("description"));
-                Assert.AreEqual("AUTHOR USAGE DETAIL: pass a line.", action.GetString("usage"));
-                Assert.AreEqual(1, action.GetArray("examples").Count);
-                Assert.AreEqual("Author hook description.", hook.GetString("description"));
+                Assert.AreEqual("Author echo description.", action.GetString("summary"));
+                Assert.AreEqual("AUTHOR USAGE DETAIL: pass a line.", action.GetString("desc"));
+                Assert.AreEqual(2, action.GetObject("example").Count);
+                Assert.AreEqual("Author hook description.", hook.GetString("summary"));
                 Assert.IsFalse(action.ContainsKey("private"));
                 Assert.AreNotEqual("stale signature", action.GetString("signature"));
                 Assert.AreNotEqual("stale hook signature", hook.GetString("signature"));
-                Assert.IsTrue(action.ContainsKey("parameters"));
-                Assert.IsTrue(action.ContainsKey("returns"));
-                Assert.IsTrue(JsonNode.DeepEquals(serviceBefore.GetObject("methods").GetObject("echo").GetObject("parameters"),
-                    action.GetObject("parameters")));
-                Assert.IsTrue(JsonNode.DeepEquals(serviceBefore.GetObject("methods").GetObject("echo").GetObject("returns"),
-                    action.GetObject("returns")));
-                Assert.IsTrue(JsonNode.DeepEquals(serviceBefore.GetObject("hooks").GetObject("onLine").GetObject("data"),
-                    hook.GetObject("data")));
-                StringAssert.Contains(hook.GetObject("url").GetString("href"), "minirp://hooks/test.legacy_v2/on-line");
+                Assert.AreEqual("string", action.GetArray("arguments")[0].GetString("type"));
+                StringAssert.Contains(hook.GetString("type"), "line: string");
                 docs.Commit();
             }
 
@@ -334,15 +328,16 @@ public sealed class PluginLegacyMigrationTests
             PluginArchive.Pack(draft, upgraded, signer);
             using var input = File.OpenRead(upgraded);
             var package = PluginPackage.Read(input);
-            var compiled = package.Manifest.GetObject("actions").GetObject("services").GetObject("guide");
+            var compiled = package.Manifest.GetObject("actions").GetObject("contracts").GetObject("Guide");
             using var newDocs = LibraryDb.ReadImage(ReadEntry(upgraded, "guide.library"));
-            newDocs.BeginSkillReferenceV3();
-            Assert.AreEqual("Author echo description.", newDocs.Get("actions", "echo").GetString("description"));
-            StringAssert.Contains(newDocs.Get("actions", "echo").GetString("signature"), "echo(input: ");
-            Assert.AreEqual(compiled.GetObject("methods").GetObject("echo").GetString("signature"),
-                newDocs.Get("actions", "echo").GetString("signature"));
-            Assert.AreEqual(compiled.GetObject("hooks").GetObject("onLine").GetString("signature"),
-                newDocs.Get("hooks", "onLine").GetString("signature"));
+            newDocs.BeginSkillReference();
+            Assert.AreEqual("Author echo description.", newDocs.Get("actions", "echo").GetString("summary"));
+            StringAssert.Contains(compiled.GetObject("methods").GetObject("echo").GetString("signature"), "echo(input: ");
+            foreach (var key in new[] { "parameters", "returns" })
+                Assert.IsTrue(JsonNode.DeepEquals(serviceBefore.GetObject("methods").GetObject("echo")[key],
+                    compiled.GetObject("methods").GetObject("echo")[key]));
+            Assert.IsTrue(JsonNode.DeepEquals(serviceBefore.GetObject("hooks").GetObject("onLine")["data"],
+                compiled.GetObject("hooks").GetObject("onLine")["data"]));
             newDocs.Commit();
             CollectionAssert.AreEqual(original, File.ReadAllBytes(archive));
         }

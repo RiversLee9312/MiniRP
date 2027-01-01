@@ -14,34 +14,38 @@
 return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 ```
 
-模型工具的 `names` 陣列使用 `api.Skills.list()` 傳回的 URL。外掛處理函式使用這次呼叫傳入的 `api`，透過 `api.Skills.open(url)` 直接開啟已授權的 Skill。兩端皆可使用 `api.Skills.inspect(url)` 按名稱查詢有權使用的 Action 和 Hook。Action 記錄包含參數和結果，Hook 記錄包含狀態型別和訂閱網址。讀值時，從已繫結的服務 Stub 取用唯讀欄位，再呼叫 `current()`、`next()` 或用 Flow 轉接器讀取。共用文件只包含呼叫者有權讀取的成員。
+模型工具的 `names` 陣列使用 `api.Skills.list()` 傳回的 URL。外掛處理函式使用這次呼叫傳入的 `api`，透過 `api.Skills.open(url)` 直接開啟已授權的 Skill。兩端皆可使用 `api.Skills.inspect(url)` 按名稱查詢有權使用的 Action 和 Hook。Action 記錄包含參數和結果，Hook 記錄包含狀態型別和訂閱網址。讀值時，從已繫結的Skill 用戶端 取用唯讀欄位，再呼叫 `current()`、`next()` 或用 Flow 轉接器讀取。共用文件只包含呼叫者有權讀取的成員。
 
-名稱唯一的直接屬性（例如 `api.Ripgrep`）與 `await api.Skills.open("Ripgrep")` 或使用 SkillURL 開啟時指向同一 Stub。若 Skill 具有服務，`api.Actions.stub(service)` 也返回同一 Stub。短名稱重複時使用完整 SkillURL。
+用 `await api.Skills.open(nameOrURL)` 開啟 Skill。名稱重複時請使用完整的 SkillURL。Hook 是用戶端的唯讀欄位。
 
-反射記錄中的 `kind` 表明成員的實際呼叫方式。一般 RPC Action 回傳 Promise，串流 Action 回傳 AsyncIterable，宣告為 StateFlow 或 SharedFlow 的成員遵循對應的 Flow 契約。標準 Action 也可以回傳 Flow：結果型別記錄 `format: "action-flow"` 和 `resultFlow`，指令碼取得繫結目前執行的 StateFlow 或 SharedFlow；一般 AsyncIterable 不能當作 Flow。標準 Action 也可使用統一 Task 契約：`Task<Controller>` 或 `ValueTask<Controller, State>`；所有工作提供 `task.controller.cancel()`，只有帶狀態的工作提供 `task.watch()` 和 `task.readHistory({cursor?,limit?})`。`kind` 是開放的已註冊工作類型。公開的 Outbox 操作只有 `api.Outbox.listTasks()` 和 `api.Outbox.getTask({id})`：`listTasks()` 傳回完整 `Task[]`（含擴充註冊工作），`getTask({id})` 傳回同一引用且不內嵌狀態或歷史陣列的可呼叫 Task。歷史 `items` 與 `SharedFlow` 公開同一 State 型別。泛型 State 為 `ShellOutput`、`ExecOutput` 和 `SubagentOutput`。`Workspace.startShell()` 傳回 `ValueTask<ShellController,ShellOutput>`，不再公開 `StateFlow`；舊 `Communications.outboxStatus`/`cancelCall` 和 `Subagents` 的 `watchRun`/`cancelRun` 不再公開。`Actions.stub` 等純本機 SDK 輔助方法為同步成員。SDK 將取決於角色、啟用狀態、提供者或權限的能力宣告為選用項目，使用前透過 `Skills.open`、`Skills.inspect` 或成員存在檢查確認。
+反射記錄中的 `kind` 表明成員的實際呼叫方式。一般 RPC Action 回傳 Promise，串流 Action 回傳 AsyncIterable，宣告為 StateFlow 或 SharedFlow 的成員遵循對應的 Flow 契約。標準 Action 也可以回傳 Flow：結果型別記錄 `format: "action-flow"` 和 `resultFlow`，指令碼取得繫結目前執行的 StateFlow 或 SharedFlow；一般 AsyncIterable 不能當作 Flow。標準 Action 也可使用統一 Task 契約：`Task<Controller>` 或 `ValueTask<Controller, State>`；所有工作提供 `task.controller.cancel()`，只有帶狀態的工作提供 `task.watch()` 和 `task.readHistory({cursor?,limit?})`。`kind` 是開放的已註冊工作類型。公開的 Outbox 操作只有 `api.Outbox.listTasks()` 和 `api.Outbox.getTask({id})`：`listTasks()` 傳回完整 `Task[]`（含擴充註冊工作），`getTask({id})` 傳回同一引用且不內嵌狀態或歷史陣列的可呼叫 Task。歷史 `items` 與 `SharedFlow` 公開同一 State 型別。泛型 State 為 `ShellOutput`、`ExecOutput` 和 `SubagentOutput`。`Workspace.startShell()` 傳回 `ValueTask<ShellController,ShellOutput>`，不再公開 `StateFlow`；舊 `Communications.outboxStatus`/`cancelCall` 和 `Subagents` 的 `watchRun`/`cancelRun` 不再公開。`Hooks.source` 等純本機 SDK 輔助方法為同步成員。SDK 將取決於角色、啟用狀態、提供者或權限的能力宣告為選用項目，使用前透過 `Skills.open`、`Skills.inspect` 或成員存在檢查確認。
 
 Harness 與內建外掛也會透過所屬 Skill 註冊並繫結公開的 Action 和 Hook。探索、文件、繫結、派發和訂閱都使用同一份已註冊契約。宿主捷徑使用同一個已獲授權的繫結。參閱[外掛與 Skill](foundations.md)。
 
 <a id="skill-description"></a>
 
-預設啟用的 Skill 從第一次模型請求起，就會把 `description` 放入系統提示。可見但尚未啟用的 Skill 提供摘要，仍使用獨立工具 `activateSkill` 啟用，並從下一次模型請求起呼叫。
+預設啟用的 Skill 從第一次模型請求起，就會把 `summary` 放入系統提示。可見但尚未啟用的 Skill 提供摘要，仍使用獨立工具 `activateSkill` 啟用，並從下一次模型請求起呼叫。
 
-在 `description` 用一句話說明使用時機。需要補充時，用簡短的項目符號寫清以下內容。
+在 `summary` 用一句話說明使用時機。需要補充時，用簡短的項目符號寫清以下內容。
 
 - 主要呼叫流程，包括第一個 Action 和下一步。
 - 最容易誤解的行為，例如受理回執與實際完成的差別。
 - 會影響操作的關鍵限制，例如範圍、副作用或權限。必須記住的事項可在 `important` 強調。
 
-把公開文件 Library 的 AssetURL 填在 `documentation`，宿主會隨已啟用的 Skill 提供入口。在 `actions/<方法名>`、`hooks/<欄位名>` 和 `properties/<屬性名>` 倉庫中說明各 Action、Hook 和本機屬性，提供 `description`、可選 `usage` 和範例 `examples`，並在 `documentation/root` 提供使用說明。成員說明寫在 TypeScript JSDoc 中。發佈時宿主從 TypeScript 服務補齊契約欄位，並拒絕缺少、多餘或與契約不符的記錄。
+每個 Skill 對應同一套件中的一個公開唯讀 Library。`manifest.skills` 只列出這些 Library 的 AssetURL。每個 Library 都要建立六張表。
+
+在 `metadata/root` 宣告名稱與存取權，`actions` 和 `hooks` 記錄呼叫契約，`exportedTypes` 和 `importedTypes` 記錄本地與外部型別，`cards` 儲存卡片。`guide` 可透過 `{library,table}` 指向另一個 Library 的文章。
+
+`metadata/root`
 
 ```json
 {
   "name": "Reports",
-  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
+  "version": 1,
+  "title": "Shift reports",
+  "summary": "Record a shift handoff with report.",
   "important": "Keep credentials out of reports.",
-  "access": {"agents":["chat"]},
-  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
-  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
+  "access": {"agents":["chat"]}
 }
 ```
 
@@ -51,7 +55,7 @@ Harness 與內建外掛也會透過所屬 Skill 註冊並繫結公開的 Action 
 const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
 await using db = await api.Library.read(url)
-return await db.get("actions", "report")
+return (await Selector.where(Selector.key().eq("report")).select(db.tables.actions).result())[0]
 ```
 
 
@@ -61,17 +65,11 @@ return await db.get("actions", "report")
 
 ## 工具軌跡展示
 
-可給 `skills[].display.<method>` 增加 `presentation`，在 Android 和 WebUI 的工具軌跡中顯示只讀 OpenUI 卡片。`arguments` 和 `result` 分別指定參數和結果卡片，可以只填一項。它們的值是同一份簽名清單頂層 `cards` 中的 `id`，可以與用於普通回覆的卡片分別宣告。用於軌跡展示的卡片省略 `state` 欄位。
+在 `actions/report` 中用 `"presentation":{"arguments":"report-input","result":"report-output"}` 參照同一個 Skill Library 的 `cards` 表中的唯讀卡片。兩個欄位只填一個也可以。
 
-例如，`report` 工具宣告 `"presentation": {"arguments":"report-input", "result":"report-output"}`。在同一清單中宣告對應卡片。
-
-```json
-{
-  "cards": [
-    {"id":"report-input", "title":"上报的状态", "program":"root = Col([Title($title, \"md\"), Text($data.line)])"},
-    {"id":"report-output", "title":"已保存的状态", "program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}
-  ]
-}
+```jsonl
+{"key":"report-input","value":{"id":"report-input","title":"Report","desc":"Show the submitted line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.line)])"}}
+{"key":"report-output","value":{"id":"report-output","title":"Saved","desc":"Show the saved line.","showable":false,"program":"root = Col([Title($title, \"md\"), Text($data.value.line)])"}}
 ```
 
 - `$data` 是工具軌跡中的本次參數或結果。JSON 解析後按物件、陣列、數字、布林值、字串或 `null` 傳入。返回普通文字的工具收到字串。範例的參數包含 `line`，結果包含 `value.line`。
@@ -89,7 +87,7 @@ return await db.get("actions", "report")
 
 ## 設定
 
-[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainerAssetURL("plugin", {})` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 

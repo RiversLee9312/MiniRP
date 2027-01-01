@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Selamat datang ke MiniRP</string>
-    <string name="setup_welcome_detail">Sambungkan perkhidmatan AI, kemudian pilih model yang akan digunakan MiniRP untuk sembang dan penyediaan pratetap.</string>
+    <string name="setup_welcome_detail">Sambungkan perkhidmatan AI dan pilih model anda. Selepas itu, anda boleh mula bersembang atau mencipta pratetap.</string>
     <string name="setup_begin">Mula</string>
     <string name="setup_download_notice">MiniRP ialah aplikasi sumber terbuka percuma dan bukan untuk keuntungan. Muat turun daripada halaman keluaran rasmi. Berhati-hati dengan penipuan jika anda mendapatkannya di tempat lain atau dikenakan bayaran.</string>
     <string name="setup_official_download">Muat turun rasmi</string>
     <string name="setup_connect_provider">Sambungkan perkhidmatan AI</string>
-    <string name="setup_provider_detail">Pembekal ialah perkhidmatan yang menjalankan model. Pilih templatnya untuk mengisi butiran sambungan. Jika perlu kunci API, dapatkannya di laman web pembekal.</string>
+    <string name="setup_provider_detail">Ketik “Tambah penyedia” dan pilih perkhidmatan AI anda. MiniRP akan mengisi alamat API. Jika perkhidmatan itu memerlukan kunci API, salinnya daripada laman web penyedia.</string>
     <string name="setup_per_request_warning">Elakkan API RP tradisional yang mengenakan caj bagi setiap permintaan. Satu tindakan boleh mencetuskan beberapa permintaan dan menghabiskan kuota dengan cepat.</string>
     <string name="setup_unsure">Saya tidak tahu</string>
     <string name="setup_choose_model">Pilih model</string>
     <string name="setup_model_detail">Pilih model daripada %1$s untuk perbualan pertama anda.</string>
     <string name="setup_model_fallback">Semak alamat dan kunci API, kemudian cuba lagi. Jika pembekal tidak menyenaraikan model, masukkan ID model yang tepat daripada laman webnya.</string>
     <string name="add_model_by_id">Tambah model menggunakan ID</string>
-    <string name="setup_use_model">Gunakan model ini</string>
+    <string name="setup_use_model">Gunakan model-model ini</string>
     <string name="setup_next">Teruskan</string>
     <string name="setup_media_title">Perihalan imej dan audio</string>
     <string name="setup_media_detail">Pilihan. Pilih model berasingan untuk menerangkan imej dan audio jika model sembang tidak dapat membacanya.</string>
-    <string name="setup_effort_title">Berapa lama model patut berfikir?</string>
-    <string name="setup_effort_detail">Tahap penaakulan menentukan masa yang digunakan AI untuk berfikir sebelum menjawab. Untuk cerita yang rumit atau pemalam, mulakan pada tahap tertinggi. Untuk sembang pantas, cuba tahap lebih rendah. Tahap tinggi mungkin mengambil lebih banyak masa dan kuota. Ubahnya dalam Tetapan → Model.</string>
+    <string name="setup_effort_title">Tetapkan tahap pemikiran</string>
+    <string name="setup_effort_detail">Aras yang lebih tinggi memberi model lebih masa untuk berfikir. Balasan mungkin mengambil masa lebih lama atau menggunakan lebih banyak kuota. Jika tidak pasti, mulakan dengan aras lalai. Anda boleh mengubahnya di “Tetapan → Model dan penyedia → Model”.</string>
     <string name="setup_help_title">Bantuan menyediakan MiniRP</string>
     <string name="setup_help_detail">Salin gesaan ini ke %1$s, kemudian ikuti langkah yang dicadangkan.</string>
     <string name="setup_assistants_china">DeepSeek atau Qwen</string>

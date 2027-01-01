@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Velkommen til MiniRP</string>
-    <string name="setup_welcome_detail">Koble til en KI-tjeneste og velg modellen MiniRP skal bruke i samtaler og når du setter opp forhåndsinnstillinger.</string>
+    <string name="setup_welcome_detail">Koble til en KI-tjeneste og velg modellene dine. Deretter kan du starte en chat eller opprette en forhåndsinnstilling.</string>
     <string name="setup_begin">Kom i gang</string>
     <string name="setup_download_notice">MiniRP er en gratis ideell app med åpen kildekode. Last den ned fra den offisielle utgivelsessiden. Vær oppmerksom på svindel hvis du skaffet den et annet sted eller betalte for den.</string>
     <string name="setup_official_download">Offisiell nedlasting</string>
     <string name="setup_connect_provider">Koble til en KI-tjeneste</string>
-    <string name="setup_provider_detail">Leverandøren kjører modellen. Velg leverandørens mal for å fylle inn tilkoblingsinformasjonen. Hvis tjenesten krever en API-nøkkel, får du den på leverandørens nettsted.</string>
+    <string name="setup_provider_detail">Trykk på «Legg til tilbyder», og velg KI-tjenesten din. MiniRP fyller inn API-adressen. Hvis tjenesten ber om en API-nøkkel, kopierer du den fra nettstedet til tilbyderen.</string>
     <string name="setup_per_request_warning">Unngå tradisjonelle RP-API-er som tar betalt per forespørsel. Én handling kan utløse flere forespørsler og raskt bruke opp kvoten.</string>
     <string name="setup_unsure">Jeg vet ikke</string>
     <string name="setup_choose_model">Velg en modell</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Fortsett</string>
     <string name="setup_media_title">Bilde- og lydbeskrivelser</string>
     <string name="setup_media_detail">Valgfritt. Velg egne modeller til å beskrive bilder og lyd hvis chatmodellen ikke kan lese dem.</string>
-    <string name="setup_effort_title">Hvor mye skal modellen tenke?</string>
-    <string name="setup_effort_detail">Tenkingsnivået bestemmer hvor lenge KI-en tenker før den svarer. Begynn på høyeste nivå for innviklede historier eller programtillegg. Prøv et lavere nivå for en rask samtale. Høye nivåer kan ta lengre tid og bruke mer av kvoten. Du kan endre nivået under Innstillinger → Modeller.</string>
+    <string name="setup_effort_title">Angi tenkenivå</string>
+    <string name="setup_effort_detail">Høyere nivåer gir modellen mer tid til å tenke. Svarene kan ta lengre tid eller bruke mer av kvoten din. Start med standardnivået hvis du er usikker. Du kan endre det under «Innstillinger → Modeller og tilbydere → Modeller».</string>
     <string name="setup_help_title">Hjelp med å sette opp MiniRP</string>
     <string name="setup_help_detail">Kopier denne ledeteksten til %1$s og følg trinnene som foreslås.</string>
     <string name="setup_assistants_china">DeepSeek eller Qwen</string>

@@ -1,6 +1,6 @@
 # C# Skill 契约
 
-生成器由 .NET SDK 的 Roslyn 加载。生成的代码直接调用记录构造函数、属性和方法，NativeAOT 无需反射。运行示例见 [RoomDecisions](../MiniRP.Core/RoomDecisions.cs)，测试见 [SkillContractTests](../../tests/MiniRP.Core.Tests/SkillContractTests.cs)。
+生成器由 .NET SDK 的 Roslyn 加载。生成的代码直接调用记录构造函数、属性和方法，NativeAOT 无需反射。运行示例见 [RoomActions](../MiniRP.Core/RoomActions.cs)，测试见 [SkillContractTests](../../tests/MiniRP.Core.Tests/SkillContractTests.cs)。
 
 ## 声明和绑定
 
@@ -34,7 +34,7 @@ internal sealed class Example : IExample
 
 1. 会话工厂用当前真实角色调用 `ExampleSkill.Bind(new Example(), role)`，将结果交给已有 Skill 目录。按调用方的作用域创建实例，避免在不同预设或分支之间复用事件源。
 2. 调用方用 `new ExampleSkill.Stub(turn)`。方法经 `AgentSkill.Turn.Invoke` 检查激活状态、参数和取消。用 `await foreach (var report in client.Changed.Read(token))` 接收订阅之后的新事件。只读客户端不能发布事件。
-3. Code Mode 激活后通过 `skills.Example.analyze(...)` 或 `api.Actions.stub((await api.Skills.inspect("Example")).service)` 调用。完整签名和事件声明写入文档 Library v3 的 `actions/<名称>`、`hooks/<名称>` 和 `properties/<名称>` 仓库，`documentation/root` 保存说明，成员记录补充用法与示例。Hook 字段按字段名读取。
+3. Code Mode 激活后通过 `api.Example.analyze({text:"Example"})` 或 `(await api.Skills.open("Example")).analyze({text:"Example"})` 调用。打开 `(await api.Skills.inspect("Example")).documentation` 指向的 Library，按名称读取 `actions`、`hooks` 或 `exportedTypes` 中的记录。属性保存在对应类型的 `fields` 中。教程位置由 `metadata/root` 的 `guide.library` 和 `guide.table` 给出。
 4. 角色列表限制 Agent 调用方。插件策略通过 `ExampleSkill.Contract.AllowsPlugin(caller, owner)` 检查经过验证的签名身份。Private 仅限同一存储身份，Protected 需要相同组、签名及内置属性，Public 允许已签名插件。契约不会自动向所有插件暴露当前会话，需要宿主在已有授权、作用域和资源检查之后显式绑定。
 
 ## 调度和副作用
@@ -60,6 +60,8 @@ internal sealed record Failed(string Message) : Outcome;
 ```
 
 参数和结果都可以使用 2 至 32 个变体。每个分支有独占必填字段，或指定共同的判别字段及互异字符串常值。生成器自动写入判别字段，不要在记录里再次声明。未知字段、混用分支和错误标签由 `ToolArguments` 拒绝。
+
+生成器从相同的类型符号产生每个成员可达的类型声明。位置记录映射为接口，记录的 XML 文档 `<summary>` 和 `<param>` 提供类型和字段说明，联合映射为引用各分支的类型别名。声明和引用使用 `package.Skill.Type`，例如任务控制器引用 `minirp.api.CodeMode.TaskController`，额外操作写入 `methods`。普通 Action 记录描述完成后的值，流式 Action 记录描述单次产出的值。客户端接口的每个方法保留完整返回类型，包括 `Promise`、`minirp.api.Hooks.StateFlow` 和 `minirp.api.Hooks.SharedFlow` 包装。
 
 ## 编译与验证
 

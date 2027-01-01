@@ -2,7 +2,9 @@ import { Calendar } from "@openuidev/react-components";
 import { parseStructuredRules, useFormValidation, useStateField } from "@openuidev/react-lang";
 import { createContext, createElement as h, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { defineI18n } from "../../../sdk/javascript/index.js";
+import { calendarDatePatterns } from "./calendar-date-patterns.mjs";
 import messages from "./date-picker-messages.json" with { type: "json" };
+import { localizedDateFormatter } from "./locale-date-formats.mjs";
 
 export const SurfaceLocale = createContext({ locale: "en", rtl: false });
 const translate = defineI18n({ defaultLocale: "en", locales: messages });
@@ -29,31 +31,35 @@ function firstWeekday(locale) {
     // Older WebViews implement Intl.Locale without week information.
     const region = tag.maximize().region;
     if (["AF", "BH", "DJ", "DZ", "EG", "IQ", "IR", "JO", "KW", "LY", "OM", "QA", "SD", "SY"].includes(region)) return 6;
-    if (["BD", "BR", "CA", "CO", "DO", "ET", "GT", "HK", "ID", "IL", "IN", "JP", "KE", "KR", "MX", "PA",
+    if (["BD", "BR", "CA", "CO", "DO", "ET", "GT", "HK", "ID", "IL", "IN", "JP", "KE", "KH", "KR", "LA", "MM", "MX", "NP", "PA",
         "PE", "PH", "PK", "PR", "SA", "TH", "TW", "US", "VE", "ZA"].includes(region)) return 0;
     return 1;
 }
 
 function calendarLanguage(language) {
     let locale = "en-US";
-    try { locale = Intl.DateTimeFormat.supportedLocalesOf(language)[0] ?? locale; }
+    try { locale = Intl.getCanonicalLocales(language)[0] ?? locale; }
     catch (error) { if (!(error instanceof RangeError)) throw error; }
     const t = (key) => translate(locale, key);
-    const format = (options) => new Intl.DateTimeFormat(locale, { calendar: "gregory", ...options }).format;
-    const month = format({ month: "long" });
-    const caption = format({ month: "long", year: "numeric" });
-    const day = format({ dateStyle: "full" });
+    const tag = new Intl.Locale(locale);
+    const data = MINIRP_CALENDAR_FORMATS[tag.baseName] ?? MINIRP_CALENDAR_FORMATS[tag.language];
+    // Chromium can report Punjabi as supported while displaying numeric month codes.
+    const format = (key) => localizedDateFormatter(locale, calendarDatePatterns, data, key, tag.language === "pa").format;
+    const list = new Intl.ListFormat([locale, "en-US"], { type: "unit" });
+    const month = format("month");
+    const caption = format("caption");
+    const day = format("dateLabel");
     return {
         t,
         locale,
-        date: format({ dateStyle: "medium" }),
+        date: format("date"),
         weekStartsOn: firstWeekday(locale),
         formatters: {
             formatCaption: caption,
-            formatDay: format({ day: "numeric" }),
+            formatDay: format("day"),
             formatMonthDropdown: month,
-            formatWeekdayName: format({ weekday: "short" }),
-            formatYearDropdown: format({ year: "numeric" }),
+            formatWeekdayName: format("weekday"),
+            formatYearDropdown: format("year"),
         },
         labels: {
             labelNav: () => t("choose"),
@@ -62,9 +68,9 @@ function calendarLanguage(language) {
             labelYearDropdown: () => t("year"),
             labelNext: () => t("next"),
             labelPrevious: () => t("previous"),
-            labelWeekday: format({ weekday: "long" }),
-            labelDayButton: (date, modifiers) => [day(date), modifiers.today && t("today"),
-                modifiers.selected && t("selected")].filter(Boolean).join(", "),
+            labelWeekday: format("weekdayLabel"),
+            labelDayButton: (date, modifiers) => list.format([day(date), modifiers.today && t("today"),
+                modifiers.selected && t("selected")].filter(Boolean)),
         },
     };
 }

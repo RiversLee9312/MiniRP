@@ -47,7 +47,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val tracePayloadMaxHeight = 280.dp
-internal val traceHeadingMinHeight = 40.dp
+internal val traceHeadingMinHeight = 48.dp
 
 internal data class TraceHeader(
     val id: String,
@@ -434,9 +434,10 @@ private fun TraceDisclosure(
                 onClickLabel = stringResource(if (expanded) R.string.collapse else R.string.expand),
                 onClick = toggle,
             )
-            .heightIn(min = traceHeadingMinHeight),
+            .heightIn(min = traceHeadingMinHeight)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TraceChevron(expanded)
         Column(Modifier.weight(1f)) {

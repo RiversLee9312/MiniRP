@@ -6,6 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.minirp.app.R
 
@@ -65,8 +67,9 @@ internal fun ComposerAttachmentButton(
         val icon: @Composable () -> Unit = {
             Symbol("add", stringResource(R.string.add_attachment))
         }
-        if (inCard) FilledTonalIconButton(onClick = { mediaMenu = true }, enabled = enabled, content = icon)
-        else IconButton(onClick = { mediaMenu = true }, enabled = enabled, content = icon)
+        val modifier = Modifier.testTag("composer-add-attachment")
+        if (inCard) FilledTonalIconButton(onClick = { mediaMenu = true }, modifier = modifier, enabled = enabled, content = icon)
+        else IconButton(onClick = { mediaMenu = true }, modifier = modifier, enabled = enabled, content = icon)
         DropdownMenu(mediaMenu, { mediaMenu = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.photos_videos)) },

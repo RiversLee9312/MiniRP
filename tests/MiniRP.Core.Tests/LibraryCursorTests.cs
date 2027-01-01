@@ -23,7 +23,8 @@ public sealed class LibraryCursorTests
         db.Begin(["events"], "readwrite");
         foreach (var id in new[] { 2, 1, 3 })
             db.Put("events", id, new JsonObject { ["tag"] = "old", ["replacement"] = id, ["vector"] = new JsonArray(1, id) });
-        Assert.ThrowsExactly<ArgumentException>(() => db.Nearest("events", "embedding", new JsonArray(1, "bad"), 1, default));
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            db.ReadSelection(LibraryProjectionFixture.VectorRanking("events", "vector", new JsonArray(1, "bad")), default));
         db.Commit();
         db.Begin([], "versionchange", 2);
         db.DeleteIndex("events", "label");
@@ -158,28 +159,42 @@ public sealed class LibraryCursorTests
                  "actions":{"handlers":{"test":"test"}}}
                 """, """
                 globalThis.handlers = { async test(event, {Storage, ContainerFS: fs, Library}) {
-                    const root = await Storage.getContainer("plugin");
+                    const available = await Storage.listContainers();
+                    const local = available.find(item => item.kind === "plugin" && !Object.keys(item.scope).length);
+                    if (!local || available.some(item => item.kind === "workspace"))
+                        throw new Error("Incorrect isolated preview containers.");
+                    let rejectedWorkspace = false;
+                    try { await Storage.getContainerAssetURL("workspace", {}); }
+                    catch { rejectedWorkspace = true; }
+                    if (!rejectedWorkspace) throw new Error("Preview accessed the Linux workspace.");
+                    const root = await Storage.getContainerAssetURL(local.kind, local.scope);
                     const file = await fs.getFile(root, "lifetime.library", {create:true});
                     const url = await fs.open(file, ["read", "write"]);
                     try {
                         if (event.write) {
-                            await using edit = await Library.transform(url);
-                            if (edit.version === 0) await (await edit.upgrade(1)).createStore("records");
-                            await edit.put("records", "persisted", "key");
+                            const allow = {status:"allowed"};
+                            await using edit = await Library.init(url, {
+                                version:1, access:{read:allow, modify:allow, upgrade:allow, watch:allow},
+                                tables:{records:{access:{read:allow, insert:allow, update:allow, remove:allow,
+                                    removeAll:allow, rows:Selector.all()}, fields:{}, indexes:{}}}
+                            });
+                            await Transform.insert("persisted", "key").apply(edit.tables.records);
                             await edit.finish();
                             throw new Error("Fixture handler failure");
                         }
                         await using read = await Library.read(url);
-                        const store = read.store("records");
-                        const value = await store.get("key");
+                        const records = read.tables.records;
+                        const selection = Selector.where(Selector.key().eq("key")).select(records);
+                        const [value] = await selection.result();
                         await fs.stat(file);
-                        if (await store.get("key") !== value) throw new Error("Read scope changed while awaiting a host action.");
+                        const [same] = await selection.result();
+                        if (same !== value) throw new Error("Read scope changed while awaiting a host action.");
                         await read.finish();
                         let inactive = false;
-                        try { await store.get("key"); } catch { inactive = true; }
+                        try { await selection.result(); } catch { inactive = true; }
                         let keysInactive = false;
-                        try { await store.getAllKeys(); } catch { keysInactive = true; }
-                        if (!inactive || !keysInactive || Library.openDB !== undefined) throw new Error("The obsolete Library connection API is available.");
+                        try { await Selector.all().select(records).result({key: Selector.key()}); } catch { keysInactive = true; }
+                        if (!inactive || !keysInactive || Library.openDB !== undefined) throw new Error("A released Library scope accepted a query.");
                         return value;
                     } finally { await fs.close(url); }
                 }};
@@ -198,7 +213,7 @@ public sealed class LibraryCursorTests
     }
 
     [TestMethod]
-    public async Task CursorsContinueAcrossMutationsAndDuplicateIndexKeys()
+    public async Task SelectionsPageAcrossMutationsAndDuplicateFieldValues()
     {
         var folder = Directory.CreateTempSubdirectory();
         try
@@ -209,101 +224,117 @@ public sealed class LibraryCursorTests
                  "actions":{"handlers":{"test":"test"}}}
                 """, """
                 globalThis.handlers = { async test(event, {Storage, ContainerFS: fs, Library}) {
-                    const root = await Storage.getContainer("plugin");
+                    const root = await Storage.getContainerAssetURL("plugin", {});
                     const file = await fs.getFile(root, "cursor.library", {create:true});
                     const url = await fs.open(file, ["read", "write"]);
                     const check = (condition, name) => { if (!condition) throw new Error(name); };
                     {
-                        await using db = await Library.transform(url);
-                        const schema = await db.upgrade(1);
-                        await schema.createStore("records", {keyPath:"id"});
-                        await schema.createIndex("records", "group", "group");
-                        const store = db.store("records");
-                        for (let i = 0; i < 300; i++) await store.put({id:i, group:Math.floor(i / 150), value:i});
-                        let visited = [];
-                        for await (const row of store.openCursor()) { visited.push(row.primaryKey); await store.delete(row.primaryKey); }
-                        check(visited.length === 300 && await store.count() === 0, "delete all across pages");
-                        check(visited.every((key, i) => key === i), "primary ordering");
-                        for (let i = 0; i < 300; i++) await store.put({id:i, group:Math.floor(i / 150), value:i});
-                        let reverse = [];
-                        for await (const row of store.index("group").openCursor({lower:0, upper:1}, "prev")) {
-                            reverse.push(row.primaryKey);
-                            await store.delete(row.primaryKey);
-                        }
-                        check(reverse.length === 300 && reverse.every((key, i) => key === 299-i), "reverse duplicate keys");
-                        check(await store.count() === 0, "reverse deletes all");
-                        for (let i = 0; i < 300; i++) await store.put({id:i, group:0, value:i});
-                        const seen = [];
-                        for await (const row of store.index("group").openCursor({only:0})) {
-                            seen.push(row.primaryKey);
-                            if (row.primaryKey === 0) {
-                                await store.delete(1);
-                                await store.put({id:2, group:0, value:999});
+                        const allow = {status:"allowed"};
+                        const field = unique => ({type:"json", optional:false, unique,
+                            access:{read:allow, insert:allow, update:allow}, constraints:null});
+                        await using db = await Library.init(url, {
+                            version:1, access:{read:allow, modify:allow, upgrade:allow, watch:allow},
+                            tables:{records:{primaryKey:"id",
+                                access:{read:allow, insert:allow, update:allow, remove:allow, removeAll:allow,
+                                    rows:Selector.all()}, fields:{id:field(true), group:field(false), value:field(false)},
+                                indexes:{group:{kind:"key", keyPath:"group", unique:false, multiEntry:false}}}}
+                        });
+                        const records = db.tables.records;
+                        const key = Selector.key();
+                        const group = Selector.field("group");
+                        const record = id => Selector.where(key.eq(id)).select(records);
+                        const insert = item => Transform.insert(item).apply(records);
+                        const keys = async query => (await query.select(records).result({key})).map(row => row.key);
+                        const groups = Selector.where(group.gte(0)).where(group.lte(1));
+                        async function deletePages(reverse) {
+                            const ids = [];
+                            const order = reverse ? groups.orderBy(group, "desc").orderBy(key, "desc") : groups.orderBy(key);
+                            let after;
+                            for (;;) {
+                                const query = after === undefined ? order : order.where(reverse ? key.lt(after) : key.gt(after));
+                                const page = query.limit(47);
+                                const batch = await keys(page);
+                                if (!batch.length) break;
+                                ids.push(...batch);
+                                after = batch.at(-1);
+                                check(await Transform.delete().apply(page.select(records)) === batch.length, "page delete count");
                             }
-                            if (row.primaryKey === 2) check(row.value.value === 999, "updated prefetched row");
+                            return ids;
                         }
-                        check(seen.length === 299 && !seen.includes(1) && seen[1] === 2, "invalidated page");
-                        let boundary = [];
-                        for await (const row of store.openCursor({lower:125, upper:130, lowerOpen:true, upperOpen:true}, "prev")) boundary.push(row.primaryKey);
+                        for (let i = 0; i < 300; i++) await insert({id:i, group:Math.floor(i / 150), value:i});
+                        const visited = await deletePages(false);
+                        check(visited.length === 300 && visited.every((id, i) => id === i), "primary ordering across deletes");
+                        check((await keys(Selector.all())).length === 0, "first pass deletes all");
+                        for (let i = 0; i < 300; i++) await insert({id:i, group:Math.floor(i / 150), value:i});
+                        const backwards = await deletePages(true);
+                        check(backwards.length === 300 && backwards.every((id, i) => id === 299-i), "reverse duplicate groups across deletes");
+                        check((await keys(Selector.all())).length === 0, "reverse pass deletes all");
+                        for (let i = 0; i < 300; i++) await insert({id:i, group:0, value:i});
+                        const first = Selector.where(group.eq(0)).orderBy(key).limit(1).select(records);
+                        const [{key: after}] = await first.result({key});
+                        const next = Selector.where(group.eq(0)).where(key.gt(after)).orderBy(key).limit(1).select(records);
+                        const [before] = await next.result();
+                        await Transform.delete().apply(record(1));
+                        await Transform.set(Selector.field("value"), 999).apply(record(2));
+                        const [updated] = await next.result();
+                        check(after === 0 && before.id === 1 && updated.id === 2 && updated.value === 999,
+                            "a materialized page stays detached and the next query sees writes");
+                        const boundary = await keys(Selector.where(key.gt(125)).where(key.lt(130)).orderBy(key, "desc"));
                         check(JSON.stringify(boundary) === "[129,128,127,126]", "open bounds");
-                        await store.clear();
+                        await Transform.delete().apply(records, {all:true});
                         for (let n = 0; n < 300; n++) {
                             const i = n * 73 % 300;
-                            await store.put({id:[Math.floor(i / 100), i % 100], group:[Math.floor(i / 100)], value:"same"});
+                            await insert({id:[Math.floor(i / 100), i % 100], group:[Math.floor(i / 100)], value:"same"});
                         }
-                        await store.put({id:[3, 0], group:null, value:"same"});
-                        for (const key of [null, undefined, NaN, Infinity]) {
-                            for (const method of ["get", "getKey"]) {
-                                let rejected = false;
-                                try { await store[method](key); } catch { rejected = true; }
-                                check(rejected, "invalid lookup must not expose the first record");
-                            }
-                        }
-                        const compound = [];
-                        for await (const row of store.openCursor(null)) compound.push(row.primaryKey);
-                        check(compound.length === 301 && compound.every((key, i) => key[0] === Math.floor(i / 100) && key[1] === i % 100),
+                        await insert({id:[3, 0], group:null, value:"same"});
+                        const compound = await keys(Selector.all().orderBy(key));
+                        check(compound.length === 301 && compound.every((id, i) => id[0] === Math.floor(i / 100) && id[1] === i % 100),
                             "compound keys sorted independently of insertion order");
-                        const indexed = [];
-                        for await (const row of store.index("group").openCursor(null)) {
-                            indexed.push(row.primaryKey);
-                            row.key[0] = 999;
-                            row.primaryKey[0] = 999;
-                        }
-                        check(indexed.length === 300, "null index omitted and duplicate values retained");
-                        const bounds = { lower: [0], upper: [2] };
-                        const backwards = [];
-                        for await (const row of store.index("group").iterate(bounds, "prev")) {
-                            backwards.push(row.primaryKey[0] * 100 + row.primaryKey[1]);
-                            bounds.lower[0] = 2;
-                        }
-                        check(backwards.length === 300 && backwards.every((id,i) => id === 299-i), "stable compound range");
-                        const reverseCompound = [];
-                        for await (const row of store.index("group").openCursor({only:[1]}, "prev")) reverseCompound.push(row.primaryKey[1]);
-                        check(reverseCompound.length === 100 && reverseCompound.every((key, i) => key === 99-i), "compound reverse duplicates");
+                        const compoundGroups = Selector.where(group.gte([0])).where(group.lte([2]))
+                            .orderBy(group, "desc").orderBy(key, "desc").select(records);
+                        const projected = await compoundGroups.result({key, group});
+                        check(projected.length === 300 && projected.every(({key: id}, i) => id[0] * 100 + id[1] === 299-i),
+                            "compound range retains duplicate groups and excludes null");
+                        projected[0].key[0] = 999;
+                        projected[0].group[0] = 999;
+                        const [fresh] = await record([2,99]).result({key, group});
+                        check(fresh.key[0] === 2 && fresh.group[0] === 2, "projection values are detached");
+                        const reverseCompound = await keys(Selector.where(group.eq([1])).orderBy(key, "desc"));
+                        check(reverseCompound.length === 100 && reverseCompound.every((id, i) => id[1] === 99-i), "compound reverse duplicates");
                         await db.finish();
+                    }
+                    for (const invalid of [null, undefined, NaN, Infinity]) {
+                        let found = [];
+                        try {
+                            await using read = await Library.read(url);
+                            found = await Selector.where(Selector.key().eq(invalid)).select(read.tables.records).result();
+                        } catch {}
+                        check(found.length === 0, "invalid lookup must not expose a record");
                     }
                     let failedScope = false;
                     try {
-                        await using db = await Library.transform(url);
+                        await using db = await Library.modify(url);
                         let invalidKey = false;
-                        try { await db.put("records", {id:null, group:0}); } catch { invalidKey = true; }
+                        try { await Transform.insert({id:null, group:0, value:0}).apply(db.tables.records); } catch { invalidKey = true; }
                         check(invalidKey, "null primary key rejected");
                     } catch { failedScope = true; }
                     check(failedScope, "automatic finish reports the failed operation and rolls back");
                     {
                         await using db = await Library.read(url);
-                        check(await db.store("records").count() === 301, "failed edit did not change committed records");
-                        const keys = await db.getAllKeys("records", {lower:[1, 98], upper:[1, 99]});
-                        check(JSON.stringify(keys) === "[[1,98],[1,99]]", "key range");
-                        const indexKeys = await db.store("records").index("group").getAllKeys({only:[0]}, 2);
-                        check(JSON.stringify(indexKeys) === "[[0,0],[0,1]]", "index primary keys and count");
-                        const limited = await db.getAllKeys("records", undefined, 3);
-                        check(JSON.stringify(limited) === "[[0,0],[0,1],[0,2]]", "key count");
-                        const allKeys = await db.getAllKeys("records");
+                        const records = db.tables.records;
+                        const key = Selector.key();
+                        const group = Selector.field("group");
+                        const byKey = Selector.all().orderBy(key);
+                        const keys = async query => (await query.select(records).result({key})).map(row => row.key);
+                        const allKeys = await keys(byKey);
                         check(allKeys.length === 301 && JSON.stringify(allKeys[0]) === "[0,0]" &&
-                            JSON.stringify(allKeys[300]) === "[3,0]", "complete keys");
-                        const allIndexKeys = await db.store("records").index("group").getAllKeys();
-                        check(allIndexKeys.length === 300, "complete index keys");
+                            JSON.stringify(allKeys[300]) === "[3,0]", "failed edit did not change committed records");
+                        const range = await keys(byKey.where(key.gte([1, 98])).where(key.lte([1, 99])));
+                        check(JSON.stringify(range) === "[[1,98],[1,99]]", "key range");
+                        const groupKeys = await keys(byKey.where(group.eq([0])).limit(2));
+                        check(JSON.stringify(groupKeys) === "[[0,0],[0,1]]", "group key limit");
+                        const limited = await keys(byKey.offset(1).limit(3));
+                        check(JSON.stringify(limited) === "[[0,1],[0,2],[0,3]]", "key offset and limit");
                     }
                     await fs.close(url);
                     return true;

@@ -5,10 +5,11 @@ alwaysApply: true
 
 # Skill 与 Tool 的归属
 
-- 唯一公开模型是标准 Skill。Skill 使用 PascalCase，Action、Hook 和参数使用 camelCase。模型通过 `activateSkill` 激活后在下一次请求中使用 `exec`。脚本通过 `api.Skills` 反射当前契约。保留请求快照和运行时授权双重校验。
-- 普通 Skill 由服务契约、说明和文档 Library 引用组成。声明、激活结果和系统提示展示基本说明、重要提示及文档引用。方法用途、签名、参数、返回值、示例和操作步骤写入文档 Library。优先用 `Skills.inspect` 确认当前能力，再通过 `Library.read` 读取手册。插件与 Agent 共用 Action 绑定和运行时校验。发布时从可静态解析的 TypeScript 接口生成契约，SDK 另做完整类型检查。
-- 所有面向外部的 Action 服务、Hook 和事件源必须由一个有文档的 Skill 唯一导出。仅供插件调用的能力和内置插件 API 也遵守该规则。访问权限只在 Skill 声明，未导出的处理器只供内部绑定使用。每个导出 Skill 必须显式声明允许的 Agent 角色、插件身份、同签名插件或所有插件。缺失声明拒绝发布，未匹配默认拒绝。运行时检查作用域、签名和调用身份，Agent 还须满足 Skill 激活与角色约束。
+- 唯一公开模型是标准 Skill。模型通过 `activateSkill` 激活后在下一次请求中使用 `exec`。脚本通过 `api.Skills` 反射当前契约。保留请求快照和运行时授权双重校验。
+- 插件 `packageName` 只允许 ASCII 小写字母、数字和点，且首尾必须是字母或数字。Skill 和类型名用 PascalCase（`[A-Z][A-Za-z0-9]*`）。Action、Hook、方法、参数和字段用 camelCase（`[a-z][A-Za-z0-9]*`）。保留名称和 SDK 语言协议见 [公开名称](../../docs/plugins/foundations.md#公开名称)。
+- 每个 Skill 对应一个 Skill Library。插件 manifest 通过 `skills` 引用这些库，用 `dependencies` 声明运行时依赖。声明、激活结果和系统提示展示基本说明、重要提示及文档引用。方法用途、签名、参数、返回值、示例和操作步骤写入文档 Library。优先用 `Skills.inspect` 确认当前能力，再通过 `Library.read` 读取手册。插件与 Agent 共用 Action 绑定和运行时校验。契约由 Skill Library 中的 `metadata`、`exportedTypes`、`importedTypes`、`actions`、`hooks` 和 `cards` 提供。`metadata.guide` 指向 Knowledge Library 和表名。SDK 类型按所属 Skill 生成并校验。`exportedTypes` 和 `importedTypes` 使用 `package.Skill.Type` 作为记录键和 `id`，签名契约只接受完整类型引用。跨包导入验证原签名包、签名者、`metadata.version` 和类型依赖摘要，并参与 RPC 结构编译。
+- 所有面向外部的 Action、Hook 和事件源必须由一个有文档的 Skill 唯一导出。仅供插件调用的能力和内置插件 API 也遵守该规则。访问权限只在 Skill 声明，未导出的处理器只供内部绑定使用。每个导出 Skill 必须显式声明允许的 Agent 角色、插件身份、同签名插件或所有插件。缺失声明拒绝发布，未匹配默认拒绝。运行时检查作用域、签名和调用身份，Agent 还须满足 Skill 激活与角色约束。
 - 普通 Action 在本次 Execution 中返回 `Promise<T>`。流式 Action 声明为异步生成器，逐项校验并投影为 `AsyncIterable<T>`。宿主持有取消控制器并提供 `Harness.signal`。Hook 字段类型为只读 `HookField<T>`，生产端使用 `StateSource<T>.emit`。通过 StateFlow 或 SharedFlow 消费，跨回合通知通过 `Communications.subscribeFlow` 路由到 Inbox。静态订阅在 `actions.subscriptions` 绑定本包返回 `Promise<void>` 的标准 Action。
-- Harness 自身与内置插件遵守同一份 Skill 契约。C# 通过源生成绑定 `[Skill]`、`[Action]` 和只读 `[Hook] SkillHook<T>`。Action 从服务 Stub 调用，Hook 从该 Stub 的字段读取。Hook URL 用于引用和订阅，禁止用它开辟直接读取路径。快捷入口须复用同一个绑定，禁止用手写派发、内部状态或额外授权跳过注册和权限检查。异步任务通过所属 Skill 的字段发布状态，按启动回执的任务 ID 匹配更新。
-- 会话记忆、历史、知识和网页缓存经 `Storage` 定位，通过 `Library.read` 或 `Library.transform` 访问。首选 `await using`，调用 `finish()` 提交编辑。上下文压缩只提供只读能力。结构化 URL 使用对应类型对象，正文保持文本。
+- Harness 自身与内置插件遵守同一份 Skill 契约。C# 通过源生成绑定 `[Skill]`、`[Action]` 和只读 `[Hook] SkillHook<T>`。通过 `Skills.open` 取得授权客户端，从其方法调用 Action，从其字段读取 Hook。Hook URL 用于引用和订阅，禁止用它开辟直接读取路径。快捷入口须复用同一个绑定，禁止用手写派发、内部状态或额外授权跳过注册和权限检查。异步任务通过所属 Skill 的字段发布状态，按启动回执的任务 ID 匹配更新。
+- 会话记忆、历史、知识和网页缓存经 `Storage` 定位，通过 `Library.read` 或 `Library.modify` 访问。建库和升级使用 `init` 和 `upgrade`，用 `Selector` 和 `Transform` 操作 `db.tables`。首选 `await using`，调用 `finish()` 提交编辑。上下文压缩只提供只读能力。结构化 URL 使用对应类型对象，正文保持文本。
 - 插件或预设编辑使用获准的 ContainerURL，通过 ContainerFS 获取 PathURL 或文件句柄，通过 Library 或 Assets 读写。完成后关闭实际打开的文件句柄。插件调试、发布等状态变化单独授权。

@@ -55,7 +55,7 @@ const dev = await api.Skills.open("PluginDev")
 return await dev.pluginDebug({})
 ```
 
-That call signs, validates and loads the draft. A successful load only shows that the entry point loads; invoke the service to verify behavior. To test an internal handler, pass the Hook URL declared in the draft as `handler` and supply the fields the handler reads in `event`. The default event name is `actions.invoke`. The returned `result` is the direct handler invocation result. To test a service API, call its Stub from an authorized plugin or activate the Skill from a matching agent role and call it in Code Mode. See [developing in a preset plugin project](getting-started.md#topic-2).
+That call signs, validates and loads the draft. A successful load only shows that the entry point loads; invoke the Skill to verify behavior. To test an internal handler, pass the Hook URL declared in the draft as `handler` and supply the fields the handler reads in `event`. The default event name is `actions.invoke`. The returned `result` is the direct handler invocation result. To test a Skill, open it with `api.Skills.open` and invoke an Action from an authorized plugin or activate the Skill from a matching agent role and call it in Code Mode. See [developing in a preset plugin project](getting-started.md#topic-2).
 
 The optional `handler` in a debug invocation is a HookURL for a handler declared in the same package. Use `parseURL("minirp://hooks/<owner>/<handler>", "hook")` with the actual package name and handler ID, or reuse the corresponding HookURL object already obtained. The host supplies a HookURL object in the debug event’s `event.url`.
 
@@ -91,7 +91,7 @@ On plugin failure the host reports `plugin_error` with the plugin short ID and e
 
 ## Upgrading old plugins
 
-The packager always writes `skillContractVersion: 3` into the signed manifest; ordinary runtimes and package readers reject older versions before reading the legacy guide or executing JavaScript. The original signed archive and signer identity never change. To obtain an editable v3 draft from an authentic legacy signed archive, keep the old plugin disabled and use the explicit offline migration command:
+The packager always writes `skillContractVersion: 5` into the signed manifest; ordinary runtimes and package readers reject older versions before reading the legacy guide or executing JavaScript. The original signed archive and signer identity never change. To obtain an editable v5 draft from an authentic legacy signed archive, keep the old plugin disabled and use the explicit offline migration command:
 
 ```sh
 dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]

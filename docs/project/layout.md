@@ -19,7 +19,7 @@
 | `eng` | NativeAOT、桌面和 Android 构建入口。 |
 | `assets/branding` | 品牌图片及图标来源记录。 |
 
-维护者修改内置 Skill 契约后，在仓库根目录运行 `npm run generate --prefix sdk/javascript`。它从 TypeScript 生成共享宿主及 Agent 客户端契约，并从 C# 注册目录更新 SDK 中的原生与内置服务声明。`npm run check --prefix sdk/javascript` 和 Core 回归测试分别校验生成物与注册契约。
+在 `sdk/javascript/declarations/` 维护类型声明，在 `skill-types.mjs` 指定所属 Skill。修改内置契约后，从仓库根目录运行 `npm run generate --prefix sdk/javascript`，更新 `index.d.ts`、按 Skill 分组的 `skill-types.json` 和 C# 投影。运行 `npm run check --prefix sdk/javascript` 和 Core 回归测试验证契约。
 
 智能体在 HarnessCore 中共用一套会话与工具运行机制。UI 通过 C ABI 收发 JSON 命令和事件，大资源通过独立的原始字节传输入口交付。插件声明由同一个核心解析，Android 与桌面仅提供 V8 和平台 I/O。
 

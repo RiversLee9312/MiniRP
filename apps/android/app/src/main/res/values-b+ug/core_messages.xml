@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">سۆھبەت ئۆزگەردى.</string>
+    <string name="core_error_choose_chat">ئاۋۋال بىر سۆھبەت تاللاڭ.</string>
+    <string name="core_error_preset_changed">ئالدىن تەڭشەك ئۆزگەردى.</string>
+    <string name="core_error_choose_preset">ئاۋۋال بىر ئالدىن تەڭشەك تاللاڭ.</string>
+    <string name="core_error_no_run">داۋاملاشتۇرىدىغان ئۈزۈلۈپ قالغان ئىجرا يوق.</string>
+    <string name="core_error_empty_reply">مودېل كۆرۈنەرلىك جاۋاب بەرمەي ئاخىرلاشتى.</string>
+    <string name="core_error_prompt">قوللايدىغان ۋاكالەتچىنى تاللاڭ. تېكىست 16,000 ھەرپتىن ئېشىپ كەتمىسۇن.</string>
+    <string name="core_error_empty_message">ئۇچۇرغا تېكىست ياكى قوللايدىغان قوشۇمچە ھۆججەت قوشۇڭ.</string>
+    <string name="core_error_copilot_unavailable">Copilot نى ئىشلەتكىلى بولمايدۇ.</string>
+    <string name="core_error_room_paused">يەنە ئۇچۇر ئەۋەتىشتىن ئاۋۋال ياتاقنى داۋاملاشتۇرۇڭ.</string>
+    <string name="core_error_interaction_unavailable">ئۆزئارا تەسىرلىشىدىغان جاۋابنى ئەمدى ئىشلەتكىلى بولمايدۇ.</string>
+    <string name="core_error_interaction_size">ئۆزئارا تەسىرلىشىدىغان جاۋابنىڭ سانلىق مەلۇماتى بەك چوڭ.</string>
+    <string name="core_error_preset_setup">سۆھبەت باشلاشتىن بۇرۇن، ئالدىن تەڭشەكنى PresetAgent بىلەن تاماملاڭ.</string>
+    <string name="core_error_attachment_limit">ئەڭ كۆپ 20 قوشۇمچە ھۆججەت تاللاڭ.</string>
+    <string name="core_error_request_expired">بۇ تەلەپنىڭ ۋاقتى ئۆتتى.</string>
+    <string name="core_error_language">كۆرسىتىش تىلىنى تاللاڭ.</string>
+    <string name="core_error_operation">MiniRP بۇ مەشغۇلاتنى تاماملىيالمىدى.</string>
+    <string name="provider_authorization_failed">تەمىنلىگۈچى تەلەپنى رەت قىلدى. API ئاچقۇچى ۋە مودېل ئىشلىتىش ھوقۇقىنى تەكشۈرۈڭ.</string>
+    <string name="compaction_failed">سۆھبەت تارىخىنى ئىخچاملاش تاماملانمىدى. ئەسلى تارىخ ساقلاپ قېلىندى.</string>
+</resources>

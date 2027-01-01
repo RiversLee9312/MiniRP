@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">MiniRPకి స్వాగతం</string>
-    <string name="setup_welcome_detail">AI సేవను అనుసంధానించి, చాట్‌లకు మరియు ప్రీసెట్‌ల ఏర్పాటుకు MiniRP ఉపయోగించే మోడల్‌ను ఎంచుకోండి.</string>
+    <string name="setup_welcome_detail">AI సేవను కనెక్ట్ చేసి మీ మోడళ్లను ఎంచుకోండి. ఆపై చాట్ ప్రారంభించవచ్చు లేదా ప్రీసెట్ సృష్టించవచ్చు.</string>
     <string name="setup_begin">ప్రారంభించండి</string>
     <string name="setup_download_notice">MiniRP ఉచిత, లాభాపేక్ష లేని ఓపెన్ సోర్స్ యాప్. అధికారిక విడుదలల పేజీ నుండి డౌన్‌లోడ్ చేయండి. వేరే చోట పొందినా లేదా డబ్బు చెల్లించినా మోసాల పట్ల జాగ్రత్తగా ఉండండి.</string>
     <string name="setup_official_download">అధికారిక డౌన్‌లోడ్</string>
     <string name="setup_connect_provider">AI సేవను అనుసంధానించండి</string>
-    <string name="setup_provider_detail">మోడల్‌ను అమలు చేసే సేవే ప్రొవైడర్. అనుసంధాన వివరాలను పూరించడానికి దాని టెంప్లేట్‌ను ఎంచుకోండి. API కీ అవసరమైతే ప్రొవైడర్ వెబ్‌సైట్ నుండి పొందండి.</string>
+    <string name="setup_provider_detail">“ప్రొవైడర్‌ను జోడించండి” నొక్కి మీ AI సేవను ఎంచుకోండి. MiniRP మీ కోసం API చిరునామాను నింపుతుంది. సేవకు API కీ అవసరమైతే, ప్రొవైడర్ వెబ్‌సైట్ నుంచి దాన్ని కాపీ చేయండి.</string>
     <string name="setup_per_request_warning">ప్రతి అభ్యర్థనకు రుసుము వసూలు చేసే సంప్రదాయ RP APIలను నివారించండి. ఒక చర్యతోనే అనేక అభ్యర్థనలు వెళ్లి మీ కోటా త్వరగా తీరిపోవచ్చు.</string>
     <string name="setup_unsure">నాకు తెలియదు</string>
     <string name="setup_choose_model">మోడల్‌ను ఎంచుకోండి</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">కొనసాగించండి</string>
     <string name="setup_media_title">చిత్రం మరియు ఆడియో వివరణలు</string>
     <string name="setup_media_detail">ఐచ్ఛికం. చాట్ మోడల్ చిత్రాలను లేదా ఆడియోను చదవలేకపోతే వాటి వివరణకు వేర్వేరు మోడళ్లను ఎంచుకోండి.</string>
-    <string name="setup_effort_title">మోడల్ ఎంతగా ఆలోచించాలి?</string>
-    <string name="setup_effort_detail">AI జవాబిచ్చే ముందు ఎంత సమయం ఆలోచిస్తుందో ఈ స్థాయి నిర్ణయిస్తుంది. సంక్లిష్టమైన కథ లేదా ప్లగిన్ కోసం గరిష్ఠ స్థాయితో ప్రారంభించండి. త్వరిత చాట్‌కు తక్కువ స్థాయి ప్రయత్నించండి. ఎక్కువ స్థాయికి ఎక్కువ సమయం, కోటా పట్టవచ్చు. సెట్టింగ్‌లు → మోడళ్లు వద్ద స్థాయిని మార్చవచ్చు.</string>
+    <string name="setup_effort_title">ఆలోచన స్థాయిని సెట్ చేయండి</string>
+    <string name="setup_effort_detail">ఎక్కువ స్థాయిలు మోడల్‌కు ఆలోచించడానికి ఎక్కువ సమయం ఇస్తాయి. జవాబులు ఆలస్యం కావచ్చు లేదా మీ కోటా ఎక్కువగా ఖర్చవచ్చు. సందేహం ఉంటే డిఫాల్ట్ స్థాయితో మొదలుపెట్టండి. “సెట్టింగ్‌లు → మోడళ్లు, ప్రొవైడర్లు → మోడళ్లు”లో దాన్ని మార్చవచ్చు.</string>
     <string name="setup_help_title">MiniRP ఏర్పాటుకు సహాయం</string>
     <string name="setup_help_detail">ఈ ప్రాంప్ట్‌ను %1$sలో కాపీ చేసి అది సూచించే దశలను అనుసరించండి.</string>
     <string name="setup_assistants_china">DeepSeek లేదా Qwen</string>

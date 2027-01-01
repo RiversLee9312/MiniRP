@@ -24,11 +24,14 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         Func<string, JsonObject, AssetContent?>? OpenSuppliedAsset = null,
         Func<AssetContent, string, CancellationToken, Task<JsonObject>>? PresentAsset = null,
         AgentAssets.ResearchScope? Research = null, AgentToolOutput? Output = null, PluginPackage? AssetOwner = null,
-        string? RpcService = null, string[]? RpcChain = null, AgentWorkspace? Workspace = null,
+        string? RpcSkill = null, string[]? RpcChain = null, AgentWorkspace? Workspace = null,
         bool HookDelivery = false,
         Func<StorageSession, JsonNode?, CancellationToken, Task<JsonNode?>>? ReceiveAssets = null, HarnessExecution? Upstream = null)
     {
         internal CancellationToken Admission { get; init; }
+        // A Skill URL identifies a package, not its signer or installation.
+        // Keep the original owners for this execution and recheck them on use.
+        internal PluginPackage[] SkillPackages { get; init; } = [];
         internal bool StreamAction { get; init; }
         internal JsonObject? TaskReturn { get; init; }
         internal bool SkillTool => SkillSource is not null;
@@ -68,7 +71,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
 
     private void RetirePackages(PluginPackage[] former, PluginPackage[] installed)
     {
-        foreach (var lease in activeInvocations) lease.RevokeRetired();
+        RecheckAdmissions();
         PruneCommandReceipts();
         RetireTopics(installed);
         isolates.Retire(former, installed, assets.Revoke);
@@ -240,7 +243,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     private bool CanDispatchQueuedEvent(Invocation invocation)
     {
         var preset = invocation.Environment.GetString("preset");
-        return (invocation.Installation || Scope(invocation.Package).Allows(preset)) &&
+        return (invocation.Installation || Available(invocation.Package, preset)) &&
             (invocation.AssetOwner is not { } owner || IsCurrent(owner) && Available(owner, preset));
     }
 

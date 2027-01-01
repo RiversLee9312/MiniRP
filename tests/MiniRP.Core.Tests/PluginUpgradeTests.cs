@@ -155,7 +155,8 @@ public sealed class PluginUpgradeTests
             await using var runtime = new PluginRuntime(root, new HostPort(_ => Assert.Fail("Legacy code must stay disabled.")),
                 notifications.Add, (_, _, _, _, _) => throw new InvalidOperationException());
             runtime.Load();
-            Assert.AreEqual(1, runtime.List().Count);
+            Assert.AreEqual(1, runtime.List().Count(item => !item.GetBoolean("compatibilityDisabled")));
+            Assert.IsTrue(runtime.List().Any(item => item.GetString("id") == "draft-fixture" && item.GetBoolean("compatibilityDisabled")));
             Assert.IsTrue(runtime.HasLegacyPlugins);
             var owner = WorkspaceIds.New();
             using (var source = File.OpenRead(installed))
@@ -176,7 +177,7 @@ public sealed class PluginUpgradeTests
                 try { runtime.Install(damaged, inspect: false); Assert.Fail("Truncated plugin was installed."); }
                 catch (Exception error) when (error is InvalidDataException or InvalidOperationException or IOException) { }
                 CollectionAssert.AreEqual(legacyBytes, File.ReadAllBytes(installed));
-                Assert.HasCount(1, runtime.List());
+                Assert.AreEqual(1, runtime.List().Count(item => !item.GetBoolean("compatibilityDisabled")));
             }
             var other = Pack(root, "other", different, manifest, "globalThis.handlers = {};");
             Assert.ThrowsExactly<InvalidOperationException>(() => runtime.Install(other, inspect: false));
@@ -204,40 +205,32 @@ public sealed class PluginUpgradeTests
         try
         {
             using var signer = Certificate();
-            var package = PackService(directory.FullName, "fixture", signer,
+            var package = PackSkill(directory.FullName, "fixture", signer,
                 "echo(input: {value: string}): Promise<string>", "echo", """
                 {"id":"fixture","packageName":"test.fixture","name":"Fixture","apiVersion":2,"entry":"index.js","actions":{},
                  "skills":[{"name":"Echo","description":"Return a value.","access":{"agents":["chat"]}}]}
                 """, "globalThis.handlers = { echo(event) { return event.arguments.value; } };");
             using (var archive = ZipFile.Open(package, ZipArchiveMode.Update))
             {
-                var original = archive.GetEntry(PluginPackage.ManifestFile)!;
-                var length = original.Length;
-                JsonObject manifest;
-                using (var stream = original.Open())
-                    manifest = PluginPackage.ReadManifest(stream, length);
-                var service = manifest.GetObject("actions").GetObject("services").GetObject("fixture");
-                var methods = service.GetObject("methods");
+                var original = archive.GetEntry("guide.library")!;
+                var bytes = new byte[original.Length];
+                using (var stream = original.Open()) stream.ReadExactly(bytes);
+                var doc = SkillDocumentation.Read(bytes);
+                var hooks = doc.Hooks;
                 switch (field)
                 {
-                    case "skill": manifest.GetArray("skills")[0]!["name"] = "Echo-Skill"; break;
-                    case "action":
-                        methods["Echo"] = methods["echo"]!.DeepClone();
-                        methods.Remove("echo");
-                        break;
+                    case "skill": doc.Metadata["name"] = "Echo-Skill"; break;
+                    case "action": doc.Actions[0]["name"] = "Echo"; break;
                     case "hook":
-                        service["hooks"] = new JsonObject { ["activate"] = new JsonObject { ["signature"] = "readonly activate: HookField<string>" } };
+                        hooks = [new JsonObject { ["name"] = "activate", ["summary"] = "Invalid", ["type"] = "string", ["desc"] = "Invalid hook" }];
                         break;
-                    case "argument":
-                        var parameters = methods.GetObject("echo").GetObject("parameters");
-                        parameters["properties"] = new JsonObject { ["Value"] = new JsonObject { ["type"] = "string" } };
-                        parameters["required"] = new JsonArray("Value");
-                        break;
+                    case "argument": doc.Actions[0].GetArray("arguments")[0]!["name"] = "Value"; break;
                 }
                 original.Delete();
                 archive.GetEntry(PluginSignature.EntryName)!.Delete();
-                using var replacement = archive.CreateEntry(PluginPackage.ManifestFile).Open();
-                replacement.Write(LibraryDb.Document("manifest", manifest));
+                using var replacement = archive.CreateEntry("guide.library").Open();
+                replacement.Write(SkillDocumentation.Create(doc.Metadata, doc.Actions, hooks,
+                    doc.ExportedTypes, doc.ImportedTypes, doc.Cards));
             }
             Sign(package, signer);
             Assert.ThrowsExactly<InvalidDataException>(() => PluginArchive.Verify(package));
@@ -273,25 +266,25 @@ public sealed class PluginUpgradeTests
                 return Task.FromResult<JsonNode?>(new JsonObject());
             });
             runtime.Load();
-            var archive = PackService(root, "ledger", signer, "observe(input: {name: string}): Promise<void>", "observe", """
+            var archive = PackSkill(root, "ledger", signer, "observe(input: {name: string}): Promise<void>", "observe", """
                 {"id":"ledger","packageName":"test.ledger","name":"Ledger","apiVersion":2,"entry":"index.js","permissions":["model"],
                  "stateEntries":[{"key":"progress","scope":"preset","description":"Current progress.","initial":{}}],
                  "actions":{"subscriptions":{"minirp://hooks/minirp.app/chat-loaded":{
-                    "service":"minirp://actions/test.ledger/fixture","method":"observe"}}},
+                    "skill":"minirp://skills/test.ledger/Listener","method":"observe"}}},
                  "skills":[{"name":"Listener","description":"Read this preset's ledger.","access":{"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = {
                   async observe(event, api) {
                     if ('url' in api || 'attachments' in api || api.Attachments?.read !== undefined)
                       throw new Error('A legacy plugin entry point is still exposed.');
-                    const root = await api.Storage.getContainer("plugin", "preset");
+                    const root = await api.Storage.getContainerAssetURL("plugin", {scope:"preset"});
                     const names = (await api.ContainerFS.entries(root)).map(file => file.name).sort();
                     const file = await api.ContainerFS.getFile(root, "data.library");
                     const asset = await api.ContainerFS.open(file, ["read","write"]);
                     try {
-                      await using db = await api.Library.transform(asset);
-                      const records = await db.getAll("entries");
-                      await db.put("entries", {...records[0], content: "updated progress", revision: 2}, "progress");
+                      await using db = await api.Library.modify(asset);
+                      const records = await Selector.all().select(db.tables.entries).result();
+                      await Transform.set(Selector.value(), {...records[0], content: "updated progress", revision: 2}).apply(Selector.where(Selector.key().eq("progress")).select(db.tables["entries"]));
                       await db.finish();
                       await api.Sessions.generate({text: JSON.stringify({name: event.arguments.name, sender: (await api.Harness.getCaller()).kind,
                           records, names})});
@@ -352,12 +345,12 @@ public sealed class PluginUpgradeTests
                 return Task.FromResult<JsonNode?>(new JsonObject());
             });
             runtime.Load();
-            var archive = PackService(directory.FullName, "observer", signer,
+            var archive = PackSkill(directory.FullName, "observer", signer,
                 "observe(input: {kind: string; agent: string; name: string; skill: SkillURL}): Promise<void>", "observe", """
                 {"id":"observer","packageName":"test.observer","name":"Observer","apiVersion":2,"entry":"index.js",
                  "permissions":["model","harness.read"],
                  "actions":{"subscriptions":{"minirp://hooks/minirp.app/skill-activated":{
-                    "service":"minirp://actions/test.observer/fixture","method":"observe"}}},
+                    "skill":"minirp://skills/test.observer/Listener","method":"observe"}}},
                  "skills":[{"name":"Listener","description":"Observe activation.","access":{"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = {

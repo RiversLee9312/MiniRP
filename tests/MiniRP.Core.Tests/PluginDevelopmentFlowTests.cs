@@ -15,11 +15,12 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginDevelopmentFlowTests
 {
     [TestMethod]
-    public async Task BundledManualIndexAndMarkdownAssetsAgreeWithTheCompiledTopics()
+    public async Task BundledKnowledgeAndMarkdownAssetsAgreeWithTheCompiledTopics()
     {
         using var library = LibraryDb.ReadImage(PluginDevelopmentDocs.LibraryImage());
-        library.Begin(["topics", "index"], "readonly");
-        var index = library.Get("index", "root")!.AsArray();
+        CollectionAssert.AreEqual(new[] { "knowledge" }, library.Schema().GetObject("stores").Select(item => item.Key).ToArray());
+        library.Begin(["knowledge"], "readonly");
+        var index = library.Scan("knowledge", new());
         var keys = index.Select(row => row.GetString("key")).ToArray();
         CollectionAssert.IsSubsetOf(new[] { "codemode", "harness", "runtime", "skills-settings", "packaging",
             "development", "api", "skills", "state", "storage", "rooms", "preset", "preset-creation" }, keys);
@@ -27,13 +28,28 @@ public sealed class PluginDevelopmentFlowTests
         foreach (var item in index)
         {
             var key = item.GetString("key");
-            var entry = library.Get("topics", key);
-            var url = AssetUrlValue.Read(item?["assetUrl"]);
-            Assert.AreEqual(url, AssetUrlValue.Read(entry?["assetUrl"]));
+            var entry = item.GetObject("value");
+            var url = PluginDevelopmentDocs.Prefix + key;
+            Assert.AreEqual(key, entry.GetString("id"));
+            Assert.IsNotEmpty(entry.GetString("title"));
+            Assert.IsNotEmpty(entry.GetString("summary"));
+            CollectionAssert.AreEquivalent(new[] { "id", "title", "summary", "content", "order" },
+                entry.Select(field => field.Key).ToArray());
             await using var stream = new AssetStream(PluginDevelopmentDocs.Open(url), default);
             using var reader = new StreamReader(stream);
-            Assert.AreEqual(entry.GetString("text"), await reader.ReadToEndAsync(), key);
-            Assert.IsFalse(item!.AsObject().ContainsKey("text"));
+            Assert.AreEqual(entry.GetString("content"), await reader.ReadToEndAsync(), key);
+        }
+        foreach (var (topic, target) in new[]
+        {
+            ("codemode", "storage"), ("assets", "codemode"), ("preset-creation", "rooms"), ("runtime", "sdk")
+        })
+        {
+            var url = PluginDevelopmentDocs.Prefix + target;
+            Assert.IsNotNull(MiniRP.Protocol.AssetUrl.Parse(url));
+            StringAssert.Contains(library.Get("knowledge", topic).GetString("content"), "](" + url + ")");
+            await using var stream = new AssetStream(PluginDevelopmentDocs.Open(url), default);
+            using var reader = new StreamReader(stream);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(await reader.ReadToEndAsync()));
         }
         library.Commit();
     }
@@ -42,15 +58,15 @@ public sealed class PluginDevelopmentFlowTests
     public async Task PresetAgentCanReadTheRoleplayDialogueFromTheLibrary()
     {
         using var library = LibraryDb.ReadImage(PluginDevelopmentDocs.LibraryImage());
-        library.Begin(["topics"], "readonly");
-        var guide = library.Get("topics", "roleplay-dialogue");
-        StringAssert.Contains(guide.GetString("text"), "Give each speaker a playable voice");
-        var asset = PluginDevelopmentDocs.Open(AssetUrlValue.Read(guide?["assetUrl"]));
+        library.Begin(["knowledge"], "readonly");
+        var guide = library.Get("knowledge", "roleplay-dialogue");
+        StringAssert.Contains(guide.GetString("content"), "Give each speaker a playable voice");
+        var asset = PluginDevelopmentDocs.Open(PluginDevelopmentDocs.Prefix + guide.GetString("id"));
         await using var stream = new AssetStream(asset, CancellationToken.None);
         using var reader = new StreamReader(stream);
         StringAssert.Contains(await reader.ReadToEndAsync(), "Test the result in play");
-        var interview = library.Get("topics", "preset-creation");
-        StringAssert.Contains(interview.GetString("text"), "copilot.enabled");
+        var interview = library.Get("knowledge", "preset-creation");
+        StringAssert.Contains(interview.GetString("content"), "copilot.enabled");
         library.Commit();
     }
 
@@ -112,20 +128,20 @@ public sealed class PluginDevelopmentFlowTests
 
             ReplyTool(engine, request, "exec", new() { ["code"] = """
                 const fs = api.ContainerFS;
-                const container = await api.Storage.getContainer("pluginDraft");
+                const container = await api.Storage.getContainerAssetURL("pluginDraft", {});
                 const manifestFile = await fs.getFile(container, "manifest.library");
                 const manifestUrl = await fs.open(manifestFile, ["read", "write"]);
                 let identity;
                 try {
-                  await using edit = await api.Library.transform(manifestUrl);
-                  const manifest = await edit.get("manifest", "root");
+                  await using edit = await api.Library.modify(manifestUrl);
+                  const [manifest] = await Selector.where(Selector.key().eq("root")).select(edit.tables.manifest).result();
                   manifest.name = "Direct fixture";
                   manifest.actions = { handlers: { echo: "echo" } };
                   manifest.assets = [
                     { id: "live-notes", type: "file", mimeType: "text/plain", path: "legacy.txt", accessibility: "public" },
                     { id: "private-notes", type: "file", mimeType: "text/plain", path: "legacy.txt" }
                   ];
-                  await edit.put("manifest", manifest, "root");
+                  await Transform.set(Selector.value(), manifest).apply(Selector.where(Selector.key().eq("root")).select(edit.tables.manifest));
                   await edit.finish();
                   identity = { id: manifest.id, packageName: manifest.packageName };
                 } finally {
@@ -147,11 +163,11 @@ public sealed class PluginDevelopmentFlowTests
                 } finally {
                   await fs.close(legacyUrl);
                 }
-                const manual = await api.Storage.getLibrary("manual");
+                const manual = await api.Storage.getLibraryAssetURL("manual", {});
                 let hasSchema, hasEncode;
                 await using doc = await api.Library.read(manual);
-                hasSchema = (await doc.get("topics", "schema")).text.includes("skillAccess");
-                hasEncode = (await doc.get("topics", "assets")).text.includes("api.Text.encode");
+                hasSchema = ((await Selector.where(Selector.key().eq("schema")).select(doc.tables.knowledge).result())[0]).content.includes("skillContractVersion");
+                hasEncode = ((await Selector.where(Selector.key().eq("assets")).select(doc.tables.knowledge).result())[0]).content.includes("api.Text.encode");
                 return { container, ...identity, hasSchema, hasEncode };
                 """ });
             request = await NextModel(engine, scripts);
@@ -166,7 +182,7 @@ public sealed class PluginDevelopmentFlowTests
 
             ReplyTool(engine, request, "exec", new() { ["code"] = """
                 const fs = api.ContainerFS;
-                const container = await api.Storage.getContainer("pluginDraft");
+                const container = await api.Storage.getContainerAssetURL("pluginDraft", {});
                 const readme = await fs.getFile(container, "README.md", { create: true });
                 const url = await fs.open(readme, ["read", "write"]);
                 await api.Assets.write(url, new Blob(["Plugin documentation"]));
@@ -299,7 +315,7 @@ public sealed class PluginDevelopmentFlowTests
 
             void Files(JsonObject modelRequest, string code) => ReplyTool(engine, modelRequest, "exec", new()
             {
-                ["code"] = "const fs = api.ContainerFS;\nconst container = await api.Storage.getContainer(\"pluginDraft\");\n" + code
+                ["code"] = "const fs = api.ContainerFS;\nconst container = await api.Storage.getContainerAssetURL(\"pluginDraft\", {});\n" + code
             });
 
             static string ToolResult(JsonObject modelRequest) => JsonValues.ParseObject(modelRequest.GetString("body"))

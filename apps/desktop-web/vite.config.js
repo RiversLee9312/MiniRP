@@ -3,9 +3,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { XMLParser } from "fast-xml-parser";
 import { defineConfig } from "vite";
+import { buildDateFormats } from "../android/genui/locale-date-formats.mjs";
+import { dateFallbackLocales, webDatePatterns } from "./src/date-format-options.js";
 import { messagePlaceholderSignature } from "./src/locale-format.js";
 
 const android = fileURLToPath(new URL("../android/app/src/main/res/", import.meta.url));
+const localeCoverage = new URL("../android/locale-coverage.json", import.meta.url);
 const desktopLocales = fileURLToPath(new URL("./src/locales/", import.meta.url));
 const pdfPackage = fileURLToPath(new URL("./node_modules/pdfjs-dist/", import.meta.url));
 const parser = new XMLParser({
@@ -45,15 +48,15 @@ function readAndroidMessages(path) {
 }
 
 function loadLanguages() {
-  const directories = readdirSync(android).filter((name) => name === "values" || name.startsWith("values-b+"));
+  const directories = readdirSync(android).filter((name) => name === "values" || name.startsWith("values-b+"))
+    .map(name => [name, name === "values" ? "en" : new Intl.Locale(name.slice(9).replaceAll("+", "-")).baseName]);
   const desktop = new Map(readdirSync(desktopLocales).filter((name) => name.endsWith(".json")).map((file) =>
     [file.slice(0, -5), JSON.parse(readFileSync(join(desktopLocales, file), "utf8"))]));
-  const expectedLocales = directories.map((name) => name === "values" ? "en" : name.slice(9).replaceAll("+", "-"));
+  const expectedLocales = directories.map(([, locale]) => locale);
   if (desktop.size !== expectedLocales.length || expectedLocales.some(locale => !desktop.has(locale)))
     throw new Error("Desktop WebUI translations must cover exactly the Android language catalog.");
   const englishCore = readAndroidMessages(join(android, "values", "core_messages.xml"));
-  return Object.fromEntries(directories.map((name) => {
-    const locale = name === "values" ? "en" : name.slice(9).replaceAll("+", "-");
+  return Object.fromEntries(directories.map(([name, locale]) => {
     const overlay = desktop.get(locale);
     verifyTranslations(desktop.get("en"), overlay, `${locale}.json`);
     const shared = readAndroidMessages(join(android, name, "strings.xml"));
@@ -82,14 +85,19 @@ export default defineConfig({
     },
   }, {
     name: "minirp-shared-resources",
-    resolveId(id) { return id.startsWith("virtual:minirp-languages") ? "\0" + id : null; },
+    resolveId(id) { return id.startsWith("virtual:minirp-languages") || id === "virtual:minirp-date-formats" ? "\0" + id : null; },
     buildStart() { languages = loadLanguages(); },
     load(id) {
       const prefix = "\0virtual:minirp-languages";
+      if (id === "\0virtual:minirp-date-formats") {
+        const dateFormats = Object.fromEntries(dateFallbackLocales.map(locale => [locale, buildDateFormats(locale, webDatePatterns)]));
+        return "export const dateFormats = " + JSON.stringify(dateFormats);
+      }
       if (id.startsWith(prefix + "/")) return "export default " + JSON.stringify(languages[id.slice(prefix.length + 1)]);
       if (id !== prefix) return null;
       const locales = Object.keys(languages);
-      if (locales.length !== 50 || !locales.includes("zh-Hans") || !locales.includes("ur"))
+      const coverage = JSON.parse(readFileSync(localeCoverage, "utf8"));
+      if (locales.length !== coverage.total || !coverage.additional.every(locale => locales.includes(locale)))
         throw new Error("Desktop WebUI requires the Android language catalog.");
       const names = Object.fromEntries(locales.map(locale =>
         [locale, new Intl.DisplayNames([locale], { type: "language" }).of(locale)]));

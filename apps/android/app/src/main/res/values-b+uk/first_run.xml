@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_welcome">Вітаємо в MiniRP</string>
-    <string name="setup_welcome_detail">Підключіть службу ШІ й оберіть модель, яку MiniRP використовуватиме для розмов і налаштування шаблонів.</string>
+    <string name="setup_welcome_detail">Під’єднайте сервіс ШІ й виберіть моделі. Після цього можна почати чат або створити пресет.</string>
     <string name="setup_begin">Почати</string>
     <string name="setup_download_notice">MiniRP — безкоштовний некомерційний застосунок з відкритим кодом. Завантажуйте його з офіційної сторінки випусків. Остерігайтеся шахрайства, якщо отримали його деінде або заплатили.</string>
     <string name="setup_official_download">Офіційне завантаження</string>
     <string name="setup_connect_provider">Підключити службу ШІ</string>
-    <string name="setup_provider_detail">Постачальник — це служба, яка запускає модель. Виберіть її шаблон, щоб заповнити дані підключення. Якщо потрібен ключ API, отримайте його на сайті постачальника.</string>
+    <string name="setup_provider_detail">Натисніть «Додати провайдера» й виберіть сервіс ШІ. MiniRP заповнить адресу API. Якщо сервіс запитує ключ API, скопіюйте його із сайту провайдера.</string>
     <string name="setup_per_request_warning">Уникайте традиційних RP API з оплатою за кожен запит. Одна дія може спричинити кілька запитів і швидко вичерпати квоту.</string>
     <string name="setup_unsure">Не знаю</string>
     <string name="setup_choose_model">Вибрати модель</string>
@@ -17,8 +17,8 @@
     <string name="setup_next">Продовжити</string>
     <string name="setup_media_title">Опис зображень і аудіо</string>
     <string name="setup_media_detail">Необов’язково. Виберіть окремі моделі для опису зображень і аудіо, якщо модель чату не може їх опрацювати.</string>
-    <string name="setup_effort_title">Скільки модель має міркувати?</string>
-    <string name="setup_effort_detail">Рівень міркування визначає, скільки часу ШІ думає перед відповіддю. Для складної історії або плагіна почніть із найвищого рівня. Для швидкої розмови спробуйте нижчий. Вищі рівні можуть потребувати більше часу й використати більше квоти. Змініть рівень у розділі Налаштування → Моделі.</string>
+    <string name="setup_effort_title">Налаштуйте рівень міркувань</string>
+    <string name="setup_effort_detail">Вищі рівні дають моделі більше часу на обмірковування. Відповіді можуть тривати довше або використовувати більше квоти. Якщо вагаєтеся, почніть із типового рівня. Його можна змінити в розділі «Налаштування → Моделі та провайдери → Моделі».</string>
     <string name="setup_help_title">Допомога з налаштуванням MiniRP</string>
     <string name="setup_help_detail">Скопіюйте цей запит у %1$s і виконайте запропоновані дії.</string>
     <string name="setup_assistants_china">DeepSeek або Qwen</string>

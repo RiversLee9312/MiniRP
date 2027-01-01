@@ -29,17 +29,18 @@ public sealed class PluginProjectTests
             {
                 ["code"] = """
                     const fs = api.ContainerFS;
-                    const container = await api.Storage.getContainer("pluginDraft");
-                    const presetContainer = await api.Storage.getContainer("preset");
+                    const container = await api.Storage.getContainerAssetURL("pluginDraft", {});
+                    const presetContainer = await api.Storage.getContainerAssetURL("preset", {});
                     const manifestFile = await fs.getFile(container, "manifest.library");
                     const manifestUrl = await fs.open(manifestFile, ["read", "write"]);
                     let identity;
                     try {
-                      await using edit = await api.Library.transform(manifestUrl);
-                      const manifest = await edit.get("manifest", "root");
+                      await using edit = await api.Library.modify(manifestUrl);
+                      const root = Selector.where(Selector.key().eq("root")).select(edit.tables.manifest);
+                      const [manifest] = await root.result();
                       manifest.name = "Report fixture";
                       manifest.actions = { handlers: { echo: "echo" } };
-                      await edit.put("manifest", manifest, "root");
+                      await Transform.set(Selector.value(), manifest).apply(root);
                       await edit.finish();
                       identity = { id: manifest.id, packageName: manifest.packageName };
                     } finally {
@@ -207,7 +208,7 @@ public sealed class PluginProjectTests
             var request = await NextModel(engine, scripts);
             ReplyTool(engine, request, "activateSkill", new() { ["names"] = new JsonArray("PluginDev", "Library") });
             request = await NextModel(engine, scripts);
-            ReplyTool(engine, request, "exec", new() { ["code"] = "return await api.Storage.getContainer(\"pluginDraft\");" });
+            ReplyTool(engine, request, "exec", new() { ["code"] = "return await api.Storage.getContainerAssetURL(\"pluginDraft\", {});" });
             request = await NextModel(engine, scripts);
             var implicitContainer = SkillUrlValue.Read(JsonValues.ParseObject(ToolResult(request)), "container");
             string selectedAfterImplicit;
@@ -230,7 +231,7 @@ public sealed class PluginProjectTests
                     const items = await dev.projectList({});
                     const item = items.find(project => project.name === "Legacy fixture");
                     const opened = await dev.projectOpen({id: item.id});
-                    return {items, opened, container: await api.Storage.getContainer("pluginDraft")};
+                    return {items, opened, container: await api.Storage.getContainerAssetURL("pluginDraft", {})};
                     """
             });
             request = await NextModel(engine, scripts);
@@ -324,13 +325,13 @@ public sealed class PluginProjectTests
                         const url = parseURL("minirp://assets/minirp.agent/{{token}}", "asset");
                         let denied = false;
                         try { await api.Assets.openRead(url); } catch { denied = true; }
-                        const container = await api.Storage.getContainer("pluginDraft");
+                        const container = await api.Storage.getContainerAssetURL("pluginDraft", {});
                         const fs = api.ContainerFS;
                         const file = await fs.open(await fs.getFile(container, "manifest.library"), ["read"]);
                         let identity;
                         try {
                           await using db = await api.Library.read(file);
-                          const manifest = await db.get("manifest", "root");
+                          const [manifest] = await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result();
                           identity = { id: manifest.id, packageName: manifest.packageName };
                         } finally { await fs.close(file); }
                         return { denied, ...identity };
@@ -367,11 +368,11 @@ public sealed class PluginProjectTests
         {
             ["code"] = """
                 const fs = api.ContainerFS;
-                const container = await api.Storage.getContainer("pluginDraft");
+                const container = await api.Storage.getContainerAssetURL("pluginDraft", {});
                 const file = await fs.open(await fs.getFile(container, "manifest.library"), ["read"]);
                 try {
                   await using db = await api.Library.read(file);
-                  const manifest = await db.get("manifest", "root");
+                  const [manifest] = await Selector.where(Selector.key().eq("root")).select(db.tables.manifest).result();
                   return { id: manifest.id, packageName: manifest.packageName, presetId: manifest.presetId };
                 } finally { await fs.close(file); }
                 """

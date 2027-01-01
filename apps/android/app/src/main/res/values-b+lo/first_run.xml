@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_welcome">ຍິນດີຕ້ອນຮັບສູ່ MiniRP</string>
+    <string name="setup_welcome_detail">ເຊື່ອມຕໍ່ບໍລິການ AI ແລະ ເລືອກໂມເດວ. ຈາກນັ້ນເລີ່ມສົນທະນາ ຫຼື ສ້າງຄ່າຕັ້ງລ່ວງໜ້າໄດ້.</string>
+    <string name="setup_begin">ເລີ່ມຕົ້ນ</string>
+    <string name="setup_download_notice">MiniRP ເປັນແອັບຟຣີ, ບໍ່ຫວັງຜົນກຳໄລ ແລະ ເປີດເຜີຍຊອດໂຄດ. ດາວໂຫຼດຈາກໜ້າເຜີຍແຜ່ທາງການ. ຖ້າໄດ້ແອັບຈາກບ່ອນອື່ນ ຫຼື ຖືກເກັບເງິນ, ໃຫ້ລະວັງການຫຼອກລວງ.</string>
+    <string name="setup_official_download">ດາວໂຫຼດທາງການ</string>
+    <string name="setup_connect_provider">ເຊື່ອມຕໍ່ບໍລິການ AI</string>
+    <string name="setup_provider_detail">ແຕະ «ເພີ່ມຜູ້ໃຫ້ບໍລິການ» ແລ້ວເລືອກບໍລິການ AI. MiniRP ຈະປ້ອນທີ່ຢູ່ API ໃຫ້. ຖ້າຕ້ອງໃຊ້ກະແຈ API, ໃຫ້ສຳເນົາຈາກເວັບໄຊຂອງຜູ້ໃຫ້ບໍລິການ.</string>
+    <string name="setup_per_request_warning">ຫຼີກລ່ຽງ API ສວມບົດບາດ (RP) ແບບເກົ່າທີ່ຄິດຄ່າຕາມຈຳນວນຄຳຂໍ. ການກະທຳຄັ້ງດຽວອາດສົ່ງຫຼາຍຄຳຂໍ ແລະ ໃຊ້ໂຄຕາໝົດໄວ.</string>
+    <string name="setup_unsure">ຂ້ອຍບໍ່ຮູ້</string>
+    <string name="setup_choose_model">ເລືອກໂມເດວ</string>
+    <string name="setup_model_detail">ເລືອກໂມເດວຈາກ %1$s ສຳລັບການສົນທະນາຄັ້ງທຳອິດ.</string>
+    <string name="setup_model_fallback">ກວດທີ່ຢູ່ ແລະ ກະແຈ API ແລ້ວລອງອີກ. ຖ້າຜູ້ໃຫ້ບໍລິການບໍ່ມີລາຍຊື່ໂມເດວ, ໃຫ້ປ້ອນ ID ໂມເດວຕາມທີ່ລະບຸໃນເວັບໄຊ.</string>
+    <string name="add_model_by_id">ເພີ່ມໂມເດວດ້ວຍ ID</string>
+    <string name="setup_use_model">ໃຊ້ໂມເດວເຫຼົ່ານີ້</string>
+    <string name="setup_next">ສືບຕໍ່</string>
+    <string name="setup_media_title">ຄຳອະທິບາຍຮູບ ແລະ ສຽງ</string>
+    <string name="setup_media_detail">ທາງເລືອກເສີມ. ຖ້າໂມເດວສົນທະນາອ່ານຮູບ ຫຼື ສຽງບໍ່ໄດ້, ໃຫ້ເລືອກໂມເດວແຍກເພື່ອອະທິບາຍ.</string>
+    <string name="setup_effort_title">ຕັ້ງລະດັບການຄິດ</string>
+    <string name="setup_effort_detail">ລະດັບສູງຈະໃຫ້ໂມເດວມີເວລາຄິດດົນຂຶ້ນ. ການຕອບອາດຊ້າລົງ ຫຼື ໃຊ້ໂຄຕາຫຼາຍຂຶ້ນ. ຖ້າບໍ່ແນ່ໃຈໃຫ້ໃຊ້ຄ່າເດີມ. ປ່ຽນໄດ້ໃນ ການຕັ້ງຄ່າ → ໂມເດວ ແລະ ຜູ້ໃຫ້ບໍລິການ → ໂມເດວ.</string>
+    <string name="setup_help_title">ຂໍຄວາມຊ່ວຍເຫຼືອໃນການຕັ້ງຄ່າ MiniRP</string>
+    <string name="setup_help_detail">ສຳເນົາຄຳສັ່ງນີ້ໄປໃສ່ %1$s, ແລ້ວເຮັດຕາມຂັ້ນຕອນທີ່ໃຫ້ມາ.</string>
+    <string name="setup_assistants_china">DeepSeek ຫຼື Qwen</string>
+    <string name="setup_assistants_global">ChatGPT, Grok ຫຼື Claude</string>
+    <string name="setup_unknown_region">ບໍ່ຮູ້</string>
+    <string name="setup_prompt_preview">ເບິ່ງຄຳສັ່ງລ່ວງໜ້າ</string>
+    <string name="setup_copy_prompt">ສຳເນົາຄຳສັ່ງ</string>
+    <string name="setup_help_web">ຄົ້ນຫາ ແລະ ດຶງໜ້າເວັບ</string>
+    <string name="setup_help_intro">ຂ້ອຍຫາກໍເລີ່ມໃຊ້ MiniRP ສຳລັບ Android. ກະລຸນາຕອບເປັນພາສາ %1$s. ພາກພື້ນຂອງອຸປະກອນຂ້ອຍແມ່ນ %2$s. ອ່ານຄູ່ມືທາງການຂອງ MiniRP ທີ່ %3$s ກ່ອນ. ຖ້າເປີດບໍ່ໄດ້ ກະລຸນາບອກຂ້ອຍ.</string>
+    <string name="setup_help_tier_prompt">ຊ່ວຍຂ້ອຍເລືອກໂມເດວສຳລັບສາມລະດັບໃນ MiniRP. ໂຕແທນຫຼັກ (ສົນທະນາ, ໂລກ ແລະ ຄ່າຕັ້ງລ່ວງໜ້າ) ຄວນເອີ້ນເຄື່ອງມືໄດ້ແນ່ນອນ, ເຮັດຕາມຄຳສັ່ງ ແລະ ຮອງຮັບບໍລິບົດຂອງສາກຍາວ. ໂຕແທນຊ່ວຍ (ປລັກອິນ) ເນັ້ນການໃຊ້ເຄື່ອງມື, ຜົນທີ່ສະໝ່ຳສະເໝີ ແລະ ເວລາຕອບທີ່ເໝາະສົມ. ວຽກປະຈຳໃຊ້ໂມເດວທີ່ໄວ ແລະ ລາຄາບໍ່ແພງ. ໂມເດວອະທິບາຍຮູບ ແລະ ສຽງແມ່ນທາງເລືອກແຍກຕ່າງຫາກ. ກວດວ່າແຕ່ລະໂມເດວຮອງຮັບຂໍ້ມູນເຂົ້າ ແລະ ໂປຣໂຕຄອນຂອງຜູ້ໃຫ້ບໍລິການ. ແຕ່ລະຄຳແນະນຳໃຫ້ລະບຸ ID ທີ່ຖືກຕ້ອງຈາກລາຍຊື່ປັດຈຸບັນ, ເຫດຜົນ ແລະ ໜຶ່ງທາງເລືອກຖ້າມີ. ໃຊ້ໂມເດວເດີມຊ້ຳໄດ້ຖ້າເໝາະສົມ.</string>
+    <string name="setup_help_no_per_request_rp">ຢ່າແນະນຳ ຫຼື ຕັ້ງຄ່າ API ສວມບົດບາດ (RP) ແບບເກົ່າທີ່ຄິດຄ່າຕາມຈຳນວນຄຳຂໍ. ການກະທຳດຽວໃນ MiniRP ອາດສົ່ງຫຼາຍຄຳຂໍຜ່ານ Agent Loop ລວມທັງຄຳຂໍຫຼັງໃຊ້ເຄື່ອງມື ແລະ ການເອີ້ນໂຕແທນຍ່ອຍ. ຄ່າບໍລິການຕໍ່ຄຳຂໍອາດເຮັດໃຫ້ໂຄຕາໝົດໄວ. ກວດເງື່ອນໄຂຄິດຄ່າທາງການລ່າສຸດກ່ອນ. ຕັດ API ແບບນີ້ອອກ ແມ່ນແຕ່ຈະເບິ່ງວ່າຖືກສຳລັບການສົນທະນາຮອບດຽວ. ຖ້າຢືນຢັນການຄິດຄ່າບໍ່ໄດ້ ໃຫ້ບອກ ແລະ ຢ່າແນະນຳການຕັ້ງຄ່າບໍລິການນັ້ນ.</string>
+    <string name="setup_professional_description">ສະແດງຕົວເລືອກໂມເດວໃນການສົນທະນາ ແລະ ເຄື່ອງມືແກ້ບັນຫາຕົວລະຄອນ.</string>
+    <string name="setup_done">ສຳເລັດ</string>
+</resources>

@@ -32,6 +32,7 @@ internal sealed partial class StorageSession
     private sealed class WorkspaceFile(AgentWorkspace guest, string path)
     {
         internal string LockPath => guest.LeasePath(path);
+        internal LibraryAccessBinding? AccessBinding => guest.LibraryAccessBinding;
         private string version = "";
 
         internal async Task Load(string staging, CancellationToken ct)
@@ -148,6 +149,7 @@ internal sealed partial class StorageSession
             ObjectDisposedException.ThrowIf(opened.Closed, opened);
             if (opened.Managed != null || opened.Database != null || opened.Upload != null || opened.Readers != 0)
                 throw new IOException("File in use.");
+            LibraryDb.RequireRawAccess(opened.File.Path, write: true);
             File.Move(pending, opened.File.Path, overwrite: true);
             return true;
         }
@@ -156,6 +158,7 @@ internal sealed partial class StorageSession
         else
         {
             Check(opened, ResourceAccess.Write);
+            LibraryDb.RequireRawAccess(opened.File.Path, write: true);
             await opened.Remote.Save(pending, ct);
             Install();
         }

@@ -29,9 +29,13 @@ function delta(response, text) {
 }
 function memoryCall(response, id, tool, args) {
   const write = tool === "write";
-  const code = `await using db = await api.Library.${write ? "transform" : "read"}(await api.Storage.getLibrary("memory"));
-    ${write ? `await db.put("notes", {content:${JSON.stringify(args.content)}}, ${JSON.stringify(args.key)});` : ""}
-    const note = await db.get("notes", ${JSON.stringify(args.key)});
+  const code = `await using db = await api.Library.${write ? "modify" : "read"}(await api.Storage.getLibraryAssetURL("memory", {}));
+    const key = ${JSON.stringify(args.key)};
+    const selected = Selector.where(Selector.key().eq(key)).select(db.tables.notes);
+    ${write ? `const value = {content:${JSON.stringify(args.content)}};
+    if ((await selected.result()).length) await Transform.set(Selector.value(), value).apply(selected);
+    else await Transform.insert(value, key).apply(db.tables.notes);` : ""}
+    const [note] = await selected.result();
     ${write ? "await db.finish();" : ""}
     return {key:${JSON.stringify(args.key)}, ...note};`;
   response.write("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [{

@@ -55,7 +55,7 @@ const dev = await api.Skills.open("PluginDev")
 return await dev.pluginDebug({})
 ```
 
-이 호출은 초안에 서명하고 검증한 뒤 로드합니다. 로드에 성공했다는 것은 진입점을 읽을 수 있다는 뜻일 뿐이므로 실제로 서비스를 호출해 동작을 확인해야 합니다. 내부 핸들러를 테스트하려면 초안에 선언된 Hook URL을 `handler`로 지정하고, 필요한 필드를 `event`로 전달합니다. 이벤트 기본값은 `actions.invoke`이며 `result`는 직접 호출의 결과입니다. 서비스 API를 검증하려면 허용된 플러그인에서 Stub을 호출하거나 역할이 맞는 Agent에서 Skill을 활성화하고 Code Mode로 호출합니다. [프리셋 플러그인 프로젝트에서 개발하기](getting-started.md#topic-2)를 참고하세요.
+이 호출은 초안에 서명하고 검증한 뒤 로드합니다. 로드에 성공했다는 것은 진입점을 읽을 수 있다는 뜻일 뿐이므로 실제로 Skill을 호출해 동작을 확인해야 합니다. 내부 핸들러를 테스트하려면 초안에 선언된 Hook URL을 `handler`로 지정하고, 필요한 필드를 `event`로 전달합니다. 이벤트 기본값은 `actions.invoke`이며 `result`는 직접 호출의 결과입니다. Skill API를 검증하려면 허용된 플러그인에서 Stub을 호출하거나 역할이 맞는 Agent에서 Skill을 활성화하고 Code Mode로 호출합니다. [프리셋 플러그인 프로젝트에서 개발하기](getting-started.md#topic-2)를 참고하세요.
 
 디버그 호출의 선택적 `handler`에는 같은 패키지에서 선언한 핸들러의 HookURL을 전달합니다. `parseURL("minirp://hooks/<owner>/<handler>", "hook")`에 실제 패키지 이름과 핸들러 ID를 넣거나 이미 얻은 해당 HookURL 객체를 사용합니다. 호스트는 디버그 이벤트의 `event.url`을 HookURL 객체로 채웁니다.
 
@@ -91,7 +91,7 @@ DB 범위를 사용할 수 없으면 결과에 요청한 범위와 현재 이벤
 
 ## 이전 플러그인 업그레이드
 
-패키저는 항상 서명된 매니페스트에 `skillContractVersion: 3`을 기록하며, 일반 런타임과 패키지 판독기는 이전 guide를 읽거나 JavaScript를 실행하기 전에 구버전을 거부합니다. 원본 서명 패키지와 서명자 신원은 바뀌지 않습니다. 진본 구버전 서명 패키지에서 편집 가능한 v3 초안을 만들려면 구 플러그인을 비활성으로 유지한 채 명시적 오프라인 마이그레이션 명령을 사용합니다.
+패키저는 항상 서명된 매니페스트에 `skillContractVersion: 5`을 기록하며, 일반 런타임과 패키지 판독기는 이전 guide를 읽거나 JavaScript를 실행하기 전에 구버전을 거부합니다. 원본 서명 패키지와 서명자 신원은 바뀌지 않습니다. 진본 구버전 서명 패키지에서 편집 가능한 v5 초안을 만들려면 구 플러그인을 비활성으로 유지한 채 명시적 오프라인 마이그레이션 명령을 사용합니다.
 
 ```sh
 dotnet run --project sdk/MiniRP.Plugin.Tool -- migrate <legacy.plugin> <new-draft-dir> [expected-signer-fingerprint]

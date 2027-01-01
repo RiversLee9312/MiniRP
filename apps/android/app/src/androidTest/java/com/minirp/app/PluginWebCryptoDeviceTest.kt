@@ -35,7 +35,7 @@ class PluginWebCryptoDeviceTest {
         try {
             val installed = core.query(org.json.JSONObject().put("op", "plugin_install").put("path", archive.path))
             assertEquals("web-crypto-probe", installed.getJSONObject("item").getString("id"))
-            val result = core.readAsset("minirp://assets/test.web_crypto/probe", 4096)
+            val result = core.readAsset("minirp://assets/test.webcrypto/probe", 4096)
             assertEquals("web-crypto-ok", result.toString(Charsets.UTF_8))
         } finally {
             core.close()
